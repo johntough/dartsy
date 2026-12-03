@@ -1,5 +1,7 @@
 # Spec: Migrate MongoDB and Redis to DynamoDB
 
+**Status:** Implemented on branch `aws-migration`. See [Implementation notes](#implementation-notes) for where the implementation differs from or adds to this spec.
+
 ## Goal
 
 Replace MongoDB (user profiles and lifetime stats) and Redis (in-progress match state) with DynamoDB, so that every service has a single, AWS-native datastore. Locally, use DynamoDB Local via Docker Compose, the same way ElasticMQ stands in for SQS.
@@ -16,7 +18,7 @@ Replace MongoDB (user profiles and lifetime stats) and Redis (in-progress match 
 | D6 | **TTL on `matches`** using an `expiresAt` attribute (epoch seconds), refreshed on every save. | Redis currently has no expiry, so every match is kept forever. |
 | D7 | **Tables are created outside the apps.** Locally, a one-shot init container creates them. | Same principle as the SQS queues in `elasticmq/elasticmq.conf`. The apps never create tables. |
 | D8 | **Store `roles` as `List<String>`, not `Set<String>`.** | DynamoDB rejects empty sets. |
-| D9 | **Use Spring Cloud AWS's DynamoDB module** (`spring-cloud-aws-starter-dynamodb`, version 3.4.0, already in the BOM from the SQS work). | Spring Data has no official DynamoDB support. Repositories become small classes over `DynamoDbTemplate` or the Enhanced Client. |
+| D9 | **Use Spring Cloud AWS's DynamoDB module** (`spring-cloud-aws-starter-dynamodb`, version 3.4.0, already in the BOM from the SQS work). | Spring Data has no official DynamoDB support. Repositories are small classes over the auto-configured `DynamoDbEnhancedClient`, not `DynamoDbTemplate` (see Table names). |
 
 ## Current state (for reference)
 
@@ -117,7 +119,13 @@ TTL windows (configurable via properties):
 
 ### Table names
 
-The default Spring Cloud AWS table name resolver derives names from the entity class (`User` → `user`). Configure explicit names (`users`, `matches`) with a custom `DynamoDbTableNameResolver` or properties, so the class names don't dictate the table names.
+Spring Cloud AWS 3.4.0 only offers a table prefix and suffix (`spring.cloud.aws.dynamodb.table-prefix` / `table-suffix`). `DynamoDbTemplate` otherwise derives names from the entity class (`User` → `user`), with no property to set a name per table.
+
+So the repositories don't use `DynamoDbTemplate`. Each one gets its table from the auto-configured `DynamoDbEnhancedClient` by a configured name:
+- `dynamodb.tables.users` (default `users`, overridable with `DYNAMODB_USERS_TABLE`)
+- `dynamodb.tables.matches` (default `matches`, overridable with `DYNAMODB_MATCHES_TABLE`)
+
+This also gives direct access to conditional puts (auth's create) and scans with projections. The auto-configured client is built without explicit extensions, so the SDK's default extensions, including the version-attribute handling, apply.
 
 ## Testing
 
@@ -162,6 +170,39 @@ Use Testcontainers with `amazon/dynamodb-local`. These replace the embedded-Mong
 - Real AWS infrastructure (tables, IAM). Only local setup and app code are covered here.
 - The `UserController` `userSub` checks that are currently commented out, and the identity mechanism that replaces the JWT filter.
 - Moving the SQS message group from one fixed group to one group per match.
+
+## Implementation notes
+
+Differences from, and additions to, the spec above, found while implementing it.
+
+### Infrastructure and build
+
+- **Testcontainers pinned to 1.21.4** in all three POMs (`<testcontainers.version>`). Spring Boot 3.5.0's default, 1.21.0, uses Docker API 1.32, which Docker Engine 29+ rejects (minimum 1.40). It fails with "Could not find a valid Docker environment".
+- **`dynamodb/init.sh` gives up after 60 seconds** if DynamoDB Local isn't reachable, printing the last error, instead of waiting forever.
+- **`dynamodb-init` runs on every `docker compose up`.** DynamoDB Local runs in memory, so the tables are recreated each time; the script does nothing if they already exist. If `dynamodb-local` restarts on its own while the services keep running, run `docker compose up dynamodb-init` to recreate the tables.
+- **Switching an existing local stack over:** use `docker compose up --build --remove-orphans`, or the old `mongo` and `redis` containers keep running.
+
+### Code
+
+- **Strongly consistent reads.** All `findById` methods use them, so a read-modify-write starts from the latest version.
+- **`auth/status` response.** It returns the auth `User` as JSON, so it now includes a `roles` field. `version` is hidden from it with `@JsonIgnore`, and in match-engine `version` is also ignored on the profile-update request body.
+- **Profile update conflicts return 409.** If the save still conflicts after 3 attempts, `UserService.updateUserProfile` throws `ConcurrentUserUpdateException` (`@ResponseStatus(CONFLICT)`).
+- **`UserInfo` is now a record** (`idpSubject`, `name`, `email`, `location`) rather than a Spring Data projection interface. The `/remote/users` JSON is unchanged.
+- **`findAllExcept(null)` returns every user.** match-engine currently has no caller identity (`userSub` is never set since the JWT filter was removed). DynamoDB rejects a null filter value, which made `/remote/users` return 500; this keeps the previous Mongo behaviour, where the caller is included. Revisit once caller identity is restored.
+- **`ClockConfig`** provides a `Clock` bean, so `MatchStateRepository` expiry can be tested with a fixed clock.
+- **Remote-match fix.** `ScoreService.updateRemoteMatchState` logged the null match state instead of the match ID when the match wasn't found; it now logs the ID.
+
+### Verification
+
+- **Unit and Testcontainers integration tests pass in all three services**, except match-engine's two `UserControllerIntegrationTest` 401 tests. Those fail because the `userSub` checks in `UserController` are commented out, which is unrelated to this migration.
+- **Testcontainers inside a Docker container.** When running the tests inside a container (e.g. the `maven` image), mount `/var/run/docker.sock` and set `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal`.
+- **End-to-end run.** All three apps were run against DynamoDB Local and ElasticMQ:
+  - a local match was created, restored and completed
+  - stats arrived through SQS
+  - a profile update succeeded
+  - `roles` and `email` survived both saves, and `version` went 1 → 2 → 3
+
+  A real Google login (auth's conditional create) has not been run end to end; it's covered by unit and integration tests.
 
 ## Instructions for implementation
 
