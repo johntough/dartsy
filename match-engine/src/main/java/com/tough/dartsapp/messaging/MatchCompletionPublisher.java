@@ -52,7 +52,7 @@ public class MatchCompletionPublisher {
         } catch (JsonProcessingException e) {
             LOGGER.error("Error converting MatchState to JSON for matchId {}: {}", matchId, e.getMessage());
         } catch (RuntimeException e) {
-            // Match state is already saved in Redis; don't fail the score update because the queue is unavailable.
+            // Match state is already saved; don't fail the score update because the queue is unavailable.
             LOGGER.error("Failed to send match complete message to {} for matchId {}", queueName, matchId, e);
         }
     }

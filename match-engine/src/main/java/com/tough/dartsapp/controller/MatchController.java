@@ -10,7 +10,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
 import java.util.Optional;
 
 @RestController
@@ -48,14 +47,5 @@ public class MatchController {
         return matchState
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
-    }
-
-    @GetMapping("matches/active")
-    public ResponseEntity<List<String>> getActiveMatchIds() {
-        LOGGER.info("GET matches/active called");
-
-        List<String> activeMatchIds = matchService.getActiveMatchIds();
-
-        return ResponseEntity.ok().body(activeMatchIds);
     }
 }

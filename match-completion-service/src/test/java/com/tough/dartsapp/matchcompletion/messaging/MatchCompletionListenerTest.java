@@ -88,11 +88,11 @@ class MatchCompletionListenerTest {
 
     @Test
     void onMatchCompletePropagatesPersistenceFailureSoMessageIsNotAcknowledged() {
-        doThrow(new IllegalStateException("mongo unavailable"))
+        doThrow(new IllegalStateException("dynamodb unavailable"))
                 .when(matchCompletionService).persistMatchStats(any());
 
         assertThatThrownBy(() -> listener.onMatchComplete(PRODUCER_MESSAGE))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("mongo unavailable");
+                .hasMessage("dynamodb unavailable");
     }
 }

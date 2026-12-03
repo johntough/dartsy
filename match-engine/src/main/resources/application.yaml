@@ -1,22 +1,26 @@
 spring:
   application:
     name: "backend"
-  data:
-    mongodb:
-      uri: mongodb://mongo:27017/dartsy-mongo
-    redis:
-      host: ${SPRING_REDIS_HOST:localhost}
-      port: ${SPRING_REDIS_PORT:6379}
   cloud:
     aws:
       region:
         static: ${AWS_REGION:eu-west-2}
-      # Locally the SQS endpoint is overridden with SPRING_CLOUD_AWS_SQS_ENDPOINT (ElasticMQ, see docker-compose.yaml).
-      # In AWS leave it unset so the SDK uses the regional endpoint and default credentials chain.
+      # Locally the SQS and DynamoDB endpoints are overridden with SPRING_CLOUD_AWS_SQS_ENDPOINT (ElasticMQ) and
+      # SPRING_CLOUD_AWS_DYNAMODB_ENDPOINT (DynamoDB Local), see docker-compose.yaml.
+      # In AWS leave them unset so the SDK uses the regional endpoints and default credentials chain.
 
 messaging:
   match-completion:
     queue-name: ${MATCH_COMPLETION_QUEUE_NAME:match-completion-queue.fifo}
+
+dynamodb:
+  tables:
+    users: ${DYNAMODB_USERS_TABLE:users}
+    matches: ${DYNAMODB_MATCHES_TABLE:matches}
+  matches:
+    # How long a match is kept after its last save (DynamoDB TTL on expiresAt).
+    active-ttl: 24h     # REQUESTED / IN_PROGRESS
+    finished-ttl: 1h    # COMPLETED / ABANDONED, long enough for the UI to restore the result screen
 
 server:
   port: 8080

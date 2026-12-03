@@ -7,17 +7,16 @@ services:
     ports:
       - "8080:8080"
     environment:
-      SPRING_REDIS_HOST: redis
-      SPRING_REDIS_PORT: 6379
-      SPRING_DATA_MONGODB_URI: mongodb://mongo:27017/dartsy-mongo
       SPRING_CLOUD_AWS_SQS_ENDPOINT: http://elasticmq:9324
+      SPRING_CLOUD_AWS_DYNAMODB_ENDPOINT: http://dynamodb-local:8000
       AWS_REGION: eu-west-2
       AWS_ACCESS_KEY_ID: x
       AWS_SECRET_ACCESS_KEY: x
     depends_on:
-      - mongo
-      - redis
-      - elasticmq
+      elasticmq:
+        condition: service_started
+      dynamodb-init:
+        condition: service_completed_successfully
     networks:
       - app-network
 
@@ -29,9 +28,13 @@ services:
     ports:
       - "8081:8080"
     environment:
-      SPRING_DATA_MONGODB_URI: mongodb://mongo:27017/dartsy-mongo
+      SPRING_CLOUD_AWS_DYNAMODB_ENDPOINT: http://dynamodb-local:8000
+      AWS_REGION: eu-west-2
+      AWS_ACCESS_KEY_ID: x
+      AWS_SECRET_ACCESS_KEY: x
     depends_on:
-      - mongo
+      dynamodb-init:
+        condition: service_completed_successfully
     networks:
       - app-network
 
@@ -42,14 +45,16 @@ services:
     ports:
       - "8082:8080"
     environment:
-      SPRING_DATA_MONGODB_URI: mongodb://mongo:27017/dartsy-mongo
       SPRING_CLOUD_AWS_SQS_ENDPOINT: http://elasticmq:9324
+      SPRING_CLOUD_AWS_DYNAMODB_ENDPOINT: http://dynamodb-local:8000
       AWS_REGION: eu-west-2
       AWS_ACCESS_KEY_ID: x
       AWS_SECRET_ACCESS_KEY: x
     depends_on:
-      - mongo
-      - elasticmq
+      elasticmq:
+        condition: service_started
+      dynamodb-init:
+        condition: service_completed_successfully
     networks:
       - app-network
 #  frontend:
@@ -70,22 +75,28 @@ services:
     networks:
       - app-network
 
-  mongo:
-    image: mongo:6.0
-    container_name: mongo
+  dynamodb-local:
+    image: amazon/dynamodb-local:2.6.1
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
     ports:
-      - "27017:27017"
-    volumes:
-      - mongo-data:/data/db
+      - "8000:8000"
     networks:
       - app-network
 
-  redis:
-    image: redis:latest
-    ports:
-      - "6379:6379"
+  # One-shot: creates the tables (and TTL on matches), then exits. The services
+  # wait for it to complete successfully; they never create tables themselves.
+  dynamodb-init:
+    image: amazon/aws-cli:2.27.0
+    entrypoint: ["/bin/sh", "/init/init.sh"]
+    environment:
+      DYNAMODB_ENDPOINT: http://dynamodb-local:8000
+      AWS_REGION: eu-west-2
+      AWS_ACCESS_KEY_ID: x
+      AWS_SECRET_ACCESS_KEY: x
     volumes:
-      - redis-data:/data
+      - ./dynamodb/init.sh:/init/init.sh:ro
+    depends_on:
+      - dynamodb-local
     networks:
       - app-network
 
@@ -97,10 +108,6 @@ services:
       - ./elasticmq/elasticmq.conf:/opt/elasticmq.conf:ro
     networks:
       - app-network
-
-volumes:
-  redis-data:
-  mongo-data:
 
 networks:
   app-network:

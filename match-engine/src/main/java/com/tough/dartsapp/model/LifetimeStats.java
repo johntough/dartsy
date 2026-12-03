@@ -1,6 +1,9 @@
 package com.tough.dartsapp.model;
 
+import software.amazon.awssdk.enhanced.dynamodb.mapper.annotations.DynamoDbBean;
 
+/** Stored as a map on the user item; the DynamoDB mapper needs a getter and setter for every field. */
+@DynamoDbBean
 public class LifetimeStats {
 
     private int gamesPlayed;

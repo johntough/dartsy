@@ -1,25 +1,26 @@
 package com.tough.dartsapp.service;
 
 import com.tough.dartsapp.model.*;
+import com.tough.dartsapp.repository.MatchStateRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 
-import java.util.*;
+import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class MatchService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(MatchService.class);
 
-    private final RedisTemplate<String, MatchState> redisTemplate;
+    private final MatchStateRepository matchStateRepository;
     private final MatchRequestService matchRequestService;
 
     @Autowired
-    public MatchService(RedisTemplate<String, MatchState> redisTemplate, MatchRequestService matchRequestService) {
-        this.redisTemplate = redisTemplate;
+    public MatchService(MatchStateRepository matchStateRepository, MatchRequestService matchRequestService) {
+        this.matchStateRepository = matchStateRepository;
         this.matchRequestService = matchRequestService;
     }
 
@@ -37,7 +38,7 @@ public class MatchService {
 
         setupUserState(matchState, matchConfigRequest);
 
-        storeInRedis(matchState);
+        storeMatch(matchState);
 
         // Notify challenged user of match request
         matchRequestService.notifyUserOfMatchRequest(matchId, matchConfigRequest);
@@ -60,46 +61,24 @@ public class MatchService {
 
         setupUserState(matchState, matchConfigRequest);
 
-        storeInRedis(matchState);
+        storeMatch(matchState);
 
         return matchId;
     }
 
     public Optional<MatchState> getMatchState(String matchId) {
-        MatchState matchState = redisTemplate.opsForValue().get("match:" + matchId);
+        Optional<MatchState> matchState = matchStateRepository.findById(matchId);
 
-        if (matchState == null) {
+        if (matchState.isEmpty()) {
             LOGGER.warn("Match state not found for match id: {}", matchId);
-            return Optional.empty();
         }
 
-        return Optional.of(matchState);
+        return matchState;
     }
 
-    public List<String> getActiveMatchIds() {
-
-        Set<String> keys = redisTemplate.keys("match:*");
-
-        if (keys == null || keys.isEmpty()) {
-            return List.of();
-        }
-
-        List<String> inProgressMatchIds = keys.stream()
-                .map(redisTemplate.opsForValue()::get)
-                .filter(Objects::nonNull)
-                .filter(match -> match.getMatchStatus() == MatchStatus.IN_PROGRESS)
-                .map(MatchState::getMatchId)
-                .toList();
-
-        LOGGER.info("{} active matches returned", inProgressMatchIds.size());
-
-        return inProgressMatchIds;
-    }
-
-    private void storeInRedis(MatchState matchState) {
-        String key = "match:" + matchState.getMatchId();
-        redisTemplate.opsForValue().set(key, matchState);
-        LOGGER.info("New Match stored in Redis with key: {}", key);
+    private void storeMatch(MatchState matchState) {
+        matchStateRepository.save(matchState);
+        LOGGER.info("New match stored with id: {}", matchState.getMatchId());
     }
 
     private void setupUserState(MatchState matchState, MatchConfigRequest matchConfigRequest) {

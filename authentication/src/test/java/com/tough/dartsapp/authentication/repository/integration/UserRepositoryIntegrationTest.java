@@ -4,66 +4,71 @@ import com.tough.dartsapp.authentication.model.User;
 import com.tough.dartsapp.authentication.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.data.mongo.DataMongoTest;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.test.context.ActiveProfiles;
 
+import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@DataMongoTest(properties = {
-        "spring.data.mongodb.port=0"
-})
-@ActiveProfiles("test")
 class UserRepositoryIntegrationTest {
 
-    @Autowired
-    UserRepository userRepository;
+    private UserRepository userRepository;
 
     @BeforeEach
-    void cleanDatabase() {
-        userRepository.deleteAll();
+    void setUp() {
+        String tableName = DynamoDbLocal.createTable("users", "idpSubject");
+        userRepository = new UserRepository(DynamoDbLocal.enhancedClient(), tableName);
     }
 
     @Test
-    void testSaveUser() {
-        User user = new User();
-        user.setName("test-name");
-        user.setEmail("test@email.address");
-        user.setIdpSubject("test-subject");
-        user.setRoles(Set.of("ROLE_USER"));
-        User savedUser = userRepository.save(user);
+    void testCreateAndFindByIdRoundTripsEveryField() {
+        User user = user("test-subject", "test-name");
+        user.setLocation("Leeds");
+        user.setRoles(List.of("ROLE_USER", "ROLE_ADMIN"));
 
-        assertEquals("test-name", savedUser.getName());
-        assertEquals("test@email.address", savedUser.getEmail());
-        assertEquals("test-subject", savedUser.getIdpSubject());
-        assertTrue(savedUser.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_USER")));
+        assertTrue(userRepository.create(user));
+
+        User returnedUser = userRepository.findById("test-subject")
+                .orElseThrow(() -> new AssertionError("User not found"));
+
+        assertEquals("test-subject", returnedUser.getIdpSubject());
+        assertEquals("test-name", returnedUser.getName());
+        assertEquals("test@email.address", returnedUser.getEmail());
+        assertEquals("Leeds", returnedUser.getLocation());
+        assertEquals(List.of("ROLE_USER", "ROLE_ADMIN"), returnedUser.getRoles());
+        assertTrue(returnedUser.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_ADMIN")));
+        assertEquals(1L, returnedUser.getVersion());
     }
 
     @Test
-    void testFindByGoogleSubject() {
-        User user = new User();
-        user.setName("test-name");
-        user.setEmail("test@email.address");
-        user.setIdpSubject("test-subject");
-        user.setRoles(Set.of("ROLE_USER"));
-        User savedUser = userRepository.save(user);
+    void testCreateDoesNotOverwriteExistingUser() {
+        User original = user("test-subject", "original-name");
+        original.setRoles(List.of("ROLE_USER", "ROLE_ADMIN"));
+        assertTrue(userRepository.create(original));
 
-        Optional<User> returnedUser = userRepository.findById("test-subject");
-        assertTrue(returnedUser.isPresent());
+        User duplicate = user("test-subject", "duplicate-name");
+        duplicate.setRoles(List.of("ROLE_USER"));
 
-        assertEquals("test-name", savedUser.getName());
-        assertEquals("test@email.address", savedUser.getEmail());
-        assertEquals("test-subject", savedUser.getIdpSubject());
-        assertTrue(savedUser.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_USER")));
+        assertFalse(userRepository.create(duplicate));
+
+        User stored = userRepository.findById("test-subject").orElseThrow();
+        assertEquals("original-name", stored.getName());
+        assertEquals(List.of("ROLE_USER", "ROLE_ADMIN"), stored.getRoles());
     }
 
     @Test
-    void testFindByGoogleSubjectNoUsersExist() {
+    void testFindByIdNoUsersExist() {
         Optional<User> users = userRepository.findById("test-subject");
         assertTrue(users.isEmpty());
+    }
+
+    private static User user(String idpSubject, String name) {
+        User user = new User();
+        user.setIdpSubject(idpSubject);
+        user.setName(name);
+        user.setEmail("test@email.address");
+        user.setRoles(List.of("ROLE_USER"));
+        return user;
     }
 }

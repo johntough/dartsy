@@ -5,6 +5,7 @@ import com.tough.dartsapp.authentication.oauth2.CustomOidcUserService;
 import com.tough.dartsapp.authentication.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -16,15 +17,14 @@ import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class CustomOidcUserServiceTest {
@@ -37,12 +37,8 @@ class CustomOidcUserServiceTest {
 
     @Test
     void testLoadUserSuccessNewUser() {
-
-        User user = new User();
-        user.setRoles(Set.of("ROLE_USER"));
-
         when(userRepository.findById(anyString())).thenReturn(Optional.empty());
-        when(userRepository.save(any(User.class))).thenReturn(user);
+        when(userRepository.create(any(User.class))).thenReturn(true);
         OidcUserRequest mockRequest = setupSpringSecurityMocks();
 
         OidcUser oidcUser = customOidcUserService.loadUser(mockRequest);
@@ -51,12 +47,38 @@ class CustomOidcUserServiceTest {
         assertEquals(1, oidcUser.getAuthorities().size());
         assertTrue(oidcUser.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_USER")));
         assertEquals("test-id-token", oidcUser.getIdToken().getTokenValue());
+
+        ArgumentCaptor<User> created = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).create(created.capture());
+        assertEquals("user123", created.getValue().getIdpSubject());
+        assertEquals("test@example.com", created.getValue().getEmail());
+        assertEquals(List.of("ROLE_USER"), created.getValue().getRoles());
+    }
+
+    @Test
+    void testLoadUserNewUserCreatedByConcurrentLoginUsesStoredUser() {
+        User storedUser = new User();
+        storedUser.setIdpSubject("user123");
+        storedUser.setRoles(List.of("ROLE_USER", "ROLE_ADMIN"));
+
+        when(userRepository.findById("user123"))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(storedUser));
+        when(userRepository.create(any(User.class))).thenReturn(false);
+        OidcUserRequest mockRequest = setupSpringSecurityMocks();
+
+        OidcUser oidcUser = customOidcUserService.loadUser(mockRequest);
+
+        // Authorities come from the stored user, not the one this login tried to create.
+        assertEquals(2, oidcUser.getAuthorities().size());
+        assertTrue(oidcUser.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_ADMIN")));
+        verify(userRepository, times(2)).findById("user123");
     }
 
     @Test
     void testLoadUserSuccessExistingUser() {
         User user = new User();
-        user.setRoles(Set.of("ROLE_USER"));
+        user.setRoles(List.of("ROLE_USER"));
 
         when(userRepository.findById(anyString())).thenReturn(Optional.of(user));
         OidcUserRequest mockRequest = setupSpringSecurityMocks();
@@ -67,6 +89,7 @@ class CustomOidcUserServiceTest {
         assertEquals(1, oidcUser.getAuthorities().size());
         assertTrue(oidcUser.getAuthorities().contains(new SimpleGrantedAuthority("ROLE_USER")));
         assertEquals("test-id-token", oidcUser.getIdToken().getTokenValue());
+        verify(userRepository, never()).create(any());
     }
 
     private OidcUserRequest setupSpringSecurityMocks() {

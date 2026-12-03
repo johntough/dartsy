@@ -1,6 +1,12 @@
 package com.tough.dartsapp.matchcompletion.model;
 
+import software.amazon.awssdk.enhanced.dynamodb.mapper.annotations.DynamoDbBean;
 
+/**
+ * Stored as a map on the user item. The DynamoDB mapper needs a getter and setter for every field,
+ * including gamesPlayed and gamesWon, which the service updates through the increment methods.
+ */
+@DynamoDbBean
 public class LifetimeStats {
 
     private int gamesPlayed;
@@ -25,12 +31,20 @@ public class LifetimeStats {
         return gamesPlayed;
     }
 
+    public void setGamesPlayed(int gamesPlayed) {
+        this.gamesPlayed = gamesPlayed;
+    }
+
     public void incrementGamesPlayed() {
         this.gamesPlayed++;
     }
 
     public int getGamesWon() {
         return gamesWon;
+    }
+
+    public void setGamesWon(int gamesWon) {
+        this.gamesWon = gamesWon;
     }
 
     public void incrementGamesWon() {

@@ -1,15 +1,24 @@
 package com.tough.dartsapp.model;
 
-import org.springframework.data.annotation.Id;
-import org.springframework.data.mongodb.core.mapping.Document;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import software.amazon.awssdk.enhanced.dynamodb.mapper.annotations.DynamoDbBean;
+import software.amazon.awssdk.enhanced.dynamodb.mapper.annotations.DynamoDbPartitionKey;
+import software.amazon.awssdk.enhanced.dynamodb.extensions.annotations.DynamoDbVersionAttribute;
 
-import java.util.HashSet;
-import java.util.Set;
+import java.util.ArrayList;
+import java.util.List;
 
-@Document(collection = "user")
+/**
+ * An item in the shared "users" table.
+ *
+ * <p>This service saves the whole item, and the DynamoDB mapper only maps properties that have both a getter and a
+ * setter. Every attribute stored on a user must therefore be mapped here, even ones this service doesn't change
+ * (roles, lifetimeStats), or a profile save would erase them. Keep in step with the User classes in
+ * authentication and match-completion-service.
+ */
+@DynamoDbBean
 public class User {
 
-    @Id
     private String idpSubject;
 
     private String email;
@@ -18,10 +27,13 @@ public class User {
 
     private String location;
 
-    private Set<String> roles = new HashSet<>();
+    private List<String> roles = new ArrayList<>();
 
     private LifetimeStats lifetimeStats;
 
+    private Long version;
+
+    @DynamoDbPartitionKey
     public String getIdpSubject() {
         return idpSubject;
     }
@@ -54,11 +66,31 @@ public class User {
         this.location = location;
     }
 
+    public List<String> getRoles() {
+        return roles;
+    }
+
+    public void setRoles(List<String> roles) {
+        this.roles = roles;
+    }
+
     public void setLifetimeStats(LifetimeStats lifetimeStats) {
         this.lifetimeStats = lifetimeStats;
     }
 
     public LifetimeStats getLifetimeStats() {
         return lifetimeStats;
+    }
+
+    /** Optimistic locking: incremented on every write; a write based on an out-of-date copy is rejected. */
+    @DynamoDbVersionAttribute
+    @JsonIgnore
+    public Long getVersion() {
+        return version;
+    }
+
+    @JsonIgnore
+    public void setVersion(Long version) {
+        this.version = version;
     }
 }

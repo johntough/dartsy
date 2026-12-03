@@ -1,9 +1,12 @@
 spring:
   application:
     name: authentication-service
-  data:
-    mongodb:
-      uri: mongodb://mongo:27017/dartsy-mongo
+  cloud:
+    aws:
+      region:
+        static: ${AWS_REGION:eu-west-2}
+      # Locally the DynamoDB endpoint is overridden with SPRING_CLOUD_AWS_DYNAMODB_ENDPOINT (DynamoDB Local, see docker-compose.yaml).
+      # In AWS leave it unset so the SDK uses the regional endpoint and default credentials chain.
   security:
     oauth2:
       client:
@@ -18,6 +21,11 @@ spring:
             token-uri: https://oauth2.googleapis.com/token
             user-info-uri: https://www.googleapis.com/oauth2/v3/userinfo
             user-name-attribute: sub
+
+dynamodb:
+  tables:
+    users: ${DYNAMODB_USERS_TABLE:users}
+
 server:
   port: 8080
 

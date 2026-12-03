@@ -1,17 +1,27 @@
 package com.tough.dartsapp.authentication.model;
 
-import org.springframework.data.annotation.Id;
-import org.springframework.data.mongodb.core.mapping.Document;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import software.amazon.awssdk.enhanced.dynamodb.mapper.annotations.DynamoDbBean;
+import software.amazon.awssdk.enhanced.dynamodb.mapper.annotations.DynamoDbIgnore;
+import software.amazon.awssdk.enhanced.dynamodb.mapper.annotations.DynamoDbPartitionKey;
+import software.amazon.awssdk.enhanced.dynamodb.extensions.annotations.DynamoDbVersionAttribute;
 
+import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashSet;
-import java.util.Set;
+import java.util.List;
 
-@Document(collection = "user")
+/**
+ * An item in the shared "users" table.
+ *
+ * <p>The DynamoDB mapper only maps properties that have both a getter and a setter. Every attribute stored on a
+ * user (including ones this service doesn't use, such as lifetimeStats) must be kept in step with the User classes
+ * in match-engine and match-completion-service, or a save from one service can drop another's data.
+ * This service only ever creates users, so lifetimeStats is never present on the items it writes.
+ */
+@DynamoDbBean
 public class User {
 
-    @Id
     private String idpSubject;
 
     private String email;
@@ -20,11 +30,14 @@ public class User {
 
     private String location;
 
-    private Set<String> roles = new HashSet<>();
+    private List<String> roles = new ArrayList<>();
+
+    private Long version;
+
+    @DynamoDbPartitionKey
+    public String getIdpSubject() { return idpSubject; }
 
     public void setIdpSubject(String idpSubject) { this.idpSubject = idpSubject; }
-
-    public String getIdpSubject() { return idpSubject; }
 
     public String getEmail() { return email; }
 
@@ -34,15 +47,26 @@ public class User {
 
     public void setName(String name) { this.name = name; }
 
-    public void setRoles(Set<String> roles) { this.roles = roles; }
+    public String getLocation() { return location; }
 
+    public void setLocation(String location) { this.location = location; }
+
+    public List<String> getRoles() { return roles; }
+
+    public void setRoles(List<String> roles) { this.roles = roles; }
+
+    /** Optimistic locking: incremented on every write; a write based on an out-of-date copy is rejected. */
+    @DynamoDbVersionAttribute
+    @JsonIgnore
+    public Long getVersion() { return version; }
+
+    @JsonIgnore
+    public void setVersion(Long version) { this.version = version; }
+
+    @DynamoDbIgnore
     public Collection<SimpleGrantedAuthority> getAuthorities() {
         return roles.stream()
                 .map(SimpleGrantedAuthority::new)
                 .toList();
     }
-
-    public String getLocation() { return location; }
-
-    public void setLocation(String location) { this.location = location; }
 }

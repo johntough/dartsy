@@ -1,15 +1,13 @@
 spring:
   application:
     name: "match-completion-service"
-  data:
-    mongodb:
-      uri: mongodb://mongo:27017/dartsy-mongo
   cloud:
     aws:
       region:
         static: ${AWS_REGION:eu-west-2}
-      # Locally the SQS endpoint is overridden with SPRING_CLOUD_AWS_SQS_ENDPOINT (ElasticMQ, see docker-compose.yaml).
-      # In AWS leave it unset so the SDK uses the regional endpoint and default credentials chain.
+      # Locally the SQS and DynamoDB endpoints are overridden with SPRING_CLOUD_AWS_SQS_ENDPOINT (ElasticMQ) and
+      # SPRING_CLOUD_AWS_DYNAMODB_ENDPOINT (DynamoDB Local), see docker-compose.yaml.
+      # In AWS leave them unset so the SDK uses the regional endpoints and default credentials chain.
       sqs:
         # The queues (and DLQ redrive) are provisioned outside the app; never auto-create a queue without a DLQ.
         queue-not-found-strategy: fail
@@ -17,6 +15,10 @@ spring:
 messaging:
   match-completion:
     queue-name: ${MATCH_COMPLETION_QUEUE_NAME:match-completion-queue.fifo}
+
+dynamodb:
+  tables:
+    users: ${DYNAMODB_USERS_TABLE:users}
 
 server:
   port: 8080

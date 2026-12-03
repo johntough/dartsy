@@ -4,11 +4,13 @@ import com.tough.dartsapp.matchcompletion.model.*;
 import com.tough.dartsapp.matchcompletion.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
 
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -100,6 +102,39 @@ class MatchCompletionServiceTest {
                 .doesNotThrowAnyException();
 
         verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void concurrentModificationIsRetriedAgainstTheLatestCopy() {
+        User staleCopy = new User();
+        User latestCopy = new User();
+        latestCopy.setName("Renamed meanwhile");
+        when(userRepository.findById("initiator-sub"))
+                .thenReturn(Optional.of(staleCopy))
+                .thenReturn(Optional.of(latestCopy));
+        doThrow(conflict()).doNothing().when(userRepository).save(any());
+
+        service.persistMatchStats(match(GameMode.LOCAL, 501, 2, 1));
+
+        verify(userRepository).save(staleCopy);
+        verify(userRepository).save(latestCopy);
+        assertThat(latestCopy.getLifetimeStats().getGamesPlayed()).isEqualTo(1);
+        assertThat(latestCopy.getName()).isEqualTo("Renamed meanwhile");
+    }
+
+    @Test
+    void givesUpAfterMaxAttemptsSoTheMessageIsRetried() {
+        when(userRepository.findById("initiator-sub")).thenAnswer(invocation -> Optional.of(new User()));
+        doThrow(conflict()).when(userRepository).save(any());
+
+        assertThatThrownBy(() -> service.persistMatchStats(match(GameMode.LOCAL, 501, 2, 1)))
+                .isInstanceOf(ConditionalCheckFailedException.class);
+
+        verify(userRepository, times(MatchCompletionService.MAX_SAVE_ATTEMPTS)).save(any());
+    }
+
+    private static ConditionalCheckFailedException conflict() {
+        return ConditionalCheckFailedException.builder().message("version mismatch").build();
     }
 
     private static MatchState match(GameMode gameMode, int startingScore, int initiatorLegs, int challengedLegs) {

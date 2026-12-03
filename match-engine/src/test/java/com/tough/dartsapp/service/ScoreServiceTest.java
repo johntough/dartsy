@@ -5,62 +5,80 @@ import com.tough.dartsapp.model.GameMode;
 import com.tough.dartsapp.model.MatchState;
 import com.tough.dartsapp.model.MatchStatus;
 import com.tough.dartsapp.model.UserMatchState;
+import com.tough.dartsapp.repository.MatchStateRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+
+import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 class ScoreServiceTest {
 
-    private ValueOperations<String, MatchState> valueOperations;
+    private MatchStateRepository matchStateRepository;
     private MatchCompletionPublisher matchCompletionPublisher;
     private ScoreService scoreService;
 
     @BeforeEach
-    @SuppressWarnings("unchecked")
     void setUp() {
-        RedisTemplate<String, MatchState> redisTemplate = mock(RedisTemplate.class);
-        valueOperations = mock(ValueOperations.class);
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        matchStateRepository = mock(MatchStateRepository.class);
         matchCompletionPublisher = mock(MatchCompletionPublisher.class);
-        scoreService = new ScoreService(mock(SimpMessagingTemplate.class), redisTemplate, matchCompletionPublisher);
+        scoreService = new ScoreService(mock(SimpMessagingTemplate.class), matchStateRepository, matchCompletionPublisher);
     }
 
     @Test
     void updateLocalMatchStatePublishesWhenMatchIsCompleted() {
         MatchState matchState = match(MatchStatus.COMPLETED);
-        when(valueOperations.get("match:match-123")).thenReturn(matchState);
+        when(matchStateRepository.findById("match-123")).thenReturn(Optional.of(matchState));
 
         scoreService.updateLocalMatchState(matchState);
 
-        verify(valueOperations).set("match:match-123", matchState);
+        verify(matchStateRepository).save(matchState);
         verify(matchCompletionPublisher).publishMatchComplete(matchState);
     }
 
     @Test
     void updateLocalMatchStateDoesNotPublishWhenMatchIsInProgress() {
         MatchState matchState = match(MatchStatus.IN_PROGRESS);
-        when(valueOperations.get("match:match-123")).thenReturn(matchState);
+        when(matchStateRepository.findById("match-123")).thenReturn(Optional.of(matchState));
 
         scoreService.updateLocalMatchState(matchState);
 
-        verify(valueOperations).set("match:match-123", matchState);
+        verify(matchStateRepository).save(matchState);
         verifyNoInteractions(matchCompletionPublisher);
     }
 
     @Test
-    void updateLocalMatchStateDoesNotPublishWhenMatchIsNotInRedis() {
+    void updateLocalMatchStateDoesNotPublishWhenMatchIsNotStored() {
         MatchState matchState = match(MatchStatus.COMPLETED);
-        when(valueOperations.get("match:match-123")).thenReturn(null);
+        when(matchStateRepository.findById("match-123")).thenReturn(Optional.empty());
 
         scoreService.updateLocalMatchState(matchState);
 
-        verify(valueOperations, never()).set(any(), any());
+        verify(matchStateRepository, never()).save(any());
         verifyNoInteractions(matchCompletionPublisher);
+    }
+
+    @Test
+    void updateRemoteMatchStateSavesWhenMatchIsStored() {
+        MatchState matchState = match(MatchStatus.IN_PROGRESS);
+        when(matchStateRepository.findById("match-123")).thenReturn(Optional.of(matchState));
+
+        scoreService.updateRemoteMatchState(matchState);
+
+        verify(matchStateRepository).save(matchState);
+    }
+
+    @Test
+    void updateRemoteMatchStateIgnoresUnknownMatch() {
+        MatchState matchState = match(MatchStatus.IN_PROGRESS);
+        when(matchStateRepository.findById("match-123")).thenReturn(Optional.empty());
+
+        scoreService.updateRemoteMatchState(matchState);
+
+        verify(matchStateRepository, never()).save(any());
     }
 
     private static MatchState match(MatchStatus status) {

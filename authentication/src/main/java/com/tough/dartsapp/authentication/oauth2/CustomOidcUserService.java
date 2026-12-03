@@ -14,8 +14,8 @@ import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 @Service
 public class CustomOidcUserService extends OidcUserService {
@@ -59,11 +59,17 @@ public class CustomOidcUserService extends OidcUserService {
             newUser.setIdpSubject(idpSubject);
             newUser.setEmail(oidcUser.getAttribute("email"));
             newUser.setName(oidcUser.getAttribute("name"));
-            newUser.setRoles(Set.of("ROLE_USER"));
+            newUser.setRoles(List.of("ROLE_USER"));
 
-            LOGGER.info("Creating new user, Subject: {}, Name: {}", newUser.getIdpSubject(), newUser.getName());
+            if (userRepository.create(newUser)) {
+                LOGGER.info("Created new user, Subject: {}, Name: {}", newUser.getIdpSubject(), newUser.getName());
+                return newUser;
+            }
 
-            return userRepository.save(newUser);
+            // Another login (e.g. a second browser tab) created this user between our read and our create.
+            LOGGER.info("User {} was created by a concurrent login; using the stored user", idpSubject);
+            return userRepository.findById(idpSubject)
+                    .orElseThrow(() -> new IllegalStateException("User " + idpSubject + " exists but could not be read"));
         });
     }
 }

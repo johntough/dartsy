@@ -5,10 +5,10 @@ import com.tough.dartsapp.model.MatchState;
 import com.tough.dartsapp.model.MatchStatus;
 import com.tough.dartsapp.model.UserMatchState;
 import com.tough.dartsapp.model.ScoreEntry;
+import com.tough.dartsapp.repository.MatchStateRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 
@@ -20,22 +20,20 @@ public class ScoreService {
     private static final Logger LOGGER = LoggerFactory.getLogger(ScoreService.class);
 
     private final SimpMessagingTemplate messagingTemplate;
-    private final RedisTemplate<String, MatchState> redisTemplate;
+    private final MatchStateRepository matchStateRepository;
     private final MatchCompletionPublisher matchCompletionPublisher;
 
     @Autowired
-    public ScoreService(SimpMessagingTemplate messagingTemplate, RedisTemplate<String, MatchState> redisTemplate, MatchCompletionPublisher matchCompletionPublisher) {
+    public ScoreService(SimpMessagingTemplate messagingTemplate, MatchStateRepository matchStateRepository, MatchCompletionPublisher matchCompletionPublisher) {
         this.messagingTemplate = messagingTemplate;
-        this.redisTemplate = redisTemplate;
+        this.matchStateRepository = matchStateRepository;
         this.matchCompletionPublisher = matchCompletionPublisher;
     }
 
     public void updateRemoteMatchState(MatchState updatedMatchState) {
 
-        MatchState matchState = redisTemplate.opsForValue().get("match:" + updatedMatchState.getMatchId());
-
-        if (matchState == null) {
-            LOGGER.warn("Match state not found for match id: {}", matchState);
+        if (matchStateRepository.findById(updatedMatchState.getMatchId()).isEmpty()) {
+            LOGGER.warn("Match state not found for match id: {}", updatedMatchState.getMatchId());
             return;
         }
 
@@ -52,14 +50,12 @@ public class ScoreService {
 
         // Send WebSocket message to prioritise responsiveness
         sendWebSocketMessage(updatedMatchState);
-        storeInRedis(updatedMatchState);
+        storeMatch(updatedMatchState);
     }
 
     public void updateLocalMatchState(MatchState updatedMatchState) {
 
-        MatchState matchState = redisTemplate.opsForValue().get("match:" + updatedMatchState.getMatchId());
-
-        if (matchState == null) {
+        if (matchStateRepository.findById(updatedMatchState.getMatchId()).isEmpty()) {
             LOGGER.warn("Match state not found for match id: {}", updatedMatchState.getMatchId());
             return;
         }
@@ -74,7 +70,7 @@ public class ScoreService {
             clearLegScores(updatedMatchState);
         }
 
-        storeInRedis(updatedMatchState);
+        storeMatch(updatedMatchState);
 
         checkMatchComplete(updatedMatchState);
     }
@@ -90,10 +86,9 @@ public class ScoreService {
         messagingTemplate.convertAndSend("/topic/match/" + matchState.getMatchId(), matchState);
     }
 
-    private void storeInRedis(MatchState matchState) {
-        String key = "match:" + matchState.getMatchId();
-        redisTemplate.opsForValue().set(key, matchState);
-        LOGGER.info("MatchState updated in Redis with key: {}", key);
+    private void storeMatch(MatchState matchState) {
+        matchStateRepository.save(matchState);
+        LOGGER.info("MatchState updated for match id: {}", matchState.getMatchId());
     }
 
     private void clearLegScores(MatchState matchState) {
