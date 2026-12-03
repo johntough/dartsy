@@ -1,4 +1,11 @@
-FROM openjdk:21-jdk
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /app
+
+COPY pom.xml .
+COPY src ./src
+RUN mvn package -DskipTests
+
+FROM eclipse-temurin:21-jre
 
 # Create a custom user with UID 1234 and GID 1234
 RUN groupadd -g 1234 customgroup && \
@@ -11,7 +18,7 @@ USER customuser
 
 WORKDIR /app
 
-COPY target/dartsapp-authentication-service-0.0.1-SNAPSHOT.jar /app/dartsapp-authentication-service-0.0.1-SNAPSHOT.jar
+COPY --from=build /app/target/dartsapp-authentication-service-0.0.1-SNAPSHOT.jar /app/dartsapp-authentication-service-0.0.1-SNAPSHOT.jar
 
 EXPOSE 8080
 
