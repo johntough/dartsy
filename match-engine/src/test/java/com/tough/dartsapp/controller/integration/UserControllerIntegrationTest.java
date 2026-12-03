@@ -5,7 +5,6 @@ import com.tough.dartsapp.controller.UserController;
 import com.tough.dartsapp.exception.UserNotFoundException;
 import com.tough.dartsapp.model.LifetimeStats;
 import com.tough.dartsapp.model.User;
-import com.tough.dartsapp.security.JwtAuthenticationFilter;
 import com.tough.dartsapp.service.UserService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,9 +36,6 @@ public class UserControllerIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
-
-    @MockitoBean
-    private JwtAuthenticationFilter jwtAuthenticationFilter;
 
     @Test
     void testGetUsersSuccess() throws Exception {
