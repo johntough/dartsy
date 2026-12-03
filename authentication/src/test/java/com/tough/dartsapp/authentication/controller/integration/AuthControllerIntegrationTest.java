@@ -1,27 +1,29 @@
 package com.tough.dartsapp.authentication.controller.integration;
 
+import com.tough.dartsapp.authentication.config.SecurityConfig;
 import com.tough.dartsapp.authentication.controller.AuthController;
 import com.tough.dartsapp.authentication.exception.UserNotFoundException;
-import com.tough.dartsapp.authentication.jwt.JwtAuthenticationFilter;
 import com.tough.dartsapp.authentication.model.User;
+import com.tough.dartsapp.authentication.oauth2.CustomOidcUserService;
 import com.tough.dartsapp.authentication.service.AuthService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
-import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.when;
 
 @WebMvcTest(controllers = AuthController.class)
-@AutoConfigureMockMvc(addFilters = false)
+@Import(SecurityConfig.class)
 public class AuthControllerIntegrationTest {
 
     @Autowired
@@ -31,7 +33,10 @@ public class AuthControllerIntegrationTest {
     AuthService authService;
 
     @MockitoBean
-    private JwtAuthenticationFilter jwtAuthenticationFilter;
+    CustomOidcUserService customOidcUserService;
+
+    @MockitoBean
+    ClientRegistrationRepository clientRegistrationRepository;
 
     @Test
     void testAuthStatusSuccess() throws Exception {
@@ -39,13 +44,12 @@ public class AuthControllerIntegrationTest {
                 .thenReturn(new User());
 
         mockMvc.perform(get("/auth/status")
-                .requestAttr("userSub", "test-user-sub")
+                .with(oidcLogin().idToken(token -> token.subject("test-user-sub")))
                 .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk());
     }
 
     @Test
-    @WithMockUser
     void testAuthStatusFailureNoUser404() throws Exception {
 
         doThrow(new UserNotFoundException("User not found"))
@@ -53,7 +57,13 @@ public class AuthControllerIntegrationTest {
                 .getAuthenticatedUserDetails(anyString());
 
         mockMvc.perform(get("/auth/status")
-                .requestAttr("userSub", "test-user-sub"))
+                .with(oidcLogin().idToken(token -> token.subject("test-user-sub"))))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void testAuthStatusUnauthenticated401() throws Exception {
+        mockMvc.perform(get("/auth/status"))
+                .andExpect(status().isUnauthorized());
     }
 }

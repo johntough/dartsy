@@ -2,7 +2,6 @@ package com.tough.dartsapp.authentication.config;
 
 import com.tough.dartsapp.authentication.oauth2.CustomOidcUserService;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.Customizer;
@@ -18,23 +17,17 @@ import java.util.List;
 @Configuration
 public class SecurityConfig {
 
-    private final String privateKey;
-
-    private final String publicKey;
-
     private final CustomOidcUserService customOidcUserService;
 
     @Autowired
-    public SecurityConfig(CustomOidcUserService customOidcUserService, @Value("${PRIVATE_KEY}") String privateKey, @Value("${PUBLIC_KEY}") String publicKey) {
+    public SecurityConfig(CustomOidcUserService customOidcUserService) {
         this.customOidcUserService = customOidcUserService;
-        this.privateKey = privateKey;
-        this.publicKey = publicKey;
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity, CustomAuthenticationSuccessHandler successHandler) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity) throws Exception {
         httpSecurity.authorizeHttpRequests(auth -> auth
-             .requestMatchers("/auth/status").permitAll()
+             .requestMatchers("/auth/status", "/favicon.ico", "/error").permitAll()
              .anyRequest().authenticated()
         )
                 .csrf(AbstractHttpConfigurer::disable)
@@ -44,11 +37,11 @@ public class SecurityConfig {
                 userInfo ->
                     userInfo.oidcUserService(customOidcUserService)
             )
-            .successHandler(successHandler)
+            .defaultSuccessUrl("http://localhost:3000", true)
         )
         .logout(logout -> logout
                 .logoutUrl("/auth/logout")
-                .deleteCookies("darts-app-jwt")
+                .deleteCookies("JSESSIONID")
                 .invalidateHttpSession(true)
                 .clearAuthentication(true)
                 .logoutSuccessUrl("http://localhost:3000").permitAll()
@@ -69,8 +62,4 @@ public class SecurityConfig {
         source.registerCorsConfiguration("/**", config);
         return source;
     }
-
-    public String getPrivateKey() { return privateKey; }
-
-    public String getPublicKey() { return publicKey; }
 }
