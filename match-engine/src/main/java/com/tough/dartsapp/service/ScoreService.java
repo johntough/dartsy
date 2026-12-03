@@ -1,6 +1,6 @@
 package com.tough.dartsapp.service;
 
-import com.tough.dartsapp.kafka.KafkaProducerService;
+import com.tough.dartsapp.messaging.MatchCompletionPublisher;
 import com.tough.dartsapp.model.MatchState;
 import com.tough.dartsapp.model.MatchStatus;
 import com.tough.dartsapp.model.UserMatchState;
@@ -21,13 +21,13 @@ public class ScoreService {
 
     private final SimpMessagingTemplate messagingTemplate;
     private final RedisTemplate<String, MatchState> redisTemplate;
-    private final KafkaProducerService kafkaProducerService;
+    private final MatchCompletionPublisher matchCompletionPublisher;
 
     @Autowired
-    public ScoreService(SimpMessagingTemplate messagingTemplate, RedisTemplate<String, MatchState> redisTemplate, KafkaProducerService kafkaProducerService) {
+    public ScoreService(SimpMessagingTemplate messagingTemplate, RedisTemplate<String, MatchState> redisTemplate, MatchCompletionPublisher matchCompletionPublisher) {
         this.messagingTemplate = messagingTemplate;
         this.redisTemplate = redisTemplate;
-        this.kafkaProducerService = kafkaProducerService;
+        this.matchCompletionPublisher = matchCompletionPublisher;
     }
 
     public void updateRemoteMatchState(MatchState updatedMatchState) {
@@ -81,7 +81,7 @@ public class ScoreService {
 
     private void checkMatchComplete(MatchState updatedMatchState) {
         if (updatedMatchState.getMatchStatus().equals(MatchStatus.COMPLETED)) {
-            kafkaProducerService.sendMatchCompleteMessage(updatedMatchState);
+            matchCompletionPublisher.publishMatchComplete(updatedMatchState);
         }
     }
 

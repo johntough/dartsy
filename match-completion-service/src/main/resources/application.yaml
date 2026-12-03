@@ -4,17 +4,19 @@ spring:
   data:
     mongodb:
       uri: mongodb://mongo:27017/dartsy-mongo
-  kafka:
-    bootstrap-servers: kafka:9092
-    consumer:
-      group-id: match-completed-consumer-group
-      key-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
-      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
-      properties:
-        spring.deserializer.key.delegate.class: org.apache.kafka.common.serialization.StringDeserializer
-        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
-        spring.json.trusted.packages: com.tough.dartsapp.matchcompletion.model
-        spring.json.value.default.type: com.tough.dartsapp.matchcompletion.model.MatchState
-      auto-offset-reset: earliest
+  cloud:
+    aws:
+      region:
+        static: ${AWS_REGION:eu-west-2}
+      # Locally the SQS endpoint is overridden with SPRING_CLOUD_AWS_SQS_ENDPOINT (ElasticMQ, see docker-compose.yaml).
+      # In AWS leave it unset so the SDK uses the regional endpoint and default credentials chain.
+      sqs:
+        # The queues (and DLQ redrive) are provisioned outside the app; never auto-create a queue without a DLQ.
+        queue-not-found-strategy: fail
+
+messaging:
+  match-completion:
+    queue-name: ${MATCH_COMPLETION_QUEUE_NAME:match-completion-queue.fifo}
+
 server:
   port: 8080

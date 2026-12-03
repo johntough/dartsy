@@ -7,10 +7,16 @@ spring:
     redis:
       host: ${SPRING_REDIS_HOST:localhost}
       port: ${SPRING_REDIS_PORT:6379}
-  kafka:
-    bootstrap-servers: kafka:9092  # Or localhost:9092 if running locally
-    producer:
-      key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+  cloud:
+    aws:
+      region:
+        static: ${AWS_REGION:eu-west-2}
+      # Locally the SQS endpoint is overridden with SPRING_CLOUD_AWS_SQS_ENDPOINT (ElasticMQ, see docker-compose.yaml).
+      # In AWS leave it unset so the SDK uses the regional endpoint and default credentials chain.
+
+messaging:
+  match-completion:
+    queue-name: ${MATCH_COMPLETION_QUEUE_NAME:match-completion-queue.fifo}
+
 server:
   port: 8080
