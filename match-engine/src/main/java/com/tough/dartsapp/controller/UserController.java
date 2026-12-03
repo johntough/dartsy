@@ -42,9 +42,9 @@ public class UserController {
 
         String userSubject = (String) request.getAttribute("userSub");
 
-        if (!userSubject.equals(userId)) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-        }
+        // if (!userSubject.equals(userId)) {
+        //     return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        // }
 
         userService.updateUserProfile(updatedUser);
 
@@ -55,11 +55,11 @@ public class UserController {
     public ResponseEntity<LifetimeStats> getLifetimeStats(@PathVariable String userId, HttpServletRequest request) {
         LOGGER.info("Get user/{}/lifetimeStats called", userId);
 
-        String userSubject = (String) request.getAttribute("userSub");
+        // String userSubject = (String) request.getAttribute("userSub");
 
-        if (!userSubject.equals(userId)) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-        }
+        // if (!userSubject.equals(userId)) {
+        //     return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        // }
 
         LifetimeStats lifetimeStats = userService.getLifetimeStatsForUser(userId);
 
