@@ -1,0 +1,173 @@
+import { logger } from './config';
+import type { MatchState, UserMatchState } from './match-state';
+
+/**
+ * A user's lifetime stats, stored as the "lifetimeStats" map on the user item.
+ *
+ * match-engine saves the whole user item and reads this map into its LifetimeStats.java, so the field names here
+ * must match that class exactly: a field it doesn't map is erased by the next profile save.
+ */
+export interface LifetimeStats {
+  gamesPlayed: number;
+  gamesWon: number;
+  highestCheckout: number;
+  bestLeg: number;
+  oneHundredPlusScores: number;
+  oneHundredFortyPlusScores: number;
+  oneHundredEightyScores: number;
+  numberOfDartsThrown: number;
+  totalScore: number;
+}
+
+export const EMPTY_LIFETIME_STATS: Readonly<LifetimeStats> = Object.freeze({
+  gamesPlayed: 0,
+  gamesWon: 0,
+  highestCheckout: 0,
+  bestLeg: 0,
+  oneHundredPlusScores: 0,
+  oneHundredFortyPlusScores: 0,
+  oneHundredEightyScores: 0,
+  numberOfDartsThrown: 0,
+  totalScore: 0,
+});
+
+/** The parts of a user item this function reads. */
+export interface StoredUser {
+  idpSubject: string;
+  /** Absent until the user's first completed match. */
+  lifetimeStats: LifetimeStats | undefined;
+  /** Optimistic-locking version; absent only on items written without one. */
+  version: number | undefined;
+}
+
+export interface UserRepository {
+  /** Strongly consistent, so a read-modify-write starts from the latest version. */
+  findById(idpSubject: string): Promise<StoredUser | undefined>;
+
+  /**
+   * Writes only lifetimeStats and version, and only if the item still has {@link readVersion} and still exists.
+   * Throws {@link VersionConflictError} if not.
+   */
+  saveLifetimeStats(idpSubject: string, stats: LifetimeStats, readVersion: number | undefined): Promise<void>;
+}
+
+/** The user changed (or was deleted) between our read and our write. */
+export class VersionConflictError extends Error {
+  constructor(idpSubject: string, options?: ErrorOptions) {
+    super(`User ${idpSubject} was modified since it was read`, options);
+    this.name = 'VersionConflictError';
+  }
+}
+
+export const MAX_SAVE_ATTEMPTS = 3;
+
+/** LOCAL and AI matches update the initiator only; REMOTE matches update both players. */
+export async function persistMatchStats(matchState: MatchState, userRepository: UserRepository): Promise<void> {
+  const initiator = matchState.initiatorUserMatchState;
+  const challenged = matchState.challengedUserMatchState;
+  const startingScore = matchState.initialStartingScore;
+  const initiatorWon = isInitiatorWinner(matchState);
+
+  switch (matchState.gameMode) {
+    case 'LOCAL':
+    case 'AI':
+      await updateUserStats(userRepository, initiator.subject, initiator, startingScore, initiatorWon);
+      break;
+    case 'REMOTE':
+      if (challenged.subject == null) {
+        // Checked before any write, so a bad message doesn't update the initiator and then fail.
+        throw new Error(`REMOTE match ${matchState.matchId} has no challenged user subject`);
+      }
+      await updateUserStats(userRepository, initiator.subject, initiator, startingScore, initiatorWon);
+      await updateUserStats(userRepository, challenged.subject, challenged, startingScore, !initiatorWon);
+      break;
+  }
+}
+
+async function updateUserStats(
+  userRepository: UserRepository,
+  subject: string,
+  userMatchState: UserMatchState,
+  initialStartingScore: number,
+  isUserWinner: boolean,
+): Promise<void> {
+  // The user can be changed by match-engine (profile edits) between our read and our write. The write is rejected
+  // if so (optimistic locking); re-read and re-apply the stats to the latest copy.
+  for (let attempt = 1; ; attempt++) {
+    const user = await userRepository.findById(subject);
+
+    if (user === undefined) {
+      logger.error(`Unable to persist match stats for User: ${subject}. User not found in DB.`, { subject });
+      return;
+    }
+
+    const stats = applyMatchStats(user.lifetimeStats, userMatchState, initialStartingScore, isUserWinner);
+
+    try {
+      await userRepository.saveLifetimeStats(subject, stats, user.version);
+    } catch (error) {
+      if (!(error instanceof VersionConflictError) || attempt >= MAX_SAVE_ATTEMPTS) {
+        // Rethrow so the SQS message is retried and, if it keeps failing, dead-lettered.
+        throw error;
+      }
+      logger.warn(
+        `User ${subject} was modified concurrently; retrying stats update (attempt ${attempt + 1} of ${MAX_SAVE_ATTEMPTS})`,
+        { subject, attempt: attempt + 1, maxAttempts: MAX_SAVE_ATTEMPTS },
+      );
+      continue;
+    }
+
+    logger.info(`Match stats persisted for user: ${subject}`, {
+      subject,
+      matchWon: isUserWinner,
+      bestLeg: userMatchState.bestLeg,
+      highestCheckout: userMatchState.highestCheckout,
+      oneHundredPlus: userMatchState.oneHundredCount,
+      oneHundredFortyPlus: userMatchState.oneHundredAndFortyCount,
+      oneHundredEighty: userMatchState.oneHundredAndEightyCount,
+      totalDartsThrown: userMatchState.totalMatchDartsThrown,
+    });
+    return;
+  }
+}
+
+/** Returns the new stats; doesn't modify {@link current}. */
+export function applyMatchStats(
+  current: LifetimeStats | undefined,
+  userMatchState: UserMatchState,
+  initialStartingScore: number,
+  isUserWinner: boolean,
+): LifetimeStats {
+  // No stats are set when match-engine registers the user, so the first match starts from zero.
+  const stats: LifetimeStats = { ...EMPTY_LIFETIME_STATS, ...current };
+
+  stats.gamesPlayed += 1;
+  if (isUserWinner) {
+    stats.gamesWon += 1;
+  }
+
+  if (userMatchState.highestCheckout > stats.highestCheckout) {
+    stats.highestCheckout = userMatchState.highestCheckout;
+  }
+
+  // Best leg (fewest darts) only means something for 501. 0 means "none recorded".
+  if (initialStartingScore === 501) {
+    const bestLeg = userMatchState.bestLeg;
+    if (bestLeg > 0 && (stats.bestLeg === 0 || bestLeg < stats.bestLeg)) {
+      stats.bestLeg = bestLeg;
+    }
+  }
+
+  stats.oneHundredPlusScores += userMatchState.oneHundredCount;
+  stats.oneHundredFortyPlusScores += userMatchState.oneHundredAndFortyCount;
+  stats.oneHundredEightyScores += userMatchState.oneHundredAndEightyCount;
+  stats.numberOfDartsThrown += userMatchState.totalMatchDartsThrown;
+  stats.totalScore += userMatchState.totalMatchScore;
+
+  return stats;
+}
+
+/** More legs wins; a draw counts as a challenger win (as before). */
+function isInitiatorWinner(matchState: MatchState): boolean {
+  return matchState.initiatorUserMatchState.legsWon > matchState.challengedUserMatchState.legsWon;
+}
