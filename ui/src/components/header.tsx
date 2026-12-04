@@ -5,6 +5,35 @@ import { Switch } from "@/components/ui/switch";
 import { BarChart3, HelpCircle, LogIn, LogOut, RotateCcw, User } from "lucide-react";
 import type { PlayerProfile } from "@/hooks/use-game";
 import {useEffect} from "react";
+import { Hub } from "aws-amplify/utils";
+import { authFetch, getAccessToken, MATCH_ENGINE_URL } from "@/lib/auth";
+
+/**
+ * The signed-in user's stored profile, or null when signed out. A user signing in for the first time isn't registered
+ * yet: GET /user/me returns 404, and PUT /user/me registers them (it's idempotent).
+ */
+async function loadSignedInUser(): Promise<PlayerProfile | null> {
+  if (!(await getAccessToken())) {
+    return null;
+  }
+
+  let response = await authFetch(`${MATCH_ENGINE_URL}/user/me`);
+  if (response.status === 404) {
+    response = await authFetch(`${MATCH_ENGINE_URL}/user/me`, { method: 'PUT' });
+  }
+  if (!response.ok) {
+    throw new Error(`Loading the user failed: ${response.status}`);
+  }
+
+  const json = await response.json();
+  return {
+    id: json.id,
+    name: json.name,
+    email: json.email,
+    idpSubject: json.idpSubject,
+    location: json.location
+  };
+}
 
 interface HeaderProps {
   onNewGame?: () => void;
@@ -39,35 +68,39 @@ export default function Header({
 }: HeaderProps) {
 
   useEffect(() => {
-    fetch("http://localhost:8081/auth/status", {
-      method: 'GET',
-      credentials: 'include'
-    })
-        .then(response => {
-          if (response.status === 401) {
-            throw new Error("Unauthorized");
-          }
+    const refresh = () => {
+      loadSignedInUser()
+          .then(userProfile => {
+            if (!userProfile) {
+              setIsLoggedIn(false);
+              return;
+            }
+            setProfile(userProfile);
+            setIsLoggedIn(true);
+          })
+          .catch(error => {
+            console.error("Could not load the signed-in user", error);
+            setIsLoggedIn(false);
+          });
+    };
 
-          if (!response.ok) {
-            throw new Error("Something went wrong.");
-          }
+    refresh();
 
-          return response.json();
-        }).then(json => {
-          setIsLoggedIn(true);
-          const userProfile: PlayerProfile = {
-            id: json.id,
-            name: json.name,
-            email: json.email,
-            idpSubject: json.idpSubject,
-            location: json.location
-          };
-          setProfile(userProfile);
-    })
-        .catch(() => {
+    // After the redirect back from Cognito, the code exchange finishes after the first render: update then.
+    return Hub.listen("auth", ({ payload }) => {
+      switch (payload.event) {
+        case "signInWithRedirect":
+          refresh();
+          break;
+        case "signInWithRedirect_failure":
+          console.error("Sign-in failed", payload.data);
           setIsLoggedIn(false);
-          // TODO: does profile need resetting?
-        });
+          break;
+        case "signedOut":
+          setIsLoggedIn(false);
+          break;
+      }
+    });
   }, []);
 
   return (

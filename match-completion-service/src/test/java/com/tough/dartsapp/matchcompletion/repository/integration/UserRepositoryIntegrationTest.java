@@ -59,7 +59,7 @@ class UserRepositoryIntegrationTest {
 
     @Test
     void savingStatsKeepsAttributesWrittenByTheOtherServices() {
-        // Shaped like the item the authentication service creates on first login.
+        // Shaped like the item match-engine creates on first sign-in (PUT /user/me).
         DynamoDbLocal.client().putItem(request -> request.tableName(tableName).item(Map.of(
                 "idpSubject", AttributeValue.fromS("player-1"),
                 "email", AttributeValue.fromS("player@example.com"),

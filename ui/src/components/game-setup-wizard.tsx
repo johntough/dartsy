@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import OnScreenKeyboard from "@/components/on-screen-keyboard";
 import {ALL_COUNTRIES} from "@/lib/countries";
+import { authFetch, MATCH_ENGINE_URL } from "@/lib/auth";
 
 interface GameSetupWizardProps {
   onSetupComplete: (config: Omit<GameConfig, 'legsWon' | 'player1Location'>) => void;
@@ -136,10 +137,7 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
   const loadRemotePlayers = async () => {
 
     try {
-        const response = await fetch(`http://localhost:8080/remote/users`, {
-            method: 'GET',
-            credentials: 'include'
-        });
+        const response = await authFetch(`${MATCH_ENGINE_URL}/remote/users`);
 
         if (response.status === 401) {
             throw new Error("Unauthorized");

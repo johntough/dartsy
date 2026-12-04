@@ -8,6 +8,20 @@ spring:
       # Locally the SQS and DynamoDB endpoints are overridden with SPRING_CLOUD_AWS_SQS_ENDPOINT (ElasticMQ) and
       # SPRING_CLOUD_AWS_DYNAMODB_ENDPOINT (DynamoDB Local), see docker-compose.yaml.
       # In AWS leave them unset so the SDK uses the regional endpoints and default credentials chain.
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Cognito access tokens are validated against this issuer and its public JWKS; no AWS credentials needed.
+          issuer-uri: https://cognito-idp.${AWS_REGION:eu-west-2}.amazonaws.com/${COGNITO_USER_POOL_ID:}
+
+cognito:
+  app-client-id: ${COGNITO_APP_CLIENT_ID:}
+  user-info-uri: https://${COGNITO_DOMAIN:}/oauth2/userInfo
+
+cors:
+  # The UI's origin. Used for HTTP CORS and the STOMP endpoint's allowed origins.
+  allowed-origin: ${CORS_ALLOWED_ORIGIN:http://localhost:3000}
 
 messaging:
   match-completion:

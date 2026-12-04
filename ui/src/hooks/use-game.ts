@@ -18,6 +18,11 @@ import type {
 } from "@/lib/types";
 import {useWebSocket} from "@/hooks/use-websocket";
 import { EventSourcePolyfill } from "event-source-polyfill";
+import { signInWithRedirect, signOut } from "aws-amplify/auth";
+import { authFetch, getAccessToken, MATCH_ENGINE_URL } from "@/lib/auth";
+
+/** How long to wait before reopening a dropped SSE stream. */
+const SSE_RECONNECT_DELAY_MS = 3000;
 
 export type Player = "player1" | "player2";
 export type GameMode = "2p" | "ai" | "remote";
@@ -151,28 +156,26 @@ const BOGEY_NUMBERS = [169, 168, 166, 165, 163, 162, 159];
 const saveProfileToBackend = async (profile: PlayerProfile): Promise<void> => {
   console.log("Saving profile to backend:", profile);
 
-  fetch(`http://localhost:8080/user/${profile.idpSubject}`, {
+  // Only name and location can be changed; the user is the one in the token.
+  const response = await authFetch(`${MATCH_ENGINE_URL}/user/me/profile`, {
       method: 'PUT',
       headers: {
           'Content-Type': 'application/json'
       },
-      credentials: 'include',
-      body: JSON.stringify(profile)
-  }).then(response => {
-      if (response.status === 401) {
-          throw new Error("Unauthorized");
-      }
-
-      if (!response.ok) {
-          throw new Error("Something went wrong.");
-      }
-      console.log("Profile saved successfully.");
-  }).catch(() => {
-      throw new Error("Something went wrong.");
+      body: JSON.stringify({ name: profile.name, location: profile.location })
   });
+
+  if (response.status === 401) {
+      throw new Error("Unauthorized");
+  }
+
+  if (!response.ok) {
+      throw new Error("Something went wrong.");
+  }
+  console.log("Profile saved successfully.");
 };
 
-const fetchLifetimeStatsFromBackend = async (profile: PlayerProfile): Promise<LifetimeStats> => {
+const fetchLifetimeStatsFromBackend = async (): Promise<LifetimeStats> => {
     console.log("Fetching lifetime stats from backend...");
 
     const stats: LifetimeStats = {
@@ -190,10 +193,7 @@ const fetchLifetimeStatsFromBackend = async (profile: PlayerProfile): Promise<Li
     };
 
     try {
-        const response = await fetch(`http://localhost:8080/user/${profile.idpSubject}/lifetimeStats`, {
-            method: 'GET',
-            credentials: 'include'
-        });
+        const response = await authFetch(`${MATCH_ENGINE_URL}/user/me/lifetimeStats`);
 
         if (response.status === 401) {
             throw new Error("Unauthorized");
@@ -294,10 +294,7 @@ export function useGame() {
         if (!localStorageMatchId) return null;
 
         try {
-            const response = await fetch(`http://localhost:8080/match/restore/${localStorageMatchId}`, {
-                method: 'GET',
-                credentials: 'include'
-            });
+            const response = await authFetch(`${MATCH_ENGINE_URL}/match/restore/${localStorageMatchId}`);
 
             if (response.status === 401) {
                 throw new Error("Unauthorized");
@@ -380,41 +377,78 @@ export function useGame() {
   useEffect(() => {
     if (!isLoggedIn) return;
 
-    const eventSource = new EventSourcePolyfill(`http://localhost:8080/sse/subscribe/${profile.idpSubject}`, {
-      withCredentials: true,
-    });
+    // The polyfill sets headers once, and the token is only checked when the stream opens. So on any error, close the
+    // stream and open a new one with a fresh token. Reconnects are quiet: with 15-minute tokens they're routine.
+    let eventSource: EventSourcePolyfill | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let closed = false;
 
-    eventSource.addEventListener("match-request", (event) => {
-      console.log("SSE match-request received");
-      const message = event as MessageEvent;
-      const payload: MatchRequestPayload = JSON.parse(message.data);
+    const open = async () => {
+      let accessToken: string | undefined;
+      try {
+        accessToken = await getAccessToken();
+      } catch (error) {
+        console.error("SSE: could not get an access token", error);
+      }
+      if (closed) return;
+      if (!accessToken) {
+        scheduleReconnect();
+        return;
+      }
 
-      setMatchRequestConfig(payload);
-      setIsMatchRequestNotificationOpen(true);
-    });
-
-    eventSource.addEventListener("match-request-accepted", (event) => {
-      console.log("SSE match-request accepted");
-      setIsWaitingOnMatchRequestResponse(false);
-    });
-
-    eventSource.addEventListener("match-request-rejected", (event) => {
-      console.log("SSE match-request rejected");
-      // TODO: figure out why this doesn't get rid of the waiting on match screen
-      // set property that indicates screen can transition from "waiting" to "home"
-      localStorage.remoteItem('matchId');
-      disconnectWebSocket();
-      setIsGameStarted(false);
-      setIsWaitingOnMatchRequestResponse(false);
-    });
-
-    eventSource.onerror = () => {
-      console.log("SSE connection error");
-      eventSource.close();
+      eventSource = new EventSourcePolyfill(`${MATCH_ENGINE_URL}/sse/subscribe`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      addListeners(eventSource);
+      eventSource.onerror = () => {
+        console.log("SSE connection error; reconnecting");
+        eventSource?.close();
+        eventSource = null;
+        scheduleReconnect();
+      };
     };
 
+    const scheduleReconnect = () => {
+      if (closed || reconnectTimer) return;
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        open();
+      }, SSE_RECONNECT_DELAY_MS);
+    };
+
+    const addListeners = (eventSource: EventSourcePolyfill) => {
+      eventSource.addEventListener("match-request", (event) => {
+        console.log("SSE match-request received");
+        const message = event as MessageEvent;
+        const payload: MatchRequestPayload = JSON.parse(message.data);
+
+        setMatchRequestConfig(payload);
+        setIsMatchRequestNotificationOpen(true);
+      });
+
+      eventSource.addEventListener("match-request-accepted", (event) => {
+        console.log("SSE match-request accepted");
+        setIsWaitingOnMatchRequestResponse(false);
+      });
+
+      eventSource.addEventListener("match-request-rejected", (event) => {
+        console.log("SSE match-request rejected");
+        // TODO: figure out why this doesn't get rid of the waiting on match screen
+        // set property that indicates screen can transition from "waiting" to "home"
+        localStorage.removeItem('matchId');
+        disconnectWebSocket();
+        setIsGameStarted(false);
+        setIsWaitingOnMatchRequestResponse(false);
+      });
+    };
+
+    open();
+
     return () => {
-      eventSource.close(); // Clean up when component unmounts or isLoggedIn becomes false
+      // Clean up when component unmounts or isLoggedIn becomes false
+      closed = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      eventSource?.close();
     };
   }, [isLoggedIn]);
   
@@ -487,34 +521,32 @@ export function useGame() {
 
   const handleLogin = () => {
     localStorage.removeItem('matchId');
-    window.location.href = "http://localhost:8081/oauth2/authorization/google";
+    // Cognito managed login sends the user straight to Google, then back to the app with a code that Amplify exchanges.
+    signInWithRedirect({ provider: 'Google' }).catch(error => {
+        console.error('Sign-in failed', error);
+        toast({ title: "Login Failed", description: "Could not start sign-in. Please try again.", variant: "destructive" });
+    });
   };
 
-  const handleLogout = () => {
-      fetch("http://localhost:8081/auth/logout", {
-          method: 'POST',
-          credentials: 'include'
-      })
-          .then(response => {
-              if (response.ok) {
-                  setIsLoggedIn(false);
-                  setProfile(INITIAL_PROFILE);
-                  localStorage.removeItem('matchId');
-              }
-          })
-          .catch(() => {
-              setIsLoggedIn(false);
-              setProfile(INITIAL_PROFILE);
-              localStorage.removeItem('matchId');
-          });
-
+  const handleLogout = async () => {
+      localStorage.removeItem('matchId');
+      disconnectWebSocket();
+      setIsLoggedIn(false);
+      setProfile(INITIAL_PROFILE);
       setMatchData(null);
+
+      try {
+          // Clears the stored tokens and redirects through Cognito's /logout back to the app.
+          await signOut();
+      } catch (error) {
+          console.error('Sign-out failed', error);
+      }
   };
   
   const toggleLifetimeStats = async () => {
     if (!isLifetimeStatsVisible) {
         try {
-            const fetchedStats = await fetchLifetimeStatsFromBackend(profile);
+            const fetchedStats = await fetchLifetimeStatsFromBackend();
             setLifetimeStats(fetchedStats);
         } catch (error) {
             console.error("Failed to fetch lifetime stats:", error);
@@ -575,13 +607,8 @@ export function useGame() {
 
       // TODO: make POST request to server to indicate match is accepted
 
-      fetch(`http://localhost:8080/matchRequest/${matchRequestConfig.matchId}/accept`,{
-          method: 'POST',
-          headers: {
-              'Content-Type': 'application/json'
-          },
-          credentials: 'include',
-          body: matchRequestConfig.initiatorUserSubject
+      authFetch(`${MATCH_ENGINE_URL}/matchRequest/${matchRequestConfig.matchId}/accept`, {
+          method: 'POST'
       })
           .then((response) => {
               if (response.status === 401) {
@@ -602,13 +629,8 @@ export function useGame() {
   const handleMatchRequestNotificationCancel = async () => {
       setIsMatchRequestNotificationOpen(false);
 
-      fetch(`http://localhost:8080/matchRequest/${matchRequestConfig.matchId}/reject`,{
-          method: 'POST',
-          headers: {
-              'Content-Type': 'application/json'
-          },
-          credentials: 'include',
-          body: matchRequestConfig.initiatorUserSubject
+      authFetch(`${MATCH_ENGINE_URL}/matchRequest/${matchRequestConfig.matchId}/reject`, {
+          method: 'POST'
       })
           .then((response) => {
               if (response.status === 401) {
@@ -619,10 +641,10 @@ export function useGame() {
                   throw new Error("Something went wrong.");
               }
 
-              console.log('Remote match challenge accepted.')
+              console.log('Remote match challenge rejected.')
           })
           .catch(error => {
-              console.error('Error accepting remote match');
+              console.error('Error rejecting remote match');
           });
   };
 
@@ -699,12 +721,11 @@ export function useGame() {
                 currentTurnPlayerSubject: 'user1_subject'
             }
 
-            fetch(`http://localhost:8080/match/local/configure`,{
+            authFetch(`${MATCH_ENGINE_URL}/match/local/configure`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
                 },
-                credentials: 'include',
                 body: JSON.stringify(newLocalMatchConfigRequest)
             })
                 .then((response) => {
@@ -743,12 +764,11 @@ export function useGame() {
                 currentTurnPlayerSubject: 'user1_subject'
             }
 
-            fetch(`http://localhost:8080/match/local/configure`,{
+            authFetch(`${MATCH_ENGINE_URL}/match/local/configure`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
                 },
-                credentials: 'include',
                 body: JSON.stringify(newLocalMatchConfigRequest)
             })
                 .then((response) => {
@@ -788,12 +808,11 @@ export function useGame() {
 
             // TODO: will need error handling added in case request to server fails  (error dialog to be triggered in catch block
 
-            fetch(`http://localhost:8080/match/remote/configure`,{
+            authFetch(`${MATCH_ENGINE_URL}/match/remote/configure`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
                 },
-                credentials: 'include',
                 body: JSON.stringify(newRemoteMatchConfigRequest)
             })
                 .then((response) => {
@@ -1027,12 +1046,11 @@ export function useGame() {
       case "LOCAL":
       case "AI": {
           try {
-              const response = await fetch(`http://localhost:8080/match/local/${state.matchId}/updateState`, {
+              const response = await authFetch(`${MATCH_ENGINE_URL}/match/local/${state.matchId}/updateState`, {
                   method: 'PUT',
                   headers: {
                       'Content-Type': 'application/json'
                   },
-                  credentials: 'include',
                   body: JSON.stringify(state)
               });
 

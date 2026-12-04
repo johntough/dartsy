@@ -80,7 +80,7 @@ public class MatchCompletionService {
     }
 
     private void applyMatchStats(User user, UserMatchState userMatchState, int initialStartingScore, boolean isUserWinner) {
-        // No stats are set when the user is created by the authentication service. Initialising LifetimeStats here if first time.
+        // No stats are set when match-engine registers the user. Initialising LifetimeStats here if first time.
         if (user.getLifetimeStats() == null) {
             user.setLifetimeStats(new LifetimeStats());
         }

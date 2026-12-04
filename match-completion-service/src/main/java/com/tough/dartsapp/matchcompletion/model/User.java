@@ -12,8 +12,8 @@ import java.util.List;
  *
  * <p>This service saves the whole item, and the DynamoDB mapper only maps properties that have both a getter and a
  * setter. Every attribute stored on a user must therefore be mapped here, even ones this service doesn't use
- * (email, name, location, roles), or saving stats would erase them. Keep in step with the User classes in
- * authentication and match-engine.
+ * (email, name, location, roles), or saving stats would erase them. Keep in step with the User class in
+ * match-engine, which creates users on first sign-in.
  */
 @DynamoDbBean
 public class User {

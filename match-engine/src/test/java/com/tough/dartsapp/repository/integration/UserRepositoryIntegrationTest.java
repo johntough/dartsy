@@ -69,7 +69,7 @@ public class UserRepositoryIntegrationTest {
 
     @Test
     void testProfileSaveKeepsRolesAndStatsWrittenByOtherServices() {
-        // Shaped like a user created by the authentication service and updated by match-completion-service.
+        // Shaped like a user created on first sign-in and updated by match-completion-service.
         DynamoDbLocal.client().putItem(request -> request.tableName(tableName).item(Map.of(
                 "idpSubject", AttributeValue.fromS("test-subject"),
                 "email", AttributeValue.fromS("test@email.address"),
@@ -130,13 +130,30 @@ public class UserRepositoryIntegrationTest {
     }
 
     @Test
-    void testFindAllExceptWithNoCallerReturnsEveryUser() {
-        userRepository.save(user("test-subject-1", "test-name-1"));
-        userRepository.save(user("test-subject-2", "test-name-2"));
+    void testCreateStoresANewUserAtVersionOne() {
+        User user = user("test-subject", "test-name");
+        user.setRoles(List.of("ROLE_USER"));
 
-        List<UserInfo> userList = userRepository.findAllExcept(null);
+        assertTrue(userRepository.create(user));
 
-        assertEquals(2, userList.size());
+        User stored = userRepository.findById("test-subject").orElseThrow();
+        assertEquals("test-name", stored.getName());
+        assertEquals(List.of("ROLE_USER"), stored.getRoles());
+        assertEquals(1L, stored.getVersion());
+    }
+
+    @Test
+    void testCreateDoesNotOverwriteAnExistingUser() {
+        User existing = user("test-subject", "existing-name");
+        existing.setLocation("Leeds");
+        userRepository.save(existing);
+
+        assertFalse(userRepository.create(user("test-subject", "new-name")));
+
+        User stored = userRepository.findById("test-subject").orElseThrow();
+        assertEquals("existing-name", stored.getName());
+        assertEquals("Leeds", stored.getLocation());
+        assertEquals(1L, stored.getVersion());
     }
 
     @Test

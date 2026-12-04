@@ -2,6 +2,9 @@ package com.tough.dartsapp.service;
 
 import com.tough.dartsapp.model.MatchConfigRequest;
 import com.tough.dartsapp.model.MatchRequestPayload;
+import com.tough.dartsapp.model.MatchState;
+import com.tough.dartsapp.model.MatchStatus;
+import com.tough.dartsapp.repository.MatchStateRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -17,6 +20,12 @@ public class MatchRequestService {
     private static final Logger LOGGER = LoggerFactory.getLogger(MatchRequestService.class);
 
     private final Map<String, SseEmitter> emitters = new ConcurrentHashMap<>();
+
+    private final MatchStateRepository matchStateRepository;
+
+    public MatchRequestService(MatchStateRepository matchStateRepository) {
+        this.matchStateRepository = matchStateRepository;
+    }
 
     public SseEmitter subscribe(String userSubject) {
         SseEmitter emitter = new SseEmitter(Long.MAX_VALUE);
@@ -57,24 +66,23 @@ public class MatchRequestService {
         }
     }
 
-    public void acceptMatchRequest(String matchId, String initiatorUserSubject) {
-        SseEmitter emitter = emitters.get(initiatorUserSubject);
-
-        if (emitter == null) {
-            return;
-        }
-
-        try {
-            LOGGER.info("Sending match request acceptance message to {}", initiatorUserSubject);
-            emitter.send(SseEmitter.event()
-                    .name("match-request-accepted")
-                    .data(true));
-        } catch (IOException e) {
-            emitters.remove(initiatorUserSubject);
-        }
+    /**
+     * Closes the request (so it can't be answered twice) and tells the initiator. The caller has already been checked
+     * to be the challenged user of a REQUESTED match.
+     */
+    public void acceptMatchRequest(MatchState match) {
+        match.setMatchStatus(MatchStatus.IN_PROGRESS);
+        matchStateRepository.save(match);
+        notifyInitiator(match.getInitiatorUserMatchState().getSubject(), "match-request-accepted", "acceptance");
     }
 
-    public void rejectMatchRequest(String matchId, String initiatorUserSubject) {
+    public void rejectMatchRequest(MatchState match) {
+        match.setMatchStatus(MatchStatus.ABANDONED);
+        matchStateRepository.save(match);
+        notifyInitiator(match.getInitiatorUserMatchState().getSubject(), "match-request-rejected", "rejection");
+    }
+
+    private void notifyInitiator(String initiatorUserSubject, String eventName, String description) {
         SseEmitter emitter = emitters.get(initiatorUserSubject);
 
         if (emitter == null) {
@@ -82,9 +90,9 @@ public class MatchRequestService {
         }
 
         try {
-            LOGGER.info("Sending match request rejection message to {}", initiatorUserSubject);
+            LOGGER.info("Sending match request {} message to {}", description, initiatorUserSubject);
             emitter.send(SseEmitter.event()
-                    .name("match-request-rejected")
+                    .name(eventName)
                     .data(true));
         } catch (IOException e) {
             emitters.remove(initiatorUserSubject);

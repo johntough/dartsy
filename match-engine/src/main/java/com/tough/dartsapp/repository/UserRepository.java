@@ -9,8 +9,10 @@ import software.amazon.awssdk.enhanced.dynamodb.DynamoDbTable;
 import software.amazon.awssdk.enhanced.dynamodb.Expression;
 import software.amazon.awssdk.enhanced.dynamodb.Key;
 import software.amazon.awssdk.enhanced.dynamodb.TableSchema;
+import software.amazon.awssdk.enhanced.dynamodb.model.PutItemEnhancedRequest;
 import software.amazon.awssdk.enhanced.dynamodb.model.ScanEnhancedRequest;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
+import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
 
 import java.util.List;
 import java.util.Map;
@@ -18,6 +20,10 @@ import java.util.Optional;
 
 @Repository
 public class UserRepository {
+
+    private static final Expression USER_DOES_NOT_EXIST = Expression.builder()
+            .expression("attribute_not_exists(idpSubject)")
+            .build();
 
     private final DynamoDbTable<User> table;
 
@@ -43,24 +49,37 @@ public class UserRepository {
     }
 
     /**
+     * Creates the user only if no user with the same idpSubject exists, so a create can never overwrite a user
+     * who already has profile changes or stats.
+     *
+     * @return true if the user was created, false if a user with this idpSubject already existed
+     */
+    public boolean create(User user) {
+        try {
+            table.putItem(PutItemEnhancedRequest.builder(User.class)
+                    .item(user)
+                    .conditionExpression(USER_DOES_NOT_EXIST)
+                    .build());
+            return true;
+        } catch (ConditionalCheckFailedException e) {
+            return false;
+        }
+    }
+
+    /**
      * Every user except the given one. This is a full table scan (DynamoDB has no "all keys except" query), reading
      * only the attributes needed for {@link UserInfo}; fine at the current number of users, revisit if it grows.
-     *
-     * <p>If {@code idpSubject} is null, every user is returned (DynamoDB rejects a null filter value). This matches the
-     * previous Mongo behaviour while the caller's identity isn't available to match-engine.
      */
     public List<UserInfo> findAllExcept(String idpSubject) {
-        ScanEnhancedRequest.Builder request = ScanEnhancedRequest.builder()
-                .attributesToProject("idpSubject", "name", "email", "location");
+        ScanEnhancedRequest request = ScanEnhancedRequest.builder()
+                .attributesToProject("idpSubject", "name", "email", "location")
+                .filterExpression(Expression.builder()
+                        .expression("idpSubject <> :excluded")
+                        .expressionValues(Map.of(":excluded", AttributeValue.fromS(idpSubject)))
+                        .build())
+                .build();
 
-        if (idpSubject != null) {
-            request.filterExpression(Expression.builder()
-                    .expression("idpSubject <> :excluded")
-                    .expressionValues(Map.of(":excluded", AttributeValue.fromS(idpSubject)))
-                    .build());
-        }
-
-        return table.scan(request.build()).items().stream()
+        return table.scan(request).items().stream()
                 .map(user -> new UserInfo(user.getIdpSubject(), user.getName(), user.getEmail(), user.getLocation()))
                 .toList();
     }

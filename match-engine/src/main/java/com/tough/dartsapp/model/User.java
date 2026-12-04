@@ -13,8 +13,11 @@ import java.util.List;
  *
  * <p>This service saves the whole item, and the DynamoDB mapper only maps properties that have both a getter and a
  * setter. Every attribute stored on a user must therefore be mapped here, even ones this service doesn't change
- * (roles, lifetimeStats), or a profile save would erase them. Keep in step with the User classes in
- * authentication and match-completion-service.
+ * (roles, lifetimeStats), or a profile save would erase them. Keep in step with the User class in
+ * match-completion-service.
+ *
+ * <p>match-engine also creates users, on first sign-in ({@code PUT /user/me}). {@code idpSubject} is the Cognito
+ * {@code sub}.
  */
 @DynamoDbBean
 public class User {

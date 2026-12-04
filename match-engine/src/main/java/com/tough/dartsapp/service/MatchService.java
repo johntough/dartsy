@@ -53,7 +53,9 @@ public class MatchService {
         MatchState matchState = new MatchState();
         matchState.setMatchId(matchId);
         matchState.setMatchStatus(MatchStatus.IN_PROGRESS);
-        matchState.setGameMode(GameMode.LOCAL);
+        // AI matches are local too. Store the mode the UI asked for: its score updates carry it, and an update may
+        // not change the stored mode (MatchAccess.checkLocalUpdate).
+        matchState.setGameMode(matchConfigRequest.getGameMode() == GameMode.AI ? GameMode.AI : GameMode.LOCAL);
         matchState.setInitialStartingScore(matchConfigRequest.getInitialStartingScore());
         matchState.setTotalLegs(matchConfigRequest.getTotalLegs());
         matchState.setCurrentLegStarterPlayerSubject(matchConfigRequest.getCurrentLegStarterPlayerSubject());

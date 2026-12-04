@@ -5,6 +5,7 @@ import { useEffect, useCallback } from 'react';
 import { Client, StompSubscription, IMessage } from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
 import {MatchData} from "@/lib/types";
+import { getAccessToken, MATCH_ENGINE_URL } from "@/lib/auth";
 
 const stompClient: { current: Client | null } = { current: null };
 const subscription: { current: StompSubscription | null } = { current: null };
@@ -24,10 +25,16 @@ export const useWebSocket = ({ onMatchUpdateAction } : UseWebSocketProps) => {
             return;
         }
 
-        const socket = new SockJS('http://localhost:8080/ws');
         const client = new Client({
-            webSocketFactory: () => socket,
+            // A new SockJS socket per (re)connect: a closed socket can't be reused.
+            webSocketFactory: () => new SockJS(`${MATCH_ENGINE_URL}/ws`),
             reconnectDelay: 5000,
+            // SockJS can't send headers on the handshake, so the token goes in the STOMP CONNECT frame. Fetched on
+            // every (re)connect, so a reconnect after the token expired uses a fresh one.
+            beforeConnect: async (client: Client) => {
+                const accessToken = await getAccessToken();
+                client.connectHeaders = accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
+            },
             onConnect: () => {
                 console.log('WebSocket connected');
                 isConnected.current = true;

@@ -1,17 +1,23 @@
 import type {Metadata} from 'next';
+import { headers } from 'next/headers';
 import './globals.css';
 import { Toaster } from "@/components/ui/toaster"
+import AmplifyProvider from "@/components/amplify-provider";
 
 export const metadata: Metadata = {
   title: 'Dartsy',
   description: 'A darts scoring app with an AI opponent.',
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Reading the request headers makes every page render per request, which the CSP nonce set in middleware.ts needs:
+  // Next adds the nonce to its own inline scripts only when it renders the page.
+  await headers();
+
   return (
     <html lang="en">
       <head>
@@ -20,7 +26,9 @@ export default function RootLayout({
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
       </head>
       <body className="font-sans antialiased">
-        {children}
+        <AmplifyProvider>
+          {children}
+        </AmplifyProvider>
         <Toaster />
       </body>
     </html>

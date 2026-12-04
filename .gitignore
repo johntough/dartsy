@@ -3,3 +3,5 @@
 *.iws
 *.iml
 *.ipr
+### Local configuration (see .env.example) ###
+.env
