@@ -1,6 +1,6 @@
 # Spec: Rewrite match-completion-service as a TypeScript AWS Lambda
 
-**Status:** Proposed. Not yet implemented.
+**Status:** Proposed. Not yet implemented. Revised 2026-12-04 after review: brought up to date with the Cognito migration (the authentication service is gone), and fixed the batch processor, `null` handling and full-batch-failure behaviour.
 
 ## Goal
 
@@ -13,11 +13,11 @@ Locally, the function must run under `docker compose` on OrbStack with the rest 
 | # | Decision | Notes |
 |---|---|---|
 | D1 | **Package as a container image** built from `public.ecr.aws/lambda/nodejs`. | The same image runs locally (the base image includes the Lambda Runtime Interface Emulator, RIE) and in AWS (pushed to ECR). One artifact, tested locally as it will run. A zip of the same esbuild bundle remains an option at deploy time; nothing in the code depends on the choice. |
-| D2 | **Node.js 24** (`nodejs:24` base image / `nodejs24.x`), falling back to 22 if 24 isn't available in the target region. | Current LTS. Check the runtime list when implementing. |
+| D2 | **The newest Node.js LTS that Lambda supports in the target region**: Node.js 26 (`nodejs:26` / `nodejs26.x`) if Lambda offers it, otherwise 24 (`nodejs:24` / `nodejs24.x`). | Node 26 became the active LTS in October 2026; Lambda usually adds a new LTS runtime some weeks later. Check the runtime list when implementing, and use the same major version for local development and CI. |
 | D3 | **Locally, emulate the SQS event source mapping with a small poller container.** | Lambda's SQS trigger is AWS-side and doesn't exist locally. The poller long-polls ElasticMQ, sends each batch to the RIE invoke endpoint as an `SQSEvent`, and deletes the messages that succeeded. Details under [Local development](#local-development). |
-| D4 | **Partial batch responses with FIFO semantics**, using Powertools for AWS Lambda's `SqsFifoPartialProcessor`. | The event source mapping enables `ReportBatchItemFailures`. On the first failed record, that record **and every later record in the batch** are reported as failed, so order is kept within the message group. This replaces Spring's "throw to leave the message on the queue". |
-| D5 | **Write stats with `UpdateItem` on `lifetimeStats` and `version` only**, instead of putting the whole user item. | Removes this service from the "three `User` classes must stay in sync" risk (see the DynamoDB spec). The write is still conditional on `version`, so it stays compatible with the optimistic locking used by authentication and match-engine. |
-| D6 | **Validate the message with zod**, matching Jackson's current leniency. | Unknown fields are ignored. Missing numeric fields default to 0, like Java `int`. An unknown `gameMode` or `matchStatus` fails the record, as Jackson does today, so it's retried and then dead-lettered. |
+| D4 | **Partial batch responses with FIFO semantics**, using Powertools for AWS Lambda's `SqsFifoPartialProcessorAsync` with `processPartialResponse` and `throwOnFullBatchFailure: false`. | The event source mapping enables `ReportBatchItemFailures`. On the first failed record, that record **and every later record in the batch** are reported as failed, so order is kept within the message group. This replaces Spring's "throw to leave the message on the queue". The record handler is `async` (it awaits DynamoDB), so it **must** use the async processor: the sync `SqsFifoPartialProcessor` / `processPartialResponseSync` don't await the promise, so a failed record would count as a success and be deleted. `throwOnFullBatchFailure: false` makes the handler return every failure as a `batchItemFailures` list, even when all records fail (by default Powertools throws `FullBatchFailureError` then). The effect on the queue is the same either way; this keeps the response shape, the tests and the poller's delete rule simple. The cost is that a fully failed batch doesn't count in Lambda's `Errors` metric, so alarms go on DLQ depth instead (which is the signal that matters anyway). |
+| D5 | **Write stats with `UpdateItem` on `lifetimeStats` and `version` only**, instead of putting the whole user item. | This service no longer needs a full `User` model (the authentication service, the third writer in the DynamoDB spec, was removed by the Cognito migration). The write is still conditional on `version`, so it stays compatible with match-engine's optimistic locking. It does **not** remove the need to keep models in step: match-engine still saves the whole item, including `lifetimeStats`, so its `LifetimeStats.java` must map every field this function writes (see [Risks](#risks-and-known-limitations)). |
+| D6 | **Validate the message with zod**, matching Jackson's current leniency. | Unknown fields are ignored. Missing **or `null`** numeric fields become 0, like Java `int` under Jackson. The challenged player's `subject` may be `null`. An unknown `gameMode` or `matchStatus` fails the record, as Jackson does today, so it's retried and then dead-lettered. |
 | D7 | **AWS SDK v3 with `@aws-sdk/lib-dynamodb`**, endpoints from the standard `AWS_ENDPOINT_URL_DYNAMODB` / `AWS_ENDPOINT_URL_SQS` env vars. | No endpoint-override code in the app. Locally compose sets them; in AWS they're unset. |
 | D8 | **Build with esbuild to a single ESM bundle; test with Vitest; type-check with `tsc --noEmit`.** | The bundle includes the AWS SDK, so versions are pinned by `package-lock.json` instead of whatever the Lambda runtime ships. |
 | D9 | **Infrastructure stays out of the app.** The queue, DLQ, table, event source mapping and IAM role are provisioned elsewhere. | Same principle as the earlier specs. This spec lists what the infrastructure needs (see [AWS configuration](#aws-configuration-for-later-deployment)) but doesn't create it. |
@@ -69,10 +69,14 @@ All Java sources, `pom.xml`, `mvnw*` and `.mvn` are deleted.
 ### Handler
 
 ```ts
-const processor = new SqsFifoPartialProcessor();
+// Async processor: recordHandler returns a promise, which the sync processor would not await (D4).
+const processor = new SqsFifoPartialProcessorAsync();
 
 export const handler = async (event: SQSEvent, context: Context) =>
-  processPartialResponseSync(event, recordHandler, processor, { context });
+  processPartialResponse(event, recordHandler, processor, {
+    context,
+    throwOnFullBatchFailure: false,
+  });
 
 async function recordHandler(record: SQSRecord) {
   const matchState = MatchStateSchema.parse(JSON.parse(record.body));
@@ -93,19 +97,24 @@ async function recordHandler(record: SQSRecord) {
 
 | Read version | UpdateExpression | ConditionExpression |
 |---|---|---|
-| present (`n`) | `SET lifetimeStats = :stats, version = :n+1` | `attribute_exists(idpSubject) AND version = :n` |
-| absent | `SET lifetimeStats = :stats, version = :1` | `attribute_exists(idpSubject) AND attribute_not_exists(version)` |
+| present (`n`) | `SET lifetimeStats = :stats, version = :next` | `attribute_exists(idpSubject) AND version = :expected` |
+| absent | `SET lifetimeStats = :stats, version = :next` | `attribute_exists(idpSubject) AND attribute_not_exists(version)` |
 
-This is the same rule the Java enhanced client's version extension applies, so the other services' versioned saves keep detecting conflicts with this one. `attribute_exists(idpSubject)` stops an update from creating a user that was deleted between the read and the write.
+`:expected` is `n` and `:next` is `n + 1`, worked out in code (`:next` is 1 when the read version is absent). DynamoDB doesn't accept arithmetic on two placeholders written as `:n+1`.
 
-`ConditionalCheckFailedException` triggers the same re-read and retry loop as today (3 attempts, then throw).
+This is the same rule the Java enhanced client's version extension applies, so match-engine's versioned saves keep detecting conflicts with this one. `attribute_exists(idpSubject)` stops an update from creating a user that was deleted between the read and the write.
+
+`:stats` always holds all nine `LifetimeStats` fields (`gamesPlayed`, `gamesWon`, `highestCheckout`, `bestLeg`, `oneHundredPlusScores`, `oneHundredFortyPlusScores`, `oneHundredEightyScores`, `numberOfDartsThrown`, `totalScore`), with the same names as match-engine's `LifetimeStats.java`, and no others.
+
+`ConditionalCheckFailedException` triggers the same re-read and retry loop as today (3 attempts, then throw). A deleted user needs no special case: the condition fails, the retry re-reads, finds no user, and logs and skips it, as today.
 
 ### Message validation (D6)
 
 `MatchStateSchema` covers only the fields the logic uses: `matchId`, `matchStatus`, `gameMode`, `initialStartingScore`, and for each player `subject`, `legsWon`, `highestCheckout`, `bestLeg`, `oneHundredCount`, `oneHundredAndFortyCount`, `oneHundredAndEightyCount`, `totalMatchScore`, `totalMatchDartsThrown`.
 
 - Objects use zod's default (strip unknown keys), so `location`, `scores` and future producer fields are ignored.
-- Numeric fields are `z.number().int().default(0)`.
+- Numeric fields accept a missing value or `null` as 0, as Jackson does for Java `int` (it doesn't fail on `null` for primitives). `.default(0)` alone only covers a missing field, so use a preprocess step, e.g. `z.preprocess(v => v ?? 0, z.number().int())`.
+- The challenged player's `subject` is `z.string().nullable()`. For `LOCAL` and `AI` matches it's a placeholder from the UI (`"user2_subject"`, `"AI Opponent"`) that nothing reads, so a change there mustn't send every local match to the DLQ. `REMOTE` matches use it; if it's `null` there, `persistMatchStats` throws before writing anything, so the record fails and is dead-lettered (today the `null` key makes the DynamoDB call throw). The initiator's `subject` stays a required string.
 - `gameMode` and `matchStatus` are `z.enum([...])` with the Java enum values.
 - A body that isn't JSON or fails the schema throws, so that record (and the rest of the batch, per D4) is retried and then dead-lettered. Same as today.
 
@@ -151,6 +160,8 @@ Roughly 80 lines, built into its own Dockerfile target so it never ships in the 
    - success with `batchItemFailures`: delete every record not listed
    - success with no failures: delete all
    - function error (non-2xx, or an `errorType` in the body): delete none
+
+   With `throwOnFullBatchFailure: false` (D4), record failures always come back as `batchItemFailures`, so the "function error" case only covers crashes, timeouts and the RIE being unreachable. The poller still handles it, because the real event source mapping does.
 5. Messages that aren't deleted become visible again after the queue's visibility timeout, and ElasticMQ moves them to the DLQ after `maxReceiveCount`. Retry and dead-lettering therefore behave as in AWS.
 
 It retries with backoff if the RIE isn't up yet, and logs each batch (message IDs, outcome).
@@ -184,9 +195,13 @@ Port `MatchCompletionServiceTest` case for case, with an in-memory fake `UserRep
 
 Port `MatchCompletionListenerTest` as `handler.test.ts`, using the producer-shaped fixture:
 - the fixture is parsed and `persistMatchStats` gets the expected values; `location` and `scores` are ignored
-- missing numeric fields default to 0
-- malformed JSON and an unknown `gameMode` are reported as batch item failures
+- missing numeric fields and `null` numeric fields both become 0
+- a `LOCAL` match with a `null` challenged `subject` is accepted; a `REMOTE` one fails
+- malformed JSON and an unknown `gameMode` are reported as batch item failures (the handler returns them, it doesn't throw, even when the batch has only one record)
+- a DynamoDB error from `persistMatchStats` is reported as a batch item failure (ports "persistence failure propagates")
+- **the handler awaits the record handler:** a `persistMatchStats` that rejects asynchronously is reported as a failure, not a success (guards against the sync processor, D4)
 - **FIFO partial batch:** in a batch of 3 where record 2 fails, record 1 is not reported, records 2 and 3 are
+- **whole batch fails:** when record 1 fails, all records are returned in `batchItemFailures` and the handler doesn't throw
 
 Poller: unit-test the "which messages to delete" rule for the three outcomes in step 4.
 
@@ -206,7 +221,7 @@ Port `UserRepositoryIntegrationTest`, against a uniquely named table per test:
 1. Log in and finish a local match.
 2. Check `match-completion-trigger` logs a batch with no failures, and the function logs "Match stats persisted".
 3. Check the user's `lifetimeStats` in DynamoDB Local, and that `roles`, `email` and `name` are unchanged and `version` went up by one.
-4. Send a malformed message to the queue with the AWS CLI. Check it's retried 3 times, then appears on `match-completion-queue-dlq.fifo`.
+4. Send a malformed message to the queue with the AWS CLI. Check it's retried 3 times, then appears on `match-completion-queue-dlq.fifo`. Expect this to take about 3 minutes: each retry waits for the 60-second visibility timeout.
 
 ## AWS configuration (for later deployment)
 
@@ -227,13 +242,14 @@ Not built by this work (D9). Recorded so the function is written to fit it.
 
 - `docker-compose.yaml`: replace the `match-completion-service` definition and add `match-completion-trigger`, as above.
 - `elasticmq/elasticmq.conf`: visibility timeout 60 s.
-- `authentication/.../User.java` and `match-engine/.../User.java`: update the "keep in step" comments. match-completion-service no longer writes the whole item, so only those two classes have to stay in sync.
-- `README.md`: add Node 24 and npm to the prerequisites for running the tests.
+- `match-engine/.../model/User.java` and `model/LifetimeStats.java`: update the "keep in step" comments. They currently point at the `User` class in match-completion-service, which is deleted. The new rule: match-engine saves the whole item, so `LifetimeStats.java` must map every field the Lambda writes (listed under [Writing stats](#writing-stats-d5)), with the same names, or a profile save erases them. Name `match-completion-service/src/user-repository.ts` as the other side.
+- `README.md`: add Node (the version chosen in D2) and npm to the prerequisites for running the tests.
 
 ## Risks and known limitations
 
 - **Two languages in the repo.** Build tooling, dependency updates and CI now cover both Maven and npm. This is the main lasting cost of the migration.
 - **No shared message contract.** The producer is Java and the consumer TypeScript, so a renamed field in match-engine's `MatchState` would silently become 0 here (D6 defaults). The fixture JSON is the guard. A follow-up could have match-engine's `MatchCompletionPublisherTest` assert its output against the same fixture file.
+- **The stats shape is now a contract between two languages.** match-engine still saves the whole user item, so on a profile edit it reads `lifetimeStats` into `LifetimeStats.java` and writes it back. A field the Lambda adds that the Java class doesn't map is erased by the next profile save, with no error. A field renamed on one side reads as 0 on the other. Before, the Java compiler and two near-identical classes made this visible; now only the comments (see [Changes outside this service](#changes-outside-this-service)) and the integration tests guard it. A follow-up could share a fixture of a stored user item that both test suites read, or move match-engine's profile save to an `UpdateItem` on `name` and `location` only, which ends the coupling.
 - **Double-counting on retry (unchanged).** For a REMOTE match, if the first player's update succeeds and the second's fails, the retry counts the first player's stats again. Batching doesn't make this worse, because FIFO partial failure only retries from the failed record onward. A fix would be idempotency on `matchId`, for example Powertools' idempotency utility or a processed-match marker written in the same update. Out of scope.
 - **Local fidelity.** The poller emulates the event source mapping; it doesn't emulate scaling, cold starts or throttling. Those can only be checked in AWS.
 - **Cold starts.** A bundled Node function of this size typically cold-starts in a few hundred ms. Nobody waits on it (stats are asynchronous), so it doesn't matter here.
@@ -263,12 +279,27 @@ The service is the easiest one in the project to move. It's small (about 150 lin
 | **Total** | **~12–18 h** | | |
 
 **Where the risk actually is**, in order:
-1. **Optimistic-locking compatibility** with the two Java services (D5). Get this wrong and stats or profile edits are silently overwritten. Mitigated by the integration tests in the list above.
-2. **Behaviour parity of deserialisation** (D6). Jackson's defaults are lenient in specific ways; zod is strict by default. Mitigated by the producer fixture and the default-0 tests.
-3. **Local event source emulation** (D3). Low technical difficulty, but easy to get subtly different from AWS (e.g. deleting a whole batch on partial failure).
+1. **Optimistic-locking and stats-shape compatibility** with match-engine (D5). Get the version rule wrong and stats or profile edits are silently overwritten; write a stats field match-engine doesn't map and a profile save erases it. Mitigated by the integration tests in the list above and the field list under [Writing stats](#writing-stats-d5).
+2. **Behaviour parity of deserialisation** (D6). Jackson's defaults are lenient in specific ways (missing and `null` ints become 0); zod is strict by default. Mitigated by the producer fixture and the missing/`null`-to-0 tests.
+3. **Awaiting the record handler** (D4). Using the sync batch processor with an async handler compiles and passes the happy-path tests, but deletes failed messages. Mitigated by the "rejects asynchronously" handler test.
+4. **Local event source emulation** (D3). Low technical difficulty, but easy to get subtly different from AWS (e.g. deleting a whole batch on partial failure).
 
 **Is it worth it?** On its own merits the gain is modest: smaller image, much faster cold starts than Spring Boot on Lambda, cheaper idle cost, and a simpler stats write (D5). The honest alternative is to keep Java and run it on Lambda with Spring Cloud Function plus SnapStart, which avoids a second language but keeps a heavier artifact and the full-item save. If you expect to write more Lambdas, or move other services to TypeScript later, the TypeScript route sets up the pattern (image, poller, Testcontainers) that the next one can reuse, and that tips it in favour.
 
 ## Instructions for implementation
 
 First, inspect `match-completion-service`, `match-engine`'s `MatchCompletionPublisher`, `docker-compose.yaml` and `elasticmq/elasticmq.conf`. Confirm the current state described above still holds, check which Lambda Node.js runtime is current (D2), and explain any differences or new assumptions before modifying code. Once the plan is confirmed, build the TypeScript service alongside the Java one, get the unit and integration tests passing, switch `docker-compose.yaml` over and run the manual end-to-end check, and only then delete the Java sources. Add an Implementation notes section to this spec recording anything that differed.
+
+### Commit order
+
+Do the TypeScript rewrite and the move to Lambda as one piece of work on one branch, not as two stages. Nothing is deployed yet, so there's no live switchover to protect, and a separate TypeScript-only stage would need its own SQS consumer that the Lambda stage then throws away. The commits below still split the work so each part can be reviewed and reverted on its own. Commits 1 to 3 add TypeScript files next to the Java ones (`src/*.ts` beside `src/main/java`) and change nothing that runs, so the compose stack keeps using the Java service until commit 4.
+
+| # | Commit | Contents | Done when |
+|---|---|---|---|
+| 1 | Scaffold, stats logic and retry loop | `package.json`, `package-lock.json`, `tsconfig.json`, `vitest.config.ts`, esbuild script; `match-completion.ts` (`persistMatchStats`, `applyMatchStats`, retry loop) against a `UserRepository` interface; the ported `MatchCompletionServiceTest` cases with an in-memory fake | `npm test` and `tsc --noEmit` pass |
+| 2 | DynamoDB repository | `user-repository.ts` (`findById`, conditional `UpdateItem`), `config.ts`; the Testcontainers integration tests | `npm run test:integration` passes. The riskiest commit (version rule and stats fields, D5): review it on its own |
+| 3 | Message validation and batch handler | `match-state.ts` (zod schema), `handler.ts` (async FIFO processor, D4); `test/fixtures/producer-message.json`, `handler.test.ts`, `events/match-complete.json` | All unit tests pass, including the async-failure and whole-batch-failure cases |
+| 4 | Run it as a Lambda locally | Multi-stage `Dockerfile` (replacing the Java one) and `.dockerignore`; `local/sqs-poller.ts` and its tests; `docker-compose.yaml` (`match-completion-service` and `match-completion-trigger`); `elasticmq.conf` visibility timeout | The manual end-to-end check passes, including the DLQ step |
+| 5 | Remove Java and update docs | Delete the Java sources, `pom.xml`, `mvnw*`, `.mvn`; update the comments in match-engine's `User.java` and `LifetimeStats.java`; `README.md` prerequisites; Implementation notes in this spec; set **Status** to implemented | `git grep` finds no remaining references to the Java service's classes |
+
+If commit 4's end-to-end check fails and can't be fixed quickly, reverting commit 4 puts the Java service back in compose; commits 1 to 3 can stay.
