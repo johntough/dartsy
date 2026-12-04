@@ -2,7 +2,13 @@ package com.tough.dartsapp.model;
 
 import software.amazon.awssdk.enhanced.dynamodb.mapper.annotations.DynamoDbBean;
 
-/** Stored as a map on the user item; the DynamoDB mapper needs a getter and setter for every field. */
+/**
+ * Stored as a map on the user item; the DynamoDB mapper needs a getter and setter for every field.
+ *
+ * <p>Written by match-completion-service (TypeScript): keep the fields and their names in step with
+ * {@code LifetimeStats} in match-completion-service/src/match-completion.ts. A field that function writes and this
+ * class doesn't map is erased by the next profile save ({@link User} saves the whole item).
+ */
 @DynamoDbBean
 public class LifetimeStats {
 
