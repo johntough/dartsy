@@ -23,23 +23,48 @@ services:
     networks:
       - app-network
 
+  # The match-completion Lambda, running under the Runtime Interface Emulator (RIE) in Lambda's own base image.
+  # Port 8082 is the RIE invoke endpoint, for invoking it by hand:
+  #   curl -XPOST localhost:8082/2015-03-31/functions/function/invocations -d @match-completion-service/events/match-complete.json
   match-completion-service:
     build:
       context: ./match-completion-service
-      dockerfile: Dockerfile
+      target: lambda
     ports:
       - "8082:8080"
     environment:
-      SPRING_CLOUD_AWS_SQS_ENDPOINT: http://elasticmq:9324
-      SPRING_CLOUD_AWS_DYNAMODB_ENDPOINT: http://dynamodb-local:8000
+      AWS_ENDPOINT_URL_DYNAMODB: http://dynamodb-local:8000
+      DYNAMODB_USERS_TABLE: users
+      # Same timeout as the function in AWS; the RIE enforces it.
+      AWS_LAMBDA_FUNCTION_TIMEOUT: "10"
+      AWS_REGION: eu-west-2
+      AWS_ACCESS_KEY_ID: x
+      AWS_SECRET_ACCESS_KEY: x
+    depends_on:
+      dynamodb-init:
+        condition: service_completed_successfully
+    networks:
+      - app-network
+
+  # Stands in for Lambda's SQS event source mapping, which only exists in AWS: long-polls the queue, invokes the
+  # function above with each batch, and deletes the messages that succeeded.
+  match-completion-trigger:
+    build:
+      context: ./match-completion-service
+      target: local-poller
+    environment:
+      AWS_ENDPOINT_URL_SQS: http://elasticmq:9324
+      QUEUE_NAME: match-completion-queue.fifo
+      FUNCTION_URL: http://match-completion-service:8080/2015-03-31/functions/function/invocations
+      BATCH_SIZE: "10"
       AWS_REGION: eu-west-2
       AWS_ACCESS_KEY_ID: x
       AWS_SECRET_ACCESS_KEY: x
     depends_on:
       elasticmq:
         condition: service_started
-      dynamodb-init:
-        condition: service_completed_successfully
+      match-completion-service:
+        condition: service_started
     networks:
       - app-network
 #  frontend:
