@@ -129,22 +129,39 @@ describe('DynamoDbUserRepository', () => {
     await putRegisteredUser('player-1');
     const staleVersion = (await repository.findById('player-1'))!.version;
 
-    // match-engine saves a profile edit: version 1 -> 2.
-    await client.send(
-      new UpdateCommand({
-        TableName: tableName,
-        Key: { idpSubject: 'player-1' },
-        UpdateExpression: 'SET #name = :name, #version = :two',
-        ExpressionAttributeNames: { '#name': 'name', '#version': 'version' },
-        ExpressionAttributeValues: { ':name': 'Renamed', ':two': 2 },
-      }),
-    );
+    // Another stats update (e.g. a retried message) saves first: version 1 -> 2.
+    const firstStats = { ...FULL_STATS, gamesPlayed: 1 };
+    await repository.saveLifetimeStats('player-1', firstStats, staleVersion);
 
     await expect(repository.saveLifetimeStats('player-1', FULL_STATS, staleVersion)).rejects.toBeInstanceOf(
       VersionConflictError,
     );
-    expect(await rawItem('player-1')).toMatchObject({ name: 'Renamed', version: 2 });
-    expect(await rawItem('player-1')).not.toHaveProperty('lifetimeStats');
+    expect(await rawItem('player-1')).toMatchObject({ lifetimeStats: firstStats, version: 2 });
+  });
+
+  it("a profile edit between the read and the write doesn't conflict, and both changes survive", async () => {
+    await putRegisteredUser('player-1');
+    const readVersion = (await repository.findById('player-1'))!.version;
+
+    // match-engine saves a profile edit: only name and location, version untouched (its D7).
+    await client.send(
+      new UpdateCommand({
+        TableName: tableName,
+        Key: { idpSubject: 'player-1' },
+        UpdateExpression: 'SET #name = :name, #location = :location',
+        ExpressionAttributeNames: { '#name': 'name', '#location': 'location' },
+        ExpressionAttributeValues: { ':name': 'Renamed', ':location': 'York' },
+      }),
+    );
+
+    await repository.saveLifetimeStats('player-1', FULL_STATS, readVersion);
+
+    expect(await rawItem('player-1')).toMatchObject({
+      name: 'Renamed',
+      location: 'York',
+      lifetimeStats: FULL_STATS,
+      version: 2,
+    });
   });
 
   it('a save to a user with no version attribute sets it to 1', async () => {

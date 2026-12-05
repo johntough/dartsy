@@ -3,12 +3,3 @@ dist
 test
 events
 *.md
-# The Java service, until it's deleted.
-src/main
-src/test
-target
-.mvn
-mvnw
-mvnw.cmd
-pom.xml
-settings.gradle

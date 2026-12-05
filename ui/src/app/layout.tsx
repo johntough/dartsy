@@ -6,7 +6,7 @@ import AmplifyProvider from "@/components/amplify-provider";
 
 export const metadata: Metadata = {
   title: 'Dartsy',
-  description: 'A darts scoring app with an AI opponent.',
+  description: 'A darts scoring app.',
 };
 
 export default async function RootLayout({

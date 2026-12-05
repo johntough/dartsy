@@ -14,8 +14,9 @@ const STAT_FIELDS = Object.keys(EMPTY_LIFETIME_STATS) as (keyof LifetimeStats)[]
  * The shared "users" table, keyed by idpSubject.
  *
  * Writes only lifetimeStats and version, never the whole item, so the attributes match-engine owns (email, name,
- * location, roles) are left alone. The write is conditional on version with the same rule as the Java enhanced
- * client's @DynamoDbVersionAttribute, so match-engine's versioned saves and this one detect each other's changes:
+ * location, roles) are left alone. match-engine creates a user at version 1 and from then on writes only name and
+ * location, without touching version, so version guards only lifetimeStats: it detects concurrent stats updates.
+ * The rule is the one the Java enhanced client's @DynamoDbVersionAttribute used:
  *
  *   read version n  -> condition version = n,                   write version n + 1
  *   no version read -> condition attribute_not_exists(version), write version 1
@@ -90,7 +91,7 @@ function readStats(stored: Record<string, unknown>): LifetimeStats {
   return stats;
 }
 
-/** Exactly the nine fields match-engine's LifetimeStats.java maps; nothing else is written. */
+/** Exactly the nine stats fields; nothing else is written. */
 function pickStats(stats: LifetimeStats): LifetimeStats {
   return Object.fromEntries(STAT_FIELDS.map((field) => [field, stats[field]])) as unknown as LifetimeStats;
 }

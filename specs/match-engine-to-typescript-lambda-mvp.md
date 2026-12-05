@@ -1,6 +1,6 @@
 # Spec: Cut the app to an MVP and rewrite match-engine as a TypeScript AWS Lambda
 
-**Status:** Proposed 2026-12-05. Not started.
+**Status:** Implemented 2026-12-05 in the seven planned commits, except the browser steps of the manual end-to-end check, which need a Google sign-in. See [Implementation notes](#implementation-notes).
 
 ## Goal
 
@@ -388,3 +388,46 @@ Then work through the commits below in order. The UI commits run against the exi
 | 7 | Remove Java and update docs | Delete the Java sources and Maven files; the match-completion comments and test (see [Changes outside](#changes-outside-match-engine-and-the-ui)); `README.md`; the match-completion spec's Risks note; Implementation notes and **Status** here | `git grep -i 'stomp\|sockjs\|SseEmitter\|genkit\|AILevel'` finds nothing outside `specs/` |
 
 If commit 6's end-to-end check fails and can't be fixed quickly, reverting it puts the Java service back in compose. The UI commits work with either backend, and commits 3 to 5 change nothing that runs.
+
+## Implementation notes
+
+Implemented on `aws-migration` in the seven commits planned above. What differed from the plan, or was decided along the way:
+
+**Starting state and tooling**
+- The current state matched the spec: the endpoint table, the `use-game.ts` line references and the compose file.
+- `nodejs26.x` in `eu-west-2` wasn't re-checked: the AWS MCP server's tools didn't load in this session. The match-completion spec's notes record it as available since November 2026, and the `public.ecr.aws/lambda/nodejs:26` image is what both functions build on.
+- There was no `npm` on the machine's PATH (Node comes from pnpm), so npm 11.21.3, the version in the Lambda image, was run through `pnpm dlx npm@11.21.3`.
+- UI type-check baseline: **13 errors**. Still 13 after commit 1; **7** after commit 2 (the 6 removed were in AI code). All 7 are older and unrelated (`Player` typed as `string` in `page.tsx`, a `"primary"` button variant that doesn't exist, two loose casts). `*.tsbuildinfo` is now git-ignored in `ui/`.
+- `jose` is pinned to 6.2.19, not 6.3.0, which was published the same day. It's a dev dependency, bundled into the gateway only.
+
+**UI**
+- The `configure` fix: `handleSetupComplete` is async and starts the match only once the real `matchId` comes back. The wizard stays open with its button disabled ("Starting…") until then, and on failure shows a toast and stays open so the user can retry.
+- The legs slider now starts at the chosen value rather than 5. Before, going Back and then Next showed the old number above a thumb reset to 5.
+- `INITIAL_GAME_CONFIG` was unused, so it was deleted rather than trimmed. `ui/README.md` lost its Gemini setup section, and the page description no longer mentions an AI opponent. `ui/docs/blueprint.md`, the original product brief, is unchanged.
+- **Observed during the switch-over:** a browser tab that was open on the old UI bundle kept calling `GET /sse/subscribe` about every 4 seconds against the new stack: a real token, through the gateway's authorizer, a function invocation and a 404 each time. This is the break the spec predicted. Reloading the tab fixes it. Expect the same in AWS after the first deploy from any tab left open on the old UI.
+
+**match-engine code**
+- `http.ts` landed in commit 3, not 5: the services throw its errors.
+- Error bodies are `{ "message": "<reason phrase>" }` ("Forbidden", "Not Found", and so on). The detail is logged, not returned, as Spring Boot did by default.
+- Parsing (D8), beyond the spec: `gameMode`, `matchStatus` and both players are required on an update. A request missing them used to get a 400 from the access check (or a 500 after saving, for `matchStatus`), so it now gets the 400 up front. A missing or `null` `scores` list reads as `[]`. A non-integer number is a 400, where Jackson would truncate it, as in match-completion. `configure` with `gameMode: "AI"` is a 400; a missing `gameMode` is still accepted.
+- A profile field sent as `null` is removed from the item with `REMOVE`, so it reads back as `null`, as the Java whole-item save left it.
+- Routing: an unknown method on a known path is a 404 (Spring gave 405), and so is a trailing slash. Path parameters are URL-decoded.
+- `MATCH_COMPLETION_QUEUE_URL` and `COGNITO_DOMAIN` are required at cold start. `userInfo` has a 5-second timeout.
+- The "finished TTL on `COMPLETED`" test is in `match-repository.integration.test.ts`, not `match-service.test.ts`: as in the Java service, the repository chooses the TTL.
+- The contract test imports `match-completion-service/src/match-state.ts` and its fixture, so match-engine's tests need `npm ci` in `match-completion-service` too (noted in the README).
+- match-completion's "profile edit bumps version 1 → 2" test was split rather than just changed: a stale version now comes from a concurrent stats save (the only remaining writer of `version`), and a new case checks that a profile edit between the read and the write doesn't conflict and that both changes survive.
+- Commit 7's `git grep` "done when" still matches `aiLevel` in match-engine's tests and fixtures. That's deliberate: they check that the UI's old `aiLevel` key is accepted and dropped (D8).
+
+**Local gateway**
+- Beyond the spec, it follows these API Gateway rules: a token without the `Bearer ` prefix is accepted; only RSA algorithms; `exp` required and `iat` not in the future; claims passed as strings (an array claim becomes `"[a b]"`); `/` is a 404 without auth, because `ANY /{proxy+}` doesn't match the root; a 401 carries `www-authenticate: Bearer`.
+- CORS: `access-control-allow-origin` goes on every response for the allowed origin, including 401s. A preflight from another origin gets a 204 with no CORS headers. The CORS helpers live in `local/to-event.ts` rather than a fourth file.
+- The function's RIE port is 8083. `match-engine` depends on `elasticmq`.
+- The function's logs under the RIE include a Node warning, `Invalid or unresolvable time zone: ":/etc/localtime"`. It comes from the base image's `TZ` setting, and Node falls back to UTC.
+
+**Verification**
+- match-engine: 137 tests (unit and Testcontainers), `tsc --noEmit` clean. match-completion-service: 40 tests. The `token_use` tests were checked by removing the check: 3 tests failed.
+- Function level, under compose (the Lambda image under the RIE, with real DynamoDB Local, ElasticMQ and match-completion; a user seeded as `PUT /user/me` creates it): read user, edit profile, configure, update with `bestLeg: null` and `aiLevel`, restore, another user's restore → 403, ID-token claims → 401, complete the match → match-completion logs "Match stats persisted" → stats shown; **edit the profile again: stats unchanged, `version` stays at 2**.
+- Gateway, with `curl`: no token → 401, invalid token → 401, preflight from `http://localhost:3000` → CORS headers, another origin → none, `/` → 404. A real Cognito access token from an open browser tab passed the authorizer.
+- The rebuilt UI bundle contains no SSE, STOMP or Genkit code, and the CSP's `connect-src` has no `ws:` entry.
+- **Not yet done:** the browser steps of the manual check need a Google sign-in. Step 1 (register a new user through `userInfo`), steps 2, 3 and 5 through the UI, step 6 (network tab and CSP console), and step 7 with real tokens (an ID token and another user's `matchId`; both are covered at function level).
+

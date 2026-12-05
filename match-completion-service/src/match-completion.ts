@@ -4,8 +4,9 @@ import type { MatchState, UserMatchState } from './match-state';
 /**
  * A user's lifetime stats, stored as the "lifetimeStats" map on the user item.
  *
- * match-engine saves the whole user item and reads this map into its LifetimeStats.java, so the field names here
- * must match that class exactly: a field it doesn't map is erased by the next profile save.
+ * Only this function writes it. match-engine reads it for GET /user/me and /user/me/lifetimeStats, treating a missing
+ * field as 0, so a renamed field here reads as 0 there; its profile edits write only name and location, so they can't
+ * erase stats.
  */
 export interface LifetimeStats {
   gamesPlayed: number;
@@ -91,8 +92,9 @@ async function updateUserStats(
   initialStartingScore: number,
   isUserWinner: boolean,
 ): Promise<void> {
-  // The user can be changed by match-engine (profile edits) between our read and our write. The write is rejected
-  // if so (optimistic locking); re-read and re-apply the stats to the latest copy.
+  // Another stats update (e.g. a retried message) can change the user between our read and our write. The write is
+  // rejected if so (optimistic locking); re-read and re-apply the stats to the latest copy. match-engine's profile
+  // edits write only name and location and leave version alone, so they never cause a conflict.
   for (let attempt = 1; ; attempt++) {
     const user = await userRepository.findById(subject);
 
