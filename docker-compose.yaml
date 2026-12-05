@@ -7,6 +7,8 @@ services:
     build:
       context: ./match-engine
       target: lambda
+    # The RIE crashes on a concurrent invocation. The gateway never sends one, but a hand-run curl to port 8083 can.
+    restart: unless-stopped
     ports:
       - "8083:8080"
     environment:

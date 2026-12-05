@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import { createRemoteJWKSet } from 'jose';
 import { type AuthorizerSettings, authorize, issuerFor } from './jwt-authorizer';
+import { oneAtATime } from './one-at-a-time';
 import {
   type CorsSettings,
   type IncomingRequest,
@@ -43,6 +44,14 @@ const cors: CorsSettings = {
 
 /** Beyond the function's own 10-second timeout, so the RIE reports a timeout before we give up. */
 const INVOKE_TIMEOUT_MS = 15_000;
+
+/*
+ * The RIE runs one invocation at a time: a second, concurrent one fails with "ReserveFailed: AlreadyReserved" and
+ * crashes the emulator (the container exits). In AWS, Lambda would run it in another instance. The UI sends requests
+ * in parallel (GET /user/me and a match restore on page load), so invocations are queued here and sent one by one, as
+ * to a function with one instance.
+ */
+const invokeSerially = oneAtATime();
 
 const server = createServer((req, res) => {
   handle(req, res).catch((error) => {
@@ -96,14 +105,15 @@ async function respond(request: IncomingRequest): Promise<OutgoingResponse> {
   let status: number;
   let body: string;
   try {
-    const invoked = await fetch(functionUrl, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(event),
-      signal: AbortSignal.timeout(INVOKE_TIMEOUT_MS),
-    });
-    status = invoked.status;
-    body = await invoked.text();
+    ({ status, body } = await invokeSerially(async () => {
+      const invoked = await fetch(functionUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(event),
+        signal: AbortSignal.timeout(INVOKE_TIMEOUT_MS),
+      });
+      return { status: invoked.status, body: await invoked.text() };
+    }));
   } catch (error) {
     log('error', `Invoke failed for ${requestId}: ${describe(error)}`);
     return withCors(internalServerError(), request.headers, cors);
