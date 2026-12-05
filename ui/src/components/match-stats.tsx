@@ -3,8 +3,8 @@
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import type { GameMode, PlayerStats, GameAverages } from "@/hooks/use-game";
-import { ArrowLeft, Bot, Home, User } from "lucide-react";
+import type { PlayerStats, GameAverages } from "@/hooks/use-game";
+import { ArrowLeft, Home, User } from "lucide-react";
 import { Separator } from "./ui/separator";
 import { cn } from "@/lib/utils";
 import { ALL_COUNTRIES } from "@/lib/countries";
@@ -14,7 +14,6 @@ interface MatchStatsProps {
   player1Name: string;
   player2Name: string;
   player1Location: string;
-  gameMode: GameMode;
   matchAverages: GameAverages;
   legsWon: { player1: number; player2: number };
   onBack: () => void;
@@ -68,7 +67,6 @@ export default function MatchStats({
   player1Name,
   player2Name,
   player1Location,
-  gameMode,
   matchAverages,
   legsWon,
   onBack,
@@ -112,11 +110,7 @@ export default function MatchStats({
           </div>
           <div />
           <div className="flex items-center justify-start gap-3">
-            {gameMode === "ai" ? (
-              <Bot className="w-8 h-8 text-primary" />
-            ) : (
-              <User className="w-8 h-8 text-primary" />
-            )}
+            <User className="w-8 h-8 text-primary" />
             <h3 className="text-2xl font-semibold">{player2Name}</h3>
           </div>
         </div>

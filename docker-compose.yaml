@@ -79,6 +79,8 @@ services:
         NEXT_PUBLIC_COGNITO_CLIENT_ID: ${COGNITO_APP_CLIENT_ID:?set COGNITO_APP_CLIENT_ID in .env}
         NEXT_PUBLIC_COGNITO_DOMAIN: ${COGNITO_DOMAIN:?set COGNITO_DOMAIN in .env}
         NEXT_PUBLIC_APP_URL: http://localhost:3000/
+        # The browser calls match-engine directly, so this is the host's address for it, not the compose network's.
+        NEXT_PUBLIC_MATCH_ENGINE_URL: http://localhost:8080
     ports:
       - "3000:3000"
     networks:

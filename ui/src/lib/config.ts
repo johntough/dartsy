@@ -1,6 +1,10 @@
 // Shared by the browser code and the middleware, so this file must not import anything browser-only (e.g. Amplify).
 
-export const MATCH_ENGINE_URL = 'http://localhost:8080';
+/**
+ * match-engine's base URL: the API Gateway HTTP API's invoke URL in AWS, the local gateway container under docker compose.
+ * Inlined at build time (Docker build arg).
+ */
+export const MATCH_ENGINE_URL = process.env.NEXT_PUBLIC_MATCH_ENGINE_URL || 'http://localhost:8080';
 
 /** Cognito settings. NEXT_PUBLIC_* values are inlined at build time (Docker build args). */
 export const COGNITO = {

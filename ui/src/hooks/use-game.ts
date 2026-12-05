@@ -3,33 +3,17 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useToast } from "@/hooks/use-toast";
-import {
-  adjustDifficulty,
-  type AdjustDifficultyInput,
-} from "@/ai/flows/ai-opponent-difficulty-tuning";
 import { CHECKOUT_DATA } from "@/lib/checkout-data";
 import type {
     MatchData,
     UserMatchState,
     RoundScore,
-    GameMode as BackendGameMode,
     MatchConfigRequest,
 } from "@/lib/types";
 import { signInWithRedirect, signOut } from "aws-amplify/auth";
 import { authFetch, MATCH_ENGINE_URL } from "@/lib/auth";
 
 export type Player = "player1" | "player2";
-export type GameMode = "2p" | "ai";
-export type AiLevelLabel = 'newbie' | 'beginner' | 'pub' | 'county' | 'pro';
-
-const stringToAiLevel: Record<AiLevelLabel, AiLevel> = {
-    newbie: 1,
-    beginner: 2,
-    pub: 3,
-    county: 4,
-    pro: 5,
-};
-
 export type PlayerProfile = {
   id: number;
   name: string;
@@ -70,13 +54,11 @@ export type GameAverages = { player1: number; player2: number };
 export type GameConfig = {
   initialScore: number;
   legs: number;
-  gameMode: GameMode;
   legsWon: { player1: number; player2: number };
   player1Name: string;
   player2Name: string;
   player2Subject: string;
   player1Location: string;
-  aiLevel: AiLevelLabel;
 };
 
 const INITIAL_PLAYER_STATS: PlayerStats = {
@@ -92,17 +74,6 @@ const INITIAL_PLAYER_STATS: PlayerStats = {
 const INITIAL_STATS: { player1: PlayerStats, player2: PlayerStats } = {
   player1: { ...INITIAL_PLAYER_STATS },
   player2: { ...INITIAL_PLAYER_STATS },
-};
-
-const INITIAL_GAME_CONFIG: GameConfig = {
-  initialScore: 501,
-  legs: 5,
-  gameMode: "2p",
-  legsWon: { player1: 0, player2: 0 },
-  player1Name: "Player 1",
-  player2Name: "Player 2",
-  player1Location: "none",
-  aiLevel: "pub",
 };
 
 const INITIAL_PROFILE: PlayerProfile = {
@@ -125,14 +96,6 @@ const INITIAL_LIFETIME_STATS: LifetimeStats = {
     bestLeg: 0,
     numberOfDartsThrown: 0,
     totalScore: 0
-};
-
-const AI_LEVEL_SETTINGS = {
-    newbie: { min: 25, max: 45, checkoutChance: 0.05, level: 1 as const },
-    beginner: { min: 30, max: 60, checkoutChance: 0.1, level: 2 as const },
-    pub: { min: 55, max: 70, checkoutChance: 0.25, level: 3 as const },
-    county: { min: 65, max: 95, checkoutChance: 0.4, level: 4 as const },
-    pro: { min: 90, max: 110, checkoutChance: 0.6, level: 5 as const },
 };
 
 const BOGEY_NUMBERS = [169, 168, 166, 165, 163, 162, 159];
@@ -221,8 +184,6 @@ export function useGame() {
   const [inputValue, setInputValue] = useState("");
   const [winner, setWinner] = useState<Player | null>(null);
   const [matchWinner, setMatchWinner] = useState<Player | null>(null);
-  const [rounds, setRounds] = useState(0); // This is leg-specific, needs reset.
-  const [isAiThinking, setIsAiThinking] = useState(false);
   
   const [isLegWon, setIsLegWon] = useState(false);
   const [isMatchWinnerDialogOpen, setIsMatchWinnerDialogOpen] = useState(false);
@@ -285,7 +246,6 @@ export function useGame() {
     setWinner(null);
     setInputValue("");
     setMatchWinner(data.matchStatus === 'COMPLETED' ? (data.initiatorUserMatchState.legsWon > data.challengedUserMatchState.legsWon ? 'player1' : 'player2') : null);
-    setIsAiThinking(false);
     setIsCheckoutPending(false);
     setPendingCheckout(null);
   },[]);
@@ -304,24 +264,9 @@ export function useGame() {
   
   const gameConfig: GameConfig | null = useMemo(() => {
     if (!matchData) return null;
-    const mapGameMode = (mode: BackendGameMode): GameMode => {
-        if (mode === 'LOCAL') return '2p';
-        return 'ai';
-    }
-    const mapAiLevel = (level?: number): AiLevelLabel => {
-        for (const key in AI_LEVEL_SETTINGS) {
-            const aiLevelKey = key as AiLevelLabel;
-            if (AI_LEVEL_SETTINGS[aiLevelKey].level === level) {
-                return aiLevelKey;
-            }
-        }
-        return 'pub'; // fallback
-    }
     return {
         initialScore: matchData.initialStartingScore,
         legs: matchData.totalLegs,
-        gameMode: mapGameMode(matchData.gameMode),
-        aiLevel: mapAiLevel(matchData.aiLevel),
         player1Name: matchData.initiatorUserMatchState.name,
         player2Name: matchData.challengedUserMatchState.name,
         player1Location: matchData.initiatorUserMatchState.location,
@@ -415,143 +360,94 @@ export function useGame() {
     }
   };
 
-  const handleSetupComplete = (config: Omit<GameConfig, 'legsWon' | 'player1Location'>) => {
-    const mapGameModeToBackend = (mode: GameMode): BackendGameMode => {
-        if (mode === '2p') return 'LOCAL';
-        return 'AI';
+  /**
+   * Creates the match on the backend and starts it once the backend has returned its ID. Scores are saved to that ID,
+   * so the match isn't playable before then. Returns whether the match started.
+   */
+  const handleSetupComplete = async (config: Omit<GameConfig, 'legsWon' | 'player1Location'>): Promise<boolean> => {
+    const matchConfigRequest: MatchConfigRequest = {
+        initiatorUserSubject: profile.idpSubject,
+        initiatorUserName: profile.name,
+        initiatorUserLocation: profile.location,
+        challengedUserSubject: config.player2Subject,
+        challengedUserName: config.player2Name,
+        challengedUserLocation: "",
+        gameMode: 'LOCAL',
+        initialStartingScore: config.initialScore,
+        totalLegs: config.legs,
+        currentLegStarterPlayerSubject: 'user1_subject',
+        currentTurnPlayerSubject: 'user1_subject'
+    };
+
+    let matchId: string;
+    try {
+        const response = await authFetch(`${MATCH_ENGINE_URL}/match/local/configure`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify(matchConfigRequest)
+        });
+
+        if (response.status === 401) {
+            throw new Error("Unauthorized");
+        }
+
+        if (!response.ok) {
+            throw new Error("Something went wrong.");
+        }
+
+        matchId = await response.text();
+    } catch (error) {
+        console.error('Error configuring local match', error);
+        toast({ title: "Couldn't Start Match", description: "The match could not be created. Please try again.", variant: "destructive" });
+        return false;
     }
 
-      const newMatchData: MatchData = {
-          matchId: `match-${Date.now()}`,
-          matchStatus: 'IN_PROGRESS',
-          gameMode: mapGameModeToBackend(config.gameMode),
-          aiLevel: config.gameMode === 'ai' ? AI_LEVEL_SETTINGS[config.aiLevel].level : undefined,
-          initialStartingScore: config.initialScore,
-          totalLegs: config.legs,
-          currentLegStarterPlayerSubject: 'user1_subject',
-          currentTurnPlayerSubject: 'user1_subject',
-          initiatorUserMatchState: {
-              subject: profile.idpSubject,
-              name: profile.name,
-              location: profile.location,
-              highestCheckout: 0,
-              bestLeg: Infinity,
-              oneHundredAndEightyCount: 0,
-              oneHundredAndFortyCount: 0,
-              oneHundredCount: 0,
-              legsWon: 0,
-              totalMatchScore: 0,
-              totalMatchDartsThrown: 0,
-              scores: []
-          },
-          challengedUserMatchState: {
-              subject: config.player2Subject,
-              name: config.gameMode === 'ai' ? 'AI Opponent' : config.player2Name,
-              location: 'none',
-              highestCheckout: 0,
-              bestLeg: Infinity,
-              oneHundredAndEightyCount: 0,
-              oneHundredAndFortyCount: 0,
-              oneHundredCount: 0,
-              legsWon: 0,
-              totalMatchScore: 0,
-              totalMatchDartsThrown: 0,
-              scores: []
-          }
-      };
-
-    switch (mapGameModeToBackend(config.gameMode)) {
-        case 'LOCAL': {
-            const newLocalMatchConfigRequest: MatchConfigRequest = {
-                initiatorUserSubject: profile.idpSubject,
-                initiatorUserName: profile.name,
-                initiatorUserLocation: profile.location,
-                challengedUserSubject: config.player2Subject,
-                challengedUserName: config.player2Name,
-                challengedUserLocation: "",
-                gameMode: mapGameModeToBackend(config.gameMode),
-                initialStartingScore: config.initialScore,
-                totalLegs: config.legs,
-                currentLegStarterPlayerSubject: 'user1_subject',
-                currentTurnPlayerSubject: 'user1_subject'
-            }
-
-            authFetch(`${MATCH_ENGINE_URL}/match/local/configure`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(newLocalMatchConfigRequest)
-            })
-                .then((response) => {
-                    if (response.status === 401) {
-                        throw new Error("Unauthorized");
-                    }
-
-                    if (!response.ok) {
-                        throw new Error("Something went wrong.");
-                    }
-
-                    return response.text();
-                })
-                .then((matchId) => {
-                    newMatchData.matchId = matchId;
-                    localStorage.setItem('matchId', matchId);
-                })
-                .catch(error => {
-                    console.error('Error configuring local match');
-                });
-            break;
+    const newMatchData: MatchData = {
+        matchId,
+        matchStatus: 'IN_PROGRESS',
+        gameMode: 'LOCAL',
+        initialStartingScore: config.initialScore,
+        totalLegs: config.legs,
+        currentLegStarterPlayerSubject: 'user1_subject',
+        currentTurnPlayerSubject: 'user1_subject',
+        initiatorUserMatchState: {
+            subject: profile.idpSubject,
+            name: profile.name,
+            location: profile.location,
+            highestCheckout: 0,
+            bestLeg: Infinity,
+            oneHundredAndEightyCount: 0,
+            oneHundredAndFortyCount: 0,
+            oneHundredCount: 0,
+            legsWon: 0,
+            totalMatchScore: 0,
+            totalMatchDartsThrown: 0,
+            scores: []
+        },
+        challengedUserMatchState: {
+            subject: config.player2Subject,
+            name: config.player2Name,
+            location: 'none',
+            highestCheckout: 0,
+            bestLeg: Infinity,
+            oneHundredAndEightyCount: 0,
+            oneHundredAndFortyCount: 0,
+            oneHundredCount: 0,
+            legsWon: 0,
+            totalMatchScore: 0,
+            totalMatchDartsThrown: 0,
+            scores: []
         }
-        case 'AI': {
-            const newLocalMatchConfigRequest: MatchConfigRequest = {
-                initiatorUserSubject: profile.idpSubject,
-                initiatorUserName: profile.name,
-                initiatorUserLocation: profile.location,
-                challengedUserSubject: config.player2Name,
-                challengedUserName: config.player2Name,
-                challengedUserLocation: "",
-                gameMode: mapGameModeToBackend(config.gameMode),
-                AILevel: stringToAiLevel[config.aiLevel],
-                initialStartingScore: config.initialScore,
-                totalLegs: config.legs,
-                currentLegStarterPlayerSubject: 'user1_subject',
-                currentTurnPlayerSubject: 'user1_subject'
-            }
+    };
 
-            authFetch(`${MATCH_ENGINE_URL}/match/local/configure`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(newLocalMatchConfigRequest)
-            })
-                .then((response) => {
-                    if (response.status === 401) {
-                        throw new Error("Unauthorized");
-                    }
-
-                    if (!response.ok) {
-                        throw new Error("Something went wrong.");
-                    }
-
-                    return response.text();
-                })
-                .then((matchId) => {
-                    newMatchData.matchId = matchId;
-                    localStorage.setItem('matchId', matchId);
-                })
-                .catch(error => {
-                    console.error('Error configuring ai match');
-                });
-            break;
-        }
-    }
-
+    localStorage.setItem('matchId', matchId);
     setMatchData(newMatchData);
     setIsGameStarted(true);
+    return true;
   };
-  
+
   const startNewLeg = useCallback(() => {
     if (!matchData) return;
     if (matchWinner) return;
@@ -567,8 +463,6 @@ export function useGame() {
     setInputValue("");
     setWinner(null);
     setIsLegWon(false);
-    setRounds(0);
-    setIsAiThinking(false);
     setIsCheckoutPending(false);
     setPendingCheckout(null);
   }, [matchData, matchWinner]);
@@ -729,11 +623,7 @@ export function useGame() {
     newMatchData[playerStateKey] = playerState;
     setMatchData(newMatchData);
     setInputValue("");
-   
-    if (currentPlayer === 'player2') {
-      setRounds(r => r + 1);
-    }
-    
+
     saveMatchStateToBackend(newMatchData);
     
   }, [winner, matchWinner, scores, currentPlayer, toast, isCheckoutPending, matchData]);
@@ -742,8 +632,7 @@ export function useGame() {
     console.log("Saving match state to backend:", state);
 
     switch (state.gameMode) {
-      case "LOCAL":
-      case "AI": {
+      case "LOCAL": {
           try {
               const response = await authFetch(`${MATCH_ENGINE_URL}/match/local/${state.matchId}/updateState`, {
                   method: 'PUT',
@@ -813,122 +702,11 @@ export function useGame() {
     setIsStatsVisible(true);
   };
 
-  const runDifficultyAdjustment = useCallback(async () => {
-    if (!matchData || legHistory.player1.length === 0 || gameConfig?.aiLevel === 'pro') return;
-
-    const playerAverageScore = legHistory.player1.reduce((a, b) => a + b.roundScore, 0) / legHistory.player1.length;
-    const aiAverageScore = legHistory.player2.length > 0 ? legHistory.player2.reduce((a, b) => a + b.roundScore, 0) / legHistory.player2.length : 0;
-
-    const input: AdjustDifficultyInput = {
-      playerScore: scores.player1,
-      aiScore: scores.player2,
-      playerAverageScore,
-      aiAverageScore: isNaN(aiAverageScore) ? 0 : aiAverageScore,
-      roundsPlayed: rounds,
-    };
-
-    try {
-      const result = await adjustDifficulty(input);
-      if (result && typeof result.difficultyAdjustment === 'number') {
-        // AI difficulty is now part of matchData and not a separate state
-        // This part needs rethinking if dynamic adjustment is still desired.
-        // For now, we log it.
-        console.log("AI difficulty adjustment suggested:", result.difficultyAdjustment);
-      } else {
-        console.error("AI difficulty adjustment returned invalid data:", result);
-      }
-    } catch (e) {
-      console.error("Failed to adjust AI difficulty:", e);
-      // Don't crash the game, just log the error and continue.
-    }
-  }, [scores, rounds, legHistory, matchData, gameConfig]);
-
-  const runAiTurn = useCallback(async () => {
-    if (isAiThinking || !matchData || !gameConfig) return;
-
-    setIsAiThinking(true);
-
-    try {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      
-      let aiCurrentScore = scores.player2;
-      const levelSettings = AI_LEVEL_SETTINGS[gameConfig.aiLevel];
-
-      // Check for checkout
-      const canCheckout = aiCurrentScore <= 170 && !BOGEY_NUMBERS.includes(aiCurrentScore) && CHECKOUT_DATA[aiCurrentScore as keyof typeof CHECKOUT_DATA];
-      if (canCheckout && Math.random() < levelSettings.checkoutChance) {
-          const checkoutInfo = CHECKOUT_DATA[aiCurrentScore as keyof typeof CHECKOUT_DATA];
-          const checkoutDarts = Array.isArray(checkoutInfo) ? checkoutInfo.length : 0;
-          
-          const dartsThrownInLeg = (matchData.challengedUserMatchState.scores.length * 3) + checkoutDarts;
-          
-          const newMatchData = {...matchData};
-          const playerState = {...newMatchData.challengedUserMatchState};
-          playerState.totalMatchDartsThrown += checkoutDarts;
-          playerState.totalMatchScore += aiCurrentScore;
-          playerState.legsWon += 1;
-          playerState.scores.push({ 
-              roundScore: aiCurrentScore, 
-              roundIndex: playerState.scores.length + 1, 
-              winningScore: true,
-              userSubject: 'user2_subject'
-          });
-          newMatchData.challengedUserMatchState = playerState;
-          setMatchData(newMatchData);
-          
-          finalizeWinner("player2", aiCurrentScore, dartsThrownInLeg);
-          
-          setIsAiThinking(false);
-          saveMatchStateToBackend(newMatchData);
-          return;
-      }
-
-      const scoreRange = levelSettings.max - levelSettings.min;
-      let scoreToThrow = Math.floor(Math.random() * (scoreRange / 3) + (levelSettings.min / 3)) * 3; 
-      scoreToThrow = Math.min(scoreToThrow, 180, aiCurrentScore - 2); 
-      
-      const newMatchData = {...matchData};
-      const playerState = {...newMatchData.challengedUserMatchState};
-      playerState.totalMatchDartsThrown += 3;
-
-      const newScore = aiCurrentScore - scoreToThrow;
-      const roundIndex = playerState.scores.length + 1;
-      
-      if (newScore < 0 || newScore === 1) { // Bust
-          playerState.scores.push({ roundScore: 0, roundIndex, winningScore: false, userSubject: 'user2_subject' });
-      } else {
-          playerState.totalMatchScore += scoreToThrow;
-          playerState.scores.push({ roundScore: scoreToThrow, roundIndex, winningScore: false, userSubject: 'user2_subject' });
-      }
-      playerState.oneHundredAndEightyCount += scoreToThrow === 180 ? 1 : 0;
-      playerState.oneHundredAndFortyCount += (scoreToThrow >= 140 && scoreToThrow < 180) ? 1 : 0;
-      playerState.oneHundredCount += (scoreToThrow >= 100 && scoreToThrow < 140) ? 1 : 0;
-
-      newMatchData.challengedUserMatchState = playerState;
-      newMatchData.currentTurnPlayerSubject = 'user1_subject';
-      setMatchData(newMatchData);
-      
-      await runDifficultyAdjustment();
-      setRounds((r) => r + 1);
-      saveMatchStateToBackend(newMatchData);
-    } finally {
-      setIsAiThinking(false);
-    }
-
-  }, [isAiThinking, scores, gameConfig, matchData, finalizeWinner, runDifficultyAdjustment]);
-
-  useEffect(() => {
-    if (gameConfig?.gameMode === 'ai' && currentPlayer === 'player2' && !winner && !matchWinner && !isAiThinking) {
-      runAiTurn();
-    }
-  }, [currentPlayer, winner, matchWinner, gameConfig?.gameMode, runAiTurn, isAiThinking]);
-
   useEffect(() => {
     const score = scores[currentPlayer];
     const canCheckout = score <= 170 && !BOGEY_NUMBERS.includes(score);
-    const isHumanTurn = (gameConfig?.gameMode !== 'ai' || currentPlayer === 'player1');
 
-    if (canCheckout && isHumanTurn && !winner) {
+    if (canCheckout && !winner) {
       const suggestions = CHECKOUT_DATA[score as keyof typeof CHECKOUT_DATA];
       if (suggestions) {
         setCheckoutSuggestions([suggestions.join(', ')]);
@@ -938,7 +716,7 @@ export function useGame() {
     } else {
       setCheckoutSuggestions([]);
     }
-  }, [scores, currentPlayer, winner, gameConfig?.gameMode]);
+  }, [scores, currentPlayer, winner]);
 
 
   const matchAverages = useMemo(() => {
@@ -986,8 +764,6 @@ export function useGame() {
     inputValue,
     winner,
     matchWinner,
-    gameMode: gameConfig?.gameMode,
-    isAiThinking,
     player1Name: gameConfig?.player1Name ?? "",
     player2Name: gameConfig?.player2Name ?? "",
     legHistory,

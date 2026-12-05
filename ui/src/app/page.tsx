@@ -29,8 +29,6 @@ export default function Home() {
     inputValue,
     winner,
     matchWinner,
-    gameMode,
-    isAiThinking,
     player1Name,
     player2Name,
     legHistory,
@@ -87,9 +85,11 @@ export default function Home() {
     setIsSettingUp(false);
   }
 
-  const handleGameSetupComplete = (config: Omit<GameConfig, 'legsWon' | 'player1Location'>) => {
-    handleSetupComplete(config);
-    setIsSettingUp(false);
+  // The wizard stays open until the match has been created, so a failure leaves the user where they can retry.
+  const handleGameSetupComplete = async (config: Omit<GameConfig, 'legsWon' | 'player1Location'>) => {
+    if (await handleSetupComplete(config)) {
+      setIsSettingUp(false);
+    }
   };
 
   const handleNewMatch = () => {
@@ -175,7 +175,6 @@ export default function Home() {
                 player1Name={player1Name}
                 player2Name={player2Name}
                 player1Location={gameConfig.player1Location}
-                gameMode={gameMode}
                 matchAverages={matchAverages}
                 legsWon={gameConfig.legsWon}
                 onBack={matchWinner ? handleNewMatch : toggleStatsScreen}
@@ -194,8 +193,6 @@ export default function Home() {
                 inputValue={inputValue}
                 winner={winner}
                 matchWinner={matchWinner}
-                gameMode={gameMode}
-                isAiThinking={isAiThinking}
                 player1Name={player1Name}
                 player2Name={player2Name}
                 player1Location={gameConfig.player1Location}
@@ -294,7 +291,7 @@ export default function Home() {
               />
               <h1 className="text-4xl font-bold">Welcome to Dartsy</h1>
               <p className="text-xl text-muted-foreground max-w-md mx-auto">
-                The ultimate darts scoring app. Start a new game to challenge a friend or test your skills against our AI opponent.
+                The ultimate darts scoring app. Start a new game to play a friend.
               </p>
               <Button size="lg" onClick={handleStartSetup} disabled={!isLoggedIn} className="h-14 px-8 text-lg">
                 Start New Game

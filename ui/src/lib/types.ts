@@ -1,7 +1,7 @@
 
 export type MatchStatus = 'IN_PROGRESS' | 'COMPLETED';
-export type GameMode = 'LOCAL' | 'AI';
-export type AiLevel = 1 | 2 | 3 | 4 | 5;
+/** Only local two-player matches exist; the backend and match-completion still carry the field. */
+export type GameMode = 'LOCAL';
 
 export interface RoundScore {
   userSubject: string;
@@ -29,7 +29,6 @@ export interface MatchData {
   matchId: string;
   matchStatus: MatchStatus;
   gameMode: GameMode;
-  aiLevel?: AiLevel;
   initialStartingScore: number;
   totalLegs: number;
   currentLegStarterPlayerSubject: string;
@@ -46,7 +45,6 @@ export interface MatchConfigRequest {
   challengedUserName: string;
   challengedUserLocation: string;
   gameMode: GameMode;
-  AILevel?: AiLevel,
   initialStartingScore: number,
   totalLegs: number;
   currentLegStarterPlayerSubject: string;
