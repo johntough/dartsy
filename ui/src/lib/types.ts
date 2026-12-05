@@ -1,6 +1,6 @@
 
-export type MatchStatus = 'REQUESTED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
-export type GameMode = 'LOCAL' | 'REMOTE' | 'AI';
+export type MatchStatus = 'IN_PROGRESS' | 'COMPLETED';
+export type GameMode = 'LOCAL' | 'AI';
 export type AiLevel = 1 | 2 | 3 | 4 | 5;
 
 export interface RoundScore {
@@ -8,16 +8,6 @@ export interface RoundScore {
   roundIndex: number;
   roundScore: number;
   winningScore: boolean;
-}
-
-export interface MatchRequestPayload {
-  matchId: string;
-  initiatorUserName: string;
-  initiatorUserSubject: string;
-  initiatorUserLocation: string;
-  challengedUserName: string;
-  initialStartingScore: number;
-  totalLegs: number;
 }
 
 export interface UserMatchState {

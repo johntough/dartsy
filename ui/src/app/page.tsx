@@ -9,7 +9,7 @@ import { useGame } from "@/hooks/use-game";
 import CheckoutDartsDialog from "@/components/checkout-darts-dialog";
 import WinnerDialog from "@/components/winner-dialog";
 import { Button } from "@/components/ui/button";
-import {LogIn, Target, Hourglass} from "lucide-react";
+import { LogIn } from "lucide-react";
 import DartboardDialog from "@/components/dartboard-dialog";
 import MatchStats from "@/components/match-stats";
 import type { GameConfig } from "@/hooks/use-game";
@@ -17,7 +17,6 @@ import MatchWinnerDialog from "@/components/match-winner-dialog";
 import ProfilePage from "@/components/profile-page";
 import LifetimeStatsPage from "@/components/lifetime-stats-page";
 import HowToPlay from "@/components/how-to-play";
-import MatchRequestNotificationDialog from "@/components/match-request-notification-dialog";
 
 export default function Home() {
   const [isSettingUp, setIsSettingUp] = useState(false);
@@ -78,11 +77,6 @@ export default function Home() {
     isLifetimeStatsVisible,
     lifetimeStats,
     toggleLifetimeStats,
-    matchRequestConfig,
-    isWaitingOnMatchRequestResponse,
-    isMatchRequestNotificationOpen,
-    handleMatchRequestNotificationAccept,
-    handleMatchRequestNotificationCancel,
   } = useGame();
 
   const handleStartSetup = () => {
@@ -173,20 +167,7 @@ export default function Home() {
   if (isGameStarted && gameConfig) {
     let screenToRender: React.ReactNode;
 
-    if (isWaitingOnMatchRequestResponse) {
-      screenToRender = (
-        <main className="flex flex-grow flex-col items-center justify-center text-center p-4">
-          <div className="space-y-4">
-            <Hourglass className="h-24 w-24 mx-auto text-primary" />
-            <h1 className="text-4xl font-bold">You have challenged {matchRequestConfig.challengedUserName}</h1>
-            <div className="text-xl text-muted-foreground max-w-md mx-auto">
-              <p>Waiting on a response.</p>
-              <p>Starting score: {matchRequestConfig.initialStartingScore}, best of {matchRequestConfig.totalLegs} legs!</p>
-            </div>
-          </div>
-        </main>
-      );
-    } else if (isStatsVisible) {
+    if (isStatsVisible) {
       screenToRender = (
           <main className="flex flex-grow flex-col items-center py-8 w-full">
             <MatchStats
@@ -320,12 +301,6 @@ export default function Home() {
               </Button>
             </div>
       </main>
-      <MatchRequestNotificationDialog
-          isOpen={isMatchRequestNotificationOpen}
-          matchRequestConfig={matchRequestConfig}
-          onAccept={handleMatchRequestNotificationAccept}
-          onCancel={handleMatchRequestNotificationCancel}
-      />
     </div>
   );
 }

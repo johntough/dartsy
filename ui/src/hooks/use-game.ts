@@ -14,18 +14,12 @@ import type {
     RoundScore,
     GameMode as BackendGameMode,
     MatchConfigRequest,
-    MatchRequestPayload
 } from "@/lib/types";
-import {useWebSocket} from "@/hooks/use-websocket";
-import { EventSourcePolyfill } from "event-source-polyfill";
 import { signInWithRedirect, signOut } from "aws-amplify/auth";
-import { authFetch, getAccessToken, MATCH_ENGINE_URL } from "@/lib/auth";
-
-/** How long to wait before reopening a dropped SSE stream. */
-const SSE_RECONNECT_DELAY_MS = 3000;
+import { authFetch, MATCH_ENGINE_URL } from "@/lib/auth";
 
 export type Player = "player1" | "player2";
-export type GameMode = "2p" | "ai" | "remote";
+export type GameMode = "2p" | "ai";
 export type AiLevelLabel = 'newbie' | 'beginner' | 'pub' | 'county' | 'pro';
 
 const stringToAiLevel: Record<AiLevelLabel, AiLevel> = {
@@ -117,16 +111,6 @@ const INITIAL_PROFILE: PlayerProfile = {
   email: "",
   idpSubject: "",
   location: "none",
-};
-
-const DEFAULT_MATCH_REQUEST_PAYLOAD: MatchRequestPayload = {
-    matchId: '',
-    initiatorUserName: '',
-    initiatorUserSubject: '',
-    initiatorUserLocation: '',
-    challengedUserName: '',
-    initialStartingScore: 501,
-    totalLegs: 3,
 };
 
 const INITIAL_LIFETIME_STATS: LifetimeStats = {
@@ -267,25 +251,7 @@ export function useGame() {
   const [isLifetimeStatsVisible, setIsLifetimeStatsVisible] = useState(false);
   const [lifetimeStats, setLifetimeStats] = useState<LifetimeStats>(INITIAL_LIFETIME_STATS);
 
-  const [isWaitingOnMatchRequestResponse, setIsWaitingOnMatchRequestResponse] = useState(false);
-  const [isMatchRequestNotificationOpen, setIsMatchRequestNotificationOpen] = useState(false);
-  const [matchRequestConfig, setMatchRequestConfig] = useState<MatchRequestPayload>(DEFAULT_MATCH_REQUEST_PAYLOAD);
-
-  const [initiatorUserLegsWon, setInitiatorUserLegsWon] = useState<number>(0);
-  const [challengedUserLegsWon, setChallengedUserLegsWon] = useState<number>(0);
-
   const { toast } = useToast();
-
-  const {
-    connectToWebSocket,
-    subscribeToRemoteMatch,
-    updateRemoteMatchState,
-    disconnectWebSocket
-  } = useWebSocket({
-        onMatchUpdateAction: (matchData : MatchData) => {
-            restoreGameFromData(matchData);
-        }
-    });
 
     const fetchMatchStateFromBackend = async (): Promise<MatchData | null> => {
         console.log("Attempting to fetch match state from backend...");
@@ -304,23 +270,12 @@ export function useGame() {
                 throw new Error("Something went wrong.");
             }
 
-            await establishWebSocketConnection();
             return await response.json();
         } catch (error) {
             console.error('Error restoring match', error);
             return null;
         }
     }
-
-  const establishWebSocketConnection = async (): Promise<void> => {
-     // Step 1: re-establish the connection to the websocket
-     connectToWebSocket(() => {
-       // Step 2: if a match is in progress then subscribe to that topic
-       const localStorageMatchId = localStorage.getItem("matchId");
-       if (!localStorageMatchId) return;
-       subscribeToRemoteMatch(localStorageMatchId);
-     });
-  }
 
   const restoreGameFromData = useCallback((data: MatchData) => {
     setMatchData(data);
@@ -333,34 +288,6 @@ export function useGame() {
     setIsAiThinking(false);
     setIsCheckoutPending(false);
     setPendingCheckout(null);
-
-    if (data.gameMode === 'REMOTE') {
-        if (data.matchStatus === 'COMPLETED') {
-            if (data.initiatorUserMatchState.legsWon === Math.ceil(data.totalLegs / 2)) {
-                setMatchWinner('player1');
-            } else {
-                setMatchWinner('player2');
-            }
-        }
-
-        setInitiatorUserLegsWon((prevInitiatorLegs) => {
-            if (data.initiatorUserMatchState.legsWon > prevInitiatorLegs) {
-                setWinner('player1');
-                setIsLegWon(true);
-                return data.initiatorUserMatchState.legsWon;
-            }
-            return prevInitiatorLegs;
-        });
-
-        setChallengedUserLegsWon((prevChallengedLegs) => {
-            if (data.challengedUserMatchState.legsWon > prevChallengedLegs) {
-                setWinner('player2');
-                setIsLegWon(true);
-                return data.challengedUserMatchState.legsWon;
-            }
-            return prevChallengedLegs;
-        });
-    }
   },[]);
 
   // On mount, try to restore game state
@@ -374,90 +301,12 @@ export function useGame() {
     restore();
   }, [restoreGameFromData]);
 
-  useEffect(() => {
-    if (!isLoggedIn) return;
-
-    // The polyfill sets headers once, and the token is only checked when the stream opens. So on any error, close the
-    // stream and open a new one with a fresh token. Reconnects are quiet: with 15-minute tokens they're routine.
-    let eventSource: EventSourcePolyfill | null = null;
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-    let closed = false;
-
-    const open = async () => {
-      let accessToken: string | undefined;
-      try {
-        accessToken = await getAccessToken();
-      } catch (error) {
-        console.error("SSE: could not get an access token", error);
-      }
-      if (closed) return;
-      if (!accessToken) {
-        scheduleReconnect();
-        return;
-      }
-
-      eventSource = new EventSourcePolyfill(`${MATCH_ENGINE_URL}/sse/subscribe`, {
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-      addListeners(eventSource);
-      eventSource.onerror = () => {
-        console.log("SSE connection error; reconnecting");
-        eventSource?.close();
-        eventSource = null;
-        scheduleReconnect();
-      };
-    };
-
-    const scheduleReconnect = () => {
-      if (closed || reconnectTimer) return;
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        open();
-      }, SSE_RECONNECT_DELAY_MS);
-    };
-
-    const addListeners = (eventSource: EventSourcePolyfill) => {
-      eventSource.addEventListener("match-request", (event) => {
-        console.log("SSE match-request received");
-        const message = event as MessageEvent;
-        const payload: MatchRequestPayload = JSON.parse(message.data);
-
-        setMatchRequestConfig(payload);
-        setIsMatchRequestNotificationOpen(true);
-      });
-
-      eventSource.addEventListener("match-request-accepted", (event) => {
-        console.log("SSE match-request accepted");
-        setIsWaitingOnMatchRequestResponse(false);
-      });
-
-      eventSource.addEventListener("match-request-rejected", (event) => {
-        console.log("SSE match-request rejected");
-        // TODO: figure out why this doesn't get rid of the waiting on match screen
-        // set property that indicates screen can transition from "waiting" to "home"
-        localStorage.removeItem('matchId');
-        disconnectWebSocket();
-        setIsGameStarted(false);
-        setIsWaitingOnMatchRequestResponse(false);
-      });
-    };
-
-    open();
-
-    return () => {
-      // Clean up when component unmounts or isLoggedIn becomes false
-      closed = true;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      eventSource?.close();
-    };
-  }, [isLoggedIn]);
   
   const gameConfig: GameConfig | null = useMemo(() => {
     if (!matchData) return null;
     const mapGameMode = (mode: BackendGameMode): GameMode => {
         if (mode === 'LOCAL') return '2p';
-        if (mode === 'AI') return 'ai';
-        return 'remote';
+        return 'ai';
     }
     const mapAiLevel = (level?: number): AiLevelLabel => {
         for (const key in AI_LEVEL_SETTINGS) {
@@ -530,7 +379,6 @@ export function useGame() {
 
   const handleLogout = async () => {
       localStorage.removeItem('matchId');
-      disconnectWebSocket();
       setIsLoggedIn(false);
       setProfile(INITIAL_PROFILE);
       setMatchData(null);
@@ -556,98 +404,6 @@ export function useGame() {
     setIsLifetimeStatsVisible(prev => !prev);
   };
 
-  const handleMatchRequestNotificationAccept = async () => {
-      console.log("attempting to subscribe to remote match", matchRequestConfig.matchId);
-      localStorage.setItem('matchId', matchRequestConfig.matchId);
-
-      await establishWebSocketConnection();
-
-      setIsMatchRequestNotificationOpen(false);
-
-      const newMatchData: MatchData = {
-          matchId: matchRequestConfig.matchId,
-          matchStatus: 'IN_PROGRESS',
-          gameMode: 'REMOTE',
-          aiLevel: undefined,
-          initialStartingScore: matchRequestConfig.initialStartingScore,
-          totalLegs: matchRequestConfig.totalLegs,
-          currentLegStarterPlayerSubject: 'user1_subject',
-          currentTurnPlayerSubject: 'user1_subject',
-          initiatorUserMatchState: {
-              subject: matchRequestConfig.initiatorUserSubject,
-              name: matchRequestConfig.initiatorUserName,
-              location: matchRequestConfig.initiatorUserLocation,
-              highestCheckout: 0,
-              bestLeg: Infinity,
-              oneHundredAndEightyCount: 0,
-              oneHundredAndFortyCount: 0,
-              oneHundredCount: 0,
-              legsWon: 0,
-              totalMatchScore: 0,
-              totalMatchDartsThrown: 0,
-              scores: []
-          },
-          challengedUserMatchState: {
-              subject: profile.idpSubject,
-              name: profile.name,
-              location: profile.location,
-              highestCheckout: 0,
-              bestLeg: Infinity,
-              oneHundredAndEightyCount: 0,
-              oneHundredAndFortyCount: 0,
-              oneHundredCount: 0,
-              legsWon: 0,
-              totalMatchScore: 0,
-              totalMatchDartsThrown: 0,
-              scores: []
-          }
-      };
-      setMatchData(newMatchData);
-      setIsGameStarted(true);
-
-      // TODO: make POST request to server to indicate match is accepted
-
-      authFetch(`${MATCH_ENGINE_URL}/matchRequest/${matchRequestConfig.matchId}/accept`, {
-          method: 'POST'
-      })
-          .then((response) => {
-              if (response.status === 401) {
-                  throw new Error("Unauthorized");
-              }
-
-              if (!response.ok) {
-                  throw new Error("Something went wrong.");
-              }
-
-              console.log('Remote match challenge accepted.')
-          })
-          .catch(error => {
-              console.error('Error accepting remote match');
-          });
-  };
-
-  const handleMatchRequestNotificationCancel = async () => {
-      setIsMatchRequestNotificationOpen(false);
-
-      authFetch(`${MATCH_ENGINE_URL}/matchRequest/${matchRequestConfig.matchId}/reject`, {
-          method: 'POST'
-      })
-          .then((response) => {
-              if (response.status === 401) {
-                  throw new Error("Unauthorized");
-              }
-
-              if (!response.ok) {
-                  throw new Error("Something went wrong.");
-              }
-
-              console.log('Remote match challenge rejected.')
-          })
-          .catch(error => {
-              console.error('Error rejecting remote match');
-          });
-  };
-
   const handleSaveProfile = async (newProfile: PlayerProfile) => {
     try {
       await saveProfileToBackend(newProfile);
@@ -662,8 +418,7 @@ export function useGame() {
   const handleSetupComplete = (config: Omit<GameConfig, 'legsWon' | 'player1Location'>) => {
     const mapGameModeToBackend = (mode: GameMode): BackendGameMode => {
         if (mode === '2p') return 'LOCAL';
-        if (mode === 'ai') return 'AI';
-        return 'REMOTE';
+        return 'AI';
     }
 
       const newMatchData: MatchData = {
@@ -788,61 +543,6 @@ export function useGame() {
                 })
                 .catch(error => {
                     console.error('Error configuring ai match');
-                });
-            break;
-        }
-        case 'REMOTE': {
-            const newRemoteMatchConfigRequest: MatchConfigRequest = {
-                initiatorUserSubject: profile.idpSubject,
-                initiatorUserName: profile.name,
-                initiatorUserLocation: profile.location,
-                challengedUserSubject: config.player2Subject,
-                challengedUserName: config.player2Name,
-                challengedUserLocation: "",
-                gameMode: mapGameModeToBackend(config.gameMode),
-                initialStartingScore: config.initialScore,
-                totalLegs: config.legs,
-                currentLegStarterPlayerSubject: 'user1_subject',
-                currentTurnPlayerSubject: 'user1_subject'
-            }
-
-            // TODO: will need error handling added in case request to server fails  (error dialog to be triggered in catch block
-
-            authFetch(`${MATCH_ENGINE_URL}/match/remote/configure`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(newRemoteMatchConfigRequest)
-            })
-                .then((response) => {
-                    if (response.status === 401) {
-                        throw new Error("Unauthorized");
-                    }
-
-                    if (!response.ok) {
-                        throw new Error("Something went wrong.");
-                    }
-                    return response.text();
-                })
-                .then((matchId) => {
-                    const matchRequestConfig: MatchRequestPayload = {
-                        matchId: matchId,
-                        initiatorUserName: profile.name,
-                        initiatorUserSubject: profile.idpSubject,
-                        initiatorUserLocation: profile.location,
-                        challengedUserName: config.player2Name,
-                        initialStartingScore: config.initialScore,
-                        totalLegs: config.legs
-                    };
-                    setMatchRequestConfig(matchRequestConfig);
-                    setIsWaitingOnMatchRequestResponse(true);
-                    newMatchData.matchId = matchId;
-                    localStorage.setItem('matchId', matchId);
-                    establishWebSocketConnection();
-                })
-                .catch(error => {
-                    console.error('Error configuring remote match');
                 });
             break;
         }
@@ -977,7 +677,6 @@ export function useGame() {
   }, [winner, matchWinner, scores, currentPlayer, toast]);
   
   const submitScore = useCallback((scoreToSubmit: number) => {
-      // todo: add check for remote game and  call updateRemoteMatchState()
     if (winner || matchWinner || isCheckoutPending || !matchData) return;
 
     const score = scoreToSubmit;
@@ -1067,10 +766,6 @@ export function useGame() {
               console.error("Failed to save match state:", error);
               throw error; // rethrow if you want the caller to handle it
           }
-          break;
-      }
-      case "REMOTE": {
-          updateRemoteMatchState(state.matchId, state);
           break;
       }
     }
@@ -1339,10 +1034,5 @@ export function useGame() {
     isLifetimeStatsVisible,
     lifetimeStats,
     toggleLifetimeStats,
-    matchRequestConfig,
-    isWaitingOnMatchRequestResponse,
-    isMatchRequestNotificationOpen,
-    handleMatchRequestNotificationAccept,
-    handleMatchRequestNotificationCancel,
   };
 }

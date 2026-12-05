@@ -6,14 +6,13 @@ import { COGNITO, COGNITO_REGION, MATCH_ENGINE_URL } from '@/lib/config';
  * the CSP is what makes an injected script hard to run (Cognito spec, D10).
  *
  * Starts as Content-Security-Policy-Report-Only: violations show in the browser console but nothing is blocked. Once a
- * sign-in, a local match and a remote match run without violations, set CSP_MODE=enforce (read at runtime).
+ * sign-in and a local match run without violations, set CSP_MODE=enforce (read at runtime).
  */
 export function middleware(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const isDev = process.env.NODE_ENV === 'development';
 
   const matchEngine = new URL(MATCH_ENGINE_URL);
-  const matchEngineWs = `${matchEngine.protocol === 'https:' ? 'wss:' : 'ws:'}//${matchEngine.host}`;
 
   const csp = [
     `default-src 'self'`,
@@ -23,12 +22,10 @@ export function middleware(request: NextRequest) {
     `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`,
     `font-src 'self' https://fonts.gstatic.com`,
     `img-src 'self' data: https://placehold.co`,
-    // match-engine (HTTP, SSE and SockJS's native WebSocket transport), Cognito's OAuth endpoints and its API
-    // (token refresh).
+    // match-engine's HTTP API, Cognito's OAuth endpoints and its API (token refresh).
     [
       `connect-src 'self'`,
       matchEngine.origin,
-      matchEngineWs,
       COGNITO.domain && `https://${COGNITO.domain}`,
       `https://cognito-idp.${COGNITO_REGION}.amazonaws.com`,
     ].filter(Boolean).join(' '),
