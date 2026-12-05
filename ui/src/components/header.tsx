@@ -6,7 +6,8 @@ import { BarChart3, HelpCircle, LogIn, LogOut, RotateCcw, User } from "lucide-re
 import type { PlayerProfile } from "@/hooks/use-game";
 import {useEffect} from "react";
 import { Hub } from "aws-amplify/utils";
-import { authFetch, getAccessToken, MATCH_ENGINE_URL } from "@/lib/auth";
+import { authFetch, getAccessToken, MATCH_ENGINE_URL, RELOAD_USER, USER_CHANNEL } from "@/lib/auth";
+import { useToast } from "@/hooks/use-toast";
 
 /**
  * The signed-in user's stored profile, or null when signed out. A user signing in for the first time isn't registered
@@ -66,6 +67,7 @@ export default function Header({
   onToggleLifetimeStats,
   onToggleHowToPlay,
 }: HeaderProps) {
+  const { toast } = useToast();
 
   useEffect(() => {
     const refresh = () => {
@@ -79,15 +81,28 @@ export default function Header({
             setIsLoggedIn(true);
           })
           .catch(error => {
+            // Signed in with Cognito, but match-engine couldn't load the profile. Without it the app can't save
+            // matches, so show signed out; "Log in" loads it again (handleLogin) without another redirect.
             console.error("Could not load the signed-in user", error);
             setIsLoggedIn(false);
+            toast({
+              title: "Couldn't Load Your Profile",
+              description: "You're signed in, but your profile couldn't be loaded. Select Login to try again.",
+              variant: "destructive",
+            });
           });
     };
 
     refresh();
 
+    const stopReload = Hub.listen(USER_CHANNEL, ({ payload }) => {
+      if (payload.event === RELOAD_USER) {
+        refresh();
+      }
+    });
+
     // After the redirect back from Cognito, the code exchange finishes after the first render: update then.
-    return Hub.listen("auth", ({ payload }) => {
+    const stopAuth = Hub.listen("auth", ({ payload }) => {
       switch (payload.event) {
         case "signInWithRedirect":
           refresh();
@@ -101,6 +116,11 @@ export default function Header({
           break;
       }
     });
+
+    return () => {
+      stopReload();
+      stopAuth();
+    };
   }, []);
 
   return (

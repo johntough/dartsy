@@ -11,7 +11,8 @@ import type {
     MatchConfigRequest,
 } from "@/lib/types";
 import { signInWithRedirect, signOut } from "aws-amplify/auth";
-import { authFetch, MATCH_ENGINE_URL } from "@/lib/auth";
+import { Hub } from "aws-amplify/utils";
+import { authFetch, getAccessToken, MATCH_ENGINE_URL, RELOAD_USER, USER_CHANNEL } from "@/lib/auth";
 
 export type Player = "player1" | "player2";
 export type PlayerProfile = {
@@ -177,6 +178,15 @@ const fetchLifetimeStatsFromBackend = async (): Promise<LifetimeStats> => {
 }
 
 
+/** Whether Amplify holds a usable session. A session it can't refresh counts as none: signing in again fixes it. */
+async function hasSession(): Promise<boolean> {
+  try {
+    return (await getAccessToken()) !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 export function useGame() {
   const [matchData, setMatchData] = useState<MatchData | null>(null);
   const [isGameStarted, setIsGameStarted] = useState(false);
@@ -313,13 +323,25 @@ export function useGame() {
   }, [matchData]);
   
 
-  const handleLogin = () => {
+  const handleLogin = async () => {
+    // Already signed in (only the profile failed to load): load it again instead.
+    if (await hasSession()) {
+        Hub.dispatch(USER_CHANNEL, { event: RELOAD_USER });
+        return;
+    }
+
     localStorage.removeItem('matchId');
-    // Cognito managed login sends the user straight to Google, then back to the app with a code that Amplify exchanges.
-    signInWithRedirect({ provider: 'Google' }).catch(error => {
+    try {
+        // Cognito managed login sends the user straight to Google, then back to the app with a code that Amplify exchanges.
+        await signInWithRedirect({ provider: 'Google' });
+    } catch (error) {
+        if (error instanceof Error && error.name === 'UserAlreadyAuthenticatedException') {
+            Hub.dispatch(USER_CHANNEL, { event: RELOAD_USER });
+            return;
+        }
         console.error('Sign-in failed', error);
         toast({ title: "Login Failed", description: "Could not start sign-in. Please try again.", variant: "destructive" });
-    });
+    }
   };
 
   const handleLogout = async () => {

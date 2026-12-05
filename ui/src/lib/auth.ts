@@ -33,6 +33,14 @@ export async function getAccessToken(): Promise<string | undefined> {
   return tokens?.accessToken?.toString();
 }
 
+/*
+ * The header loads the signed-in user's profile. "Log in" with a session already in place (the profile load failed,
+ * e.g. match-engine was down) asks it to load again, on this Hub channel, rather than redirecting to Cognito: Amplify
+ * refuses to start a sign-in while signed in.
+ */
+export const USER_CHANNEL = 'dartsy-user';
+export const RELOAD_USER = 'reloadUser';
+
 /** fetch with the caller's access token. Tokens go in the Authorization header, never in cookies. */
 export async function authFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const accessToken = await getAccessToken();
