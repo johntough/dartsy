@@ -1,0 +1,294 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createHandler } from '../src/handler';
+import type { HttpResponse } from '../src/http';
+import { MatchService } from '../src/match-service';
+import { EMPTY_LIFETIME_STATS } from '../src/user-repository';
+import { UserService } from '../src/user-service';
+import { type EventOptions, apiEvent } from './events';
+import {
+  FakeMatchRepository,
+  FakePublisher,
+  FakeUserInfoClient,
+  FakeUserRepository,
+  fixtureJson,
+  fixtureText,
+  storedMatch,
+} from './fakes';
+
+/*
+ * The handler end to end with real services over in-memory fakes, driven by payload 2.0 events. Ports the local and
+ * restore cases of MatchAuthorizationIntegrationTest and UserControllerIntegrationTest.
+ */
+
+let matches: FakeMatchRepository;
+let publisher: FakePublisher;
+let users: FakeUserRepository;
+let userInfo: FakeUserInfoClient;
+let handler: ReturnType<typeof createHandler>;
+
+beforeEach(() => {
+  matches = new FakeMatchRepository();
+  publisher = new FakePublisher();
+  users = new FakeUserRepository();
+  userInfo = new FakeUserInfoClient({ email: 'alice@example.com', name: 'Alice' });
+  handler = createHandler({
+    matchService: new MatchService(matches, publisher, () => 'new-match-id'),
+    userService: new UserService(users, userInfo),
+  });
+});
+
+function call(method: string, path: string, options?: EventOptions): Promise<HttpResponse> {
+  return handler(apiEvent(method, path, options));
+}
+
+function bodyOf(response: HttpResponse): any {
+  return JSON.parse(response.body!);
+}
+
+describe('routing and auth', () => {
+  it('returns 404 for an unknown route or method', async () => {
+    for (const [method, path] of [
+      ['GET', '/match/remote/configure'],
+      ['GET', '/sse/subscribe'],
+      ['GET', '/remote/users'],
+      ['DELETE', '/user/me'],
+      ['GET', '/match/local/configure'],
+      ['GET', '/user/me/'],
+    ]) {
+      const response = await call(method!, path!);
+      expect(response.statusCode, `${method} ${path}`).toBe(404);
+      expect(bodyOf(response)).toEqual({ message: 'Not Found' });
+    }
+  });
+
+  it('returns 401, before routing, without an authorizer context or with an ID token', async () => {
+    users.users.set('alice', { idpSubject: 'alice', email: null, name: null, location: null, roles: null, lifetimeStats: null });
+
+    expect((await call('GET', '/user/me', { subject: null })).statusCode).toBe(401);
+    expect((await call('GET', '/nowhere', { subject: null })).statusCode).toBe(401);
+    const idToken = await call('GET', '/user/me', { claims: { token_use: 'id' } });
+    expect(idToken.statusCode).toBe(401);
+    expect(bodyOf(idToken)).toEqual({ message: 'Unauthorized' });
+    expect(users.findByIdCalls).toBe(0);
+  });
+
+  it('returns 500 with no detail on an unexpected error', async () => {
+    matches.findById = async () => {
+      throw new Error('dynamodb unavailable at 10.0.0.1');
+    };
+
+    const response = await call('GET', '/match/restore/m1');
+
+    expect(response.statusCode).toBe(500);
+    expect(bodyOf(response)).toEqual({ message: 'Internal Server Error' });
+  });
+});
+
+describe('POST /match/local/configure', () => {
+  it('returns 201 with the bare matchId as text, and takes the initiator from the token', async () => {
+    const response = await call('POST', '/match/local/configure', {
+      body: { ...fixtureJson('configure-request.json'), initiatorUserSubject: 'mallory' },
+    });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.headers!['content-type']).toBe('text/plain;charset=UTF-8');
+    expect(response.body).toBe('new-match-id');
+    expect(matches.saved[0]!.initiatorUserMatchState.subject).toBe('alice');
+  });
+
+  it('accepts a base64-encoded body', async () => {
+    const response = await call('POST', '/match/local/configure', { body: fixtureText('configure-request.json'), base64: true });
+
+    expect(response.statusCode).toBe(201);
+  });
+
+  it.each([
+    ['no body', undefined],
+    ['malformed JSON', '{"initiatorUserName":'],
+    ['the removed AI game mode', { ...fixtureJson('configure-request.json'), gameMode: 'AI' }],
+  ])('returns 400 for %s', async (_, body) => {
+    expect((await call('POST', '/match/local/configure', { body })).statusCode).toBe(400);
+    expect(matches.saved).toEqual([]);
+  });
+});
+
+describe('PUT /match/local/{matchId}/updateState', () => {
+  beforeEach(() => matches.matches.set('m1', storedMatch()));
+
+  it("accepts the UI's body, with bestLeg null and the old aiLevel key, and returns 204", async () => {
+    const response = await call('PUT', '/match/local/m1/updateState', { body: fixtureText('ui-update.json') });
+
+    expect(response.statusCode).toBe(204);
+    expect(response.body).toBeUndefined();
+    expect(matches.saved[0]!.initiatorUserMatchState).toMatchObject({ bestLeg: 0, oneHundredCount: 1 });
+    expect(matches.saved[0]).not.toHaveProperty('aiLevel');
+  });
+
+  it('publishes a completed match', async () => {
+    const body = fixtureJson('ui-update.json');
+    body.matchStatus = 'COMPLETED';
+
+    expect((await call('PUT', '/match/local/m1/updateState', { body })).statusCode).toBe(204);
+    expect(publisher.published).toHaveLength(1);
+  });
+
+  it("returns 403 on someone else's match", async () => {
+    const response = await call('PUT', '/match/local/m1/updateState', { subject: 'mallory', body: fixtureText('ui-update.json') });
+
+    expect(response.statusCode).toBe(403);
+    expect(matches.saved).toEqual([]);
+  });
+
+  it.each([
+    ['change the players', (json: Record<string, any>) => (json.initiatorUserMatchState.subject = 'mallory')],
+    ['target another match through the body', (json: Record<string, any>) => (json.matchId = 'someone-elses-match')],
+  ])('returns 400 for an update that tries to %s', async (_, change) => {
+    const body = fixtureJson('ui-update.json');
+    change(body);
+
+    expect((await call('PUT', '/match/local/m1/updateState', { body })).statusCode).toBe(400);
+    expect(matches.saved).toEqual([]);
+  });
+
+  it('returns 404 for an unknown match', async () => {
+    const body = fixtureJson('ui-update.json');
+    body.matchId = 'missing';
+
+    expect((await call('PUT', '/match/local/missing/updateState', { body })).statusCode).toBe(404);
+  });
+
+  it('URL-decodes the matchId', async () => {
+    matches.matches.set('a b', storedMatch((json) => (json.matchId = 'a b')));
+    const body = fixtureJson('ui-update.json');
+    body.matchId = 'a b';
+
+    expect((await call('PUT', '/match/local/a%20b/updateState', { body })).statusCode).toBe(204);
+  });
+});
+
+describe('GET /match/restore/{matchId}', () => {
+  beforeEach(() => matches.matches.set('m1', storedMatch()));
+
+  it('returns the match to its initiator', async () => {
+    const response = await call('GET', '/match/restore/m1');
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers!['content-type']).toBe('application/json');
+    expect(bodyOf(response)).toEqual(fixtureJson('stored-match.json'));
+  });
+
+  it("returns 403 on someone else's match, including to the placeholder second player", async () => {
+    expect((await call('GET', '/match/restore/m1', { subject: 'mallory' })).statusCode).toBe(403);
+    expect((await call('GET', '/match/restore/m1', { subject: 'user2_subject' })).statusCode).toBe(403);
+  });
+
+  it('returns 404 for an unknown match', async () => {
+    expect((await call('GET', '/match/restore/missing')).statusCode).toBe(404);
+  });
+});
+
+describe('/user/me', () => {
+  it('GET returns 404 before registration and never creates; PUT then registers and returns the user', async () => {
+    expect((await call('GET', '/user/me')).statusCode).toBe(404);
+    expect(users.created).toEqual([]);
+
+    for (let i = 0; i < 2; i++) {
+      const response = await call('PUT', '/user/me', { token: 'token-a' });
+      expect(response.statusCode).toBe(200);
+      expect(bodyOf(response)).toEqual({
+        idpSubject: 'alice',
+        email: 'alice@example.com',
+        name: 'Alice',
+        location: null,
+        roles: ['ROLE_USER'],
+        lifetimeStats: null,
+      });
+    }
+    expect(userInfo.tokens).toEqual(['token-a']); // called exactly once, with the caller's token
+    expect(users.created).toHaveLength(1);
+
+    expect((await call('GET', '/user/me')).statusCode).toBe(200);
+  });
+
+  it('GET returns the stored user in the Java shape: nulls for missing fields, no version', async () => {
+    users.users.set('alice', {
+      idpSubject: 'alice',
+      email: 'alice@example.com',
+      name: 'Alice',
+      location: null,
+      roles: ['ROLE_USER'],
+      lifetimeStats: null,
+    });
+
+    const response = await call('GET', '/user/me');
+
+    expect(response.statusCode).toBe(200);
+    const body = bodyOf(response);
+    expect(Object.keys(body)).toEqual(['idpSubject', 'email', 'name', 'location', 'roles', 'lifetimeStats']);
+    expect(body.location).toBeNull();
+    expect(body).not.toHaveProperty('version');
+  });
+
+  it('PUT returns 500 and creates nothing when userInfo fails', async () => {
+    userInfo.info = undefined;
+
+    expect((await call('PUT', '/user/me')).statusCode).toBe(500);
+    expect(users.created).toEqual([]);
+  });
+});
+
+describe('PUT /user/me/profile', () => {
+  it("changes only the token's user's name and location, and returns 204", async () => {
+    users.users.set('alice', {
+      idpSubject: 'alice',
+      email: 'alice@example.com',
+      name: 'Alice',
+      location: null,
+      roles: ['ROLE_USER'],
+      lifetimeStats: { ...EMPTY_LIFETIME_STATS, gamesPlayed: 2 },
+    });
+
+    const response = await call('PUT', '/user/me/profile', {
+      body: { name: 'New Name', location: 'GB', idpSubject: 'user-b', email: 'x@example.com', roles: ['ROLE_ADMIN'] },
+    });
+
+    expect(response.statusCode).toBe(204);
+    expect(users.users.get('alice')).toEqual({
+      idpSubject: 'alice',
+      email: 'alice@example.com',
+      name: 'New Name',
+      location: 'GB',
+      roles: ['ROLE_USER'],
+      lifetimeStats: { ...EMPTY_LIFETIME_STATS, gamesPlayed: 2 },
+    });
+    expect(users.users.has('user-b')).toBe(false);
+  });
+
+  it('returns 404 for an unregistered user', async () => {
+    expect((await call('PUT', '/user/me/profile', { body: { name: 'New Name', location: 'GB' } })).statusCode).toBe(404);
+  });
+});
+
+describe('GET /user/me/lifetimeStats', () => {
+  it("returns the token's user's nine stats", async () => {
+    const stats = {
+      gamesPlayed: 1,
+      gamesWon: 1,
+      highestCheckout: 100,
+      bestLeg: 11,
+      oneHundredPlusScores: 2,
+      oneHundredFortyPlusScores: 1,
+      oneHundredEightyScores: 0,
+      numberOfDartsThrown: 11,
+      totalScore: 501,
+    };
+    users.users.set('alice', { idpSubject: 'alice', email: null, name: null, location: null, roles: null, lifetimeStats: stats });
+    users.users.set('bob', { idpSubject: 'bob', email: null, name: null, location: null, roles: null, lifetimeStats: null });
+
+    const response = await call('GET', '/user/me/lifetimeStats');
+
+    expect(response.statusCode).toBe(200);
+    expect(bodyOf(response)).toEqual(stats);
+    expect(bodyOf(await call('GET', '/user/me/lifetimeStats', { subject: 'bob' }))).toEqual(EMPTY_LIFETIME_STATS);
+  });
+});
