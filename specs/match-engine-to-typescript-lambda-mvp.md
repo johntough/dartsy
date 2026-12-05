@@ -1,6 +1,6 @@
 # Spec: Cut the app to an MVP and rewrite match-engine as a TypeScript AWS Lambda
 
-**Status:** Implemented 2026-12-05 in the seven planned commits, plus two follow-up fixes. Of the manual end-to-end check, sign-in and a full match have been run in the browser; the rest is listed under Verification. See [Implementation notes](#implementation-notes).
+**Status:** Implemented and verified 2026-12-05: the seven planned commits plus two follow-up fixes. Manual end-to-end steps 1 to 6 passed in the browser; step 7 passed at function level and with `curl`. See [Implementation notes](#implementation-notes).
 
 ## Goal
 
@@ -430,6 +430,6 @@ Implemented on `aws-migration` in the seven commits planned above. What differed
 - Function level, under compose (the Lambda image under the RIE, with real DynamoDB Local, ElasticMQ and match-completion; a user seeded as `PUT /user/me` creates it): read user, edit profile, configure, update with `bestLeg: null` and `aiLevel`, restore, another user's restore → 403, ID-token claims → 401, complete the match → match-completion logs "Match stats persisted" → stats shown; **edit the profile again: stats unchanged, `version` stays at 2**.
 - Gateway, with `curl`: no token → 401, invalid token → 401, preflight from `http://localhost:3000` → CORS headers, another origin → none, `/` → 404. A real Cognito access token from an open browser tab passed the authorizer.
 - The rebuilt UI bundle contains no SSE, STOMP or Genkit code, and the CSP's `connect-src` has no `ws:` entry.
-- **In the browser (2026-12-05, by the user):** signed in as an existing user (step 1's existing-user path), played a full match to the end with the stats updating (step 3), edited the profile and found the stats unchanged (steps 2 and 4), and refreshed mid-match and saw it restore (step 5).
-- **Not yet done in the browser:** step 1 as a new user (registration through `userInfo`), step 6 (network tab and CSP console), and step 7 with real tokens (an ID token, and another user's `matchId`; both covered at function level).
+- **In the browser (2026-12-05, by the user):** signed in as an existing user and as a new one, registered through `userInfo` (step 1), played a full match to the end with the stats updating (step 3), edited the profile and found the stats unchanged (steps 2 and 4), refreshed mid-match and saw it restore (step 5), and saw no `/sse/subscribe` or `/ws` requests and no CSP violations (step 6).
+- **Not run with real tokens:** step 7's ID-token and other-user's-`matchId` cases. Both are covered at function level (401 and 403), and the gateway cases (no token, CORS) were run with `curl`.
 
