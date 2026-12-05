@@ -1,25 +1,51 @@
 services:
+  # The match-engine Lambda, running under the Runtime Interface Emulator (RIE) in Lambda's own base image.
+  # Port 8083 is the RIE invoke endpoint, for invoking it by hand with a sample event (bypassing the gateway):
+  #   curl -XPOST localhost:8083/2015-03-31/functions/function/invocations -d @match-engine/events/get-me.json
+  # Needs outbound internet for Cognito's userInfo endpoint (first sign-in only).
   match-engine:
     build:
       context: ./match-engine
-      dockerfile: Dockerfile
+      target: lambda
     ports:
-      - "8080:8080"
-    # Needs outbound internet: it fetches the user pool's JWKS and calls Cognito's userInfo endpoint.
+      - "8083:8080"
     environment:
-      COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:?set COGNITO_USER_POOL_ID in .env}
-      COGNITO_APP_CLIENT_ID: ${COGNITO_APP_CLIENT_ID:?set COGNITO_APP_CLIENT_ID in .env}
+      AWS_ENDPOINT_URL_DYNAMODB: http://dynamodb-local:8000
+      AWS_ENDPOINT_URL_SQS: http://elasticmq:9324
+      DYNAMODB_USERS_TABLE: users
+      DYNAMODB_MATCHES_TABLE: matches
+      MATCH_COMPLETION_QUEUE_URL: http://elasticmq:9324/000000000000/match-completion-queue.fifo
       COGNITO_DOMAIN: ${COGNITO_DOMAIN:?set COGNITO_DOMAIN in .env}
-      SPRING_CLOUD_AWS_SQS_ENDPOINT: http://elasticmq:9324
-      SPRING_CLOUD_AWS_DYNAMODB_ENDPOINT: http://dynamodb-local:8000
+      # Same timeout as the function in AWS; the RIE enforces it.
+      AWS_LAMBDA_FUNCTION_TIMEOUT: "10"
       AWS_REGION: eu-west-2
       AWS_ACCESS_KEY_ID: x
       AWS_SECRET_ACCESS_KEY: x
     depends_on:
-      elasticmq:
-        condition: service_started
       dynamodb-init:
         condition: service_completed_successfully
+      elasticmq:
+        condition: service_started
+    networks:
+      - app-network
+
+  # Stands in for the API Gateway HTTP API, which only exists in AWS: answers CORS preflights, checks the bearer token
+  # as the JWT authorizer does (against the dev user pool's JWKS, so it needs outbound internet), and invokes the
+  # function above with a payload 2.0 event. On port 8080, where the UI expects match-engine.
+  match-engine-gateway:
+    build:
+      context: ./match-engine
+      target: local-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      FUNCTION_URL: http://match-engine:8080/2015-03-31/functions/function/invocations
+      COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:?set COGNITO_USER_POOL_ID in .env}
+      COGNITO_APP_CLIENT_ID: ${COGNITO_APP_CLIENT_ID:?set COGNITO_APP_CLIENT_ID in .env}
+      CORS_ALLOWED_ORIGIN: http://localhost:3000
+      AWS_REGION: eu-west-2
+    depends_on:
+      - match-engine
     networks:
       - app-network
 

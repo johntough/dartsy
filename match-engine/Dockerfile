@@ -1,18 +1,29 @@
 # syntax=docker/dockerfile:1
-FROM maven:3.9-eclipse-temurin-21 AS build
-WORKDIR /app
 
-COPY pom.xml .
+# Lambda's Node.js 26 base image: its node and npm match the versions package-lock.json was made with, and it
+# includes the Runtime Interface Emulator (RIE), so the same image runs locally and in AWS.
+ARG BASE_IMAGE=public.ecr.aws/lambda/nodejs:26
+
+FROM ${BASE_IMAGE} AS build
+WORKDIR /build
+COPY package.json package-lock.json ./
+# npm's download cache is a BuildKit cache shared with the other Node builds; it isn't part of the image.
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY tsconfig.json build.mjs ./
 COPY src ./src
-# The Maven repository is a BuildKit cache that persists between builds and is shared with the other Java service,
-# so dependencies are only downloaded when they change. It isn't part of the image.
-RUN --mount=type=cache,id=maven-repo,target=/root/.m2 mvn -B package -DskipTests
+COPY local ./local
+RUN node build.mjs --gateway
 
-FROM eclipse-temurin:21-jre
-WORKDIR /app
+# Local stand-in for the API Gateway HTTP API: CORS, the JWT authorizer and the Lambda proxy integration
+# (docker-compose.yaml's match-engine-gateway). Never deployed.
+FROM ${BASE_IMAGE} AS local-gateway
+COPY --from=build /build/dist/gateway.mjs /build/dist/gateway.mjs.map /app/
+ENV NODE_OPTIONS=--enable-source-maps
+EXPOSE 8080
+ENTRYPOINT ["node", "/app/gateway.mjs"]
 
-COPY --from=build /app/target/match-engine-0.0.1-SNAPSHOT.jar /app/match-engine-0.0.1-SNAPSHOT.jar
-
-EXPOSE 3001
-
-CMD ["java", "-jar", "/app/match-engine-0.0.1-SNAPSHOT.jar"]
+# The function. Last, so it's the default target: this is the image pushed to ECR.
+FROM ${BASE_IMAGE} AS lambda
+COPY --from=build /build/dist/handler.mjs /build/dist/handler.mjs.map ${LAMBDA_TASK_ROOT}/
+ENV NODE_OPTIONS=--enable-source-maps
+CMD ["handler.handler"]
