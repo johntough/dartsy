@@ -36,3 +36,8 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### Node (the TypeScript Lambda) ###
+node_modules/
+dist/
+*.tsbuildinfo

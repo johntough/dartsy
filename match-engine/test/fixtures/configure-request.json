@@ -1,0 +1,13 @@
+{
+  "initiatorUserSubject": "alice",
+  "initiatorUserName": "Alice",
+  "initiatorUserLocation": "GB",
+  "challengedUserSubject": "user2_subject",
+  "challengedUserName": "Player 2",
+  "challengedUserLocation": "",
+  "gameMode": "LOCAL",
+  "initialStartingScore": 501,
+  "totalLegs": 3,
+  "currentLegStarterPlayerSubject": "user1_subject",
+  "currentTurnPlayerSubject": "user1_subject"
+}
