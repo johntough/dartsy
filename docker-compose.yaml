@@ -67,14 +67,6 @@ services:
         condition: service_started
     networks:
       - app-network
-#  frontend:
-#    build:
-#      context: ./frontend
-#      dockerfile: Dockerfile
-#    ports:
-#      - "3000:80"
-#    networks:
-#      - app-network
 
   ui:
     build:
