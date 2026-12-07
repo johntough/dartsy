@@ -121,7 +121,7 @@ export function isSaveOwed(entry: StoredMatch): boolean {
 /**
  * A match as the UI should continue it after a refresh:
  * - if the last throw won a leg, both players' scores are cleared, so the next leg starts at the full score. The
- *   server does the same on save; the browser copy can be stored in that state while the "leg won" dialog shows;
+ *   server does the same on save; the browser copy is stored in that state as the leg is won, before the next starts;
  * - a best leg of 0 or null means "none yet". The server stores the UI's null as 0, so both are read as null.
  */
 export function normaliseRestored(match: MatchData): MatchData {

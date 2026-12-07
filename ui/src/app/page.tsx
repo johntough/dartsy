@@ -9,7 +9,6 @@ import { useSignedInUser } from "@/hooks/use-signed-in-user";
 import { GameSetupWizard } from "@/components/game-setup-wizard";
 import { useGame } from "@/hooks/use-game";
 import CheckoutDartsDialog from "@/components/checkout-darts-dialog";
-import WinnerDialog from "@/components/winner-dialog";
 import { Button } from "@/components/ui/button";
 import { LogIn } from "lucide-react";
 import MatchStats from "@/components/match-stats";
@@ -36,7 +35,6 @@ export default function Home() {
     isGameStarted,
     isCheckoutPending,
     checkoutScore,
-    isLegWon,
     legStarter,
     showAverage,
     isLoggedIn,
@@ -56,10 +54,11 @@ export default function Home() {
     handleNumberPress,
     handleDelete,
     handleSubmit,
+    editTarget,
+    toggleEdit,
     startNewMatch,
     handleCheckoutDartsSelected,
     cancelCheckout,
-    acknowledgeLegWin,
     acknowledgeMatchWin,
     toggleShowAverage,
     isLifetimeStatsVisible,
@@ -187,6 +186,8 @@ export default function Home() {
                 handleNumberPress={handleNumberPress}
                 handleDelete={handleDelete}
                 handleSubmit={handleSubmit}
+                editTarget={editTarget}
+                toggleEdit={toggleEdit}
                 menu={
                   <MatchMenu
                     showAverage={showAverage}
@@ -211,11 +212,6 @@ export default function Home() {
           score={checkoutScore}
           onDartsSelected={handleCheckoutDartsSelected}
           onCancel={cancelCheckout}
-        />
-        <WinnerDialog
-          isOpen={isLegWon}
-          winnerName={winner === "player1" ? player1Name : player2Name}
-          onClose={acknowledgeLegWin}
         />
         <MatchWinnerDialog
           isOpen={isMatchWinnerDialogOpen}

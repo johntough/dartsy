@@ -25,6 +25,9 @@ interface GameBoardProps {
   handleNumberPress: (num: string) => void;
   handleDelete: () => void;
   handleSubmit: () => void;
+  /** A visit being corrected, and how to start or stop correcting one (by tapping it in the history). */
+  editTarget: { player: Player; row: number } | null;
+  toggleEdit: (player: Player, row: number) => void;
   /** Shown to the right of the entered score: the match menu. */
   menu?: ReactNode;
 }
@@ -52,6 +55,8 @@ export default function GameBoard({
   handleNumberPress,
   handleDelete,
   handleSubmit,
+  editTarget,
+  toggleEdit,
   menu,
 }: GameBoardProps) {
   const isDisabled = !!winner || !!matchWinner;
@@ -74,22 +79,18 @@ export default function GameBoard({
           showAverage={showAverage}
         />
         <div className="min-h-0 flex-1">
-          <ScoreHistory history={history} />
+          <ScoreHistory
+            history={history}
+            inputValue={inputValue}
+            currentPlayer={isDisabled ? null : currentPlayer}
+            editing={editTarget}
+            onEditVisit={isDisabled ? undefined : toggleEdit}
+          />
         </div>
       </section>
 
       <section className="flex shrink-0 flex-col gap-2 landscape:min-h-0 landscape:justify-end" aria-label="Score entry">
-        <div className="grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center">
-          <span />
-          <output
-            className="min-w-[4ch] text-center text-4xl font-bold tabular-nums"
-            aria-live="polite"
-            aria-label="Score entered"
-          >
-            {inputValue || <span className="text-muted-foreground/50">0</span>}
-          </output>
-          <div className="justify-self-end">{menu}</div>
-        </div>
+        <div className="flex h-12 shrink-0 items-center justify-end">{menu}</div>
         <Numpad
           currentValue={inputValue}
           onNumberPress={handleNumberPress}

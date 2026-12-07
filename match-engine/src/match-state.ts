@@ -5,7 +5,7 @@ import { z } from 'zod';
  * - unknown keys are dropped (zod's default for objects), so the UI's extra keys, such as "aiLevel" from builds
  *   before the AI opponent was removed, are ignored;
  * - a missing or null number reads as 0 and a missing or null boolean as false, as Jackson does for a Java int or
- *   boolean. This matters: the UI starts each player with bestLeg Infinity, which JSON.stringify sends as null;
+ *   boolean. This matters: the UI sends bestLeg as null until the player wins a leg;
  * - a missing or null string stays null, as Jackson leaves a Java String;
  * - an unknown enum value fails, as Jackson does for an enum, and the request gets a 400.
  *

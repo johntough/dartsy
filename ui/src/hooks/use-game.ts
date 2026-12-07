@@ -21,6 +21,7 @@ import type {
     RoundScore,
     MatchConfigRequest,
 } from "@/lib/types";
+import { editVisit } from "@/lib/score-edit";
 import { signInWithRedirect, signOut } from "aws-amplify/auth";
 import { Hub } from "aws-amplify/utils";
 import { authFetch, getAccessToken, MATCH_ENGINE_URL, RELOAD_USER, USER_CHANNEL } from "@/lib/auth";
@@ -279,16 +280,17 @@ export function useGame() {
   const [isGameStarted, setIsGameStarted] = useState(false);
   
   const [inputValue, setInputValue] = useState("");
+  /** A visit of this leg being corrected: the keypad enters its new score instead of the next visit's. */
+  const [editTarget, setEditTarget] = useState<{ player: Player; row: number } | null>(null);
   const [winner, setWinner] = useState<Player | null>(null);
   const [matchWinner, setMatchWinner] = useState<Player | null>(null);
   
-  const [isLegWon, setIsLegWon] = useState(false);
   const [isMatchWinnerDialogOpen, setIsMatchWinnerDialogOpen] = useState(false);
 
   const [isCheckoutPending, setIsCheckoutPending] = useState(false);
   const [pendingCheckout, setPendingCheckout] = useState<{player: Player; score: number} | null>(null);
   
-  const [showAverage, setShowAverage] = useState(true);
+  const [showAverage, setShowAverage] = useState(false);
 
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [profile, setProfile] = useState<PlayerProfile>(INITIAL_PROFILE);
@@ -307,12 +309,12 @@ export function useGame() {
     setMatchData(data);
     setIsGameStarted(true);
     // Reset transient state that isn't saved
-    setIsLegWon(false);
     setWinner(null);
     setInputValue("");
     setMatchWinner(data.matchStatus === 'COMPLETED' ? (data.initiatorUserMatchState.legsWon > data.challengedUserMatchState.legsWon ? 'player1' : 'player2') : null);
     setIsCheckoutPending(false);
     setPendingCheckout(null);
+    setEditTarget(null);
   },[]);
 
   const ownerSubject = isLoggedIn ? profile.idpSubject : "";
@@ -603,7 +605,7 @@ export function useGame() {
             name: profile.name,
             location: profile.location,
             highestCheckout: 0,
-            bestLeg: Infinity,
+            bestLeg: null,
             oneHundredAndEightyCount: 0,
             oneHundredAndFortyCount: 0,
             oneHundredCount: 0,
@@ -617,7 +619,7 @@ export function useGame() {
             name: config.player2Name,
             location: 'none',
             highestCheckout: 0,
-            bestLeg: Infinity,
+            bestLeg: null,
             oneHundredAndEightyCount: 0,
             oneHundredAndFortyCount: 0,
             oneHundredCount: 0,
@@ -648,9 +650,9 @@ export function useGame() {
     });
     setInputValue("");
     setWinner(null);
-    setIsLegWon(false);
     setIsCheckoutPending(false);
     setPendingCheckout(null);
+    setEditTarget(null);
   }, [matchData, matchWinner]);
 
   const startNewMatch = useCallback(() => {
@@ -659,6 +661,7 @@ export function useGame() {
     setMatchWinner(null);
     setWinner(null);
     setIsStatsVisible(false);
+    setEditTarget(null);
   }, []);
 
   /**
@@ -683,8 +686,6 @@ export function useGame() {
           newMatchData.matchStatus = 'COMPLETED';
           setMatchWinner(winningPlayer);
           setIsMatchWinnerDialogOpen(true);
-      } else {
-          setIsLegWon(true);
       }
       setWinner(winningPlayer);
       setMatchData(newMatchData);
@@ -694,6 +695,11 @@ export function useGame() {
       const savedLegs = existing?.match.matchId === newMatchData.matchId ? existing.savedLegs : 0;
       writeStoredMatch(storedMatchEntry(newMatchData, ownerSubject, savedLegs));
       void saveOwedMatch();
+
+      // No "leg won" dialog: the next leg starts straight away (its updates apply after the ones above).
+      if (newMatchData.matchStatus !== 'COMPLETED') {
+          startNewLeg();
+      }
   };
 
   const handleCheckoutDartsSelected = (darts: number) => {
@@ -810,21 +816,41 @@ export function useGame() {
   const handleSubmit = () => {
     if(!inputValue) return;
     const enteredScore = parseInt(inputValue, 10);
+    if (editTarget) {
+      applyEdit(enteredScore);
+      return;
+    }
     submitScore(enteredScore);
   }
 
-  
-  const acknowledgeLegWin = useCallback(() => {
-    setIsLegWon(false);
-     if (!matchWinner) {
-       setTimeout(() => {
-        startNewLeg();
-      }, 500); // short delay
-    } else {
-       setIsMatchWinnerDialogOpen(true);
-     }
-  }, [matchWinner, startNewLeg]);
+  /** Tapping a visit in the history corrects it; tapping it again (or Enter) leaves edit mode. */
+  const toggleEdit = (player: Player, row: number) => {
+    if (winner || matchWinner || isCheckoutPending) return;
+    setEditTarget(target => (target?.player === player && target.row === row ? null : { player, row }));
+    setInputValue("");
+  };
 
+  const applyEdit = (newScore: number) => {
+    if (!matchData || !editTarget) return;
+    const result = editVisit(matchData, editTarget.player, editTarget.row, newScore);
+    setInputValue("");
+    if (!result.ok) {
+      toast({
+        title: "Can't change that score",
+        description: result.reason === "impossible" && result.left === 0
+          ? `That would finish the leg after ${result.darts} darts.`
+          : result.reason === "impossible"
+            ? `That would leave ${result.left} after ${result.darts} darts, which isn't possible.`
+            : "Scores are 0 to 180.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setMatchData(result.match);
+    setEditTarget(null);
+  };
+
+  
   const acknowledgeMatchWin = () => {
     setIsMatchWinnerDialogOpen(false);
     setIsStatsVisible(true);
@@ -875,7 +901,6 @@ export function useGame() {
     isGameStarted,
     isCheckoutPending,
     checkoutScore: pendingCheckout?.score ?? 0,
-    isLegWon,
     isMatchWinnerDialogOpen,
     legStarter,
     showAverage,
@@ -891,12 +916,13 @@ export function useGame() {
     toggleProfilePage,
     handleLogin,
     handleLogout,
-    acknowledgeLegWin,
     acknowledgeMatchWin,
     handleSetupComplete,
     handleNumberPress,
     handleDelete: () => setInputValue(prev => prev.slice(0, -1)),
     handleSubmit,
+    editTarget,
+    toggleEdit,
     startNewMatch,
     handleCheckoutDartsSelected,
     cancelCheckout,
