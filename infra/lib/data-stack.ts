@@ -1,5 +1,6 @@
-import { RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
+import { Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
 import { AttributeType, Billing, TableV2 } from 'aws-cdk-lib/aws-dynamodb';
+import { Queue, QueueEncryption } from 'aws-cdk-lib/aws-sqs';
 import type { Construct } from 'constructs';
 
 /**
@@ -16,17 +17,21 @@ const billing = Billing.onDemand({
 });
 
 /**
- * The stateful resources: the DynamoDB tables (and, next, the match-completion queue).
+ * The stateful resources: the DynamoDB tables and the match-completion queue.
  *
  * Kept apart from the stacks holding the Lambdas and API so those can be changed, or even torn down and redeployed,
- * without any risk to the data. The table definitions mirror dynamodb/init.sh, which creates the same tables in
- * DynamoDB Local: keep the two in step.
+ * without any risk to the data. The table definitions mirror dynamodb/init.sh, and the queues mirror
+ * elasticmq/elasticmq.conf, which create the same resources locally: keep them in step.
  */
 export class DataStack extends Stack {
   /** User profiles and lifetime stats. Read and written by both Lambdas. */
   readonly usersTable: TableV2;
   /** In-progress match state. match-engine only; items expire through TTL. */
   readonly matchesTable: TableV2;
+  /** Completed matches, from match-engine to match-completion. */
+  readonly matchCompletionQueue: Queue;
+  /** Completed matches that match-completion failed to process three times. */
+  readonly matchCompletionDeadLetterQueue: Queue;
 
   constructor(scope: Construct, id: string, props: StackProps) {
     super(scope, id, { ...props, terminationProtection: true });
@@ -50,6 +55,30 @@ export class DataStack extends Stack {
       timeToLiveAttribute: 'expiresAt',
       // Short-lived state: no point-in-time recovery. Still protected, as deleting it ends every match in progress.
       deletionProtection: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    // FIFO, deduplicated by the matchId match-engine sends (not by content). Both queues are retained: CloudFormation
+    // requires it to import them, and a queue holding unprocessed matches shouldn't go with a stack anyway.
+    this.matchCompletionDeadLetterQueue = new Queue(this, 'MatchCompletionDeadLetterQueue', {
+      queueName: 'dartsy-match-completion-dlq.fifo',
+      fifo: true,
+      contentBasedDeduplication: false,
+      // The maximum. A message keeps its original enqueue time when it's moved here, so a shorter period could expire
+      // a failed match before anyone looks at it.
+      retentionPeriod: Duration.days(14),
+      encryption: QueueEncryption.SQS_MANAGED,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    this.matchCompletionQueue = new Queue(this, 'MatchCompletionQueue', {
+      queueName: 'dartsy-match-completion.fifo',
+      fifo: true,
+      contentBasedDeduplication: false,
+      // 6 x the match-completion function's 10 s timeout, so a message isn't redelivered while still being processed.
+      visibilityTimeout: Duration.seconds(60),
+      encryption: QueueEncryption.SQS_MANAGED,
+      deadLetterQueue: { queue: this.matchCompletionDeadLetterQueue, maxReceiveCount: 3 },
       removalPolicy: RemovalPolicy.RETAIN,
     });
   }

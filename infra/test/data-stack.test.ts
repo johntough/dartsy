@@ -51,4 +51,36 @@ describe('DataStack', () => {
     expect(pitr('dartsy-users')).toBe(true);
     expect(pitr('dartsy-matches')).toBe(false);
   });
+
+  describe('match-completion queues', () => {
+    const queues = template.findResources('AWS::SQS::Queue');
+    const queue = (name: string) => {
+      const found = Object.entries(queues).find(([, q]) => q.Properties.QueueName === name);
+      if (!found) throw new Error(`no queue ${name}`);
+      return { logicalId: found[0], Properties: found[1].Properties as Record<string, unknown> };
+    };
+
+    it('has exactly the two queues, both FIFO, deduplicated by ID, SQS-encrypted and retained', () => {
+      expect(Object.keys(queues)).toHaveLength(2);
+      for (const q of Object.values(queues)) {
+        expect(q.Properties).toMatchObject({ FifoQueue: true, ContentBasedDeduplication: false, SqsManagedSseEnabled: true });
+        expect(q.DeletionPolicy).toBe('Retain');
+      }
+    });
+
+    // Same settings as elasticmq/elasticmq.conf.
+    it('sends a match to the dead-letter queue after 3 failed receives, with a 60 s visibility timeout', () => {
+      const main = queue('dartsy-match-completion.fifo');
+      const dlq = queue('dartsy-match-completion-dlq.fifo');
+      expect(main.Properties.VisibilityTimeout).toBe(60);
+      expect(main.Properties.RedrivePolicy).toEqual({
+        deadLetterTargetArn: { 'Fn::GetAtt': [dlq.logicalId, 'Arn'] },
+        maxReceiveCount: 3,
+      });
+    });
+
+    it('keeps dead letters for the maximum 14 days', () => {
+      expect(queue('dartsy-match-completion-dlq.fifo').Properties.MessageRetentionPeriod).toBe(14 * 24 * 60 * 60);
+    });
+  });
 });
