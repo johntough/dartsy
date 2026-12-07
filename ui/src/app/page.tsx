@@ -152,7 +152,7 @@ export default function Home() {
 
     if (isStatsVisible) {
       screenToRender = (
-          <main className="flex flex-grow flex-col items-center py-8 w-full">
+          <main className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto py-8 w-full">
             <MatchStats
                 stats={stats}
                 player1Name={player1Name}
@@ -167,7 +167,7 @@ export default function Home() {
       );
     } else {
       screenToRender = (
-          <main className="flex flex-grow flex-col items-center py-8 w-full">
+          <main className="min-h-0 flex-1 w-full">
             <GameBoard
                 scores={scores}
                 matchAverages={matchAverages}
@@ -191,8 +191,9 @@ export default function Home() {
           </main>
       );
     }
+    // A fixed full-screen height during a match: the keypad stays put and only the score history scrolls.
     return (
-      <div className="flex min-h-screen w-full flex-col items-center bg-secondary">
+      <div className="flex h-[100dvh] w-full flex-col items-center overflow-hidden bg-secondary">
         <Header
           isLoggedIn={isLoggedIn}
           setIsLoggedIn={setIsLoggedIn}
