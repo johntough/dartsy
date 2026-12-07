@@ -1,10 +1,10 @@
-import { App } from 'aws-cdk-lib';
 import { Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
+import { appWithCdkJsonContext } from './app.ts';
 import { DataStack } from '../lib/data-stack.ts';
 
 const template = Template.fromStack(
-  new DataStack(new App(), 'DartsyData', { env: { account: '111111111111', region: 'eu-west-2' } }),
+  new DataStack(appWithCdkJsonContext(), 'DartsyData', { env: { account: '111111111111', region: 'eu-west-2' } }),
 );
 
 const tables = template.findResources('AWS::DynamoDB::GlobalTable');

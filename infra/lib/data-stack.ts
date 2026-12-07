@@ -2,6 +2,12 @@ import { Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
 import { AttributeType, Billing, TableV2 } from 'aws-cdk-lib/aws-dynamodb';
 import { Queue, QueueEncryption } from 'aws-cdk-lib/aws-sqs';
 import type { Construct } from 'constructs';
+import {
+  MATCHES_TABLE_NAME,
+  MATCH_COMPLETION_DLQ_NAME,
+  MATCH_COMPLETION_QUEUE_NAME,
+  USERS_TABLE_NAME,
+} from './names.ts';
 
 /**
  * A hard ceiling on each table's on-demand throughput, in request units per second: a guard against a runaway loop or
@@ -37,7 +43,7 @@ export class DataStack extends Stack {
     super(scope, id, { ...props, terminationProtection: true });
 
     this.usersTable = new TableV2(this, 'UsersTable', {
-      tableName: 'dartsy-users',
+      tableName: USERS_TABLE_NAME,
       partitionKey: { name: 'idpSubject', type: AttributeType.STRING },
       billing,
       // Lifetime stats can't be rebuilt from anywhere else, so keep 35 days of point-in-time recovery.
@@ -48,7 +54,7 @@ export class DataStack extends Stack {
     });
 
     this.matchesTable = new TableV2(this, 'MatchesTable', {
-      tableName: 'dartsy-matches',
+      tableName: MATCHES_TABLE_NAME,
       partitionKey: { name: 'matchId', type: AttributeType.STRING },
       billing,
       // Epoch seconds, set by match-engine on every save (24 h while in progress, 1 h once finished).
@@ -61,7 +67,7 @@ export class DataStack extends Stack {
     // FIFO, deduplicated by the matchId match-engine sends (not by content). Both queues are retained: CloudFormation
     // requires it to import them, and a queue holding unprocessed matches shouldn't go with a stack anyway.
     this.matchCompletionDeadLetterQueue = new Queue(this, 'MatchCompletionDeadLetterQueue', {
-      queueName: 'dartsy-match-completion-dlq.fifo',
+      queueName: MATCH_COMPLETION_DLQ_NAME,
       fifo: true,
       contentBasedDeduplication: false,
       // The maximum. A message keeps its original enqueue time when it's moved here, so a shorter period could expire
@@ -72,7 +78,7 @@ export class DataStack extends Stack {
     });
 
     this.matchCompletionQueue = new Queue(this, 'MatchCompletionQueue', {
-      queueName: 'dartsy-match-completion.fifo',
+      queueName: MATCH_COMPLETION_QUEUE_NAME,
       fifo: true,
       contentBasedDeduplication: false,
       // 6 x the match-completion function's 10 s timeout, so a message isn't redelivered while still being processed.
