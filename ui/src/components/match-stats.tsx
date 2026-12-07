@@ -39,21 +39,21 @@ const StatRow = ({
   highlightP1: boolean;
   highlightP2: boolean;
 }) => (
-  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 py-3">
+  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 py-2 sm:gap-4 sm:py-3">
     <dd
       className={cn(
-        "text-2xl font-bold text-primary text-right rounded-md px-2 py-1 transition-colors",
+        "text-xl sm:text-2xl font-bold text-primary text-right rounded-md px-2 py-1 transition-colors",
         highlightP1 && "bg-green-100 dark:bg-green-900/40"
       )}
     >
       {valueP1}
     </dd>
-    <dt className="text-sm font-medium text-muted-foreground text-center">
+    <dt className="max-w-[7rem] text-xs font-medium text-muted-foreground text-center sm:max-w-none sm:text-sm">
       {label}
     </dt>
     <dd
       className={cn(
-        "text-2xl font-bold text-primary text-left rounded-md px-2 py-1 transition-colors",
+        "text-xl sm:text-2xl font-bold text-primary text-left rounded-md px-2 py-1 transition-colors",
         highlightP2 && "bg-green-100 dark:bg-green-900/40"
       )}
     >
@@ -99,20 +99,19 @@ export default function MatchStats({
   const bestLegHighlights = compare(p1.bestLeg ?? Infinity, p2.bestLeg ?? Infinity, false);
 
   return (
-    <Card className="w-full max-w-4xl shadow-lg">
-      <CardHeader className="text-center">
-        <CardTitle className="text-3xl">Match Statistics</CardTitle>
+    <Card className="w-[calc(100%-1rem)] max-w-4xl shadow-lg">
+      <CardHeader className="p-4 text-center sm:p-6">
+        <CardTitle className="text-2xl sm:text-3xl">Match Statistics</CardTitle>
       </CardHeader>
-      <CardContent className="px-6 pb-6">
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-4 mb-6">
-          <div className="flex items-center justify-end gap-3">
-            <h3 className="text-2xl font-semibold">{player1Name}</h3>
-             {player1Flag ? <span className="text-4xl">{player1Flag}</span> : <User className="w-8 h-8 text-primary" />}
+      <CardContent className="px-3 pb-6 sm:px-6">
+        <div className="grid grid-cols-2 items-center gap-4 mb-4 sm:mb-6">
+          <div className="flex min-w-0 items-center justify-end gap-2 sm:gap-3">
+            <h3 className="truncate text-lg font-semibold sm:text-2xl">{player1Name}</h3>
+             {player1Flag ? <span className="text-2xl sm:text-4xl">{player1Flag}</span> : <User className="h-6 w-6 shrink-0 text-primary sm:h-8 sm:w-8" />}
           </div>
-          <div />
-          <div className="flex items-center justify-start gap-3">
-            <User className="w-8 h-8 text-primary" />
-            <h3 className="text-2xl font-semibold">{player2Name}</h3>
+          <div className="flex min-w-0 items-center justify-start gap-2 sm:gap-3">
+            <User className="h-6 w-6 shrink-0 text-primary sm:h-8 sm:w-8" />
+            <h3 className="truncate text-lg font-semibold sm:text-2xl">{player2Name}</h3>
           </div>
         </div>
 
@@ -168,7 +167,7 @@ export default function MatchStats({
           />
         </div>
 
-        <Separator className="my-8" />
+        <Separator className="my-6 sm:my-8" />
 
         <div className="flex justify-center">
            {matchWinner ? (

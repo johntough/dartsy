@@ -113,7 +113,7 @@ export default function MatchMenu({
 
       <AlertDialog open={confirm !== null} onOpenChange={isOpen => !isOpen && setConfirm(null)}>
         {confirm && (
-          <AlertDialogContent className="w-[calc(100%-2rem)] rounded-lg">
+          <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>{CONFIRM_TEXT[confirm].title}</AlertDialogTitle>
               <AlertDialogDescription>{CONFIRM_TEXT[confirm].description}</AlertDialogDescription>

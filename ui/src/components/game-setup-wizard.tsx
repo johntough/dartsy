@@ -1,14 +1,13 @@
 
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Trophy, X } from "lucide-react";
 import type { GameConfig, PlayerProfile } from "@/hooks/use-game";
 import { Slider } from "./ui/slider";
-import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import OnScreenKeyboard from "@/components/on-screen-keyboard";
@@ -34,6 +33,13 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const player1Ref = useRef<HTMLInputElement>(null);
   const player2Ref = useRef<HTMLInputElement>(null);
+
+  // The keyboard takes the bottom of the screen: keep the field being typed into visible above it.
+  useEffect(() => {
+    if (isKeyboardVisible) {
+      (activeInput === 'player2Name' ? player2Ref : player1Ref).current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [isKeyboardVisible, activeInput]);
 
   const handleNext = () => {
     setIsKeyboardVisible(false);
@@ -199,24 +205,25 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
   const isStartGameDisabled = step < MAX_STEPS || !player1Name || !player2Name || isStarting;
 
   return (
-    <div className="flex min-h-screen w-full flex-col items-center justify-center bg-secondary p-4">
-      <Card className="w-full max-w-2xl shadow-2xl relative overflow-hidden">
-        <div className={cn("transition-all duration-300 ease-in-out", isKeyboardVisible ? 'pb-[280px]' : 'pb-[96px]')}>
-            <CardHeader className="p-8">
-              <div className="flex justify-center mb-6">
-                 <Trophy className="w-16 h-16 text-primary"/>
+    // One screen high: the steps scroll, the keyboard (when open) and the buttons stay at the bottom.
+    <div className="flex h-[100dvh] w-full flex-col items-center justify-center bg-secondary p-2 sm:p-4">
+      <Card className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden shadow-2xl">
+        <div className="min-h-0 flex-1 overflow-y-auto">
+            <CardHeader className="p-4 sm:p-8">
+              <div className="flex justify-center mb-2 sm:mb-6">
+                 <Trophy className="h-10 w-10 text-primary sm:h-16 sm:w-16"/>
               </div>
-              <CardTitle className="text-center text-4xl">Game Setup</CardTitle>
-              <CardDescription className="text-center text-lg">
+              <CardTitle className="text-center text-3xl sm:text-4xl">Game Setup</CardTitle>
+              <CardDescription className="text-center text-base sm:text-lg">
                 {getStepDescription()}
               </CardDescription>
             </CardHeader>
-            <CardContent className="min-h-[320px] px-8">
+            <CardContent className="px-4 sm:min-h-[320px] sm:px-8">
               {renderStepContent()}
             </CardContent>
         </div>
 
-        <div className="absolute bottom-0 left-0 right-0 z-10 bg-background/50 backdrop-blur-sm">
+        <div className="shrink-0 bg-background">
             {isKeyboardVisible && (
               <OnScreenKeyboard
                 onKeyPress={handleKeyboardInput}
@@ -225,7 +232,7 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
                 onClose={() => setIsKeyboardVisible(false)}
               />
             )}
-            <CardFooter className="flex justify-between p-6 border-t">
+            <CardFooter className="flex justify-between border-t p-4 sm:p-6">
               <Button variant="outline" onClick={handleBack} disabled={isStarting} className="h-14 px-8 text-lg">
                 {step === 1 ? "Cancel" : "Back"}
               </Button>
