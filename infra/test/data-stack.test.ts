@@ -32,6 +32,12 @@ describe('DataStack', () => {
     expect(t.Properties.Replicas[0].DeletionProtectionEnabled).toBe(true);
   });
 
+  it.each(['dartsy-users', 'dartsy-matches'])('%s has a throughput ceiling of 10 request units a second', (name) => {
+    const t = table(name);
+    expect(t.Properties.WriteOnDemandThroughputSettings).toEqual({ MaxWriteRequestUnits: 10 });
+    expect(t.Properties.Replicas[0].ReadOnDemandThroughputSettings).toEqual({ MaxReadRequestUnits: 10 });
+  });
+
   it('expires matches on expiresAt', () => {
     expect(table('dartsy-matches').Properties.TimeToLiveSpecification).toEqual({
       AttributeName: 'expiresAt',
