@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type { GameAverages, LegHistory, Player } from "@/hooks/use-game";
 import Numpad from "@/components/numpad";
 import Scoreboard from "./scoreboard";
@@ -24,6 +25,8 @@ interface GameBoardProps {
   handleNumberPress: (num: string) => void;
   handleDelete: () => void;
   handleSubmit: () => void;
+  /** Shown to the right of the entered score: the match menu. */
+  menu?: ReactNode;
 }
 
 /**
@@ -49,6 +52,7 @@ export default function GameBoard({
   handleNumberPress,
   handleDelete,
   handleSubmit,
+  menu,
 }: GameBoardProps) {
   const isDisabled = !!winner || !!matchWinner;
 
@@ -84,7 +88,7 @@ export default function GameBoard({
           >
             {inputValue || <span className="text-muted-foreground/50">0</span>}
           </output>
-          <span />
+          <div className="justify-self-end">{menu}</div>
         </div>
         <Numpad
           currentValue={inputValue}
