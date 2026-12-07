@@ -27,8 +27,13 @@ const matchEngine = new MatchEngineStack(app, 'DartsyMatchEngine', {
   userPoolId: 'eu-west-2_WxOPJ2KgQ',
   appClientId: '16c24g79tss1u1gaabckq36rts',
   cognitoDomain: 'dartsy-dev.auth.eu-west-2.amazoncognito.com',
-  // The deployed UI's origin joins this when it exists.
-  corsAllowedOrigins: ['http://localhost:3000'],
+  // Local dev, Amplify Hosting's preview environment, and production. Each must also be a callback/sign-out URL of
+  // the Cognito app client (with a trailing slash there).
+  corsAllowedOrigins: [
+    'http://localhost:3000',
+    'https://preview-njjf--dartsy.amplify.app',
+    'https://www.dartsy.co.uk',
+  ],
 });
 matchEngine.addStackDependency(data);
 
