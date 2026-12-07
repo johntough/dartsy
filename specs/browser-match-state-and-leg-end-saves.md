@@ -1,6 +1,6 @@
 # Spec: Keep the match in the browser and save it to the server at the end of each leg
 
-**Status:** Draft, 2026-12-07. Not started.
+**Status:** Implemented 2026-12-07. Unit and integration tests pass. Manual end-to-end steps 1, 2 and 6 passed in the browser (one `updateState` for a whole 1-leg match; stats counted once), and step 8's best leg was recorded; steps 3, 4, 5, 7 and 9 not yet run. See [Implementation notes](#implementation-notes).
 
 ## Goal
 
@@ -158,3 +158,18 @@ Add `vitest` (5.1.2, as in the Lambdas) and a `test` script. Tests in `ui/src/li
 - Removing the `matches` table and the restore endpoint, keeping the match only in the browser and sending it once at the end. Considered: less infrastructure, but a lost browser copy would then lose the whole match.
 - Restoring a match on another device without the browser entry (see Risks).
 - Validating throws on the server.
+
+## Implementation notes
+
+Differences from, and additions to, the spec above.
+
+- **Starting a new match first sends any save still owed**, and refuses to start (with a toast) if that fails. There is one `localStorage` entry, so a new match would otherwise overwrite a previous match's unsaved leg or unsaved final result. Creating a match needs the server anyway.
+- **Signing in no longer removes the stored match**; only sign-out does, after one last attempt at any owed save. The entry is tied to its owner, and another user's entry is removed the first time it's read, so clearing it at sign-in only lost the unsaved leg of a user whose session had expired.
+- **A save the server rejects for good** (any 4xx except 401: 404 expired, 403 not ours, 409 older than the server's copy, 400) is not retried: its legs are marked as saved. 401, 5xx and network errors are retried.
+- **"A save is owed" is one rule**, `legsPlayed(match) > savedLegs`. Winning the match finishes a leg, so it covers the final save too; the entry is removed once a completed match's legs are all saved.
+- **The stored-entry check only checks shape.** Text that comes from a profile or the server (`subject`, `name`, `location`, `userSubject`, the turn and leg-starter subjects) is nullable, as in match-engine. The first version required strings, so a user who hadn't set a location (`null` until they edit their profile) had every match discarded on refresh. A discarded entry is now logged.
+- **The server's copy is also normalised** on restore (D9's `0` → `null`), not only the browser's.
+- **A completed server copy that's further on** (the match was finished on another device) removes the entry instead of being shown.
+- **`submitScore` and the checkout now copy the `scores` array** before adding a throw. Both pushed onto the array of the match already on screen; harmless before, but the stored copy is now written from that state.
+- **The UI moves to Node 26** (`node:26` and `node:26-alpine` in its Dockerfile, `engines` `>=26`, `@types/node` `^26`), the same as the Lambdas and `infra`, so every service is on Node 24 or later. This was needed anyway: Vitest 5.1.2's peer dependency on `@types/node` (`^22.0.0 || >=24.0.0`) can't be met with the old `^20`, and the `node:22` image's npm refused to install. The lockfile was regenerated with the `node:26` image's npm 11; it also moves `postcss` and `nanoid` within their existing ranges. npm 11 skips `sharp`'s install script (not approved), which is harmless: its prebuilt binary comes from an optional dependency, and the image loads it.
+- **UI typecheck baseline:** 7 errors before and after, all pre-existing (`page.tsx`, `numpad.tsx`, `on-screen-keyboard.tsx`, and two in `use-game.ts` unrelated to this change).
