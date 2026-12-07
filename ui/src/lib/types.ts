@@ -15,7 +15,8 @@ export interface UserMatchState {
   name: string;
   location: string;
   highestCheckout: number;
-  bestLeg: number;
+  /** Fewest darts to win a leg in this match; null until the player wins one. */
+  bestLeg: number | null;
   oneHundredAndEightyCount: number;
   oneHundredAndFortyCount: number;
   oneHundredCount: number;

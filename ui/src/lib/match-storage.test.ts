@@ -1,0 +1,167 @@
+import { describe, expect, it } from "vitest";
+import {
+  bestLegAfter,
+  furtherOn,
+  isSaveOwed,
+  normaliseRestored,
+  readStoredMatch,
+  storedMatchEntry,
+} from "@/lib/match-storage";
+import type { MatchData, RoundScore, UserMatchState } from "@/lib/types";
+
+function player(subject: string, change: Partial<UserMatchState> = {}): UserMatchState {
+  return {
+    subject,
+    name: subject,
+    location: "GB",
+    highestCheckout: 0,
+    bestLeg: null,
+    oneHundredAndEightyCount: 0,
+    oneHundredAndFortyCount: 0,
+    oneHundredCount: 0,
+    legsWon: 0,
+    totalMatchScore: 0,
+    totalMatchDartsThrown: 0,
+    scores: [],
+    ...change,
+  };
+}
+
+function match(initiator: Partial<UserMatchState> = {}, challenged: Partial<UserMatchState> = {}): MatchData {
+  return {
+    matchId: "m1",
+    matchStatus: "IN_PROGRESS",
+    gameMode: "LOCAL",
+    initialStartingScore: 501,
+    totalLegs: 3,
+    currentLegStarterPlayerSubject: "user1_subject",
+    currentTurnPlayerSubject: "user1_subject",
+    initiatorUserMatchState: player("alice", initiator),
+    challengedUserMatchState: player("user2_subject", challenged),
+  };
+}
+
+const throws = (n: number, winningLast = false): RoundScore[] =>
+  Array.from({ length: n }, (_, i) => ({
+    userSubject: "x",
+    roundIndex: i + 1,
+    roundScore: 60,
+    winningScore: winningLast && i === n - 1,
+  }));
+
+describe("readStoredMatch", () => {
+  const raw = (value: unknown) => JSON.stringify(value);
+
+  it("reads an entry written for the same user", () => {
+    const entry = storedMatchEntry(match({ legsWon: 1 }), "alice", 1);
+
+    expect(readStoredMatch(raw(entry), "alice")).toEqual(entry);
+  });
+
+  // A newly registered user has no location (and may have no name) until they edit their profile: match-engine
+  // returns null for both, and the match copies them. Rejecting these lost every such user's match on refresh.
+  it("reads a match whose players have no name or location", () => {
+    const noProfile = { name: null, location: null } as unknown as Partial<UserMatchState>;
+    const entry = storedMatchEntry(match(noProfile, noProfile), "alice", 0);
+
+    expect(readStoredMatch(raw(entry), "alice")).toEqual(entry);
+  });
+
+  it("keeps a null best leg, as JSON stores the UI's 'none yet'", () => {
+    const entry = storedMatchEntry(match(), "alice", 0);
+
+    expect(readStoredMatch(raw(entry), "alice")?.match.initiatorUserMatchState.bestLeg).toBeNull();
+  });
+
+  it.each([
+    ["nothing stored", null, "alice"],
+    ["unreadable JSON", "{not json", "alice"],
+    ["the old matchId-only value", '"m1"', "alice"],
+    ["another version", raw({ ...storedMatchEntry(match(), "alice", 0), version: 2 }), "alice"],
+    ["another user's match", raw(storedMatchEntry(match(), "alice", 0)), "bob"],
+    ["no signed-in user", raw(storedMatchEntry(match(), "alice", 0)), ""],
+    ["a match missing its players", raw({ ...storedMatchEntry(match(), "alice", 0), match: { matchId: "m1" } }), "alice"],
+  ])("ignores %s", (_, value, owner) => {
+    expect(readStoredMatch(value, owner)).toBeUndefined();
+  });
+});
+
+describe("furtherOn", () => {
+  it("prefers more legs played, whichever side it's on", () => {
+    const behind = match({ legsWon: 1, scores: throws(9) });
+    const ahead = match({ legsWon: 1 }, { legsWon: 1 });
+
+    expect(furtherOn(behind, ahead)).toBe(ahead);
+    expect(furtherOn(ahead, behind)).toBe(ahead);
+  });
+
+  it("then prefers more throws in the current leg", () => {
+    const behind = match({ scores: throws(2) }, { scores: throws(1) });
+    const ahead = match({ scores: throws(2) }, { scores: throws(2) });
+
+    expect(furtherOn(behind, ahead)).toBe(ahead);
+    expect(furtherOn(ahead, behind)).toBe(ahead);
+  });
+
+  it("keeps the first copy on a tie", () => {
+    const browser = match({ scores: throws(2) });
+    const server = match({ scores: throws(2) });
+
+    expect(furtherOn(browser, server)).toBe(browser);
+  });
+});
+
+describe("isSaveOwed", () => {
+  it("is not owed mid-leg, once the last finished leg is saved", () => {
+    expect(isSaveOwed(storedMatchEntry(match({ legsWon: 1, scores: throws(4) }), "alice", 1))).toBe(false);
+  });
+
+  it("is owed after a leg the server hasn't seen", () => {
+    expect(isSaveOwed(storedMatchEntry(match({ legsWon: 1 }, { legsWon: 1 }), "alice", 1))).toBe(true);
+  });
+
+  it("is owed for a completed match until its final save is accepted", () => {
+    const completed = { ...match({ legsWon: 2 }, { legsWon: 1 }), matchStatus: "COMPLETED" as const };
+
+    expect(isSaveOwed(storedMatchEntry(completed, "alice", 2))).toBe(true);
+    expect(isSaveOwed(storedMatchEntry(completed, "alice", 3))).toBe(false);
+  });
+});
+
+describe("normaliseRestored", () => {
+  it("starts the next leg when the last throw won a leg", () => {
+    const restored = normaliseRestored(match({ legsWon: 1, scores: throws(5, true) }, { scores: throws(5) }));
+
+    expect(restored.initiatorUserMatchState.scores).toEqual([]);
+    expect(restored.challengedUserMatchState.scores).toEqual([]);
+    expect(restored.initiatorUserMatchState.legsWon).toBe(1);
+  });
+
+  it("keeps the scores mid-leg, as copies", () => {
+    const stored = match({ scores: throws(3) }, { scores: throws(2) });
+    const restored = normaliseRestored(stored);
+
+    expect(restored.initiatorUserMatchState.scores).toEqual(stored.initiatorUserMatchState.scores);
+    expect(restored.initiatorUserMatchState.scores).not.toBe(stored.initiatorUserMatchState.scores);
+    expect(restored.challengedUserMatchState.scores).toHaveLength(2);
+  });
+
+  it.each([
+    [0, null],
+    [null, null],
+    [15, 15],
+  ])("reads a best leg of %s as %s", (bestLeg, expected) => {
+    expect(normaliseRestored(match({ bestLeg })).initiatorUserMatchState.bestLeg).toBe(expected);
+  });
+});
+
+describe("bestLegAfter", () => {
+  it.each([
+    ["none yet (null)", null, 18, 18],
+    ["none yet (0, from the server)", 0, 18, 18],
+    ["a better leg", 21, 18, 18],
+    ["a worse leg", 15, 18, 15],
+  ])("%s", (_, bestLeg, darts, expected) => {
+    expect(bestLegAfter(bestLeg, darts)).toBe(expected);
+  });
+});

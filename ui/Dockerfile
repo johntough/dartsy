@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # 1. Build Stage
-FROM node:22 AS build
+FROM node:26 AS build
 WORKDIR /app
 COPY package*.json ./
 # npm's download cache is a BuildKit cache that persists between builds; it isn't part of the image.
@@ -20,7 +20,7 @@ ENV NEXT_PUBLIC_COGNITO_USER_POOL_ID=$NEXT_PUBLIC_COGNITO_USER_POOL_ID \
 RUN npm run build
 
 # 2. Production Stage
-FROM node:22-alpine AS production
+FROM node:26-alpine AS production
 WORKDIR /app
 
 # Copy built assets from the build stage

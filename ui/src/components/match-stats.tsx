@@ -95,7 +95,8 @@ export default function MatchStats({
   const s140sHighlights = compare(p1.oneHundredAndFortyCount, p2.oneHundredAndFortyCount);
   const s100sHighlights = compare(p1.oneHundredCount, p2.oneHundredCount);
   const checkoutHighlights = compare(p1.highestCheckout, p2.highestCheckout);
-  const bestLegHighlights = compare(p1.bestLeg, p2.bestLeg, false);
+  // No best leg yet (null) never counts as the better one.
+  const bestLegHighlights = compare(p1.bestLeg ?? Infinity, p2.bestLeg ?? Infinity, false);
 
   return (
     <Card className="w-full max-w-4xl shadow-lg">
@@ -160,8 +161,8 @@ export default function MatchStats({
           />
           <StatRow
             label="Best Leg (Darts)"
-            valueP1={p1.bestLeg !== Infinity ? p1.bestLeg : "-"}
-            valueP2={p2.bestLeg !== Infinity ? p2.bestLeg : "-"}
+            valueP1={p1.bestLeg ?? "-"}
+            valueP2={p2.bestLeg ?? "-"}
             highlightP1={bestLegHighlights.p1}
             highlightP2={bestLegHighlights.p2}
           />
