@@ -10,13 +10,11 @@ import CheckoutDartsDialog from "@/components/checkout-darts-dialog";
 import WinnerDialog from "@/components/winner-dialog";
 import { Button } from "@/components/ui/button";
 import { LogIn } from "lucide-react";
-import DartboardDialog from "@/components/dartboard-dialog";
 import MatchStats from "@/components/match-stats";
 import type { GameConfig } from "@/hooks/use-game";
 import MatchWinnerDialog from "@/components/match-winner-dialog";
 import ProfilePage from "@/components/profile-page";
 import LifetimeStatsPage from "@/components/lifetime-stats-page";
-import HowToPlay from "@/components/how-to-play";
 
 export default function Home() {
   const [isSettingUp, setIsSettingUp] = useState(false);
@@ -39,9 +37,6 @@ export default function Home() {
     isLegWon,
     legStarter,
     showAverage,
-    checkoutSuggestions,
-    isSuggestionsLoading,
-    isDartboardOpen,
     isLoggedIn,
     setIsLoggedIn,
     profile,
@@ -53,8 +48,6 @@ export default function Home() {
     isMatchWinnerDialogOpen,
     isProfilePageVisible,
     toggleProfilePage,
-    isHowToPlayVisible,
-    toggleHowToPlay,
     handleLogin,
     handleLogout,
     handleSetupComplete,
@@ -62,16 +55,11 @@ export default function Home() {
     handleDelete,
     handleSubmit,
     startNewMatch,
-    handleQuickScore,
-    handleCheckout,
     handleCheckoutDartsSelected,
     cancelCheckout,
     acknowledgeLegWin,
     acknowledgeMatchWin,
     toggleShowAverage,
-    openDartboard,
-    closeDartboard,
-    handleDartboardSubmit,
     isLifetimeStatsVisible,
     lifetimeStats,
     toggleLifetimeStats,
@@ -102,10 +90,6 @@ export default function Home() {
     toggleProfilePage();
   };
 
-  if (isHowToPlayVisible) {
-    return <HowToPlay onBack={toggleHowToPlay} />;
-  }
-
   if (!isLoggedIn) {
     return (
       <div className="flex min-h-screen w-full flex-col items-center bg-secondary">
@@ -121,7 +105,6 @@ export default function Home() {
           isGameInProgress={false} 
           onToggleProfile={toggleProfilePage}
           onToggleLifetimeStats={toggleLifetimeStats}
-          onToggleHowToPlay={toggleHowToPlay}
         />
         <main className="flex flex-grow flex-col items-center justify-center text-center p-4">
           <div className="space-y-4">
@@ -201,15 +184,9 @@ export default function Home() {
                 legsWon={gameConfig.legsWon}
                 legStarter={legStarter}
                 showAverage={showAverage}
-                checkoutSuggestions={checkoutSuggestions}
-                isSuggestionsLoading={isSuggestionsLoading}
                 handleNumberPress={handleNumberPress}
                 handleDelete={handleDelete}
                 handleSubmit={handleSubmit}
-                handleQuickScore={handleQuickScore}
-                handleCheckout={handleCheckout}
-                openDartboard={openDartboard}
-                toggleStatsScreen={toggleStatsScreen}
             />
           </main>
       );
@@ -229,7 +206,6 @@ export default function Home() {
           isGameInProgress={true}
           onToggleProfile={toggleProfilePage}
           onToggleLifetimeStats={toggleLifetimeStats}
-          onToggleHowToPlay={toggleHowToPlay}
         />
         {screenToRender}
         <CheckoutDartsDialog
@@ -247,11 +223,6 @@ export default function Home() {
           isOpen={isMatchWinnerDialogOpen}
           winnerName={matchWinner === "player1" ? player1Name : player2Name}
           onViewStats={acknowledgeMatchWin}
-        />
-        <DartboardDialog 
-          isOpen={isDartboardOpen}
-          onClose={closeDartboard}
-          onSubmit={handleDartboardSubmit}
         />
       </div>
     );
@@ -280,7 +251,6 @@ export default function Home() {
         isGameInProgress={false} 
         onToggleProfile={toggleProfilePage}
         onToggleLifetimeStats={toggleLifetimeStats}
-        onToggleHowToPlay={toggleHowToPlay}
       />
       <main className="flex flex-grow flex-col items-center justify-center text-center p-4">
             <div className="space-y-4">

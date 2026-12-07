@@ -2,7 +2,7 @@
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { BarChart3, HelpCircle, LogIn, LogOut, RotateCcw, User } from "lucide-react";
+import { BarChart3, LogIn, LogOut, RotateCcw, User } from "lucide-react";
 import type { PlayerProfile } from "@/hooks/use-game";
 import {useEffect} from "react";
 import { Hub } from "aws-amplify/utils";
@@ -49,7 +49,6 @@ interface HeaderProps {
   onLogout: () => void;
   onToggleProfile: () => void;
   onToggleLifetimeStats: () => void;
-  onToggleHowToPlay: () => void;
 }
 
 export default function Header({ 
@@ -65,7 +64,6 @@ export default function Header({
   onLogout,
   onToggleProfile,
   onToggleLifetimeStats,
-  onToggleHowToPlay,
 }: HeaderProps) {
   const { toast } = useToast();
 
@@ -148,10 +146,6 @@ export default function Header({
               <Label htmlFor="average-toggle">Show Avg</Label>
           </div>
         )}
-        <Button variant="outline" onClick={onToggleHowToPlay} className="h-14 px-6 text-lg">
-          <HelpCircle className="mr-2 h-5 w-5" />
-          How to Play
-        </Button>
          {isLoggedIn && (
            <Button variant="outline" onClick={onToggleLifetimeStats} className="h-14 px-6 text-lg">
             <BarChart3 className="mr-2 h-5 w-5" />

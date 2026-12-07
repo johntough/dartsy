@@ -3,7 +3,6 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
-import { CHECKOUT_DATA } from "@/lib/checkout-data";
 import {
     LEGACY_MATCH_ID_KEY,
     MATCH_STORAGE_KEY,
@@ -291,11 +290,6 @@ export function useGame() {
   
   const [showAverage, setShowAverage] = useState(true);
 
-  const [checkoutSuggestions, setCheckoutSuggestions] = useState<string[]>([]);
-  const [isSuggestionsLoading, setIsSuggestionsLoading] = useState(false);
-
-  const [isDartboardOpen, setIsDartboardOpen] = useState(false);
-
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [profile, setProfile] = useState<PlayerProfile>(INITIAL_PROFILE);
 
@@ -303,9 +297,6 @@ export function useGame() {
   
   const [isProfilePageVisible, setIsProfilePageVisible] = useState(false);
   const toggleProfilePage = () => setIsProfilePageVisible(prev => !prev);
-
-  const [isHowToPlayVisible, setIsHowToPlayVisible] = useState(false);
-  const toggleHowToPlay = () => setIsHowToPlayVisible(prev => !prev);
 
   const [isLifetimeStatsVisible, setIsLifetimeStatsVisible] = useState(false);
   const [lifetimeStats, setLifetimeStats] = useState<LifetimeStats>(INITIAL_LIFETIME_STATS);
@@ -743,23 +734,6 @@ export function useGame() {
     setPendingCheckout(null);
   }, []);
 
-  const handleCheckout = useCallback(() => {
-    if (winner || matchWinner) return;
-    const currentScore = scores[currentPlayer];
-    const possibleCheckout = currentScore <= 170 && !BOGEY_NUMBERS.includes(currentScore);
-    if (!possibleCheckout) {
-        toast({
-            title: "Invalid Checkout",
-            description: `You cannot checkout on a score of ${currentScore}.`,
-            variant: "destructive",
-        });
-        return;
-    }
-    setPendingCheckout({ player: currentPlayer, score: scores[currentPlayer] });
-    setIsCheckoutPending(true);
-    setInputValue("");
-  }, [winner, matchWinner, scores, currentPlayer, toast]);
-  
   const submitScore = useCallback((scoreToSubmit: number) => {
     if (winner || matchWinner || isCheckoutPending || !matchData) return;
 
@@ -839,10 +813,6 @@ export function useGame() {
     submitScore(enteredScore);
   }
 
-  const handleQuickScore = (score: string) => {
-    const enteredScore = parseInt(score, 10);
-    submitScore(enteredScore);
-  }
   
   const acknowledgeLegWin = useCallback(() => {
     setIsLegWon(false);
@@ -859,23 +829,6 @@ export function useGame() {
     setIsMatchWinnerDialogOpen(false);
     setIsStatsVisible(true);
   };
-
-  useEffect(() => {
-    const score = scores[currentPlayer];
-    const canCheckout = score <= 170 && !BOGEY_NUMBERS.includes(score);
-
-    if (canCheckout && !winner) {
-      const suggestions = CHECKOUT_DATA[score as keyof typeof CHECKOUT_DATA];
-      if (suggestions) {
-        setCheckoutSuggestions([suggestions.join(', ')]);
-      } else {
-        setCheckoutSuggestions([]);
-      }
-    } else {
-      setCheckoutSuggestions([]);
-    }
-  }, [scores, currentPlayer, winner]);
-
 
   const matchAverages = useMemo(() => {
     if (!stats) return { player1: 0, player2: 0 };
@@ -904,13 +857,6 @@ export function useGame() {
   }, [legHistory]);
   
   const toggleShowAverage = () => setShowAverage(prev => !prev);
-  const openDartboard = () => setIsDartboardOpen(true);
-  const closeDartboard = () => setIsDartboardOpen(false);
-
-  const handleDartboardSubmit = (score: number) => {
-    submitScore(score);
-    closeDartboard();
-  };
   
   const toggleStatsScreen = () => setIsStatsVisible(prev => !prev);
   
@@ -933,9 +879,6 @@ export function useGame() {
     isMatchWinnerDialogOpen,
     legStarter,
     showAverage,
-    checkoutSuggestions,
-    isSuggestionsLoading,
-    isDartboardOpen,
     isLoggedIn,
     setIsLoggedIn,
     profile,
@@ -946,8 +889,6 @@ export function useGame() {
     toggleStatsScreen,
     isProfilePageVisible,
     toggleProfilePage,
-    isHowToPlayVisible,
-    toggleHowToPlay,
     handleLogin,
     handleLogout,
     acknowledgeLegWin,
@@ -957,14 +898,9 @@ export function useGame() {
     handleDelete: () => setInputValue(prev => prev.slice(0, -1)),
     handleSubmit,
     startNewMatch,
-    handleQuickScore,
-    handleCheckout,
     handleCheckoutDartsSelected,
     cancelCheckout,
     toggleShowAverage,
-    openDartboard,
-    closeDartboard,
-    handleDartboardSubmit,
     isLifetimeStatsVisible,
     lifetimeStats,
     toggleLifetimeStats,

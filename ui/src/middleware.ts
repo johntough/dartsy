@@ -21,7 +21,7 @@ export function middleware(request: NextRequest) {
     // Inline styles are set by component libraries; a much smaller risk than inline scripts.
     `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`,
     `font-src 'self' https://fonts.gstatic.com`,
-    `img-src 'self' data: https://placehold.co`,
+    `img-src 'self' data:`,
     // match-engine's HTTP API, Cognito's OAuth endpoints and its API (token refresh).
     [
       `connect-src 'self'`,
