@@ -80,9 +80,10 @@ export default function CheckoutDartsDialog({
             How many darts did you use for the {score} checkout?
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter className="sm:justify-center flex-col-reverse sm:flex-row gap-2">
+        {/* Stacked on phones: 1, 2, 3 darts from the top, then Cancel. In a row on wider screens: Cancel first. */}
+        <AlertDialogFooter className="flex-col gap-2 sm:flex-row sm:justify-center">
            <AlertDialogCancel asChild>
-            <Button variant="outline" className="w-full sm:w-auto h-14 text-lg" onClick={onCancel}>Cancel</Button>
+            <Button variant="outline" className="order-last w-full sm:order-none sm:w-auto h-14 text-lg" onClick={onCancel}>Cancel</Button>
           </AlertDialogCancel>
           {dartOptions.map((darts) => (
             <AlertDialogAction asChild key={darts}>
