@@ -139,7 +139,7 @@ function toErrorResponse(error: unknown, method: string, path: string): HttpResp
   return errorResponse(500, 'Internal Server Error');
 }
 
-const REASONS = { 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found' } as const;
+const REASONS = { 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 409: 'Conflict' } as const;
 
 /** The JSON body, validated: a missing, malformed or invalid body is a 400. */
 function parseBody<T extends z.ZodType>(event: Event, schema: T): z.infer<T> {

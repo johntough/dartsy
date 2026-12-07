@@ -7,7 +7,7 @@ import type { APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 
 export class HttpError extends Error {
   constructor(
-    readonly statusCode: 400 | 401 | 403 | 404,
+    readonly statusCode: 400 | 401 | 403 | 404 | 409,
     message: string,
     options?: ErrorOptions,
   ) {
@@ -27,6 +27,9 @@ export const forbidden = (message: string) => new HttpError(403, message);
 
 /** An unknown match, user or route. */
 export const notFound = (message: string) => new HttpError(404, message);
+
+/** A change that would undo newer state, such as a stale tab saving an older match over a newer one. */
+export const conflict = (message: string) => new HttpError(409, message);
 
 export type HttpResponse = APIGatewayProxyStructuredResultV2;
 

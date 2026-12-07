@@ -1,5 +1,5 @@
 import { logger } from './config';
-import { notFound } from './http';
+import { conflict, notFound } from './http';
 import { checkSameMatch, requireInitiator } from './match-access';
 import type { MatchConfigRequest, MatchState, UserMatchState } from './match-state';
 
@@ -45,11 +45,26 @@ export class MatchService {
     return matchState.matchId!;
   }
 
-  /** Saves the UI's copy of the match after a throw, and publishes it once it's completed. */
+  /**
+   * Saves the UI's copy of the match, and publishes it once it's completed. The UI saves at the end of each leg, and
+   * retries a save that failed, so an update can arrive late or twice:
+   * - once the stored match is completed, further updates change nothing. A retried final save would otherwise publish
+   *   the match again, and its stats would be counted twice;
+   * - an update with fewer legs played than the stored match is rejected, so a stale tab or device can't overwrite
+   *   newer progress.
+   */
   async updateState(matchId: string, callerSubject: string, update: MatchState): Promise<void> {
     const stored = await this.load(matchId);
     requireInitiator(matchId, stored, callerSubject);
     checkSameMatch(matchId, stored, update);
+
+    if (stored.matchStatus === 'COMPLETED') {
+      logger.info('Match already completed: update ignored', { matchId });
+      return;
+    }
+    if (legsPlayed(update) < legsPlayed(stored)) {
+      throw conflict(`Update for match ${matchId} has fewer legs played than the stored match`);
+    }
 
     // If a leg has just been won, clear both players' scores. Otherwise a refresh before the next leg's first throw
     // would restore the finished leg (remaining score 0).
@@ -99,6 +114,11 @@ function newPlayer(subject: string | null, name: string | null, location: string
     totalMatchDartsThrown: 0,
     scores: [],
   };
+}
+
+/** Legs finished so far, by either player. Never goes down during a match. */
+function legsPlayed(match: MatchState): number {
+  return match.initiatorUserMatchState.legsWon + match.challengedUserMatchState.legsWon;
 }
 
 function endsWithWinningScore(player: UserMatchState): boolean {
