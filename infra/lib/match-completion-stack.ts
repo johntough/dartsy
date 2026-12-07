@@ -1,22 +1,10 @@
-import { execFileSync } from 'node:child_process';
-import { copyFileSync } from 'node:fs';
-import path from 'node:path';
-import {
-  ArnFormat,
-  AssetHashType,
-  DockerImage,
-  Duration,
-  RemovalPolicy,
-  Stack,
-  type StackProps,
-} from 'aws-cdk-lib';
+import { ArnFormat, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
 import { PolicyDocument, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
-import { Architecture, Code, EventSourceMapping, Function, Runtime } from 'aws-cdk-lib/aws-lambda';
+import { Architecture, EventSourceMapping, Function, Runtime } from 'aws-cdk-lib/aws-lambda';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { Construct } from 'constructs';
 import { MATCH_COMPLETION_FUNCTION_NAME, MATCH_COMPLETION_QUEUE_NAME, USERS_TABLE_NAME } from './names.ts';
-
-const SERVICE_DIR = path.join(import.meta.dirname, '..', '..', 'match-completion-service');
+import { serviceCode } from './service-code.ts';
 
 /**
  * The match-completion Lambda: applies completed matches from the queue to users' lifetime stats.
@@ -101,7 +89,7 @@ export class MatchCompletionStack extends Stack {
       // Graviton: about 20% cheaper than x86. The bundle is plain JavaScript, so it runs on either.
       architecture: Architecture.ARM_64,
       handler: 'handler.handler',
-      code: matchCompletionCode(),
+      code: serviceCode('match-completion-service'),
       memorySize: 256,
       timeout: Duration.seconds(10),
       environment: {
@@ -122,27 +110,4 @@ export class MatchCompletionStack extends Stack {
     });
     trigger.applyRemovalPolicy(RemovalPolicy.RETAIN);
   }
-}
-
-/**
- * The function's code: match-completion-service's own esbuild build (build.mjs), run at synth time, so a deploy
- * always ships what's in the repo. Only the bundle and its source map go in the zip. The Docker image is a fallback
- * CDK requires but never uses here, as the local build always succeeds or fails outright.
- */
-function matchCompletionCode(): Code {
-  return Code.fromAsset(SERVICE_DIR, {
-    assetHashType: AssetHashType.OUTPUT,
-    bundling: {
-      image: DockerImage.fromRegistry('public.ecr.aws/lambda/nodejs:26'),
-      local: {
-        tryBundle(outputDir: string): boolean {
-          execFileSync(process.execPath, ['build.mjs'], { cwd: SERVICE_DIR, stdio: ['ignore', 'ignore', 'inherit'] });
-          for (const file of ['handler.mjs', 'handler.mjs.map']) {
-            copyFileSync(path.join(SERVICE_DIR, 'dist', file), path.join(outputDir, file));
-          }
-          return true;
-        },
-      },
-    },
-  });
 }

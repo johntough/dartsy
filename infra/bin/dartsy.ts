@@ -1,6 +1,7 @@
 import { App, Tags } from 'aws-cdk-lib';
 import { DataStack } from '../lib/data-stack.ts';
 import { MatchCompletionStack } from '../lib/match-completion-stack.ts';
+import { MatchEngineStack } from '../lib/match-engine-stack.ts';
 
 // Everything lives in London, next to the Cognito user pool (dartsy-dev, eu-west-2_WxOPJ2KgQ) and the UK userbase.
 // Pinned rather than taken from the CLI profile, so a deploy can never land in another account or region.
@@ -20,6 +21,17 @@ const matchCompletion = new MatchCompletionStack(app, 'DartsyMatchCompletion', {
 // Deploy order only: the stack builds the table and queue ARNs from their names, so there are no exports between them.
 matchCompletion.addStackDependency(data);
 
-for (const stack of [data, matchCompletion]) {
+const matchEngine = new MatchEngineStack(app, 'DartsyMatchEngine', {
+  env,
+  description: 'Dartsy match-engine Lambda behind an HTTP API with a Cognito JWT authorizer',
+  userPoolId: 'eu-west-2_WxOPJ2KgQ',
+  appClientId: '16c24g79tss1u1gaabckq36rts',
+  cognitoDomain: 'dartsy-dev.auth.eu-west-2.amazoncognito.com',
+  // The deployed UI's origin joins this when it exists.
+  corsAllowedOrigins: ['http://localhost:3000'],
+});
+matchEngine.addStackDependency(data);
+
+for (const stack of [data, matchCompletion, matchEngine]) {
   Tags.of(stack).add('project', 'dartsy');
 }

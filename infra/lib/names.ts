@@ -8,3 +8,4 @@ export const MATCHES_TABLE_NAME = 'dartsy-matches';
 export const MATCH_COMPLETION_QUEUE_NAME = 'dartsy-match-completion.fifo';
 export const MATCH_COMPLETION_DLQ_NAME = 'dartsy-match-completion-dlq.fifo';
 export const MATCH_COMPLETION_FUNCTION_NAME = 'dartsy-match-completion';
+export const MATCH_ENGINE_FUNCTION_NAME = 'dartsy-match-engine';
