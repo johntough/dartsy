@@ -1,6 +1,6 @@
 {
   "version": "2.0",
-  "routeKey": "ANY /{proxy+}",
+  "routeKey": "PUT /user/me/profile",
   "rawPath": "/user/me/profile",
   "rawQueryString": "",
   "headers": {
@@ -20,7 +20,7 @@
       "userAgent": "curl"
     },
     "requestId": "sample-request",
-    "routeKey": "ANY /{proxy+}",
+    "routeKey": "PUT /user/me/profile",
     "stage": "$default",
     "time": "05/Dec/2026:12:00:00 +0000",
     "timeEpoch": 1796472000000,
@@ -38,9 +38,6 @@
         ]
       }
     }
-  },
-  "pathParameters": {
-    "proxy": "user/me/profile"
   },
   "isBase64Encoded": false,
   "body": "{\"name\": \"Alice\", \"location\": \"GB\"}"

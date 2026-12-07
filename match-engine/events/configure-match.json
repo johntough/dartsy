@@ -1,6 +1,6 @@
 {
   "version": "2.0",
-  "routeKey": "ANY /{proxy+}",
+  "routeKey": "POST /match/local/configure",
   "rawPath": "/match/local/configure",
   "rawQueryString": "",
   "headers": {
@@ -20,7 +20,7 @@
       "userAgent": "curl"
     },
     "requestId": "sample-request",
-    "routeKey": "ANY /{proxy+}",
+    "routeKey": "POST /match/local/configure",
     "stage": "$default",
     "time": "05/Dec/2026:12:00:00 +0000",
     "timeEpoch": 1796472000000,
@@ -38,9 +38,6 @@
         ]
       }
     }
-  },
-  "pathParameters": {
-    "proxy": "match/local/configure"
   },
   "isBase64Encoded": false,
   "body": "{\"initiatorUserSubject\": \"alice\", \"initiatorUserName\": \"Alice\", \"initiatorUserLocation\": \"GB\", \"challengedUserSubject\": \"user2_subject\", \"challengedUserName\": \"Player 2\", \"challengedUserLocation\": \"\", \"gameMode\": \"LOCAL\", \"initialStartingScore\": 501, \"totalLegs\": 3, \"currentLegStarterPlayerSubject\": \"user1_subject\", \"currentTurnPlayerSubject\": \"user1_subject\"}"

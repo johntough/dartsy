@@ -9,15 +9,16 @@ import { SqsMatchCompletionPublisher } from './match-completion-publisher';
 import { DynamoDbMatchRepository } from './match-repository';
 import { MatchService } from './match-service';
 import { MatchConfigRequestSchema, MatchStateSchema, ProfileUpdateSchema } from './match-state';
+import { type RouteKey, matchRoute } from './routes';
 import { DynamoDbUserRepository, createDocumentClient } from './user-repository';
 import { UserService } from './user-service';
 
 /*
- * Lambda entry point behind an API Gateway HTTP API (payload format 2.0) with one route, ANY /{proxy+}, and a JWT
- * authorizer (D3, D4). The handler does the routing: the table below is the whole API.
+ * Lambda entry point behind an API Gateway HTTP API (payload format 2.0) with one route per endpoint (routes.ts) and a
+ * JWT authorizer on each (D3, D4). The handler maps each route to its function: the table below is the whole API.
  *
  * Every request needs a caller (see caller.ts), checked before routing, as the authorizer does in AWS. CORS preflights
- * are answered by the HTTP API itself and never reach the function.
+ * and unknown paths are answered by the HTTP API itself and never reach the function.
  */
 
 export type Event = APIGatewayProxyEventV2WithJWTAuthorizer;
@@ -30,27 +31,26 @@ export interface Services {
 interface Request {
   event: Event;
   caller: Caller;
-  /** The path's captured segments, URL-decoded. */
-  params: string[];
+  /** The route's path parameters by name, URL-decoded. */
+  params: Record<string, string>;
 }
 
-interface Route {
-  method: 'GET' | 'POST' | 'PUT';
-  path: RegExp;
-  name: string;
-  handle: (request: Request, services: Services) => Promise<HttpResponse>;
-}
+type Handle = (request: Request, services: Services) => Promise<HttpResponse>;
 
-/** Path parameters are captured by regex: the {proxy+} route doesn't name them. Anything else is a 404. */
-const routes: Route[] = [
-  { method: 'POST', path: /^\/match\/local\/configure$/, name: 'POST /match/local/configure', handle: configureMatch },
-  { method: 'PUT', path: /^\/match\/local\/([^/]+)\/updateState$/, name: 'PUT /match/local/{matchId}/updateState', handle: updateMatchState },
-  { method: 'GET', path: /^\/match\/restore\/([^/]+)$/, name: 'GET /match/restore/{matchId}', handle: restoreMatch },
-  { method: 'GET', path: /^\/user\/me$/, name: 'GET /user/me', handle: getMe },
-  { method: 'PUT', path: /^\/user\/me$/, name: 'PUT /user/me', handle: registerMe },
-  { method: 'PUT', path: /^\/user\/me\/profile$/, name: 'PUT /user/me/profile', handle: updateProfile },
-  { method: 'GET', path: /^\/user\/me\/lifetimeStats$/, name: 'GET /user/me/lifetimeStats', handle: getLifetimeStats },
-];
+/**
+ * One function per route key: the Record type makes TypeScript require exactly the keys in routes.ts. The route is
+ * matched from the method and rawPath (not the event's routeKey), so the handler behaves the same whichever routes are
+ * in front of it. Anything that matches no route is a 404.
+ */
+const routes: Record<RouteKey, Handle> = {
+  'POST /match/local/configure': configureMatch,
+  'PUT /match/local/{matchId}/updateState': updateMatchState,
+  'GET /match/restore/{matchId}': restoreMatch,
+  'GET /user/me': getMe,
+  'PUT /user/me': registerMe,
+  'PUT /user/me/profile': updateProfile,
+  'GET /user/me/lifetimeStats': getLifetimeStats,
+};
 
 async function configureMatch({ event, caller }: Request, { matchService }: Services): Promise<HttpResponse> {
   const request = parseBody(event, MatchConfigRequestSchema);
@@ -61,14 +61,14 @@ async function configureMatch({ event, caller }: Request, { matchService }: Serv
 }
 
 async function updateMatchState({ event, caller, params }: Request, { matchService }: Services): Promise<HttpResponse> {
-  const matchId = params[0]!;
+  const matchId = params.matchId!;
   logger.info(`PUT match/local/${matchId}/updateState called`, { matchId });
   await matchService.updateState(matchId, caller.subject, parseBody(event, MatchStateSchema));
   return empty(204);
 }
 
 async function restoreMatch({ caller, params }: Request, { matchService }: Services): Promise<HttpResponse> {
-  const matchId = params[0]!;
+  const matchId = params.matchId!;
   logger.info(`GET match/restore/${matchId} called`, { matchId });
   return json(200, await matchService.restore(matchId, caller.subject));
 }
@@ -113,14 +113,15 @@ export function createHandler(services: Services) {
       const caller = callerOf(event);
       logger.appendKeys({ subject: caller.subject });
 
-      for (const route of routes) {
-        const match = route.method === method ? route.path.exec(path) : null;
-        if (match !== null) {
-          logger.appendKeys({ route: route.name });
-          return await route.handle({ event, caller, params: match.slice(1).map(decodePathSegment) }, services);
-        }
+      const route = matchRoute(method, path);
+      if (route === undefined) {
+        throw notFound(`No route for ${method} ${path}`);
       }
-      throw notFound(`No route for ${method} ${path}`);
+      logger.appendKeys({ route: route.routeKey });
+      const params = Object.fromEntries(
+        Object.entries(route.params).map(([name, value]) => [name, decodePathSegment(value)]),
+      );
+      return await routes[route.routeKey]({ event, caller, params }, services);
     } catch (error) {
       return toErrorResponse(error, method, path);
     } finally {

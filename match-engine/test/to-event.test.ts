@@ -8,8 +8,11 @@ import {
   toEvent,
   withCors,
 } from '../local/to-event';
+import { matchRoute } from '../src/routes';
 
 const NOW = new Date('2026-12-05T12:34:56Z');
+const UPDATE_STATE = matchRoute('PUT', '/match/local/m%201/updateState')!;
+const GET_ME = matchRoute('GET', '/user/me')!;
 const AUTH = { claims: { sub: 'alice', token_use: 'access' }, scopes: ['openid'] };
 const CORS: CorsSettings = {
   allowedOrigin: 'http://localhost:3000',
@@ -30,22 +33,22 @@ function request(change: Partial<IncomingRequest> = {}): IncomingRequest {
 
 describe('toEvent', () => {
   it('builds a payload 2.0 event with the authorizer context', () => {
-    const event = toEvent(request(), AUTH, 'req-1', NOW);
+    const event = toEvent(request(), AUTH, 'req-1', NOW, UPDATE_STATE);
 
     expect(event).toMatchObject({
       version: '2.0',
-      routeKey: 'ANY /{proxy+}',
+      routeKey: 'PUT /match/local/{matchId}/updateState',
       rawPath: '/match/local/m%201/updateState',
       rawQueryString: '',
       headers: { authorization: 'Bearer t', 'content-type': 'application/json', host: 'localhost:8080' },
       body: '{"matchId":"m 1"}',
       isBase64Encoded: false,
-      pathParameters: { proxy: 'match/local/m 1/updateState' },
+      pathParameters: { matchId: 'm 1' },
       requestContext: {
         http: { method: 'PUT', path: '/match/local/m 1/updateState', sourceIp: '172.18.0.1', userAgent: 'ua' },
         authorizer: { jwt: { claims: { sub: 'alice', token_use: 'access' }, scopes: ['openid'] } },
         requestId: 'req-1',
-        routeKey: 'ANY /{proxy+}',
+        routeKey: 'PUT /match/local/{matchId}/updateState',
         stage: '$default',
         time: '05/Dec/2026:12:34:56 +0000',
         timeEpoch: NOW.getTime(),
@@ -61,9 +64,12 @@ describe('toEvent', () => {
       AUTH,
       'req-1',
       NOW,
+      GET_ME,
     );
 
     expect(event.rawPath).toBe('/user/me');
+    expect(event.routeKey).toBe('GET /user/me');
+    expect(event).not.toHaveProperty('pathParameters');
     expect(event.rawQueryString).toBe('a=1&b=2&a=3');
     expect(event.queryStringParameters).toEqual({ a: '1,3', b: '2' });
     expect(event.headers).toEqual({ accept: 'a,b' });
@@ -71,11 +77,11 @@ describe('toEvent', () => {
   });
 
   it('sends no body field for an empty body, and base64 for a body that is not UTF-8', () => {
-    const empty = toEvent(request({ method: 'GET', body: Buffer.alloc(0) }), AUTH, 'r', NOW);
+    const empty = toEvent(request({ method: 'GET', body: Buffer.alloc(0) }), AUTH, 'r', NOW, UPDATE_STATE);
     expect(empty).not.toHaveProperty('body');
     expect(empty.isBase64Encoded).toBe(false);
 
-    const binary = toEvent(request({ body: Buffer.from([0xff, 0xfe, 0x00]) }), AUTH, 'r', NOW);
+    const binary = toEvent(request({ body: Buffer.from([0xff, 0xfe, 0x00]) }), AUTH, 'r', NOW, UPDATE_STATE);
     expect(binary.isBase64Encoded).toBe(true);
     expect(binary.body).toBe('//4A');
   });
