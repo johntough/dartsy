@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { GameAverages, LegHistory, Player } from "@/hooks/use-game";
+import BotThrow from "./bot-throw";
 import Numpad from "@/components/numpad";
 import Scoreboard from "./scoreboard";
 import ScoreHistory from "./score-history";
@@ -30,6 +31,9 @@ interface GameBoardProps {
   toggleEdit: (player: Player, row: number) => void;
   /** Shown to the right of the entered score: the match menu. */
   menu?: ReactNode;
+  /** Player 2 is a bot; it's throwing now. */
+  isBotMatch?: boolean;
+  isBotTurn?: boolean;
 }
 
 /**
@@ -58,8 +62,10 @@ export default function GameBoard({
   editTarget,
   toggleEdit,
   menu,
+  isBotMatch = false,
+  isBotTurn = false,
 }: GameBoardProps) {
-  const isDisabled = !!winner || !!matchWinner;
+  const isDisabled = !!winner || !!matchWinner || isBotTurn;
 
   return (
     <div className="mx-auto flex h-full w-full max-w-6xl flex-col gap-2 p-2 sm:gap-3 sm:p-4 landscape:grid landscape:grid-cols-[minmax(0,1fr)_minmax(16rem,24rem)] landscape:grid-rows-[minmax(0,1fr)] landscape:lg:gap-6">
@@ -77,6 +83,8 @@ export default function GameBoard({
           legsWon={legsWon}
           legStarter={legStarter}
           showAverage={showAverage}
+          player2IsBot={isBotMatch}
+          player2IsThrowing={isBotTurn}
         />
         <div className="min-h-0 flex-1">
           <ScoreHistory
@@ -85,12 +93,17 @@ export default function GameBoard({
             currentPlayer={isDisabled ? null : currentPlayer}
             editing={editTarget}
             onEditVisit={isDisabled ? undefined : toggleEdit}
+            lockedPlayer={isBotMatch ? "player2" : undefined}
+            throwingPlayer={isBotTurn ? "player2" : null}
           />
         </div>
       </section>
 
       <section className="flex shrink-0 flex-col gap-2 landscape:min-h-0 landscape:justify-end" aria-label="Score entry">
-        <div className="flex h-12 shrink-0 items-center justify-end">{menu}</div>
+        <div className="flex h-12 shrink-0 items-center justify-end gap-2">
+          {isBotMatch && <BotThrow isThrowing={isBotTurn} />}
+          {menu}
+        </div>
         <Numpad
           currentValue={inputValue}
           onNumberPress={handleNumberPress}

@@ -7,7 +7,6 @@ import {
     LEGACY_MATCH_ID_KEY,
     MATCH_STORAGE_KEY,
     type StoredMatch,
-    bestLegAfter,
     furtherOn,
     isSaveOwed,
     legsPlayed,
@@ -22,6 +21,8 @@ import type {
     MatchConfigRequest,
 } from "@/lib/types";
 import { editVisit } from "@/lib/score-edit";
+import { applyVisit, hasWonMatch, type VisitOutcome } from "@/lib/visit";
+import { botLevelOf, skillFor, throwVisit } from "@/lib/bot";
 import { signInWithRedirect, signOut } from "aws-amplify/auth";
 import { Hub } from "aws-amplify/utils";
 import { authFetch, getAccessToken, MATCH_ENGINE_URL, RELOAD_USER, USER_CHANNEL } from "@/lib/auth";
@@ -112,6 +113,9 @@ const INITIAL_LIFETIME_STATS: LifetimeStats = {
 };
 
 const BOGEY_NUMBERS = [169, 168, 166, 165, 163, 162, 159];
+
+/** How long the bot's whole turn takes, so the user sees it happen. */
+const BOT_TURN_MS = 1000;
 
 const saveProfileToBackend = async (profile: PlayerProfile): Promise<void> => {
   console.log("Saving profile to backend:", profile);
@@ -435,6 +439,7 @@ export function useGame() {
         legs: matchData.totalLegs,
         player1Name: matchData.initiatorUserMatchState.name,
         player2Name: matchData.challengedUserMatchState.name,
+        player2Subject: matchData.challengedUserMatchState.subject,
         player1Location: matchData.initiatorUserMatchState.location,
         legsWon: {
             player1: matchData.initiatorUserMatchState.legsWon,
@@ -450,8 +455,13 @@ export function useGame() {
     return { player1: p1Score, player2: p2Score };
   }, [matchData]);
   
-  const currentPlayer = useMemo(() => matchData?.currentTurnPlayerSubject === "user1_subject" ? "player1" : "player2", [matchData]);
-  const legStarter = useMemo(() => matchData?.currentLegStarterPlayerSubject === "user1_subject" ? "player1" : "player2", [matchData]);
+  const currentPlayer: Player = matchData?.currentTurnPlayerSubject === "user1_subject" ? "player1" : "player2";
+  const legStarter: Player = matchData?.currentLegStarterPlayerSubject === "user1_subject" ? "player1" : "player2";
+
+  // Against a bot, player 2 is the bot (spec: play-against-bot). It throws whenever it's its turn in a live leg.
+  const botLevel = botLevelOf(matchData?.challengedUserMatchState.subject);
+  const isBotMatch = botLevel !== undefined;
+  const isBotTurn = isBotMatch && matchData?.matchStatus === "IN_PROGRESS" && currentPlayer === "player2" && !winner && !matchWinner;
 
   const stats = useMemo(() => {
     if (!matchData) return INITIAL_STATS;
@@ -655,7 +665,15 @@ export function useGame() {
     setEditTarget(null);
   }, [matchData, matchWinner]);
 
+  /**
+   * Leaves the match for the home screen: after it's won, or when the user resets (abandons) it. An abandoned match
+   * is forgotten, or a refresh would restore it; the server's copy just expires. A completed match stays stored until
+   * its final save is accepted, so its stats aren't lost (saveOwedMatch removes it).
+   */
   const startNewMatch = useCallback(() => {
+    if (loadStoredMatch(ownerSubjectRef.current)?.match.matchStatus === "IN_PROGRESS") {
+      removeStoredMatch();
+    }
     setIsGameStarted(false);
     setMatchData(null);
     setMatchWinner(null);
@@ -665,25 +683,13 @@ export function useGame() {
   }, []);
 
   /**
-   * Finishes a leg won with the given match (the winning throw already applied): records the winner's best leg and
-   * checkout, completes the match if that was the deciding leg, then stores it and saves it to the server. This is
-   * the only server save during a match. Kept out of any state updater, which React may call twice.
+   * Finishes a leg won with the given match (the winning visit already applied by applyVisit): completes the match if
+   * that was the deciding leg, then stores it and saves it to the server. This is the only server save during a
+   * match. Kept out of any state updater, which React may call twice.
    */
-  const finalizeWinner = (match: MatchData, winningPlayer: Player, checkoutScore: number, dartsUsedInLeg: number) => {
-      const winningPlayerStateKey = winningPlayer === 'player1' ? 'initiatorUserMatchState' : 'challengedUserMatchState';
-      const playerState = match[winningPlayerStateKey];
-      const newMatchData: MatchData = {
-          ...match,
-          [winningPlayerStateKey]: {
-              ...playerState,
-              bestLeg: bestLegAfter(playerState.bestLeg, dartsUsedInLeg),
-              highestCheckout: Math.max(playerState.highestCheckout, checkoutScore),
-          },
-      };
-
-      const legsToWin = Math.ceil(newMatchData.totalLegs / 2);
-      if (newMatchData[winningPlayerStateKey].legsWon >= legsToWin) {
-          newMatchData.matchStatus = 'COMPLETED';
+  const finalizeWinner = (match: MatchData, winningPlayer: Player) => {
+      const newMatchData: MatchData = hasWonMatch(match, winningPlayer) ? { ...match, matchStatus: 'COMPLETED' } : match;
+      if (newMatchData.matchStatus === 'COMPLETED') {
           setMatchWinner(winningPlayer);
           setIsMatchWinnerDialogOpen(true);
       }
@@ -702,34 +708,20 @@ export function useGame() {
       }
   };
 
+  /** Applies a visit by `player`, however it was decided (keypad or bot): the same rules and stats for both. */
+  const playVisit = (match: MatchData, player: Player, outcome: VisitOutcome) => {
+      const after = applyVisit(match, player, outcome);
+      if (outcome.kind === "checkout") {
+          finalizeWinner(after, player);
+      } else {
+          // Stored in the browser (see the effect on matchData); the server is only saved when a leg is won.
+          setMatchData(after);
+      }
+  };
+
   const handleCheckoutDartsSelected = (darts: number) => {
     if (pendingCheckout && matchData) {
-      const { player, score } = pendingCheckout;
-      const playerStateKey = player === 'player1' ? 'initiatorUserMatchState' : 'challengedUserMatchState';
-      const totalTurns = matchData[playerStateKey].scores.length;
-      const dartsThrownInLeg = (totalTurns * 3) + darts;
-      
-      const newMatchData = { ...matchData };
-      const playerState = { ...newMatchData[playerStateKey] };
-
-      // TODO :check this si correct
-      const nextLegStarterSubject = matchData.currentLegStarterPlayerSubject === 'user1_subject' ? 'user2_subject' : 'user1_subject';
-      newMatchData.currentLegStarterPlayerSubject = nextLegStarterSubject;
-      newMatchData.currentTurnPlayerSubject = nextLegStarterSubject;
-
-      playerState.legsWon += 1;
-      playerState.totalMatchDartsThrown += darts;
-      playerState.totalMatchScore += score;
-      // A new array: pushing onto the old one would change the match already on screen.
-      playerState.scores = [...playerState.scores, {
-          roundScore: score,
-          roundIndex: playerState.scores.length + 1,
-          winningScore: true,
-          userSubject: player === 'player1' ? 'user1_subject' : 'user2_subject'
-      }];
-
-      newMatchData[playerStateKey] = playerState;
-      finalizeWinner(newMatchData, player, score, dartsThrownInLeg);
+      playVisit(matchData, pendingCheckout.player, { kind: "checkout", score: pendingCheckout.score, darts });
     }
     setIsCheckoutPending(false);
     setPendingCheckout(null);
@@ -740,65 +732,63 @@ export function useGame() {
     setPendingCheckout(null);
   }, []);
 
-  const submitScore = useCallback((scoreToSubmit: number) => {
-    if (winner || matchWinner || isCheckoutPending || !matchData) return;
-
-    const score = scoreToSubmit;
-    if (isNaN(score)) return;
-    
-    const newMatchData = { ...matchData };
-    const playerStateKey = currentPlayer === 'player1' ? 'initiatorUserMatchState' : 'challengedUserMatchState';
-    // scores copied too: the pushes below would otherwise change the match already on screen (and stored).
-    const playerState = { ...newMatchData[playerStateKey], scores: [...newMatchData[playerStateKey].scores] };
-
-    playerState.totalMatchDartsThrown += 3;
-    playerState.oneHundredAndEightyCount += score === 180 ? 1 : 0;
-    playerState.oneHundredAndFortyCount += (score >= 140 && score < 180) ? 1 : 0;
-    playerState.oneHundredCount += (score >= 100 && score < 140) ? 1 : 0;
+  const submitScore = (score: number) => {
+    if (winner || matchWinner || isCheckoutPending || isBotTurn || !matchData || isNaN(score)) return;
 
     const currentScore = scores[currentPlayer];
     const newScore = currentScore - score;
-    const roundIndex = playerState.scores.length + 1;
+    setInputValue("");
 
-    if (newScore < 0 || newScore === 1) { // Bust
+    if (newScore < 0 || newScore === 1) {
       toast({
         title: "Bust!",
         description: `Your score remains at ${currentScore}.`,
         variant: "destructive",
       });
-      playerState.scores.push({ roundScore: 0, roundIndex, winningScore: false, userSubject: playerState.subject });
-      newMatchData.currentTurnPlayerSubject = currentPlayer === 'player1' ? 'user2_subject' : 'user1_subject';
+      playVisit(matchData, currentPlayer, { kind: "bust" });
     } else if (newScore === 0) {
-      const possibleCheckout = currentScore <= 170 && !BOGEY_NUMBERS.includes(currentScore);
-      if (possibleCheckout) {
-        setPendingCheckout({ player: currentPlayer, score: score });
+      if (currentScore <= 170 && !BOGEY_NUMBERS.includes(currentScore)) {
+        // Applied once the darts used are known (the checkout dialog).
+        setPendingCheckout({ player: currentPlayer, score });
         setIsCheckoutPending(true);
-        setInputValue("");
-        // Don't save yet, wait for darts selection
-        return; 
       } else {
         toast({
           title: "Invalid Checkout",
           description: `You cannot checkout on a score of ${currentScore}.`,
           variant: "destructive",
         });
-        playerState.scores.push({ roundScore: 0, roundIndex, winningScore: false, userSubject: playerState.subject });
-        newMatchData.currentTurnPlayerSubject = currentPlayer === 'player1' ? 'user2_subject' : 'user1_subject';
+        playVisit(matchData, currentPlayer, { kind: "bust" });
       }
     } else {
-      playerState.totalMatchScore += score;
-      playerState.scores.push({ roundScore: score, roundIndex, winningScore: false, userSubject: playerState.subject });
-      newMatchData.currentTurnPlayerSubject = currentPlayer === 'player1' ? 'user2_subject' : 'user1_subject';
+      playVisit(matchData, currentPlayer, { kind: "score", score });
     }
+  };
 
-    newMatchData[playerStateKey] = playerState;
-    // Stored in the browser (see the effect on matchData); the server is only saved when a leg is won.
-    setMatchData(newMatchData);
-    setInputValue("");
+  /** The bot's visit: thrown from its remaining score, then applied like any other visit. */
+  const playBotVisit = () => {
+    if (!isBotTurn || !matchData || botLevel === undefined) return;
+    const visit = throwVisit(scores.player2, skillFor(botLevel));
+    playVisit(matchData, "player2", visit.kind === "checkout"
+      ? { kind: "checkout", score: visit.score, darts: visit.darts.length }
+      : visit.kind === "bust" ? { kind: "bust" } : { kind: "score", score: visit.score });
+  };
+  const playBotVisitRef = useRef(playBotVisit);
+  playBotVisitRef.current = playBotVisit;
 
-  }, [winner, matchWinner, scores, currentPlayer, toast, isCheckoutPending, matchData]);
+  // The bot's turn takes BOT_TURN_MS, then its visit is applied in one go. One timer per turn, keyed on the visit
+  // number: re-renders in between don't restart it, and the cleanup cancels it (Strict Mode's double effect run, a new
+  // match, sign-out). A refresh mid-turn just throws the visit again.
+  const botTurnKey = isBotTurn && matchData
+      ? `${matchData.matchId}:${legsPlayed(matchData)}:${matchData.challengedUserMatchState.scores.length}`
+      : null;
+  useEffect(() => {
+    if (botTurnKey === null) return;
+    const timer = setTimeout(() => playBotVisitRef.current(), BOT_TURN_MS);
+    return () => clearTimeout(timer);
+  }, [botTurnKey]);
 
   const handleNumberPress = (num: string) => {
+    if (isBotTurn) return;
     setInputValue((prev) => {
       const newValue = prev + num;
       if (parseInt(newValue, 10) > 180) {
@@ -814,7 +804,7 @@ export function useGame() {
   };
 
   const handleSubmit = () => {
-    if(!inputValue) return;
+    if(!inputValue || isBotTurn) return;
     const enteredScore = parseInt(inputValue, 10);
     if (editTarget) {
       applyEdit(enteredScore);
@@ -825,7 +815,8 @@ export function useGame() {
 
   /** Tapping a visit in the history corrects it; tapping it again (or Enter) leaves edit mode. */
   const toggleEdit = (player: Player, row: number) => {
-    if (winner || matchWinner || isCheckoutPending) return;
+    // The bot's visits are what it threw: only the user's own can be corrected.
+    if (winner || matchWinner || isCheckoutPending || isBotTurn || (isBotMatch && player === "player2")) return;
     setEditTarget(target => (target?.player === player && target.row === row ? null : { player, row }));
     setInputValue("");
   };
@@ -920,6 +911,8 @@ export function useGame() {
     handleSetupComplete,
     handleNumberPress,
     handleDelete: () => setInputValue(prev => prev.slice(0, -1)),
+    isBotMatch,
+    isBotTurn,
     handleSubmit,
     editTarget,
     toggleEdit,

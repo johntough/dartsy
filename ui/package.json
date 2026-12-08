@@ -11,7 +11,8 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "calibrate:bot": "vitest run --config vitest.calibrate.config.ts --silent=false"
   },
   "dependencies": {
     "@hookform/resolvers": "^4.1.3",

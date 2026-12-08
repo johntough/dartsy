@@ -1,0 +1,142 @@
+import { describe, expect, it } from "vitest";
+import { botLevelOf, botName, botSubject } from "@/lib/bot";
+import type { MatchData, UserMatchState } from "@/lib/types";
+import { applyVisit, hasWonMatch } from "@/lib/visit";
+
+function player(subject: string, change: Partial<UserMatchState> = {}): UserMatchState {
+  return {
+    subject,
+    name: subject,
+    location: "GB",
+    highestCheckout: 0,
+    bestLeg: null,
+    oneHundredAndEightyCount: 0,
+    oneHundredAndFortyCount: 0,
+    oneHundredCount: 0,
+    legsWon: 0,
+    totalMatchScore: 0,
+    totalMatchDartsThrown: 0,
+    scores: [],
+    ...change,
+  };
+}
+
+const match = (change: Partial<MatchData> = {}): MatchData => ({
+  matchId: "m",
+  matchStatus: "IN_PROGRESS",
+  gameMode: "LOCAL",
+  initialStartingScore: 501,
+  totalLegs: 3,
+  currentLegStarterPlayerSubject: "user1_subject",
+  currentTurnPlayerSubject: "user1_subject",
+  initiatorUserMatchState: player("me"),
+  challengedUserMatchState: player("bot:5"),
+  ...change,
+});
+
+const visit = (roundScore: number, roundIndex: number, userSubject = "me") =>
+  ({ roundScore, roundIndex, winningScore: false, userSubject });
+
+describe("applyVisit", () => {
+  it("records a scoring visit and passes the throw", () => {
+    const after = applyVisit(match(), "player1", { kind: "score", score: 140 });
+    expect(after.initiatorUserMatchState).toMatchObject({
+      totalMatchDartsThrown: 3,
+      totalMatchScore: 140,
+      oneHundredAndFortyCount: 1,
+      scores: [visit(140, 1)],
+    });
+    expect(after.currentTurnPlayerSubject).toBe("user2_subject");
+  });
+
+  it("counts each band once: 100+, 140+, 180", () => {
+    let m = match();
+    for (const score of [99, 100, 139, 140, 179, 180]) m = applyVisit(m, "player1", { kind: "score", score });
+    expect(m.initiatorUserMatchState).toMatchObject({ oneHundredCount: 2, oneHundredAndFortyCount: 2, oneHundredAndEightyCount: 1 });
+  });
+
+  it("scores a bust as 0, three darts, and counts it in no band", () => {
+    const after = applyVisit(match({ currentTurnPlayerSubject: "user2_subject" }), "player2", { kind: "bust" });
+    expect(after.challengedUserMatchState).toMatchObject({
+      totalMatchDartsThrown: 3,
+      totalMatchScore: 0,
+      oneHundredCount: 0,
+      oneHundredAndFortyCount: 0,
+      oneHundredAndEightyCount: 0,
+      scores: [visit(0, 1, "bot:5")],
+    });
+    expect(after.currentTurnPlayerSubject).toBe("user1_subject");
+  });
+
+  it("wins the leg on a checkout, counting its darts, best leg, highest checkout and band", () => {
+    const before = match({
+      currentLegStarterPlayerSubject: "user1_subject",
+      initiatorUserMatchState: player("me", {
+        totalMatchDartsThrown: 6,
+        totalMatchScore: 331,
+        oneHundredAndEightyCount: 1,
+        oneHundredAndFortyCount: 1,
+        bestLeg: 15,
+        highestCheckout: 40,
+        scores: [visit(180, 1), visit(151, 2)],
+      }),
+    });
+    const after = applyVisit(before, "player1", { kind: "checkout", score: 170, darts: 3 });
+    expect(after.initiatorUserMatchState).toMatchObject({
+      legsWon: 1,
+      totalMatchDartsThrown: 9,
+      totalMatchScore: 501,
+      oneHundredAndEightyCount: 1,
+      oneHundredAndFortyCount: 2,
+      bestLeg: 9,
+      highestCheckout: 170,
+    });
+    expect(after.initiatorUserMatchState.scores[2]).toEqual({
+      roundScore: 170, roundIndex: 3, winningScore: true, userSubject: "user1_subject",
+    });
+    // The other player throws first in the next leg.
+    expect(after.currentLegStarterPlayerSubject).toBe("user2_subject");
+    expect(after.currentTurnPlayerSubject).toBe("user2_subject");
+  });
+
+  it("keeps a better best leg and a higher checkout", () => {
+    const before = match({
+      challengedUserMatchState: player("bot:5", {
+        bestLeg: 12,
+        highestCheckout: 120,
+        scores: [1, 2, 3, 4].map((i) => visit(100, i, "bot:5")),
+      }),
+    });
+    // 13 darts this leg: worse than 12.
+    const after = applyVisit(before, "player2", { kind: "checkout", score: 32, darts: 1 });
+    expect(after.challengedUserMatchState).toMatchObject({ bestLeg: 12, highestCheckout: 120, totalMatchDartsThrown: 1 });
+  });
+
+  it("doesn't change the match it was given", () => {
+    const before = match();
+    const copy = structuredClone(before);
+    applyVisit(before, "player1", { kind: "checkout", score: 501, darts: 3 });
+    expect(before).toEqual(copy);
+  });
+});
+
+describe("hasWonMatch", () => {
+  it("needs more than half the legs", () => {
+    const m = (legsWon: number, totalLegs: number) =>
+      match({ totalLegs, initiatorUserMatchState: player("me", { legsWon }) });
+    expect(hasWonMatch(m(1, 1), "player1")).toBe(true);
+    expect(hasWonMatch(m(1, 3), "player1")).toBe(false);
+    expect(hasWonMatch(m(2, 3), "player1")).toBe(true);
+    expect(hasWonMatch(m(2, 5), "player1")).toBe(false);
+  });
+});
+
+describe("bot subjects", () => {
+  it("round-trips a level and ignores anything else", () => {
+    expect(botLevelOf(botSubject(7))).toBe(7);
+    expect(botName(7)).toBe("Bot (Level 7)");
+    for (const subject of ["user2_subject", "bot:0", "bot:11", "bot:x", "bot:", null, undefined, ""]) {
+      expect(botLevelOf(subject)).toBeUndefined();
+    }
+  });
+});

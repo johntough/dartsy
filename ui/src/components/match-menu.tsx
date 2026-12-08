@@ -30,9 +30,9 @@ type Confirm = "reset" | "logout" | null;
 
 const CONFIRM_TEXT = {
   reset: {
-    title: "Reset the game?",
+    title: "End the game?",
     description: "This ends the match in progress and returns to the start screen.",
-    action: "Reset game",
+    action: "End game",
   },
   logout: {
     title: "Log out?",
@@ -101,7 +101,7 @@ export default function MatchMenu({
           <div className="mt-auto flex flex-col gap-2 border-t pt-2">
             <Button variant="ghost" className={item} onClick={ask("reset")}>
               <RotateCcw />
-              Reset Game
+              End Game
             </Button>
             <Button variant="ghost" className={item} onClick={ask("logout")}>
               <LogOut />

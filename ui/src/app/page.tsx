@@ -64,6 +64,8 @@ export default function Home() {
     isLifetimeStatsVisible,
     lifetimeStats,
     toggleLifetimeStats,
+    isBotMatch,
+    isBotTurn,
   } = useGame();
 
   // Here rather than in the header, which isn't shown during a match.
@@ -188,6 +190,8 @@ export default function Home() {
                 handleSubmit={handleSubmit}
                 editTarget={editTarget}
                 toggleEdit={toggleEdit}
+                isBotMatch={isBotMatch}
+                isBotTurn={isBotTurn}
                 menu={
                   <MatchMenu
                     showAverage={showAverage}
@@ -249,7 +253,7 @@ export default function Home() {
               />
               <h1 className="text-4xl font-bold">Welcome to Dartsy</h1>
               <p className="text-xl text-muted-foreground max-w-md mx-auto">
-                The ultimate darts scoring app. Start a new game to play a friend.
+                The ultimate darts scoring app. Start a new game to play a friend or a bot.
               </p>
               <Button size="lg" onClick={handleStartSetup} disabled={!isLoggedIn} className="h-14 px-8 text-lg">
                 Start New Game

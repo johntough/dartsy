@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Crown, Target, User } from "lucide-react";
+import { Bot, Crown, Target, User } from "lucide-react";
 import type { GameAverages, Player } from "@/hooks/use-game";
 import { ALL_COUNTRIES } from "@/lib/countries";
 import { cn } from "@/lib/utils";
@@ -19,6 +19,10 @@ interface ScoreboardProps {
   legsWon: { player1: number; player2: number };
   legStarter: Player;
   showAverage: boolean;
+  /** Player 2 is a bot. */
+  player2IsBot?: boolean;
+  /** Player 2 (the bot) is throwing now: its panel flashes gently. */
+  player2IsThrowing?: boolean;
 }
 
 const getFlag = (locationCode: string) => {
@@ -40,6 +44,8 @@ export default function Scoreboard({
   legsWon,
   legStarter,
   showAverage,
+  player2IsBot = false,
+  player2IsThrowing = false,
 }: ScoreboardProps) {
   const player1Flag = getFlag(player1Location);
 
@@ -69,7 +75,7 @@ export default function Scoreboard({
         />
         <PlayerPanel
           name={player2Name}
-          icon={<User className="h-4 w-4 shrink-0" />}
+          icon={player2IsBot ? <Bot className="h-4 w-4 shrink-0" aria-label="Bot" /> : <User className="h-4 w-4 shrink-0" />}
           score={scores.player2}
           matchAverage={matchAverages.player2}
           legAverage={legAverages.player2}
@@ -77,6 +83,7 @@ export default function Scoreboard({
           isWinner={winner === "player2"}
           isLegStarter={legStarter === "player2"}
           showAverage={showAverage}
+          isThrowing={player2IsThrowing}
         />
       </div>
     </div>
@@ -104,6 +111,7 @@ interface PlayerPanelProps {
   isWinner: boolean;
   isLegStarter: boolean;
   showAverage: boolean;
+  isThrowing?: boolean;
 }
 
 function PlayerPanel({
@@ -116,15 +124,19 @@ function PlayerPanel({
   isWinner,
   isLegStarter,
   showAverage,
+  isThrowing = false,
 }: PlayerPanelProps) {
   const highlighted = isCurrent && !isWinner;
 
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-col items-center rounded-lg px-2 py-2 transition-colors duration-300",
+        // The highlight switches instantly: a colour fade left the previous thrower's panel half-lit while the bot's
+        // turn began, which looked like a flash back to them.
+        "flex min-w-0 flex-col items-center rounded-lg px-2 py-2",
         highlighted ? "bg-primary text-primary-foreground shadow-md" : "bg-card text-card-foreground",
         isWinner && "bg-yellow-400 text-yellow-950",
+        isThrowing && "animate-throwing motion-reduce:animate-none",
       )}
       aria-current={highlighted ? "true" : undefined}
     >

@@ -57,6 +57,7 @@ In match-engine, `MatchService.updateState` loads the stored match, checks the c
 | Next leg started (`startNewLeg`) | Write entry | — |
 | Final save succeeds | Remove entry | — |
 | Sign-out, or sign-in as another user | Remove entry | — |
+| Match reset from the menu (abandoned), 2026-12-08 | Remove entry, unless the match is completed (kept until its final save is accepted) | — (the server copy expires) |
 
 Writing on every change is simplest as one effect on `matchData` (plus the owner), rather than a call in each handler. Pending checkout (the "how many darts?" dialog) stays transient as today: a refresh during it shows the score before the checkout, and the user enters it again.
 

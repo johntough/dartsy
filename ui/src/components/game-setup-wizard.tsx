@@ -5,12 +5,14 @@ import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Trophy, X } from "lucide-react";
+import { Bot, Trophy, Users, X } from "lucide-react";
 import type { GameConfig, PlayerProfile } from "@/hooks/use-game";
 import { Slider } from "./ui/slider";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import OnScreenKeyboard from "@/components/on-screen-keyboard";
+import { BOT_LEVELS, botName, botSubject } from "@/lib/bot";
+import { cn } from "@/lib/utils";
 
 interface GameSetupWizardProps {
   /** Resolves once the match has been created (or creating it has failed). */
@@ -19,10 +21,16 @@ interface GameSetupWizardProps {
   playerProfile: PlayerProfile;
 }
 
-const MAX_STEPS = 3;
+const MAX_STEPS = 4;
+
+type Opponent = "bot" | "local";
+
+const DEFAULT_BOT_LEVEL = 3;
 
 export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: GameSetupWizardProps) {
   const [step, setStep] = useState(1);
+  const [opponent, setOpponent] = useState<Opponent | null>(null);
+  const [botLevel, setBotLevel] = useState(DEFAULT_BOT_LEVEL);
   const [player1Name, setPlayer1Name] = useState(playerProfile.name || "Player 1");
   const [player2Name, setPlayer2Name] = useState("Player 2");
   const [initialScore, setInitialScore] = useState("501");
@@ -60,8 +68,8 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
     try {
       await onSetupComplete({
         player1Name,
-        player2Name,
-        player2Subject: "user2_subject",
+        player2Name: opponent === "bot" ? botName(botLevel) : player2Name,
+        player2Subject: opponent === "bot" ? botSubject(botLevel) : "user2_subject",
         initialScore: parseInt(initialScore, 10),
         legs: legs,
       });
@@ -100,11 +108,66 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
     }
   };
 
+  const chooseOpponent = (choice: Opponent) => {
+    setOpponent(choice);
+    setStep(2);
+  };
+
   const scoreOptions = ["301", "501", "801", "1001"];
 
   const renderStepContent = () => {
     switch(step) {
       case 1:
+        return (
+          <div className="space-y-4 text-center">
+            <h3 className="text-xl font-medium">Choose Your Opponent</h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <OpponentButton
+                icon={<Bot className="h-10 w-10" />}
+                label="Play Against Bot"
+                selected={opponent === "bot"}
+                onClick={() => chooseOpponent("bot")}
+              />
+              <OpponentButton
+                icon={<Users className="h-10 w-10" />}
+                label="Local 2 Player Game"
+                selected={opponent === "local"}
+                onClick={() => chooseOpponent("local")}
+              />
+            </div>
+          </div>
+        );
+      case 2:
+        if (opponent === "bot") {
+          return (
+            <div className="space-y-4 text-center">
+              <h3 className="text-xl font-medium">Choose Bot Level</h3>
+              <p className="text-sm text-muted-foreground">Level 1 is the easiest, level 10 the hardest.</p>
+              <div className="flex flex-col gap-1.5 text-left" role="radiogroup" aria-label="Bot level">
+                {BOT_LEVELS.map(({ level, label, targetAverage }) => {
+                  const selected = level === botLevel;
+                  return (
+                    <Button
+                      key={level}
+                      variant={selected ? "default" : "outline"}
+                      role="radio"
+                      aria-checked={selected}
+                      aria-label={`Level ${level}: ${label}, averages about ${targetAverage}`}
+                      onClick={() => setBotLevel(level)}
+                      className="grid h-12 grid-cols-[2.5rem_1fr_auto] items-center gap-3 px-4 text-lg"
+                    >
+                      <span className="text-left text-2xl font-bold tabular-nums">{level}</span>
+                      <span className="truncate text-left font-semibold">{label}</span>
+                      <span className={cn("tabular-nums", selected ? "opacity-80" : "text-muted-foreground")}>
+                        ~{targetAverage} avg
+                      </span>
+                    </Button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        }
         return (
           <div className="space-y-6 text-left">
             <h3 className="text-xl font-medium text-center">Enter Player Names</h3>
@@ -148,7 +211,7 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
             </div>
           </div>
         );
-      case 2:
+      case 3:
         return (
           <div className="space-y-4 text-center">
             <h3 className="text-xl font-medium">Select Starting Score</h3>
@@ -167,7 +230,7 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
             </Tabs>
           </div>
         );
-      case 3:
+      case 4:
         return (
           <div className="space-y-8 text-center pt-4">
             <div className="space-y-2">
@@ -192,17 +255,23 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
   const getStepDescription = () => {
     switch(step) {
       case 1:
-        return `Step 1 of ${MAX_STEPS}: Enter Player Names`;
+        return `Step 1 of ${MAX_STEPS}: Choose Your Opponent`;
       case 2:
-        return `Step 2 of ${MAX_STEPS}: Select Starting Score`;
+        return opponent === "bot"
+          ? `Step 2 of ${MAX_STEPS}: Choose Bot Level`
+          : `Step 2 of ${MAX_STEPS}: Enter Player Names`;
       case 3:
-        return `Step 3 of ${MAX_STEPS}: Set Number of Legs`;
+        return `Step 3 of ${MAX_STEPS}: Select Starting Score`;
+      case 4:
+        return `Step 4 of ${MAX_STEPS}: Set Number of Legs`;
       default:
         return '';
     }
   }
 
-  const isStartGameDisabled = step < MAX_STEPS || !player1Name || !player2Name || isStarting;
+  const needsNames = opponent === "local";
+  const isStartGameDisabled = step < MAX_STEPS || !player1Name || (needsNames && !player2Name) || isStarting;
+  const isNextDisabled = (step === 1 && opponent === null) || (step === 2 && needsNames && !player2Name);
 
   return (
     // One screen high: the steps scroll, the keyboard (when open) and the buttons stay at the bottom.
@@ -237,7 +306,7 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
                 {step === 1 ? "Cancel" : "Back"}
               </Button>
               {step < MAX_STEPS ? (
-                <Button onClick={handleNext} className="h-14 px-8 text-lg">
+                <Button onClick={handleNext} disabled={isNextDisabled} className="h-14 px-8 text-lg">
                   Next
                 </Button>
               ) : (
@@ -249,5 +318,24 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
         </div>
       </Card>
     </div>
+  );
+}
+
+function OpponentButton({ icon, label, selected, onClick }: {
+  icon: React.ReactNode;
+  label: string;
+  selected: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      variant="outline"
+      onClick={onClick}
+      aria-pressed={selected}
+      className={cn("h-28 flex-col gap-2 text-xl sm:h-40", selected && "border-primary ring-2 ring-primary")}
+    >
+      {icon}
+      {label}
+    </Button>
   );
 }

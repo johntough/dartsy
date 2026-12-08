@@ -1,0 +1,65 @@
+import { bestLegAfter } from "@/lib/match-storage";
+import type { MatchData, UserMatchState } from "@/lib/types";
+
+export type VisitPlayer = "player1" | "player2";
+
+/**
+ * A visit's result, however it was decided (typed in by the marker, or thrown by a bot):
+ * - "score": the leg goes on;
+ * - "bust": scores 0 (below 0, left on 1, or 0 without a double);
+ * - "checkout": wins the leg with `score`, using `darts` darts (1–3) of the visit.
+ */
+export type VisitOutcome =
+  | { kind: "score"; score: number }
+  | { kind: "bust" }
+  | { kind: "checkout"; score: number; darts: number };
+
+const SUBJECT: Record<VisitPlayer, string> = { player1: "user1_subject", player2: "user2_subject" };
+const other = (player: VisitPlayer): VisitPlayer => (player === "player1" ? "player2" : "player1");
+export const stateKey = (player: VisitPlayer) =>
+  player === "player1" ? ("initiatorUserMatchState" as const) : ("challengedUserMatchState" as const);
+
+/** Which of the 100+ / 140+ / 180 counters a scoring visit adds to. A bust scores 0, so counts towards none. */
+export function bucket(score: number): "oneHundredAndEightyCount" | "oneHundredAndFortyCount" | "oneHundredCount" | null {
+  if (score === 180) return "oneHundredAndEightyCount";
+  if (score >= 140) return "oneHundredAndFortyCount";
+  if (score >= 100) return "oneHundredCount";
+  return null;
+}
+
+/**
+ * The match after `player` throws a visit: darts, totals, 100+/140+/180 counts, the visit in the leg's history and
+ * whose turn it is. A checkout also wins the leg (legs won, best leg, highest checkout) and passes the next leg's
+ * throw to the other player. It doesn't complete the match or clear the leg: the caller does that.
+ */
+export function applyVisit(match: MatchData, player: VisitPlayer, outcome: VisitOutcome): MatchData {
+  const key = stateKey(player);
+  const before = match[key];
+  const roundIndex = before.scores.length + 1;
+  const scored = outcome.kind === "bust" ? 0 : outcome.score;
+
+  const after: UserMatchState = {
+    ...before,
+    totalMatchDartsThrown: before.totalMatchDartsThrown + (outcome.kind === "checkout" ? outcome.darts : 3),
+    totalMatchScore: before.totalMatchScore + scored,
+  };
+  const counter = bucket(scored);
+  if (counter) after[counter] += 1;
+
+  if (outcome.kind === "checkout") {
+    after.legsWon += 1;
+    after.bestLeg = bestLegAfter(before.bestLeg, before.scores.length * 3 + outcome.darts);
+    after.highestCheckout = Math.max(before.highestCheckout, outcome.score);
+    after.scores = [...before.scores, { roundScore: outcome.score, roundIndex, winningScore: true, userSubject: SUBJECT[player] }];
+    const nextStarter = match.currentLegStarterPlayerSubject === SUBJECT.player1 ? SUBJECT.player2 : SUBJECT.player1;
+    return { ...match, [key]: after, currentLegStarterPlayerSubject: nextStarter, currentTurnPlayerSubject: nextStarter };
+  }
+
+  after.scores = [...before.scores, { roundScore: scored, roundIndex, winningScore: false, userSubject: before.subject }];
+  return { ...match, [key]: after, currentTurnPlayerSubject: SUBJECT[other(player)] };
+}
+
+/** Whether the match is won now that `player` has won a leg. */
+export function hasWonMatch(match: MatchData, player: VisitPlayer): boolean {
+  return match[stateKey(player)].legsWon >= Math.ceil(match.totalLegs / 2);
+}

@@ -13,6 +13,10 @@ interface ScoreHistoryProps {
   editing: { player: Player; row: number } | null;
   /** Tapping a recorded visit edits it (tapping it again stops). Without it, visits can't be tapped. */
   onEditVisit?: (player: Player, row: number) => void;
+  /** A player whose visits can't be corrected (a bot's). */
+  lockedPlayer?: Player;
+  /** A player throwing now (a bot): their next row shows that a visit is on its way. */
+  throwingPlayer?: Player | null;
 }
 
 const PLAYER_LABEL: Record<Player, string> = { player1: "Player 1", player2: "Player 2" };
@@ -22,10 +26,19 @@ const PLAYER_LABEL: Record<Player, string> = { player1: "Player 1", player2: "Pl
  * The score being typed shows in place, in a blue box: in the thrower's next row, or in the visit being corrected.
  * Keeps the newest round in view.
  */
-export default function ScoreHistory({ history, inputValue, currentPlayer, editing, onEditVisit }: ScoreHistoryProps) {
+export default function ScoreHistory({
+  history,
+  inputValue,
+  currentPlayer,
+  editing,
+  onEditVisit,
+  lockedPlayer,
+  throwingPlayer,
+}: ScoreHistoryProps) {
   const { player1, player2 } = history;
   const nextRow = currentPlayer && !editing ? history[currentPlayer].length : -1;
-  const rounds = Math.max(player1.length, player2.length, nextRow + 1);
+  const throwingRow = throwingPlayer ? history[throwingPlayer].length : -1;
+  const rounds = Math.max(player1.length, player2.length, nextRow + 1, throwingRow + 1);
   const endRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -68,8 +81,15 @@ export default function ScoreHistory({ history, inputValue, currentPlayer, editi
     if (row === nextRow && player === currentPlayer) {
       return <td className="py-0.5">{entryBox("Score entered")}</td>;
     }
+    if (row === throwingRow && player === throwingPlayer) {
+      return (
+        <td className={`py-0.5 ${text} animate-pulse text-muted-foreground`} aria-label="Throwing">
+          …
+        </td>
+      );
+    }
     if (!visit) return <td className="py-0.5" />;
-    if (!onEditVisit) return <td className={`py-0.5 ${text}`}>{show(visit.roundScore)}</td>;
+    if (!onEditVisit || player === lockedPlayer) return <td className={`py-0.5 ${text}`}>{show(visit.roundScore)}</td>;
     return (
       <td className="py-0.5">
         <button

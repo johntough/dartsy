@@ -1,4 +1,5 @@
 import type { MatchData, UserMatchState } from "@/lib/types";
+import { bucket } from "@/lib/visit";
 
 export type EditPlayer = "player1" | "player2";
 
@@ -9,14 +10,6 @@ export type EditResult =
   | { ok: false; reason: "impossible"; left: number; darts: number };
 
 const stateKey = (player: EditPlayer) => (player === "player1" ? "initiatorUserMatchState" : "challengedUserMatchState");
-
-/** Which of the 100+ / 140+ / 180 counters a visit adds to, as submitScore counts them. */
-function bucket(score: number): "oneHundredAndEightyCount" | "oneHundredAndFortyCount" | "oneHundredCount" | null {
-  if (score === 180) return "oneHundredAndEightyCount";
-  if (score >= 140) return "oneHundredAndFortyCount";
-  if (score >= 100) return "oneHundredCount";
-  return null;
-}
 
 /**
  * Corrects one visit of the current leg (a marker's mistake): the player's `row`th visit becomes `newScore`.
