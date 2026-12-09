@@ -29,6 +29,7 @@ jobs:
     outputs:
       infra: ${{ steps.diff.outputs.infra }}
       match-completion-service: ${{ steps.diff.outputs.match-completion-service }}
+      match-engine: ${{ steps.diff.outputs.match-engine }}
     steps:
       # Actions are pinned to commit SHAs (tags can be moved); the comment gives the version.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,13 +51,19 @@ jobs:
             changed=$(git diff --name-only "$base...$HEAD")
           fi
           echo "Changed files:"; echo "$changed"
-          for dir in infra match-completion-service; do
-            if [ "$changed" = ALL ] || echo "$changed" | grep -qE "^($dir/|\.github/workflows/ci\.yml$)"; then
-              echo "$dir=true" >> "$GITHUB_OUTPUT"
+          # output name, then the paths (regex alternatives) whose change makes it true. ci.yml itself counts for all.
+          # match-engine's contract test imports match-completion-service's schema, so it reruns when that changes.
+          while read -r name paths; do
+            if [ "$changed" = ALL ] || echo "$changed" | grep -qE "^($paths|\.github/workflows/ci\.yml$)"; then
+              echo "$name=true" >> "$GITHUB_OUTPUT"
             else
-              echo "$dir=false" >> "$GITHUB_OUTPUT"
+              echo "$name=false" >> "$GITHUB_OUTPUT"
             fi
-          done
+          done <<'MAP'
+          infra infra/
+          match-completion-service match-completion-service/
+          match-engine match-engine/|match-completion-service/
+          MAP
 
   match-completion-service-check:
     name: match-completion-service / typecheck, unit tests, build
@@ -103,6 +110,57 @@ jobs:
       # Testcontainers starts DynamoDB Local in the runner's Docker.
       - run: npm run test:integration
 
+  match-engine-check:
+    name: match-engine / typecheck, unit tests, build
+    needs: changes
+    if: needs.changes.outputs.match-engine == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: match-engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: |
+            match-engine/package-lock.json
+            match-completion-service/package-lock.json
+      # The contract test (test/match-completion-publisher.test.ts) imports match-completion-service's schema, whose
+      # own imports (zod) resolve from match-completion-service/node_modules.
+      - run: npm ci --no-audit --no-fund
+        working-directory: match-completion-service
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  match-engine-integration:
+    name: match-engine / integration tests
+    needs: changes
+    if: needs.changes.outputs.match-engine == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: match-engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: match-engine/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      # Testcontainers starts DynamoDB Local in the runner's Docker.
+      - run: npm run test:integration
+
   infra-check:
     name: infra / typecheck, tests
     needs: changes
@@ -140,6 +198,8 @@ jobs:
       - changes
       - match-completion-service-check
       - match-completion-service-integration
+      - match-engine-check
+      - match-engine-integration
       - infra-check
     if: always()
     runs-on: ubuntu-24.04
@@ -169,10 +229,11 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    # One deploy at a time across all runs; a queued one waits rather than cancelling the running one. A newer deploy
-    # may replace a queued one, which is safe: it checks out a later commit of main, so it includes the replaced changes.
+    # One deploy of this stack at a time; a queued one waits rather than cancelling the running one. A newer deploy of
+    # the same stack may replace a queued one, which is safe: it checks out a later commit of main, so it includes the
+    # replaced changes. Each stack has its own group, so one stack's deploy can never replace the other's.
     concurrency:
-      group: deploy-production
+      group: deploy-production-DartsyMatchCompletion
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -197,4 +258,52 @@ jobs:
           aws-region: eu-west-2
       # --exclusively: don't also deploy DartsyData, which the stack depends on.
       - run: npx cdk deploy DartsyMatchCompletion --exclusively --require-approval never --ci --progress events
+        working-directory: infra
+
+  # Same as above, for the match-engine stack (Lambda + HTTP API). The two stacks are independent, so their deploys
+  # can run at the same time.
+  deploy-match-engine:
+    name: Deploy DartsyMatchEngine
+    needs: result
+    # !cancelled() because some of result's needs may have been skipped, which would otherwise skip this job too.
+    if: >-
+      !cancelled()
+      && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.result.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The AWS role trusts only this environment, which only main may use.
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    # One deploy of this stack at a time; a queued one waits rather than cancelling the running one. A newer deploy of
+    # the same stack may replace a queued one, which is safe: it checks out a later commit of main, so it includes the
+    # replaced changes. Each stack has its own group, so one stack's deploy can never replace the other's.
+    concurrency:
+      group: deploy-production-DartsyMatchEngine
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: |
+            infra/package-lock.json
+            match-engine/package-lock.json
+      # Synth builds the Lambda code with the service's own esbuild. Deploying one stack only builds that stack's code.
+      - run: npm ci --no-audit --no-fund
+        working-directory: match-engine
+      - run: npm ci --no-audit --no-fund
+        working-directory: infra
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::982081071683:role/dartsy-github-deploy
+          role-session-name: github-${{ github.run_id }}
+          aws-region: eu-west-2
+      # --exclusively: don't also deploy DartsyData, which the stack depends on.
+      - run: npx cdk deploy DartsyMatchEngine --exclusively --require-approval never --ci --progress events
         working-directory: infra
