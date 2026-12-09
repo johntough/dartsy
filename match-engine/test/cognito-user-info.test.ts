@@ -28,6 +28,12 @@ describe('CognitoUserInfoClient', () => {
     expect(await new CognitoUserInfoClient('https://x/oauth2/userInfo', fn).fetch('t')).toEqual({ email: null, name: null });
   });
 
+  it('throws when the body is not an object', async () => {
+    const { fn } = fakeFetch(200, 'just a string');
+
+    await expect(new CognitoUserInfoClient('https://x/oauth2/userInfo', fn).fetch('t')).rejects.toThrow('no object');
+  });
+
   it('throws on an error status', async () => {
     const { fn } = fakeFetch(401, { error: 'invalid_token' });
 

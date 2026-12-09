@@ -1,0 +1,144 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createHandler } from '../src/handler';
+import type { HttpResponse } from '../src/http';
+import { DynamoDbMatchRepository } from '../src/match-repository';
+import { MatchService } from '../src/match-service';
+import { DynamoDbUserRepository, EMPTY_LIFETIME_STATS } from '../src/user-repository';
+import { UserService } from '../src/user-service';
+import { useDynamoDbLocal } from './dynamodb-local';
+import { type EventOptions, apiEvent } from './events';
+import { FakePublisher, FakeUserInfoClient, fixtureJson } from './fakes';
+
+/*
+ * The handler wired to the real DynamoDB repositories, driven by payload 2.0 events. handler.test.ts covers each
+ * endpoint's cases over in-memory fakes; these check that the layers fit together against a real table, as a player
+ * goes through the app. Only the queue and Cognito are faked (each has its own tests).
+ */
+
+const dynamo = useDynamoDbLocal();
+
+let publisher: FakePublisher;
+let matches: DynamoDbMatchRepository;
+let handler: ReturnType<typeof createHandler>;
+
+beforeEach(async () => {
+  const users = new DynamoDbUserRepository(dynamo.client, await dynamo.createTable('users', 'idpSubject'));
+  matches = new DynamoDbMatchRepository(dynamo.client, await dynamo.createTable('matches', 'matchId'));
+  publisher = new FakePublisher();
+  handler = createHandler({
+    matchService: new MatchService(matches, publisher),
+    userService: new UserService(users, new FakeUserInfoClient({ email: 'alice@example.com', name: 'Alice' })),
+  });
+});
+
+function call(method: string, path: string, options?: EventOptions): Promise<HttpResponse> {
+  return handler(apiEvent(method, path, options));
+}
+
+const bodyOf = (response: HttpResponse) => JSON.parse(response.body!);
+
+/** The UI's score update for the given match, with optional changes. */
+function update(matchId: string, change: (json: Record<string, any>) => void = () => {}): Record<string, any> {
+  const json = fixtureJson('ui-update.json');
+  json.matchId = matchId;
+  change(json);
+  return json;
+}
+
+async function configure(): Promise<string> {
+  const response = await call('POST', '/match/local/configure', { body: fixtureJson('configure-request.json') });
+  expect(response.statusCode).toBe(201);
+  return response.body!;
+}
+
+describe('a player signing up and editing their profile', () => {
+  it('registers once, reads the profile and zero stats, and edits name and location', async () => {
+    expect((await call('GET', '/user/me')).statusCode).toBe(404);
+
+    expect((await call('PUT', '/user/me')).statusCode).toBe(200);
+    expect((await call('PUT', '/user/me')).statusCode).toBe(200);
+    expect(bodyOf(await call('GET', '/user/me'))).toEqual({
+      idpSubject: 'alice',
+      email: 'alice@example.com',
+      name: 'Alice',
+      location: null,
+      roles: ['ROLE_USER'],
+      lifetimeStats: null,
+    });
+    expect(bodyOf(await call('GET', '/user/me/lifetimeStats'))).toEqual(EMPTY_LIFETIME_STATS);
+
+    const edit = await call('PUT', '/user/me/profile', {
+      body: { name: 'Alice B', location: 'GB', roles: ['ROLE_ADMIN'] },
+    });
+    expect(edit.statusCode).toBe(204);
+    expect(bodyOf(await call('GET', '/user/me'))).toMatchObject({
+      name: 'Alice B',
+      location: 'GB',
+      roles: ['ROLE_USER'],
+    });
+  });
+});
+
+describe('a player playing a match', () => {
+  it('creates, saves, restores and completes it; the match is published once', async () => {
+    const matchId = await configure();
+
+    // A leg in progress: saved, and restored as saved.
+    expect((await call('PUT', `/match/local/${matchId}/updateState`, { body: update(matchId) })).statusCode).toBe(204);
+    const restored = bodyOf(await call('GET', `/match/restore/${matchId}`));
+    expect(restored.initiatorUserMatchState.scores).toHaveLength(1);
+
+    // The final save, then a retry of it: published once.
+    const final = update(matchId, (json) => {
+      json.matchStatus = 'COMPLETED';
+      json.initiatorUserMatchState.legsWon = 2;
+    });
+    expect((await call('PUT', `/match/local/${matchId}/updateState`, { body: final })).statusCode).toBe(204);
+    expect((await call('PUT', `/match/local/${matchId}/updateState`, { body: final })).statusCode).toBe(204);
+    expect(publisher.published).toHaveLength(1);
+    expect(publisher.published[0]).toMatchObject({ matchId, matchStatus: 'COMPLETED' });
+    expect(bodyOf(await call('GET', `/match/restore/${matchId}`)).matchStatus).toBe('COMPLETED');
+  });
+
+  it('rejects a stale save with fewer legs played (409) and keeps the newer copy', async () => {
+    const matchId = await configure();
+    const oneLeg = update(matchId, (json) => (json.initiatorUserMatchState.legsWon = 1));
+    await call('PUT', `/match/local/${matchId}/updateState`, { body: oneLeg });
+
+    expect((await call('PUT', `/match/local/${matchId}/updateState`, { body: update(matchId) })).statusCode).toBe(409);
+    expect(bodyOf(await call('GET', `/match/restore/${matchId}`)).initiatorUserMatchState.legsWon).toBe(1);
+  });
+
+  it('ignores a save that read the match before another device completed it', async () => {
+    const matchId = await configure();
+    const final = update(matchId, (json) => {
+      json.matchStatus = 'COMPLETED';
+      json.initiatorUserMatchState.legsWon = 2;
+    });
+    // The other device's final save lands after this request has read the match, before it writes.
+    const save = matches.save.bind(matches);
+    let raced = false;
+    matches.save = async (matchState) => {
+      if (!raced) {
+        raced = true;
+        await save(JSON.parse(JSON.stringify(final)));
+      }
+      return save(matchState);
+    };
+
+    const response = await call('PUT', `/match/local/${matchId}/updateState`, { body: update(matchId) });
+
+    expect(response.statusCode).toBe(204);
+    const stored = bodyOf(await call('GET', `/match/restore/${matchId}`));
+    expect(stored).toMatchObject({ matchStatus: 'COMPLETED', initiatorUserMatchState: { legsWon: 2 } });
+    // The other device's own request publishes the match; this one, which lost, must not publish it again.
+    expect(publisher.published).toHaveLength(0);
+  });
+
+  it("keeps one player's match from another", async () => {
+    const matchId = await configure();
+
+    expect((await call('GET', `/match/restore/${matchId}`, { subject: 'mallory' })).statusCode).toBe(403);
+    expect((await call('GET', '/match/restore/no-such-match')).statusCode).toBe(404);
+  });
+});

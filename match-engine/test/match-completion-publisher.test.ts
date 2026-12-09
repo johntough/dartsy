@@ -65,6 +65,16 @@ describe('SqsMatchCompletionPublisher', () => {
     expect(MESSAGE_GROUP_ID).toBe('match-completion');
   });
 
+  it('sends a match with no matchId without a deduplication ID', async () => {
+    const sqs = new FakeSqs();
+    const noId = completedMatch();
+    noId.matchId = null;
+
+    await publisherWith(sqs).publishMatchComplete(noId);
+
+    expect(sqs.sent[0]!.input.MessageDeduplicationId).toBeUndefined();
+  });
+
   it('does not throw when SQS is unavailable', async () => {
     const sqs = new FakeSqs();
     sqs.failWith = new Error('queue unavailable');

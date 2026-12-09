@@ -1,13 +1,17 @@
 import { logger } from './config';
 import { conflict, notFound } from './http';
 import { checkSameMatch, requireInitiator } from './match-access';
-import type { MatchConfigRequest, MatchState, UserMatchState } from './match-state';
+import { type MatchConfigRequest, type MatchState, type UserMatchState, legsPlayed } from './match-state';
 
 /** The matches table. Expired matches read as absent. */
 export interface MatchRepository {
   findById(matchId: string): Promise<MatchState | undefined>;
-  /** Writes the whole match and pushes its expiry forward. */
-  save(matchState: MatchState): Promise<void>;
+  /**
+   * Writes the whole match and pushes its expiry forward, unless the stored copy is completed or has more legs played.
+   * The check and the write are one step, so a save that read an older copy can't overwrite a newer one. Returns
+   * false, writing nothing, if the stored copy won.
+   */
+  save(matchState: MatchState): Promise<boolean>;
 }
 
 /** Sends a completed match to match-completion. Never throws: a failure is logged (D9). */
@@ -40,6 +44,7 @@ export class MatchService {
       ),
     };
 
+    // A new random ID, so there's no stored copy for the save rule to protect.
     await this.matchRepository.save(matchState);
     logger.info(`New match stored with id: ${matchState.matchId}`, { matchId: matchState.matchId });
     return matchState.matchId!;
@@ -52,6 +57,8 @@ export class MatchService {
    *   the match again, and its stats would be counted twice;
    * - an update with fewer legs played than the stored match is rejected, so a stale tab or device can't overwrite
    *   newer progress.
+   * Both rules are checked against the copy read here, and again by the repository as it writes, which catches a save
+   * from another tab or device landing in between.
    */
   async updateState(matchId: string, callerSubject: string, update: MatchState): Promise<void> {
     const stored = await this.load(matchId);
@@ -74,7 +81,15 @@ export class MatchService {
       logger.info('Scores cleared', { matchId });
     }
 
-    await this.matchRepository.save(update);
+    if (!(await this.matchRepository.save(update))) {
+      // Another save landed between our read and our write, and is newer: the same rules apply to it.
+      const latest = await this.load(matchId);
+      if (latest.matchStatus === 'COMPLETED') {
+        logger.info('Match completed by a concurrent save: update ignored', { matchId });
+        return;
+      }
+      throw conflict(`Update for match ${matchId} lost to a concurrent save with more legs played`);
+    }
     logger.info(`MatchState updated for match id: ${matchId}`, { matchId });
 
     if (update.matchStatus === 'COMPLETED') {
@@ -114,11 +129,6 @@ function newPlayer(subject: string | null, name: string | null, location: string
     totalMatchDartsThrown: 0,
     scores: [],
   };
-}
-
-/** Legs finished so far, by either player. Never goes down during a match. */
-function legsPlayed(match: MatchState): number {
-  return match.initiatorUserMatchState.legsWon + match.challengedUserMatchState.legsWon;
 }
 
 function endsWithWinningScore(player: UserMatchState): boolean {

@@ -151,6 +151,42 @@ describe('updateState', () => {
     expect(repository.saved).toHaveLength(1);
   });
 
+  describe('a save from another tab or device landing between our read and our write', () => {
+    it('that completed the match: ours is ignored, and the match is published only by that save', async () => {
+      repository.beforeSave = () => {
+        repository.matches.set('m1', storedMatch((json) => {
+          json.matchStatus = 'COMPLETED';
+          json.initiatorUserMatchState.legsWon = 2;
+        }));
+      };
+
+      await service.updateState('m1', 'alice', update((json) => (json.matchStatus = 'COMPLETED')));
+
+      expect(repository.saved).toEqual([]);
+      expect(publisher.published).toEqual([]);
+      expect(repository.matches.get('m1')!.initiatorUserMatchState.legsWon).toBe(2);
+    });
+
+    it('that has more legs played: ours gets 409 and the newer copy is kept', async () => {
+      repository.beforeSave = () => {
+        repository.matches.set('m1', storedMatch((json) => (json.initiatorUserMatchState.legsWon = 1)));
+      };
+
+      await expectStatus(service.updateState('m1', 'alice', update()), 409);
+
+      expect(repository.saved).toEqual([]);
+      expect(repository.matches.get('m1')!.initiatorUserMatchState.legsWon).toBe(1);
+    });
+
+    it('with the same legs played: ours is saved, as it would be one after the other', async () => {
+      repository.beforeSave = () => repository.matches.set('m1', storedMatch());
+
+      await service.updateState('m1', 'alice', update());
+
+      expect(repository.saved).toEqual([update()]);
+    });
+  });
+
   it('returns 404 for an unknown match, and saves and publishes nothing', async () => {
     await expectStatus(service.updateState('missing', 'alice', update((json) => (json.matchId = 'missing'))), 404);
 

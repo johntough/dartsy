@@ -18,8 +18,8 @@ import type {
     MatchData,
     UserMatchState,
     RoundScore,
-    MatchConfigRequest,
 } from "@/lib/types";
+import { configureRequest, newMatch, profileUpdate } from "@/lib/match-requests";
 import { editVisit } from "@/lib/score-edit";
 import { applyVisit, hasWonMatch, type VisitOutcome } from "@/lib/visit";
 import { botLevelOf, skillFor, throwVisit } from "@/lib/bot";
@@ -126,7 +126,7 @@ const saveProfileToBackend = async (profile: PlayerProfile): Promise<void> => {
       headers: {
           'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ name: profile.name, location: profile.location })
+      body: JSON.stringify(profileUpdate(profile))
   });
 
   if (response.status === 401) {
@@ -569,19 +569,7 @@ export function useGame() {
         return false;
     }
 
-    const matchConfigRequest: MatchConfigRequest = {
-        initiatorUserSubject: profile.idpSubject,
-        initiatorUserName: profile.name,
-        initiatorUserLocation: profile.location,
-        challengedUserSubject: config.player2Subject,
-        challengedUserName: config.player2Name,
-        challengedUserLocation: "",
-        gameMode: 'LOCAL',
-        initialStartingScore: config.initialScore,
-        totalLegs: config.legs,
-        currentLegStarterPlayerSubject: 'user1_subject',
-        currentTurnPlayerSubject: 'user1_subject'
-    };
+    const matchConfigRequest = configureRequest(profile, config);
 
     let matchId: string;
     try {
@@ -608,43 +596,7 @@ export function useGame() {
         return false;
     }
 
-    const newMatchData: MatchData = {
-        matchId,
-        matchStatus: 'IN_PROGRESS',
-        gameMode: 'LOCAL',
-        initialStartingScore: config.initialScore,
-        totalLegs: config.legs,
-        currentLegStarterPlayerSubject: 'user1_subject',
-        currentTurnPlayerSubject: 'user1_subject',
-        initiatorUserMatchState: {
-            subject: profile.idpSubject,
-            name: profile.name,
-            location: profile.location,
-            highestCheckout: 0,
-            bestLeg: null,
-            oneHundredAndEightyCount: 0,
-            oneHundredAndFortyCount: 0,
-            oneHundredCount: 0,
-            legsWon: 0,
-            totalMatchScore: 0,
-            totalMatchDartsThrown: 0,
-            scores: []
-        },
-        challengedUserMatchState: {
-            subject: config.player2Subject,
-            name: config.player2Name,
-            location: 'none',
-            highestCheckout: 0,
-            bestLeg: null,
-            oneHundredAndEightyCount: 0,
-            oneHundredAndFortyCount: 0,
-            oneHundredCount: 0,
-            legsWon: 0,
-            totalMatchScore: 0,
-            totalMatchDartsThrown: 0,
-            scores: []
-        }
-    };
+    const newMatchData = newMatch(matchId, profile, config);
 
     writeStoredMatch(storedMatchEntry(newMatchData, profile.idpSubject, 0));
     setMatchData(newMatchData);

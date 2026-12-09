@@ -1,3 +1,4 @@
+import type { Context } from 'aws-lambda';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createHandler } from '../src/handler';
 import type { HttpResponse } from '../src/http';
@@ -70,6 +71,19 @@ describe('routing and auth', () => {
     expect(idToken.statusCode).toBe(401);
     expect(bodyOf(idToken)).toEqual({ message: 'Unauthorized' });
     expect(users.findByIdCalls).toBe(0);
+  });
+
+  it('returns 400 for a path parameter that is not valid URL encoding', async () => {
+    const response = await call('GET', '/match/restore/%E0%A4%A');
+
+    expect(response.statusCode).toBe(400);
+    expect(bodyOf(response)).toEqual({ message: 'Bad Request' });
+  });
+
+  it('accepts the Lambda context, for the request ID in the logs', async () => {
+    const context = { awsRequestId: 'request-1', functionName: 'match-engine' } as Context;
+
+    expect((await handler(apiEvent('GET', '/user/me/lifetimeStats'), context)).statusCode).toBe(200);
   });
 
   it('returns 500 with no detail on an unexpected error', async () => {

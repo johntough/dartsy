@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { MatchCompletionPublisher, MatchRepository } from '../src/match-service';
-import { type MatchState, MatchStateSchema, type ProfileUpdate } from '../src/match-state';
+import { type MatchState, MatchStateSchema, type ProfileUpdate, legsPlayed } from '../src/match-state';
 import type { NewUser, StoredUser, UserRepository } from '../src/user-repository';
 import type { CognitoUserInfo, UserInfoClient } from '../src/user-service';
 
@@ -21,20 +21,32 @@ export function storedMatch(change: (json: Record<string, any>) => void = () => 
   return MatchStateSchema.parse(json);
 }
 
-/** An in-memory matches table. Saves are deep copies, so later changes to a saved object don't leak in. */
+/**
+ * An in-memory matches table with the same save rule as DynamoDbMatchRepository (match-repository-contract.ts runs
+ * the same tests against both). Saves are deep copies, so later changes to a saved object don't leak in.
+ */
 export class FakeMatchRepository implements MatchRepository {
   readonly matches = new Map<string, MatchState>();
+  /** Every save that was written. */
   readonly saved: MatchState[] = [];
+  /** Run before each save is checked; lets a test land another save "concurrently". */
+  beforeSave: (matchState: MatchState) => void = () => {};
 
   async findById(matchId: string): Promise<MatchState | undefined> {
     const match = this.matches.get(matchId);
     return match === undefined ? undefined : structuredClone(match);
   }
 
-  async save(matchState: MatchState): Promise<void> {
+  async save(matchState: MatchState): Promise<boolean> {
+    this.beforeSave(matchState);
+    const stored = this.matches.get(matchState.matchId!);
+    if (stored !== undefined && (stored.matchStatus === 'COMPLETED' || legsPlayed(stored) > legsPlayed(matchState))) {
+      return false;
+    }
     const copy = structuredClone(matchState);
     this.saved.push(copy);
     this.matches.set(copy.matchId!, copy);
+    return true;
   }
 }
 
