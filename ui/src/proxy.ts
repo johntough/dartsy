@@ -8,7 +8,7 @@ import { COGNITO, COGNITO_REGION, MATCH_ENGINE_URL } from '@/lib/config';
  * Starts as Content-Security-Policy-Report-Only: violations show in the browser console but nothing is blocked. Once a
  * sign-in and a local match run without violations, set CSP_MODE=enforce (read at runtime).
  */
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const isDev = process.env.NODE_ENV === 'development';
 

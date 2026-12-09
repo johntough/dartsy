@@ -322,8 +322,12 @@ export function useGame() {
   },[]);
 
   const ownerSubject = isLoggedIn ? profile.idpSubject : "";
+  // For callbacks that must keep one identity (saveOwedMatch, startNewMatch). Updated in an effect, not during render;
+  // declared before the effects that call saveOwedMatch, so it's current when they run.
   const ownerSubjectRef = useRef(ownerSubject);
-  ownerSubjectRef.current = ownerSubject;
+  useEffect(() => {
+    ownerSubjectRef.current = ownerSubject;
+  }, [ownerSubject]);
   const isSavingRef = useRef(false);
 
   /**
@@ -333,38 +337,40 @@ export function useGame() {
    * no longer on screen. Returns whether a save is still owed afterwards.
    */
   const saveOwedMatch = useCallback(async (): Promise<boolean> => {
-    const owner = ownerSubjectRef.current;
-    const entry = loadStoredMatch(owner);
-    if (entry === undefined || !isSaveOwed(entry)) return false;
-    // One save at a time; the one in flight saves again afterwards if more is owed by then.
-    if (isSavingRef.current) return true;
+    // Loops while more is owed after a save: legs finished while it was in flight.
+    for (;;) {
+      const owner = ownerSubjectRef.current;
+      const entry = loadStoredMatch(owner);
+      if (entry === undefined || !isSaveOwed(entry)) return false;
+      // One save at a time; the one in flight saves again afterwards if more is owed by then.
+      if (isSavingRef.current) return true;
 
-    isSavingRef.current = true;
-    let outcome: SaveOutcome;
-    try {
-      outcome = await saveMatchToBackend(entry.match);
-    } finally {
-      isSavingRef.current = false;
-    }
-    if (outcome === "failed") return true;
+      isSavingRef.current = true;
+      let outcome: SaveOutcome;
+      try {
+        outcome = await saveMatchToBackend(entry.match);
+      } finally {
+        isSavingRef.current = false;
+      }
+      if (outcome === "failed") return true;
 
-    // Saved, or rejected for good (retrying can't help): either way this many legs are no longer owed. The stored match
-    // may have moved on during the save, so update what's there now.
-    const sentLegs = legsPlayed(entry.match);
-    const latest = loadStoredMatch(owner);
-    if (latest !== undefined && latest.match.matchId === entry.match.matchId) {
-      const savedLegs = Math.max(latest.savedLegs, sentLegs);
-      if (latest.match.matchStatus === "COMPLETED" && legsPlayed(latest.match) <= savedLegs) {
-        removeStoredMatch();
-      } else {
-        writeStoredMatch({ ...latest, savedLegs });
+      // Saved, or rejected for good (retrying can't help): either way this many legs are no longer owed. The stored
+      // match may have moved on during the save, so update what's there now.
+      const sentLegs = legsPlayed(entry.match);
+      const latest = loadStoredMatch(owner);
+      if (latest !== undefined && latest.match.matchId === entry.match.matchId) {
+        const savedLegs = Math.max(latest.savedLegs, sentLegs);
+        if (latest.match.matchStatus === "COMPLETED" && legsPlayed(latest.match) <= savedLegs) {
+          removeStoredMatch();
+        } else {
+          writeStoredMatch({ ...latest, savedLegs });
+        }
+      }
+      if (outcome === "rejected") {
+        console.warn(`The server rejected match ${entry.match.matchId}; it won't be saved again`);
+        return false;
       }
     }
-    if (outcome === "rejected") {
-      console.warn(`The server rejected match ${entry.match.matchId}; it won't be saved again`);
-      return false;
-    }
-    return saveOwedMatch();
   }, []);
 
   // Keep the stored match in step with the one on screen, after every change.
@@ -772,8 +778,12 @@ export function useGame() {
       ? { kind: "checkout", score: visit.score, darts: visit.darts.length }
       : visit.kind === "bust" ? { kind: "bust" } : { kind: "score", score: visit.score });
   };
+  // The bot timer below calls the latest playBotVisit. Updated in an effect, not during render; declared before the
+  // timer's effect, and the timer fires BOT_TURN_MS later anyway.
   const playBotVisitRef = useRef(playBotVisit);
-  playBotVisitRef.current = playBotVisit;
+  useEffect(() => {
+    playBotVisitRef.current = playBotVisit;
+  });
 
   // The bot's turn takes BOT_TURN_MS, then its visit is applied in one go. One timer per turn, keyed on the visit
   // number: re-renders in between don't restart it, and the cleanup cancels it (Strict Mode's double effect run, a new

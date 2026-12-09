@@ -35,7 +35,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // Reading the request headers makes every page render per request, which the CSP nonce set in middleware.ts needs:
+  // Reading the request headers makes every page render per request, which the CSP nonce set in proxy.ts needs:
   // Next adds the nonce to its own inline scripts only when it renders the page.
   await headers();
 
