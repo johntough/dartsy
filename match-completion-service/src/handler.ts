@@ -23,12 +23,23 @@ export function createHandler(userRepository: UserRepository) {
   const processor = new SqsFifoPartialProcessorAsync();
 
   async function recordHandler(record: SQSRecord): Promise<void> {
-    const matchState = MatchStateSchema.parse(JSON.parse(record.body));
-    logger.info(`Received match complete message for matchId: ${matchState.matchId}`, {
-      matchId: matchState.matchId,
-      messageId: record.messageId,
-    });
-    await persistMatchStats(matchState, userRepository);
+    try {
+      const matchState = MatchStateSchema.parse(JSON.parse(record.body));
+      logger.info(`Received match complete message for matchId: ${matchState.matchId}`, {
+        matchId: matchState.matchId,
+        messageId: record.messageId,
+      });
+      await persistMatchStats(matchState, userRepository);
+    } catch (error) {
+      // The batch processor reports the record as failed but doesn't log why; without this, a failing message is
+      // retried and dead-lettered with no trace of the error.
+      logger.error(`Failed to process message ${record.messageId}; it will be retried`, {
+        messageId: record.messageId,
+        receiveCount: record.attributes.ApproximateReceiveCount,
+        error,
+      });
+      throw error;
+    }
   }
 
   return async (event: SQSEvent, context: Context): Promise<SQSBatchResponse> => {

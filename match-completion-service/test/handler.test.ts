@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import type { Context, SQSEvent, SQSRecord } from 'aws-lambda';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { logger } from '../src/config';
 import { createHandler } from '../src/handler';
 import { type UserRepository, persistMatchStats } from '../src/match-completion';
 import type { MatchState } from '../src/match-state';
@@ -154,6 +155,20 @@ describe('handler', () => {
     const response = await handler(event(PRODUCER_MESSAGE), context);
 
     expect(failedIds(response)).toEqual(['message-1']);
+  });
+
+  it('logs why a record failed, since the batch processor does not', async () => {
+    const error = new Error('User is not authorized to perform: dynamodb:GetItem');
+    persist.mockRejectedValue(error);
+    const logError = vi.spyOn(logger, 'error');
+
+    await handler(event(PRODUCER_MESSAGE), context);
+
+    expect(logError).toHaveBeenCalledWith(
+      'Failed to process message message-1; it will be retried',
+      expect.objectContaining({ messageId: 'message-1', receiveCount: '1', error }),
+    );
+    logError.mockRestore();
   });
 
   it('awaits the record handler, so a failure that happens later is still reported', async () => {
