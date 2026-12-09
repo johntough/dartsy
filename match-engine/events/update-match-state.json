@@ -1,0 +1,47 @@
+{
+  "version": "2.0",
+  "routeKey": "ANY /{proxy+}",
+  "rawPath": "/match/local/m1/updateState",
+  "rawQueryString": "",
+  "headers": {
+    "authorization": "Bearer replace-with-an-access-token",
+    "content-type": "application/json"
+  },
+  "requestContext": {
+    "accountId": "000000000000",
+    "apiId": "local",
+    "domainName": "localhost",
+    "domainPrefix": "localhost",
+    "http": {
+      "method": "PUT",
+      "path": "/match/local/m1/updateState",
+      "protocol": "HTTP/1.1",
+      "sourceIp": "127.0.0.1",
+      "userAgent": "curl"
+    },
+    "requestId": "sample-request",
+    "routeKey": "ANY /{proxy+}",
+    "stage": "$default",
+    "time": "05/Dec/2026:12:00:00 +0000",
+    "timeEpoch": 1796472000000,
+    "authorizer": {
+      "principalId": "",
+      "integrationLatency": 0,
+      "jwt": {
+        "claims": {
+          "sub": "alice",
+          "token_use": "access",
+          "client_id": "local-client"
+        },
+        "scopes": [
+          "openid"
+        ]
+      }
+    }
+  },
+  "pathParameters": {
+    "proxy": "match/local/m1/updateState"
+  },
+  "isBase64Encoded": false,
+  "body": "{\"matchId\": \"m1\", \"matchStatus\": \"IN_PROGRESS\", \"gameMode\": \"LOCAL\", \"aiLevel\": 3, \"initialStartingScore\": 501, \"totalLegs\": 3, \"currentLegStarterPlayerSubject\": \"user1_subject\", \"currentTurnPlayerSubject\": \"user2_subject\", \"initiatorUserMatchState\": {\"subject\": \"alice\", \"name\": \"Alice\", \"location\": \"GB\", \"highestCheckout\": 0, \"bestLeg\": null, \"oneHundredAndEightyCount\": 0, \"oneHundredAndFortyCount\": 0, \"oneHundredCount\": 1, \"legsWon\": 0, \"totalMatchScore\": 100, \"totalMatchDartsThrown\": 3, \"scores\": [{\"roundScore\": 100, \"roundIndex\": 1, \"winningScore\": false, \"userSubject\": \"alice\"}]}, \"challengedUserMatchState\": {\"subject\": \"user2_subject\", \"name\": \"Player 2\", \"location\": \"none\", \"highestCheckout\": 0, \"bestLeg\": null, \"oneHundredAndEightyCount\": 0, \"oneHundredAndFortyCount\": 0, \"oneHundredCount\": 0, \"legsWon\": 0, \"totalMatchScore\": 0, \"totalMatchDartsThrown\": 0, \"scores\": []}}"
+}

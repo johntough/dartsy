@@ -1,7 +1,7 @@
 
 "use client";
 
-import type { GameAverages, LegHistory, GameMode, Player } from "@/hooks/use-game";
+import type { GameAverages, LegHistory, Player } from "@/hooks/use-game";
 import Numpad from "@/components/numpad";
 import ScoreHistory from "./score-history";
 import { QuickScoreButtons } from "./quick-score-buttons";
@@ -17,8 +17,6 @@ interface GameBoardProps {
   inputValue: string;
   winner: Player | null;
   matchWinner: Player | null;
-  gameMode: GameMode;
-  isAiThinking: boolean;
   player1Name: string;
   player2Name: string;
   player1Location: string;
@@ -46,8 +44,6 @@ export default function GameBoard({
   inputValue,
   winner,
   matchWinner,
-  gameMode,
-  isAiThinking,
   player1Name,
   player2Name,
   player1Location,
@@ -66,7 +62,7 @@ export default function GameBoard({
   openDartboard,
   toggleStatsScreen,
 }: GameBoardProps) {
-  const isDisabled = !!winner || !!matchWinner || (gameMode === "ai" && currentPlayer === "player2");
+  const isDisabled = !!winner || !!matchWinner;
 
   const BOGEY_NUMBERS = [169, 168, 166, 165, 163, 162, 159];
   const currentScore = scores[currentPlayer];
@@ -85,8 +81,6 @@ export default function GameBoard({
           legAverages={legAverages}
           currentPlayer={currentPlayer}
           winner={winner}
-          gameMode={gameMode}
-          isAiThinking={isAiThinking}
           legs={legs}
           legsWon={legsWon}
           legStarter={legStarter}

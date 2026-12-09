@@ -1,0 +1,12 @@
+# Sample events
+
+Payload format 2.0 events, one per route, as the HTTP API sends them after its JWT authorizer passes. For invoking the
+function under the Runtime Interface Emulator by hand, bypassing the local gateway:
+
+```sh
+curl -s -XPOST localhost:8083/2015-03-31/functions/function/invocations -d @match-engine/events/get-me.json
+```
+
+The caller is `alice` (the `sub` claim). Only `register-me.json` uses the bearer token, to call Cognito's userInfo
+endpoint; put a real access token there to try it. `update-match-state.json` and `restore-match.json` need a match `m1`
+that `alice` started: configure one first and replace `m1` with the ID it returns.

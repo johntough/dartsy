@@ -1,0 +1,49 @@
+#!/bin/sh
+# Creates the DynamoDB tables used by the services. Run once by the dynamodb-init
+# service in docker-compose.yaml; safe to re-run against tables that already exist.
+set -eu
+
+ENDPOINT="${DYNAMODB_ENDPOINT:-http://dynamodb-local:8000}"
+
+ddb() {
+  aws dynamodb --endpoint-url "$ENDPOINT" "$@"
+}
+
+echo "Waiting for DynamoDB at $ENDPOINT"
+attempts=0
+until ddb list-tables >/dev/null 2>&1; do
+  attempts=$((attempts + 1))
+  if [ "$attempts" -ge 60 ]; then
+    echo "DynamoDB not reachable at $ENDPOINT after 60s; last error:" >&2
+    ddb list-tables >&2 || true
+    exit 1
+  fi
+  sleep 1
+done
+
+create_table() {
+  table="$1"
+  key="$2"
+  if ddb describe-table --table-name "$table" >/dev/null 2>&1; then
+    echo "Table $table already exists"
+  else
+    ddb create-table \
+      --table-name "$table" \
+      --attribute-definitions "AttributeName=$key,AttributeType=S" \
+      --key-schema "AttributeName=$key,KeyType=HASH" \
+      --billing-mode PAY_PER_REQUEST >/dev/null
+    echo "Created table $table (partition key $key)"
+  fi
+}
+
+create_table users idpSubject
+create_table matches matchId
+
+if ddb describe-time-to-live --table-name matches | grep -q '"TimeToLiveStatus": "ENABLED"'; then
+  echo "TTL already enabled on matches"
+else
+  ddb update-time-to-live \
+    --table-name matches \
+    --time-to-live-specification "Enabled=true,AttributeName=expiresAt" >/dev/null
+  echo "Enabled TTL on matches (expiresAt)"
+fi

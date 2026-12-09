@@ -1,0 +1,23 @@
+{
+  "Records": [
+    {
+      "messageId": "00000000-0000-0000-0000-000000000001",
+      "receiptHandle": "manual-invoke",
+      "body": "{\"matchId\":\"match-123\",\"matchStatus\":\"COMPLETED\",\"gameMode\":\"LOCAL\",\"initialStartingScore\":501,\"totalLegs\":3,\"currentLegStarterPlayerSubject\":\"initiator-sub\",\"currentTurnPlayerSubject\":\"challenged-sub\",\"initiatorUserMatchState\":{\"subject\":\"initiator-sub\",\"name\":\"Initiator\",\"location\":\"Leeds\",\"highestCheckout\":120,\"bestLeg\":15,\"oneHundredAndEightyCount\":1,\"oneHundredAndFortyCount\":2,\"oneHundredCount\":3,\"legsWon\":2,\"totalMatchScore\":1503,\"totalMatchDartsThrown\":45,\"scores\":[{\"userSubject\":\"initiator-sub\",\"roundIndex\":0,\"roundScore\":60,\"winningScore\":false}]},\"challengedUserMatchState\":{\"subject\":\"challenged-sub\",\"name\":\"Challenged\",\"location\":\"York\",\"highestCheckout\":80,\"bestLeg\":18,\"oneHundredAndEightyCount\":0,\"oneHundredAndFortyCount\":1,\"oneHundredCount\":4,\"legsWon\":1,\"totalMatchScore\":1300,\"totalMatchDartsThrown\":48,\"scores\":[]}}",
+      "attributes": {
+        "ApproximateReceiveCount": "1",
+        "SentTimestamp": "0",
+        "SenderId": "local",
+        "ApproximateFirstReceiveTimestamp": "0",
+        "MessageGroupId": "match-completion",
+        "MessageDeduplicationId": "match-123",
+        "SequenceNumber": "1"
+      },
+      "messageAttributes": {},
+      "md5OfBody": "",
+      "eventSource": "aws:sqs",
+      "eventSourceARN": "arn:aws:sqs:eu-west-2:000000000000:match-completion-queue.fifo",
+      "awsRegion": "eu-west-2"
+    }
+  ]
+}

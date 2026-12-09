@@ -5,6 +5,36 @@ import { Switch } from "@/components/ui/switch";
 import { BarChart3, HelpCircle, LogIn, LogOut, RotateCcw, User } from "lucide-react";
 import type { PlayerProfile } from "@/hooks/use-game";
 import {useEffect} from "react";
+import { Hub } from "aws-amplify/utils";
+import { authFetch, getAccessToken, MATCH_ENGINE_URL, RELOAD_USER, USER_CHANNEL } from "@/lib/auth";
+import { useToast } from "@/hooks/use-toast";
+
+/**
+ * The signed-in user's stored profile, or null when signed out. A user signing in for the first time isn't registered
+ * yet: GET /user/me returns 404, and PUT /user/me registers them (it's idempotent).
+ */
+async function loadSignedInUser(): Promise<PlayerProfile | null> {
+  if (!(await getAccessToken())) {
+    return null;
+  }
+
+  let response = await authFetch(`${MATCH_ENGINE_URL}/user/me`);
+  if (response.status === 404) {
+    response = await authFetch(`${MATCH_ENGINE_URL}/user/me`, { method: 'PUT' });
+  }
+  if (!response.ok) {
+    throw new Error(`Loading the user failed: ${response.status}`);
+  }
+
+  const json = await response.json();
+  return {
+    id: json.id,
+    name: json.name,
+    email: json.email,
+    idpSubject: json.idpSubject,
+    location: json.location
+  };
+}
 
 interface HeaderProps {
   onNewGame?: () => void;
@@ -37,37 +67,60 @@ export default function Header({
   onToggleLifetimeStats,
   onToggleHowToPlay,
 }: HeaderProps) {
+  const { toast } = useToast();
 
   useEffect(() => {
-    fetch("http://localhost:8081/auth/status", {
-      method: 'GET',
-      credentials: 'include'
-    })
-        .then(response => {
-          if (response.status === 401) {
-            throw new Error("Unauthorized");
-          }
+    const refresh = () => {
+      loadSignedInUser()
+          .then(userProfile => {
+            if (!userProfile) {
+              setIsLoggedIn(false);
+              return;
+            }
+            setProfile(userProfile);
+            setIsLoggedIn(true);
+          })
+          .catch(error => {
+            // Signed in with Cognito, but match-engine couldn't load the profile. Without it the app can't save
+            // matches, so show signed out; "Log in" loads it again (handleLogin) without another redirect.
+            console.error("Could not load the signed-in user", error);
+            setIsLoggedIn(false);
+            toast({
+              title: "Couldn't Load Your Profile",
+              description: "You're signed in, but your profile couldn't be loaded. Select Login to try again.",
+              variant: "destructive",
+            });
+          });
+    };
 
-          if (!response.ok) {
-            throw new Error("Something went wrong.");
-          }
+    refresh();
 
-          return response.json();
-        }).then(json => {
-          setIsLoggedIn(true);
-          const userProfile: PlayerProfile = {
-            id: json.id,
-            name: json.name,
-            email: json.email,
-            idpSubject: json.idpSubject,
-            location: json.location
-          };
-          setProfile(userProfile);
-    })
-        .catch(() => {
+    const stopReload = Hub.listen(USER_CHANNEL, ({ payload }) => {
+      if (payload.event === RELOAD_USER) {
+        refresh();
+      }
+    });
+
+    // After the redirect back from Cognito, the code exchange finishes after the first render: update then.
+    const stopAuth = Hub.listen("auth", ({ payload }) => {
+      switch (payload.event) {
+        case "signInWithRedirect":
+          refresh();
+          break;
+        case "signInWithRedirect_failure":
+          console.error("Sign-in failed", payload.data);
           setIsLoggedIn(false);
-          // TODO: does profile need resetting?
-        });
+          break;
+        case "signedOut":
+          setIsLoggedIn(false);
+          break;
+      }
+    });
+
+    return () => {
+      stopReload();
+      stopAuth();
+    };
   }, []);
 
   return (

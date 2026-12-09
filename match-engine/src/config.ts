@@ -1,0 +1,38 @@
+import { Logger } from '@aws-lambda-powertools/logger';
+
+/** JSON logs with the Lambda request ID. Level from POWERTOOLS_LOG_LEVEL (default INFO). */
+export const logger = new Logger({ serviceName: 'match-engine' });
+
+/** The current time. Injected so match expiry can be tested. */
+export type Clock = () => Date;
+
+export const systemClock: Clock = () => new Date();
+
+export interface Config {
+  /** The shared users table (created by dynamodb/init.sh locally, provisioned outside the app in AWS). */
+  usersTableName: string;
+  /** In-progress and recently finished matches, with a TTL on expiresAt. */
+  matchesTableName: string;
+  /** The match-completion FIFO queue's URL. The JS SDK needs a URL, not a name (D9). */
+  matchCompletionQueueUrl: string;
+  /** The Cognito domain without https://, for the userInfo endpoint. */
+  cognitoDomain: string;
+}
+
+/** Read once per execution environment. A missing required value fails the cold start, not a request. */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  return {
+    usersTableName: env.DYNAMODB_USERS_TABLE || 'users',
+    matchesTableName: env.DYNAMODB_MATCHES_TABLE || 'matches',
+    matchCompletionQueueUrl: required(env, 'MATCH_COMPLETION_QUEUE_URL'),
+    cognitoDomain: required(env, 'COGNITO_DOMAIN'),
+  };
+}
+
+function required(env: NodeJS.ProcessEnv, name: string): string {
+  const value = env[name];
+  if (!value) {
+    throw new Error(`${name} must be set`);
+  }
+  return value;
+}

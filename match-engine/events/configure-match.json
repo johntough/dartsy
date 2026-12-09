@@ -1,0 +1,47 @@
+{
+  "version": "2.0",
+  "routeKey": "ANY /{proxy+}",
+  "rawPath": "/match/local/configure",
+  "rawQueryString": "",
+  "headers": {
+    "authorization": "Bearer replace-with-an-access-token",
+    "content-type": "application/json"
+  },
+  "requestContext": {
+    "accountId": "000000000000",
+    "apiId": "local",
+    "domainName": "localhost",
+    "domainPrefix": "localhost",
+    "http": {
+      "method": "POST",
+      "path": "/match/local/configure",
+      "protocol": "HTTP/1.1",
+      "sourceIp": "127.0.0.1",
+      "userAgent": "curl"
+    },
+    "requestId": "sample-request",
+    "routeKey": "ANY /{proxy+}",
+    "stage": "$default",
+    "time": "05/Dec/2026:12:00:00 +0000",
+    "timeEpoch": 1796472000000,
+    "authorizer": {
+      "principalId": "",
+      "integrationLatency": 0,
+      "jwt": {
+        "claims": {
+          "sub": "alice",
+          "token_use": "access",
+          "client_id": "local-client"
+        },
+        "scopes": [
+          "openid"
+        ]
+      }
+    }
+  },
+  "pathParameters": {
+    "proxy": "match/local/configure"
+  },
+  "isBase64Encoded": false,
+  "body": "{\"initiatorUserSubject\": \"alice\", \"initiatorUserName\": \"Alice\", \"initiatorUserLocation\": \"GB\", \"challengedUserSubject\": \"user2_subject\", \"challengedUserName\": \"Player 2\", \"challengedUserLocation\": \"\", \"gameMode\": \"LOCAL\", \"initialStartingScore\": 501, \"totalLegs\": 3, \"currentLegStarterPlayerSubject\": \"user1_subject\", \"currentTurnPlayerSubject\": \"user1_subject\"}"
+}

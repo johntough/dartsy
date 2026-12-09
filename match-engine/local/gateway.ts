@@ -1,0 +1,169 @@
+/*
+ * Local stand-in for the API Gateway HTTP API in front of the function (D6): CORS, the JWT authorizer, and the
+ * Lambda proxy integration. Never part of the Lambda image.
+ *
+ * Listens where the Java service did (port 8080), so the UI's MATCH_ENGINE_URL doesn't change. For each request:
+ * answer a CORS preflight itself; otherwise authorize the bearer token as the JWT authorizer would (401 without calling
+ * the function if it fails); build a payload 2.0 event; POST it to the function's Runtime Interface Emulator; and map
+ * the result back to an HTTP response.
+ */
+import { randomUUID } from 'node:crypto';
+import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
+import { createRemoteJWKSet } from 'jose';
+import { type AuthorizerSettings, authorize, issuerFor } from './jwt-authorizer';
+import { oneAtATime } from './one-at-a-time';
+import {
+  type CorsSettings,
+  type IncomingRequest,
+  type OutgoingResponse,
+  fromInvokeResult,
+  internalServerError,
+  isPreflight,
+  jsonResponse,
+  preflightResponse,
+  toEvent,
+  withCors,
+} from './to-event';
+
+const functionUrl = requiredEnv('FUNCTION_URL');
+const region = process.env.AWS_REGION || 'eu-west-2';
+const port = Number(process.env.PORT || '8080');
+
+const authorizer: AuthorizerSettings = {
+  issuer: issuerFor(region, requiredEnv('COGNITO_USER_POOL_ID')),
+  audience: [requiredEnv('COGNITO_APP_CLIENT_ID')],
+};
+// Fetched on first use and cached; refetched when a token names a key ID it hasn't seen.
+const keys = createRemoteJWKSet(new URL(`${authorizer.issuer}/.well-known/jwks.json`));
+
+const cors: CorsSettings = {
+  allowedOrigin: requiredEnv('CORS_ALLOWED_ORIGIN'),
+  allowedMethods: ['GET', 'POST', 'PUT'],
+  allowedHeaders: ['authorization', 'content-type'],
+};
+
+/** Beyond the function's own 10-second timeout, so the RIE reports a timeout before we give up. */
+const INVOKE_TIMEOUT_MS = 15_000;
+
+/*
+ * The RIE runs one invocation at a time: a second, concurrent one fails with "ReserveFailed: AlreadyReserved" and
+ * crashes the emulator (the container exits). In AWS, Lambda would run it in another instance. The UI sends requests
+ * in parallel (GET /user/me and a match restore on page load), so invocations are queued here and sent one by one, as
+ * to a function with one instance.
+ */
+const invokeSerially = oneAtATime();
+
+const server = createServer((req, res) => {
+  handle(req, res).catch((error) => {
+    log('error', `Unhandled: ${describe(error)}`);
+    if (!res.headersSent) {
+      send(res, internalServerError());
+    }
+  });
+});
+
+server.listen(port, () => log('info', `HTTP API emulator on :${port} -> ${functionUrl} (issuer ${authorizer.issuer})`));
+
+process.on('SIGTERM', () => server.close(() => process.exit(0)));
+process.on('SIGINT', () => server.close(() => process.exit(0)));
+
+async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const started = Date.now();
+  const request: IncomingRequest = {
+    method: req.method ?? 'GET',
+    url: req.url ?? '/',
+    headers: req.headers,
+    body: await readBody(req),
+    sourceIp: req.socket.remoteAddress ?? '127.0.0.1',
+  };
+
+  const response = await respond(request);
+  send(res, response);
+  log('info', `${request.method} ${request.url} -> ${response.statusCode} (${Date.now() - started} ms)`);
+}
+
+async function respond(request: IncomingRequest): Promise<OutgoingResponse> {
+  if (isPreflight(request.method, request.headers)) {
+    return preflightResponse(request.headers, cors);
+  }
+
+  // ANY /{proxy+} doesn't match the root path; API Gateway answers that itself.
+  if (request.url === '/' || request.url.startsWith('/?')) {
+    return withCors(jsonResponse(404, { message: 'Not Found' }), request.headers, cors);
+  }
+
+  const authorization = request.headers.authorization;
+  const result = await authorize(Array.isArray(authorization) ? authorization[0] : authorization, keys, authorizer);
+  if (!result.ok) {
+    log('info', `Unauthorized ${request.method} ${request.url}: ${result.reason}`);
+    return withCors(jsonResponse(401, { message: 'Unauthorized' }, { 'www-authenticate': 'Bearer' }), request.headers, cors);
+  }
+
+  const requestId = randomUUID();
+  const event = toEvent(request, { claims: result.claims, scopes: result.scopes }, requestId, new Date());
+
+  let status: number;
+  let body: string;
+  try {
+    ({ status, body } = await invokeSerially(async () => {
+      const invoked = await fetch(functionUrl, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(event),
+        signal: AbortSignal.timeout(INVOKE_TIMEOUT_MS),
+      });
+      return { status: invoked.status, body: await invoked.text() };
+    }));
+  } catch (error) {
+    log('error', `Invoke failed for ${requestId}: ${describe(error)}`);
+    return withCors(internalServerError(), request.headers, cors);
+  }
+
+  const outcome = fromInvokeResult(status, body);
+  if (outcome.kind === 'function-error') {
+    log('error', `Function error for ${requestId}: ${outcome.reason}`);
+    return withCors(internalServerError(), request.headers, cors);
+  }
+  return withCors(outcome.response, request.headers, cors);
+}
+
+function send(res: ServerResponse, response: OutgoingResponse): void {
+  res.statusCode = response.statusCode;
+  for (const [name, value] of Object.entries(response.headers)) {
+    res.setHeader(name, value);
+  }
+  if (response.cookies.length > 0) {
+    res.setHeader('set-cookie', response.cookies);
+  }
+  res.setHeader('content-length', response.body.length);
+  res.end(response.body);
+}
+
+function readBody(req: IncomingMessage): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => chunks.push(chunk));
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+function requiredEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(`${name} must be set`);
+  }
+  return value;
+}
+
+function describe(error: unknown): string {
+  if (error instanceof Error) {
+    const cause = error.cause instanceof Error ? ` (${error.cause.message})` : '';
+    return `${error.name}: ${error.message}${cause}`;
+  }
+  return String(error);
+}
+
+function log(level: 'info' | 'warn' | 'error', message: string): void {
+  console.log(JSON.stringify({ level, time: new Date().toISOString(), service: 'match-engine-gateway', message }));
+}

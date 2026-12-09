@@ -1,9 +1,22 @@
+# syntax=docker/dockerfile:1
 # 1. Build Stage
 FROM node:22 AS build
 WORKDIR /app
 COPY package*.json ./
-RUN npm install
+# npm's download cache is a BuildKit cache that persists between builds; it isn't part of the image.
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm npm install
 COPY . .
+# NEXT_PUBLIC_* values are inlined into the client bundle at build time, so they're build args, not runtime env.
+ARG NEXT_PUBLIC_COGNITO_USER_POOL_ID
+ARG NEXT_PUBLIC_COGNITO_CLIENT_ID
+ARG NEXT_PUBLIC_COGNITO_DOMAIN
+ARG NEXT_PUBLIC_APP_URL=http://localhost:3000/
+ARG NEXT_PUBLIC_MATCH_ENGINE_URL=http://localhost:8080
+ENV NEXT_PUBLIC_COGNITO_USER_POOL_ID=$NEXT_PUBLIC_COGNITO_USER_POOL_ID \
+    NEXT_PUBLIC_COGNITO_CLIENT_ID=$NEXT_PUBLIC_COGNITO_CLIENT_ID \
+    NEXT_PUBLIC_COGNITO_DOMAIN=$NEXT_PUBLIC_COGNITO_DOMAIN \
+    NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL \
+    NEXT_PUBLIC_MATCH_ENGINE_URL=$NEXT_PUBLIC_MATCH_ENGINE_URL
 RUN npm run build
 
 # 2. Production Stage

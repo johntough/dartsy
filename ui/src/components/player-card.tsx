@@ -20,7 +20,6 @@ interface PlayerCardProps {
   legAverage: number;
   isCurrentPlayer: boolean;
   isWinner: boolean;
-  isThinking?: boolean;
   isLegStarter: boolean;
   icon: ReactNode;
   showAverage: boolean;
@@ -33,7 +32,6 @@ export default function PlayerCard({
   legAverage,
   isCurrentPlayer,
   isWinner,
-  isThinking = false,
   isLegStarter,
   icon,
   showAverage,
@@ -64,15 +62,9 @@ export default function PlayerCard({
           key={score}
           className="animate-in fade-in zoom-in-95 duration-500"
         >
-          {isThinking ? (
-            <div className="flex h-[60px] items-center justify-center">
-              <div className="h-4 w-16 animate-pulse rounded-full bg-muted-foreground/30"></div>
-            </div>
-          ) : (
-            <p className="font-headline text-6xl font-bold tracking-tighter text-primary">
-              {score}
-            </p>
-          )}
+          <p className="font-headline text-6xl font-bold tracking-tighter text-primary">
+            {score}
+          </p>
         </div>
       </CardContent>
       <CardFooter className="p-2 pt-0 w-full min-h-[40px]">

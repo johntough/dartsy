@@ -1,0 +1,37 @@
+{
+  "matchId": "m1",
+  "matchStatus": "IN_PROGRESS",
+  "gameMode": "LOCAL",
+  "initialStartingScore": 501,
+  "totalLegs": 3,
+  "currentLegStarterPlayerSubject": "user1_subject",
+  "currentTurnPlayerSubject": "user1_subject",
+  "initiatorUserMatchState": {
+    "subject": "alice",
+    "name": "Alice",
+    "location": "GB",
+    "highestCheckout": 0,
+    "bestLeg": 0,
+    "oneHundredAndEightyCount": 0,
+    "oneHundredAndFortyCount": 0,
+    "oneHundredCount": 0,
+    "legsWon": 0,
+    "totalMatchScore": 0,
+    "totalMatchDartsThrown": 0,
+    "scores": []
+  },
+  "challengedUserMatchState": {
+    "subject": "user2_subject",
+    "name": "Player 2",
+    "location": "",
+    "highestCheckout": 0,
+    "bestLeg": 0,
+    "oneHundredAndEightyCount": 0,
+    "oneHundredAndFortyCount": 0,
+    "oneHundredCount": 0,
+    "legsWon": 0,
+    "totalMatchScore": 0,
+    "totalMatchDartsThrown": 0,
+    "scores": []
+  }
+}

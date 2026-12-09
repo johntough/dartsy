@@ -6,15 +6,10 @@ This is a NextJS starter in Firebase Studio.
 
 To get started, take a look at `src/app/page.tsx`.
 
-## Using AI Features
+## Configuration
 
-This application uses the Gemini API for its AI capabilities. To enable these features, you'll need to provide your own Gemini API key.
+The UI reads its settings from `NEXT_PUBLIC_*` variables, inlined at build time: the Cognito user pool, client and
+domain, the app's URL, and match-engine's URL (`NEXT_PUBLIC_MATCH_ENGINE_URL`). Copy `.env.local.example` to
+`.env.local` for `npm run dev`; under docker compose they come from the repository root `.env` instead.
 
-1.  **Get an API Key**: Obtain a Gemini API key from [Google AI Studio](https://aistudio.google.com/app/apikey).
-2.  **Set the Environment Variable**: Open the `.env` file in the root of this project and replace `"YOUR_API_KEY_HERE"` with the key you obtained.
-
-```
-GEMINI_API_KEY="YOUR_API_KEY_HERE"
-```
-
-The application is now configured to use the AI features.
+Run `npm run typecheck` after changing code: `next build` doesn't fail on type errors.

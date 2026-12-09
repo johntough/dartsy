@@ -9,7 +9,7 @@ import { useGame } from "@/hooks/use-game";
 import CheckoutDartsDialog from "@/components/checkout-darts-dialog";
 import WinnerDialog from "@/components/winner-dialog";
 import { Button } from "@/components/ui/button";
-import {LogIn, Target, Hourglass} from "lucide-react";
+import { LogIn } from "lucide-react";
 import DartboardDialog from "@/components/dartboard-dialog";
 import MatchStats from "@/components/match-stats";
 import type { GameConfig } from "@/hooks/use-game";
@@ -17,7 +17,6 @@ import MatchWinnerDialog from "@/components/match-winner-dialog";
 import ProfilePage from "@/components/profile-page";
 import LifetimeStatsPage from "@/components/lifetime-stats-page";
 import HowToPlay from "@/components/how-to-play";
-import MatchRequestNotificationDialog from "@/components/match-request-notification-dialog";
 
 export default function Home() {
   const [isSettingUp, setIsSettingUp] = useState(false);
@@ -30,8 +29,6 @@ export default function Home() {
     inputValue,
     winner,
     matchWinner,
-    gameMode,
-    isAiThinking,
     player1Name,
     player2Name,
     legHistory,
@@ -78,11 +75,6 @@ export default function Home() {
     isLifetimeStatsVisible,
     lifetimeStats,
     toggleLifetimeStats,
-    matchRequestConfig,
-    isWaitingOnMatchRequestResponse,
-    isMatchRequestNotificationOpen,
-    handleMatchRequestNotificationAccept,
-    handleMatchRequestNotificationCancel,
   } = useGame();
 
   const handleStartSetup = () => {
@@ -93,9 +85,11 @@ export default function Home() {
     setIsSettingUp(false);
   }
 
-  const handleGameSetupComplete = (config: Omit<GameConfig, 'legsWon' | 'player1Location'>) => {
-    handleSetupComplete(config);
-    setIsSettingUp(false);
+  // The wizard stays open until the match has been created, so a failure leaves the user where they can retry.
+  const handleGameSetupComplete = async (config: Omit<GameConfig, 'legsWon' | 'player1Location'>) => {
+    if (await handleSetupComplete(config)) {
+      setIsSettingUp(false);
+    }
   };
 
   const handleNewMatch = () => {
@@ -173,20 +167,7 @@ export default function Home() {
   if (isGameStarted && gameConfig) {
     let screenToRender: React.ReactNode;
 
-    if (isWaitingOnMatchRequestResponse) {
-      screenToRender = (
-        <main className="flex flex-grow flex-col items-center justify-center text-center p-4">
-          <div className="space-y-4">
-            <Hourglass className="h-24 w-24 mx-auto text-primary" />
-            <h1 className="text-4xl font-bold">You have challenged {matchRequestConfig.challengedUserName}</h1>
-            <div className="text-xl text-muted-foreground max-w-md mx-auto">
-              <p>Waiting on a response.</p>
-              <p>Starting score: {matchRequestConfig.initialStartingScore}, best of {matchRequestConfig.totalLegs} legs!</p>
-            </div>
-          </div>
-        </main>
-      );
-    } else if (isStatsVisible) {
+    if (isStatsVisible) {
       screenToRender = (
           <main className="flex flex-grow flex-col items-center py-8 w-full">
             <MatchStats
@@ -194,7 +175,6 @@ export default function Home() {
                 player1Name={player1Name}
                 player2Name={player2Name}
                 player1Location={gameConfig.player1Location}
-                gameMode={gameMode}
                 matchAverages={matchAverages}
                 legsWon={gameConfig.legsWon}
                 onBack={matchWinner ? handleNewMatch : toggleStatsScreen}
@@ -213,8 +193,6 @@ export default function Home() {
                 inputValue={inputValue}
                 winner={winner}
                 matchWinner={matchWinner}
-                gameMode={gameMode}
-                isAiThinking={isAiThinking}
                 player1Name={player1Name}
                 player2Name={player2Name}
                 player1Location={gameConfig.player1Location}
@@ -313,19 +291,13 @@ export default function Home() {
               />
               <h1 className="text-4xl font-bold">Welcome to Dartsy</h1>
               <p className="text-xl text-muted-foreground max-w-md mx-auto">
-                The ultimate darts scoring app. Start a new game to challenge a friend or test your skills against our AI opponent.
+                The ultimate darts scoring app. Start a new game to play a friend.
               </p>
               <Button size="lg" onClick={handleStartSetup} disabled={!isLoggedIn} className="h-14 px-8 text-lg">
                 Start New Game
               </Button>
             </div>
       </main>
-      <MatchRequestNotificationDialog
-          isOpen={isMatchRequestNotificationOpen}
-          matchRequestConfig={matchRequestConfig}
-          onAccept={handleMatchRequestNotificationAccept}
-          onCancel={handleMatchRequestNotificationCancel}
-      />
     </div>
   );
 }

@@ -4,10 +4,10 @@
 import { useMemo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import type { GameAverages, LegHistory, GameMode, Player } from "@/hooks/use-game";
+import type { GameAverages, LegHistory, Player } from "@/hooks/use-game";
 import { Separator } from "./ui/separator";
 import PlayerCard from "./player-card";
-import { Bot, User } from "lucide-react";
+import { User } from "lucide-react";
 import { Badge } from "./ui/badge";
 import { ALL_COUNTRIES } from "@/lib/countries";
 
@@ -21,8 +21,6 @@ interface ScoreHistoryProps {
   legAverages: GameAverages;
   currentPlayer: Player;
   winner: Player | null;
-  gameMode: GameMode;
-  isAiThinking: boolean;
   legs: number;
   legsWon: { player1: number; player2: number };
   legStarter: Player;
@@ -46,8 +44,6 @@ export default function ScoreHistory({
   legAverages,
   currentPlayer,
   winner,
-  gameMode,
-  isAiThinking,
   legs,
   legsWon,
   legStarter,
@@ -108,15 +104,8 @@ export default function ScoreHistory({
             legAverage={legAverages.player2}
             isCurrentPlayer={currentPlayer === "player2"}
             isWinner={winner === "player2"}
-            isThinking={isAiThinking}
             isLegStarter={legStarter === "player2"}
-            icon={
-              gameMode === "ai" ? (
-                <Bot className="h-6 w-6 text-primary" />
-              ) : (
-                <User className="h-6 w-6 text-primary" />
-              )
-            }
+            icon={<User className="h-6 w-6 text-primary" />}
             showAverage={showAverage}
           />
         </div>
