@@ -70,7 +70,10 @@ describe('MatchCompletionStack', () => {
         Action: ['dynamodb:GetItem', 'dynamodb:UpdateItem'],
         Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-users',
         Condition: {
-          'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['idpSubject', 'lifetimeStats', 'version'] },
+          // Spelled out, not imported, so a change to what the function may touch shows up in review.
+          'ForAllValues:StringEquals': {
+            'dynamodb:Attributes': ['idpSubject', 'lifetimeStats', 'version', 'lastAppliedMatchId'],
+          },
           Null: { 'dynamodb:Attributes': 'false' },
           StringEqualsIfExists: { 'dynamodb:ReturnValues': ['NONE', 'UPDATED_OLD', 'UPDATED_NEW'] },
         },

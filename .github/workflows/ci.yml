@@ -54,6 +54,8 @@ jobs:
           echo "Changed files:"; echo "$changed"
           # output name, then the paths (regex alternatives) whose change makes it true. ci.yml itself counts for all.
           # match-engine's contract test imports match-completion-service's schema, so it reruns when that changes.
+          # infra's stacks take routes and IAM attributes from the services' code and its tests build both services,
+          # so it reruns when either changes.
           while read -r name paths; do
             if [ "$changed" = ALL ] || echo "$changed" | grep -qE "^($paths|\.github/workflows/ci\.yml$)"; then
               echo "$name=true" >> "$GITHUB_OUTPUT"
@@ -61,7 +63,7 @@ jobs:
               echo "$name=false" >> "$GITHUB_OUTPUT"
             fi
           done <<'MAP'
-          infra infra/
+          infra infra/|match-completion-service/|match-engine/
           match-completion-service match-completion-service/
           match-engine match-engine/|match-completion-service/
           ui ui/

@@ -3,6 +3,7 @@ import { PolicyDocument, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk
 import { Architecture, EventSourceMapping, Function, Runtime } from 'aws-cdk-lib/aws-lambda';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { Construct } from 'constructs';
+import { USER_ATTRIBUTES } from '../../match-completion-service/src/user-attributes.ts';
 import { MATCH_COMPLETION_FUNCTION_NAME, MATCH_COMPLETION_QUEUE_NAME, USERS_TABLE_NAME } from './names.ts';
 import { serviceCode } from './service-code.ts';
 
@@ -51,16 +52,16 @@ export class MatchCompletionStack extends Stack {
               actions: ['sqs:ReceiveMessage', 'sqs:DeleteMessage', 'sqs:GetQueueAttributes'],
               resources: [queueArn],
             }),
-            // Only the attributes the function uses (user-repository.ts): its GetItem projects idpSubject,
-            // lifetimeStats and version, and its UpdateItem sets lifetimeStats and version. So it can't read emails
-            // or change names or roles. The Null check stops a request naming no attributes (e.g. a GetItem without a
+            // Only the attributes the function uses, taken from match-completion-service/src/user-attributes.ts: its
+            // GetItem projects them all, and its UpdateItem sets lifetimeStats, version and lastAppliedMatchId. So it
+            // can't read emails or change names or roles. The Null check stops a request naming no attributes (e.g. a GetItem without a
             // projection, which returns the whole item) from passing ForAllValues vacuously.
             new PolicyStatement({
               sid: 'ReadAndWriteOnlyLifetimeStats',
               actions: ['dynamodb:GetItem', 'dynamodb:UpdateItem'],
               resources: [usersTableArn],
               conditions: {
-                'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['idpSubject', 'lifetimeStats', 'version'] },
+                'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...USER_ATTRIBUTES] },
                 Null: { 'dynamodb:Attributes': 'false' },
                 StringEqualsIfExists: { 'dynamodb:ReturnValues': ['NONE', 'UPDATED_OLD', 'UPDATED_NEW'] },
               },

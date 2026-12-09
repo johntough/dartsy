@@ -7,6 +7,7 @@ import {
   type UserRepository,
   VersionConflictError,
 } from './match-completion';
+import { USER_ATTRIBUTES } from './user-attributes';
 
 const STAT_FIELDS = Object.keys(EMPTY_LIFETIME_STATS) as (keyof LifetimeStats)[];
 
@@ -36,7 +37,8 @@ export class DynamoDbUserRepository implements UserRepository {
         TableName: this.tableName,
         Key: { idpSubject },
         ConsistentRead: true,
-        ProjectionExpression: 'idpSubject, lifetimeStats, version, lastAppliedMatchId',
+        // Every attribute in USER_ATTRIBUTES: the IAM policy rejects a request naming any other.
+        ProjectionExpression: USER_ATTRIBUTES.join(', '),
       }),
     );
     if (Item === undefined) {
