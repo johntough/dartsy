@@ -1,4 +1,4 @@
-// Shared by the browser code and the middleware, so this file must not import anything browser-only (e.g. Amplify).
+// Shared by the browser code and the proxy (src/proxy.ts), so this file must not import anything browser-only (e.g. Amplify).
 
 /**
  * match-engine's base URL: the API Gateway HTTP API's invoke URL in AWS, the local gateway container under docker compose.

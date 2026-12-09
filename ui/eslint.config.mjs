@@ -1,9 +1,6 @@
-// ESLint, run by `npm run lint` and in CI (not by `next build`: next.config.ts sets eslint.ignoreDuringBuilds).
-// eslint-config-next 15 ships its rules in ESLint's legacy format; FlatCompat loads them into this flat config.
-// When Next is upgraded to 16, its config is flat already: drop FlatCompat and @eslint/eslintrc then.
-import { FlatCompat } from "@eslint/eslintrc";
-
-const compat = new FlatCompat({ baseDirectory: import.meta.dirname });
+// ESLint, run by `npm run lint` and in CI (`next build` no longer lints, as of Next 16).
+import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
+import nextTypescript from "eslint-config-next/typescript";
 
 const config = [
   {
@@ -12,7 +9,8 @@ const config = [
   },
   // core-web-vitals: Next's rules, React's, React hooks' (rules-of-hooks, exhaustive-deps) and a11y basics.
   // typescript: typescript-eslint's recommended rules.
-  ...compat.extends("next/core-web-vitals", "next/typescript"),
+  ...nextCoreWebVitals,
+  ...nextTypescript,
   {
     rules: {
       // Off until the dart images move to next/image, which changes how they load: a change to test on its own.

@@ -1,33 +1,126 @@
 # darts-app
 
-## Running the tests
+Dartsy: score darts matches against a friend or a bot, and keep your lifetime stats. Live at
+[www.dartsy.co.uk](https://www.dartsy.co.uk).
 
-Both backend services are TypeScript AWS Lambdas and need Node.js 26 and npm:
+## Architecture
 
-- `match-engine`: the HTTP API for users, local matches and score saves, behind an API Gateway HTTP API with a
-  Cognito JWT authorizer. See `specs/match-engine-to-typescript-lambda-mvp.md`.
-- `match-completion-service`: applies completed matches from the SQS FIFO queue to users' lifetime stats. See
-  `specs/match-completion-service-to-typescript-lambda.md`.
+![Dartsy architecture on AWS](architecture.png)
 
-In either directory:
+Everything runs in AWS `eu-west-2` (London).
+
+| Service | What it's responsible for |
+|---|---|
+| `ui` | The Next.js web app, hosted on Amplify Hosting. It handles sign-in with Cognito, runs the match in the browser (scoring, checkouts, the bot) and keeps the match in local storage, so a refresh doesn't lose it. It saves to match-engine at the end of each leg. `src/proxy.ts` sets a per-request Content-Security-Policy. |
+| `match-engine` | The HTTP API, a TypeScript Lambda behind an API Gateway HTTP API. A Cognito JWT authorizer checks every request first. It registers users on first sign-in (reading their details from Cognito's userInfo endpoint), stores profiles and in-progress matches in DynamoDB, and returns lifetime stats. When a match finishes, it puts the match on the match-completion queue. See `specs/match-engine-to-typescript-lambda-mvp.md`. |
+| `match-completion-service` | A TypeScript Lambda triggered by the SQS FIFO queue. It adds each completed match to the player's lifetime stats in the users table. A version check (optimistic locking) stops two updates at once from overwriting each other. A message that fails three times moves to the dead-letter queue. See `specs/match-completion-service-to-typescript-lambda.md`. |
+| `infra` | AWS CDK app with three stacks. `DartsyData` holds the DynamoDB tables (`dartsy-users`, `dartsy-matches`) and the SQS queue and its dead-letter queue; it is only ever deployed by hand. `DartsyMatchEngine` holds the match-engine Lambda and the HTTP API. `DartsyMatchCompletion` holds the match-completion Lambda and its queue trigger. |
+
+## Tests
+
+CI (`.github/workflows/ci.yml`) runs the checks for a service only when the PR changes it. The one required check,
+`CI result`, passes once every job that ran has passed. On merge to `main`, the `DartsyMatchEngine` and
+`DartsyMatchCompletion` stacks are deployed. On a PR that changes `infra/` or a backend service, a `cdk diff` is
+posted as a comment.
+
+Every service needs Node.js 26 and npm. Run `npm ci` in a service's directory before its checks.
+
+### match-engine
 
 ```sh
-npm ci
 npm run typecheck
 npm test                  # unit tests, no containers
 npm run test:integration  # DynamoDB Local via Testcontainers; needs Docker (e.g. OrbStack)
+npm run build
 ```
 
-match-engine's tests read match-completion-service's message schema and fixture (the shared message contract), so run
-`npm ci` in `match-completion-service` too.
+Unit tests (`test/*.test.ts`):
 
-The UI (`ui/`) is checked with `npm run typecheck`. `next build` doesn't fail on type errors (`ignoreBuildErrors`), so
-run it after changing UI code.
+- **`handler.test.ts`**: the handler end to end, driven by API Gateway payload 2.0 events, with real services over
+  in-memory fakes. Covers routing, auth, configuring a match and updating its state.
+- **`match-service.test.ts`, `match-access.test.ts`**: configuring, updating and restoring matches, and who may
+  access a match.
+- **`user-service.test.ts`, `cognito-user-info.test.ts`**: registering a user on first sign-in (from Cognito's
+  userInfo endpoint), profile updates and lifetime stats.
+- **`match-state.test.ts`**: request body validation, which is kept as lenient as the old Java API's.
+- **`caller.test.ts`**: reading the caller's identity from the authorizer's claims.
+- **`routes.test.ts`**: matching paths to the route list that the handler, the local gateway and `infra/` share.
+- **`match-completion-publisher.test.ts`**: the SQS message, plus a **contract test** against
+  match-completion-service's own schema and fixture.
+- **`jwt-authorizer.test.ts`, `to-event.test.ts`, `one-at-a-time.test.ts`**: the local gateway that stands in for
+  API Gateway in docker compose (JWT checks, event building, CORS, one invocation at a time).
+
+Integration tests (`test/*.integration.test.ts`): `match-repository` and `user-repository` against DynamoDB Local.
+
+The contract test imports match-completion-service's schema, so run `npm ci` in `match-completion-service` too. CI
+reruns match-engine's checks whenever match-completion-service changes, for the same reason.
+
+### match-completion-service
+
+```sh
+npm run typecheck
+npm test                  # unit tests, no containers
+npm run test:integration  # DynamoDB Local via Testcontainers; needs Docker
+npm run build
+```
+
+Unit tests:
+
+- **`handler.test.ts`**: the SQS handler with batches of messages. Covers partial batch failures, and that a FIFO
+  batch stops at the first failure so later records aren't processed out of order.
+- **`match-completion.test.ts`**: adding a match to lifetime stats (totals accumulate, records only improve, best leg
+  for 501 only), skipping a missing user, and retrying from the latest copy when another write lands first.
+- **`batch-outcome.test.ts`**: the local SQS poller's rule for which messages to delete.
+
+Integration tests: `user-repository.integration.test.ts` against DynamoDB Local, including version conflicts.
+
+### infra
+
+```sh
+npm run typecheck
+npm test
+```
+
+`npm test` synthesizes every stack and asserts on the CloudFormation templates. Synthesizing builds each Lambda's
+code with that service's own esbuild, so run `npm ci` in `match-engine` and `match-completion-service` first.
+
+- **`data-stack.test.ts`**: the two tables' keys and TTL (matching `dynamodb/init.sh`), point-in-time recovery on
+  users only, and the two FIFO queues' settings and dead-letter rule (matching `elasticmq/elasticmq.conf`).
+- **`match-engine-stack.test.ts`**: the function's settings, a route for each entry in `match-engine/src/routes.ts`
+  behind the JWT authorizer (and no route that would catch CORS preflights), the authorizer's issuer and audience,
+  CORS origins, throttling, and least-privilege inline permissions.
+- **`match-completion-stack.test.ts`**: the function's settings, its log group, the queue trigger (reporting failed
+  records individually) and least-privilege inline permissions.
+
+Both service stack tests also check that every resource is retained, as `cdk import` requires.
+
+### ui
+
+```sh
+npm run typecheck
+npm run lint -- --max-warnings 0
+npm test
+npm run build
+```
+
+`next build` doesn't fail on type errors (`ignoreBuildErrors`), so `npm run typecheck` is the only type check. CI
+fails on any lint warning. Unit tests (`src/lib/**/*.test.ts`):
+
+- **`visit.test.ts`**: applying a visit (score, bust, checkout) to a match, leg and match wins, and per-leg stats.
+- **`score-edit.test.ts`**: correcting an earlier visit, and refusing a correction that's out of range or would leave
+  the leg impossible (on 0 or 1, or a later visit busting).
+- **`match-storage.test.ts`**: the match kept in local storage, which matches it restores, and whether a save to the
+  server is still owed.
+- **`bot/bot.test.ts`**: the bot's dartboard model, throw scatter, checkout strategy and whole visits.
+
+`npm run calibrate:bot` isn't a test. It finds each bot level's throw spreads by simulation and prints the table for
+`src/lib/bot/levels.ts`. Run it after changing the bot.
 
 ## Running locally
 
 `docker compose up --build` (copy `.env.example` to `.env` first). Both functions run under the Lambda Runtime
-Interface Emulator in Lambda's own base image. Two local stand-ins replace AWS pieces that only exist in AWS:
+Interface Emulator in Lambda's own base image. DynamoDB Local and ElasticMQ stand in for DynamoDB and SQS. Two more
+local stand-ins replace AWS pieces that only exist in AWS:
 
 - `match-engine-gateway` on port 8080 stands in for the API Gateway HTTP API: CORS, the JWT authorizer, and the Lambda
   proxy integration.
