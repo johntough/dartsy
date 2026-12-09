@@ -7,8 +7,13 @@ import {
   MatchStateSchema,
   ProfileUpdateSchema,
 } from "../../../match-engine/src/match-state";
+import { implausibility } from "../../../match-engine/src/match-rules";
+import { skillFor, throwVisit } from "@/lib/bot";
+import { mulberry32 } from "@/lib/bot/rng";
 import { configureRequest, newMatch, profileUpdate } from "@/lib/match-requests";
-import { applyVisit, hasWonMatch } from "@/lib/visit";
+import { editVisit } from "@/lib/score-edit";
+import type { MatchData } from "@/lib/types";
+import { applyVisit, hasWonMatch, stateKey, type VisitOutcome, type VisitPlayer } from "@/lib/visit";
 
 /*
  * match-engine parses leniently: an unknown key is dropped and a missing number, boolean or string reads as 0, false
@@ -99,5 +104,78 @@ describe("request bodies, read with match-engine's schemas", () => {
     const renamed = { ...newMatch("m1", profile, config), totalNumberOfLegs: 3 } as unknown;
 
     expect(() => sendThrough(MatchStateSchema, renamed)).toThrow();
+  });
+});
+
+/**
+ * A whole match as the UI plays it: two bots of random levels, a random starting score and length from the setup
+ * screen's options, and now and then a marker's correction of an earlier visit. Returns every state the UI could save.
+ */
+function simulateMatch(seed: number): { states: MatchData[]; corrections: number } {
+  const rng = mulberry32(seed);
+  const pick = <T,>(options: readonly T[]): T => options[Math.floor(rng() * options.length)]!;
+  const start = pick([301, 501, 801, 1001]);
+  const levels = { player1: pick([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), player2: pick([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) };
+  let match = newMatch("m1", profile, { ...config, initialScore: start, legs: pick([1, 3, 5, 7]) });
+  const states: MatchData[] = [];
+  let corrections = 0;
+
+  for (let visits = 0; visits < 5000; visits++) {
+    const player: VisitPlayer = match.currentTurnPlayerSubject === "user1_subject" ? "player1" : "player2";
+    const left = start - match[stateKey(player)].scores.reduce((sum, visit) => sum + visit.roundScore, 0);
+    const visit = throwVisit(left, skillFor(levels[player]), rng);
+    // As use-game's playBotVisit turns a bot's visit into an outcome.
+    const outcome: VisitOutcome =
+      visit.kind === "checkout" ? { kind: "checkout", score: visit.score, darts: visit.darts.length }
+      : visit.kind === "bust" ? { kind: "bust" }
+      : { kind: "score", score: visit.score };
+    match = applyVisit(match, player, outcome);
+
+    if (outcome.kind === "checkout") {
+      // As use-game's finalizeWinner, then startNewLeg.
+      if (hasWonMatch(match, player)) {
+        states.push({ ...match, matchStatus: "COMPLETED" });
+        return { states, corrections };
+      }
+      states.push(match);
+      match = {
+        ...match,
+        initiatorUserMatchState: { ...match.initiatorUserMatchState, scores: [] },
+        challengedUserMatchState: { ...match.challengedUserMatchState, scores: [] },
+      };
+      continue;
+    }
+
+    const corrected = pick(["player1", "player2"] as const);
+    const rows = match[stateKey(corrected)].scores.length;
+    if (rows > 0 && rng() < 0.1) {
+      const edit = editVisit(match, corrected, Math.floor(rng() * rows), Math.floor(rng() * 181));
+      if (edit.ok) {
+        match = edit.match;
+        corrections++;
+      }
+    }
+    states.push(match);
+  }
+  throw new Error(`Match ${seed} didn't finish`);
+}
+
+describe("match-engine's plausibility rules (match-engine/src/match-rules.ts)", () => {
+  it("accept every state of 300 simulated matches, corrections included", () => {
+    let completed = 0;
+    let corrections = 0;
+    for (let seed = 1; seed <= 300; seed++) {
+      const result = simulateMatch(seed);
+      for (const state of result.states) {
+        const reason = implausibility(MatchStateSchema.parse(JSON.parse(JSON.stringify(state))));
+        const darts = state.initiatorUserMatchState.totalMatchDartsThrown;
+        expect(reason, `match ${seed}, after ${darts} darts`).toBeUndefined();
+      }
+      completed++;
+      corrections += result.corrections;
+    }
+    // The simulation really covered what it's meant to.
+    expect(completed).toBe(300);
+    expect(corrections).toBeGreaterThan(100);
   });
 });

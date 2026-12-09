@@ -55,7 +55,8 @@ jobs:
           # output name, then the paths (regex alternatives) whose change makes it true. ci.yml itself counts for all.
           # match-engine's contract test imports match-completion-service's schema, so it reruns when that changes.
           # infra's stacks take routes and IAM attributes from the services' code and its tests build both services,
-          # so it reruns when either changes. ui's contract test reads its request bodies with match-engine's schemas.
+          # so it reruns when either changes. ui's contract tests run match-engine's code (schemas, rules, handler and its
+          # test fakes) against the UI's requests and readers.
           while read -r name paths; do
             if [ "$changed" = ALL ] || echo "$changed" | grep -qE "^($paths|\.github/workflows/ci\.yml$)"; then
               echo "$name=true" >> "$GITHUB_OUTPUT"
@@ -66,7 +67,7 @@ jobs:
           infra infra/|match-completion-service/|match-engine/
           match-completion-service match-completion-service/
           match-engine match-engine/|match-completion-service/
-          ui ui/|match-engine/src/match-state\.ts$
+          ui ui/|match-engine/src/|match-engine/test/(events|fakes)\.ts$
           MAP
 
   match-completion-service-check:
@@ -311,8 +312,8 @@ jobs:
           cache-dependency-path: |
             ui/package-lock.json
             match-engine/package-lock.json
-      # The contract test (src/lib/match-requests.test.ts) reads the UI's request bodies with match-engine's schemas,
-      # whose own imports (zod) resolve from match-engine/node_modules. The typecheck covers that test too.
+      # The contract tests (src/lib/match-requests.test.ts, match-responses.test.ts) run match-engine's code, whose own
+      # imports (zod, the AWS SDK) resolve from match-engine/node_modules. The typecheck covers those tests too.
       - run: npm ci --no-audit --no-fund
         working-directory: match-engine
       - run: npm ci --no-audit --no-fund

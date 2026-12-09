@@ -44,6 +44,8 @@ describe('checkSameMatch', () => {
     ['another initiator', (json: Record<string, any>) => (json.initiatorUserMatchState.subject = 'mallory')],
     ['another second player', (json: Record<string, any>) => (json.challengedUserMatchState.subject = 'mallory')],
     ['a null second player', (json: Record<string, any>) => (json.challengedUserMatchState.subject = null)],
+    ['another starting score', (json: Record<string, any>) => (json.initialStartingScore = 301)],
+    ['another number of legs', (json: Record<string, any>) => (json.totalLegs = 5)],
   ])('rejects %s with 400', (_, change) => {
     expect(statusOf(() => checkSameMatch('m1', stored, storedMatch(change)))).toBe(400);
   });

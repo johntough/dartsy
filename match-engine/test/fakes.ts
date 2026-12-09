@@ -22,6 +22,31 @@ export function storedMatch(change: (json: Record<string, any>) => void = () => 
 }
 
 /**
+ * Sets each player's legs won in a match's JSON, with totals a real match could have (see match-rules.ts): each leg
+ * won adds the starting score and 15 darts to what the player has scored in the current leg. Optionally sets the
+ * status too, e.g. COMPLETED once a player has the legs to win.
+ */
+export function playLegs(
+  json: Record<string, any>,
+  initiatorLegs: number,
+  challengedLegs: number,
+  status?: 'IN_PROGRESS' | 'COMPLETED',
+): void {
+  for (const [key, legs] of [
+    ['initiatorUserMatchState', initiatorLegs],
+    ['challengedUserMatchState', challengedLegs],
+  ] as const) {
+    const player = json[key];
+    player.legsWon = legs;
+    player.totalMatchScore = (player.totalMatchScore ?? 0) + legs * json.initialStartingScore;
+    player.totalMatchDartsThrown = (player.totalMatchDartsThrown ?? 0) + legs * 15;
+  }
+  if (status !== undefined) {
+    json.matchStatus = status;
+  }
+}
+
+/**
  * An in-memory matches table with the same save rule as DynamoDbMatchRepository (match-repository-contract.ts runs
  * the same tests against both). Saves are deep copies, so later changes to a saved object don't leak in.
  */

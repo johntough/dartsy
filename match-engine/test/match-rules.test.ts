@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import { HttpError } from '../src/http';
+import { implausibility, legsToWin, requirePlausible } from '../src/match-rules';
+import { type MatchState, MatchStateSchema } from '../src/match-state';
+import { fixtureJson } from './fakes';
+
+/*
+ * Each rule on its own. That real games pass every rule is checked from the UI's side, which plays simulated matches
+ * with its own game logic and bots through implausibility() (ui/src/lib/match-requests.test.ts).
+ */
+
+/** A best of 3 from 501 that Alice won 2-1: every total is one a real match could have. */
+function completed(change: (json: Record<string, any>) => void = () => {}): MatchState {
+  const json = fixtureJson('stored-match.json');
+  json.matchStatus = 'COMPLETED';
+  Object.assign(json.initiatorUserMatchState, {
+    legsWon: 2,
+    highestCheckout: 120,
+    bestLeg: 15,
+    oneHundredAndEightyCount: 1,
+    oneHundredAndFortyCount: 2,
+    oneHundredCount: 3,
+    totalMatchScore: 1350, // 2 × 501, and 348 in the leg Alice lost
+    totalMatchDartsThrown: 48,
+  });
+  Object.assign(json.challengedUserMatchState, {
+    legsWon: 1,
+    highestCheckout: 40,
+    bestLeg: 18,
+    oneHundredCount: 2,
+    totalMatchScore: 1200, // 501, and 699 across the two legs Bob lost
+    totalMatchDartsThrown: 51,
+  });
+  change(json);
+  return MatchStateSchema.parse(json);
+}
+
+const alice = (change: (player: Record<string, any>) => void) => (json: Record<string, any>) =>
+  change(json.initiatorUserMatchState);
+
+describe('implausibility', () => {
+  it('accepts a real completed match, and one in progress', () => {
+    expect(implausibility(completed())).toBeUndefined();
+    expect(implausibility(MatchStateSchema.parse(fixtureJson('ui-update.json')))).toBeUndefined();
+  });
+
+  it('accepts the limits themselves: a 170 checkout and a nine-dart leg', () => {
+    const limits = completed(alice((p) => Object.assign(p, { highestCheckout: 170, bestLeg: 9 })));
+    expect(implausibility(limits)).toBeUndefined();
+  });
+
+  it.each<[string, (json: Record<string, any>) => void, string]>([
+    ['a negative count', alice((p) => (p.oneHundredAndEightyCount = -1)), 'oneHundredAndEightyCount is negative'],
+    ['a negative total', alice((p) => (p.totalMatchScore = -501)), 'totalMatchScore is negative'],
+    ['more legs than win the match', alice((p) => (p.legsWon = 3)), '3 legs won, but 2 wins a best of 3'],
+    ['a checkout over 170', alice((p) => (p.highestCheckout = 171)), 'over 170'],
+    ['a checkout without a leg won', (json) => (json.challengedUserMatchState.legsWon = 0), 'without a leg won'],
+    ['an eight-dart leg from 501', alice((p) => (p.bestLeg = 8)), 'a best leg of 8 darts from 501'],
+    ['more than 60 a dart', alice((p) => (p.totalMatchDartsThrown = 22)), '1350 scored with 22 darts'],
+    ['more 180s than darts allow', alice((p) => (p.oneHundredAndEightyCount = 13)), 'need 51 darts'],
+    ['less than the starting score per leg won', alice((p) => (p.totalMatchScore = 1001)), 'a total of 1001'],
+    // 2 × 501, then at most 499 in each of the other legs (the one lost, and one more in case it's in progress).
+    ['more than the other legs could score', alice((p) => (p.totalMatchScore = 2001)), 'a total of 2001'],
+    ['a completed match with no winner', (json) => playersLegs(json, 1, 1), 'exactly one player'],
+    ['no legs to play', (json) => (json.totalLegs = 0), "don't make a match"],
+  ])('rejects %s', (_, change, reason) => {
+    expect(implausibility(completed(change))).toContain(reason);
+  });
+
+  it('names the player', () => {
+    expect(implausibility(completed((json) => (json.challengedUserMatchState.oneHundredCount = -1)))).toMatch(
+      /^challenged player: /,
+    );
+  });
+
+  it('needs the legs for a best of any length', () => {
+    expect([1, 3, 5, 31].map((totalLegs) => legsToWin({ totalLegs }))).toEqual([1, 2, 3, 16]);
+  });
+});
+
+/** Sets both players' legs won and keeps their totals plausible for that. */
+function playersLegs(json: Record<string, any>, initiatorLegs: number, challengedLegs: number): void {
+  for (const [player, legs] of [
+    [json.initiatorUserMatchState, initiatorLegs],
+    [json.challengedUserMatchState, challengedLegs],
+  ]) {
+    Object.assign(player, { legsWon: legs, totalMatchScore: legs * 501 + 300 });
+  }
+}
+
+describe('requirePlausible', () => {
+  it('is a 400 naming the reason', () => {
+    const error = (() => {
+      try {
+        requirePlausible('m1', completed(alice((p) => (p.highestCheckout = 180))));
+      } catch (e) {
+        return e;
+      }
+    })();
+
+    expect(error).toBeInstanceOf(HttpError);
+    expect(error).toMatchObject({ statusCode: 400, message: expect.stringContaining('a checkout of 180 is over 170') });
+  });
+});

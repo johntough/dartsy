@@ -13,6 +13,7 @@ import {
   FakeUserRepository,
   fixtureJson,
   fixtureText,
+  playLegs,
   storedMatch,
 } from './fakes';
 
@@ -140,7 +141,7 @@ describe('PUT /match/local/{matchId}/updateState', () => {
 
   it('publishes a completed match', async () => {
     const body = fixtureJson('ui-update.json');
-    body.matchStatus = 'COMPLETED';
+    playLegs(body, 2, 1, 'COMPLETED');
 
     expect((await call('PUT', '/match/local/m1/updateState', { body })).statusCode).toBe(204);
     expect(publisher.published).toHaveLength(1);
@@ -154,6 +155,18 @@ describe('PUT /match/local/{matchId}/updateState', () => {
     expect(response.statusCode).toBe(409);
     expect(JSON.parse(response.body!)).toEqual({ message: 'Conflict' });
     expect(matches.saved).toEqual([]);
+  });
+
+  it('returns 400 for claimed stats no real match could have', async () => {
+    const body = fixtureJson('ui-update.json');
+    playLegs(body, 2, 0, 'COMPLETED');
+    body.initiatorUserMatchState.highestCheckout = 501;
+
+    const response = await call('PUT', '/match/local/m1/updateState', { body });
+
+    expect(response.statusCode).toBe(400);
+    expect(matches.saved).toEqual([]);
+    expect(publisher.published).toEqual([]);
   });
 
   it("returns 403 on someone else's match", async () => {

@@ -7,7 +7,7 @@ import { DynamoDbUserRepository, EMPTY_LIFETIME_STATS } from '../src/user-reposi
 import { UserService } from '../src/user-service';
 import { useDynamoDbLocal } from './dynamodb-local';
 import { type EventOptions, apiEvent } from './events';
-import { FakePublisher, FakeUserInfoClient, fixtureJson } from './fakes';
+import { FakePublisher, FakeUserInfoClient, fixtureJson, playLegs } from './fakes';
 
 /*
  * The handler wired to the real DynamoDB repositories, driven by payload 2.0 events. handler.test.ts covers each
@@ -90,8 +90,7 @@ describe('a player playing a match', () => {
 
     // The final save, then a retry of it: published once.
     const final = update(matchId, (json) => {
-      json.matchStatus = 'COMPLETED';
-      json.initiatorUserMatchState.legsWon = 2;
+      playLegs(json, 2, 0, 'COMPLETED');
     });
     expect((await call('PUT', `/match/local/${matchId}/updateState`, { body: final })).statusCode).toBe(204);
     expect((await call('PUT', `/match/local/${matchId}/updateState`, { body: final })).statusCode).toBe(204);
@@ -102,7 +101,7 @@ describe('a player playing a match', () => {
 
   it('rejects a stale save with fewer legs played (409) and keeps the newer copy', async () => {
     const matchId = await configure();
-    const oneLeg = update(matchId, (json) => (json.initiatorUserMatchState.legsWon = 1));
+    const oneLeg = update(matchId, (json) => playLegs(json, 1, 0));
     await call('PUT', `/match/local/${matchId}/updateState`, { body: oneLeg });
 
     expect((await call('PUT', `/match/local/${matchId}/updateState`, { body: update(matchId) })).statusCode).toBe(409);
@@ -112,8 +111,7 @@ describe('a player playing a match', () => {
   it('ignores a save that read the match before another device completed it', async () => {
     const matchId = await configure();
     const final = update(matchId, (json) => {
-      json.matchStatus = 'COMPLETED';
-      json.initiatorUserMatchState.legsWon = 2;
+      playLegs(json, 2, 0, 'COMPLETED');
     });
     // The other device's final save lands after this request has read the match, before it writes.
     const save = matches.save.bind(matches);

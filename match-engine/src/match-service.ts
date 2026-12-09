@@ -1,6 +1,7 @@
 import { logger } from './config';
 import { conflict, notFound } from './http';
 import { checkSameMatch, requireInitiator } from './match-access';
+import { requirePlausible } from './match-rules';
 import { type MatchConfigRequest, type MatchState, type UserMatchState, legsPlayed } from './match-state';
 
 /** The matches table. Expired matches read as absent. */
@@ -64,6 +65,7 @@ export class MatchService {
     const stored = await this.load(matchId);
     requireInitiator(matchId, stored, callerSubject);
     checkSameMatch(matchId, stored, update);
+    requirePlausible(matchId, update);
 
     if (stored.matchStatus === 'COMPLETED') {
       logger.info('Match already completed: update ignored', { matchId });
