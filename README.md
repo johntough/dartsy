@@ -61,8 +61,13 @@ reruns match-engine's checks whenever match-completion-service changes, for the 
 npm run typecheck
 npm test                  # unit tests, no containers
 npm run test:integration  # DynamoDB Local via Testcontainers; needs Docker
+npm run test:coverage     # both, with coverage of src/; needs Docker
 npm run build
 ```
+
+Coverage is measured over unit and integration tests together, since `user-repository.ts` is only exercised by the
+integration tests. `vitest.config.ts` sets per-file thresholds that fail the run; CI enforces them in the integration
+job and posts a coverage report on each PR. The `lcov` report in `coverage/` can be opened in an IDE.
 
 Unit tests:
 

@@ -5,7 +5,12 @@ import type { Context, SQSEvent } from 'aws-lambda';
 import { GenericContainer, type StartedTestContainer } from 'testcontainers';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createHandler } from '../src/handler';
-import { EMPTY_LIFETIME_STATS, type LifetimeStats, type UserRepository } from '../src/match-completion';
+import {
+  EMPTY_LIFETIME_STATS,
+  type LifetimeStats,
+  type UserRepository,
+  VersionConflictError,
+} from '../src/match-completion';
 import { DynamoDbUserRepository } from '../src/user-repository';
 import { userRepositoryContract } from './support/user-repository-contract';
 
@@ -169,6 +174,16 @@ describe('DynamoDbUserRepository', () => {
       lifetimeStats: FULL_STATS,
       version: 2,
     });
+  });
+
+  it('an error other than a failed condition is passed on as it is, not as a version conflict', async () => {
+    const noTable = new DynamoDbUserRepository(client, `missing-${crypto.randomUUID()}`);
+
+    const error = await noTable.saveLifetimeStats('player-1', FULL_STATS, 1, 'match-1').catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(VersionConflictError);
+    expect((error as Error).name).toBe('ResourceNotFoundException');
   });
 
   it('missing stats fields read as 0', async () => {
