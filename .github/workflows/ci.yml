@@ -222,6 +222,84 @@ jobs:
       # app falls back to its local defaults; Amplify's own build uses each environment's values.
       - run: npm run build
 
+  # What merging this PR would change in AWS, as a PR comment (updated in place on each push) and in the job summary.
+  # Informational: not in CI result's needs, so it never blocks a merge. Template-only diff (--method=template) with the
+  # read-only dartsy-github-diff role, which can read the Dartsy* stacks' templates and nothing else. Skipped for PRs
+  # from forks and from Dependabot, which get no AWS sign-in token or comment permission.
+  infra-diff:
+    name: infra / cdk diff
+    needs: changes
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
+      && (needs.changes.outputs.infra == 'true'
+        || needs.changes.outputs.match-completion-service == 'true'
+        || needs.changes.outputs.match-engine == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: |
+            infra/package-lock.json
+            match-completion-service/package-lock.json
+            match-engine/package-lock.json
+      # Synth builds every stack's Lambda code with that service's own esbuild.
+      - run: npm ci --no-audit --no-fund
+        working-directory: match-completion-service
+      - run: npm ci --no-audit --no-fund
+        working-directory: match-engine
+      - run: npm ci --no-audit --no-fund
+        working-directory: infra
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::982081071683:role/dartsy-github-diff
+          role-session-name: github-diff-${{ github.run_id }}
+          aws-region: eu-west-2
+      # Every stack, DartsyData included: a change there needs a manual `cdk deploy DartsyData` after merging.
+      # The role can't assume CDK's lookup role, so CDK warns once and carries on with the role's own permissions.
+      - name: cdk diff
+        working-directory: infra
+        run: |
+          set -o pipefail
+          npx cdk diff --method=template --no-color 2>&1 \
+            | grep -vE '^\s*$|dist/handler\.mjs|Done in [0-9]+ms|^Bundling asset' \
+            | tee "$RUNNER_TEMP/diff.txt"
+      - name: Post the diff on the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          marker='<!-- cdk-diff -->'
+          {
+            echo "$marker"
+            echo "### cdk diff: what merging this PR changes in AWS"
+            echo "Commit \`${SHA:0:7}\`. DartsyMatchCompletion and DartsyMatchEngine deploy on merge; DartsyData changes need a manual \`cdk deploy DartsyData\`."
+            echo '```'
+            head -c 60000 "$RUNNER_TEMP/diff.txt"
+            echo '```'
+          } > "$RUNNER_TEMP/comment.md"
+          cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          fi
+
   # The one required status check (set in the main branch ruleset). Add every new check job to needs.
   result:
     name: CI result
