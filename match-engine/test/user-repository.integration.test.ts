@@ -2,8 +2,23 @@ import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DynamoDbUserRepository, EMPTY_LIFETIME_STATS, type NewUser } from '../src/user-repository';
 import { useDynamoDbLocal } from './dynamodb-local';
+import { userRepositoryContract } from './user-repository-contract';
 
 const dynamo = useDynamoDbLocal();
+
+userRepositoryContract('DynamoDB', async () => {
+  const tableName = await dynamo.createTable('users', 'idpSubject');
+  return {
+    repository: new DynamoDbUserRepository(dynamo.client, tableName),
+    // As the item is stored: absent attributes rather than nulls, and a version, which findById never returns.
+    seed: async (user) => {
+      const present = Object.entries(user).filter(([, value]) => value !== null);
+      await dynamo.client.send(
+        new PutCommand({ TableName: tableName, Item: { ...Object.fromEntries(present), version: 3 } }),
+      );
+    },
+  };
+});
 
 const FULL_STATS = {
   gamesPlayed: 10,
@@ -101,10 +116,6 @@ describe('DynamoDbUserRepository', () => {
         lifetimeStats: { ...EMPTY_LIFETIME_STATS, gamesPlayed: 4, gamesWon: 2 },
       });
     });
-
-    it('returns undefined for an unknown user', async () => {
-      expect(await repository.findById('missing')).toBeUndefined();
-    });
   });
 
   describe('updateProfile', () => {
@@ -141,10 +152,13 @@ describe('DynamoDbUserRepository', () => {
       expect(await storedItem()).toEqual({ idpSubject: 'player-1' });
     });
 
-    it('does nothing, and creates nothing, for a missing user', async () => {
-      expect(await repository.updateProfile('missing', { name: 'New Name', location: 'York' })).toBe(false);
+    it('passes on an error other than a failed condition', async () => {
+      const noTable = new DynamoDbUserRepository(dynamo.client, `missing-${crypto.randomUUID()}`);
 
-      expect(await storedItem('missing')).toBeUndefined();
+      await expect(noTable.updateProfile('player-1', { name: 'x', location: null })).rejects.toMatchObject({
+        name: 'ResourceNotFoundException',
+      });
+      await expect(noTable.create(newUser())).rejects.toMatchObject({ name: 'ResourceNotFoundException' });
     });
   });
 });

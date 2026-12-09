@@ -1,13 +1,19 @@
-import { GetCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ACTIVE_TTL_SECONDS, DynamoDbMatchRepository, FINISHED_TTL_SECONDS } from '../src/match-repository';
 import { useDynamoDbLocal } from './dynamodb-local';
 import { storedMatch } from './fakes';
+import { matchRepositoryContract } from './match-repository-contract';
 
 const NOW = new Date('2026-12-03T12:00:00Z');
 const NOW_SECONDS = NOW.getTime() / 1000;
 
 const dynamo = useDynamoDbLocal();
+
+matchRepositoryContract('DynamoDB', async () => {
+  const tableName = await dynamo.createTable('matches', 'matchId');
+  return new DynamoDbMatchRepository(dynamo.client, tableName, () => NOW);
+});
 
 describe('DynamoDbMatchRepository', () => {
   let tableName: string;
@@ -40,7 +46,12 @@ describe('DynamoDbMatchRepository', () => {
     await repositoryAt(NOW).save(storedMatch());
 
     const item = await storedItem('m1');
-    expect(item).toMatchObject({ matchId: 'm1', matchStatus: 'IN_PROGRESS', expiresAt: NOW_SECONDS + ACTIVE_TTL_SECONDS });
+    expect(item).toMatchObject({
+      matchId: 'm1',
+      matchStatus: 'IN_PROGRESS',
+      legsPlayed: 0,
+      expiresAt: NOW_SECONDS + ACTIVE_TTL_SECONDS,
+    });
     expect(JSON.parse(item!.state)).toEqual(storedMatch());
     expect(ACTIVE_TTL_SECONDS).toBe(24 * 3600);
   });
@@ -71,7 +82,41 @@ describe('DynamoDbMatchRepository', () => {
     expect(await storedItem('m1')).toBeDefined(); // still physically present
   });
 
-  it('returns undefined for an unknown match', async () => {
-    expect(await repositoryAt(NOW).findById('missing')).toBeUndefined();
+  it('stores the legs played, for the save condition', async () => {
+    await repositoryAt(NOW).save(storedMatch((json) => {
+      json.initiatorUserMatchState.legsWon = 2;
+      json.challengedUserMatchState.legsWon = 1;
+    }));
+
+    expect((await storedItem('m1'))!.legsPlayed).toBe(3);
+  });
+
+  it('saves over an item stored before legsPlayed was, unless it is completed', async () => {
+    const before = (matchId: string, status: string) =>
+      dynamo.client.send(
+        new PutCommand({
+          TableName: tableName,
+          Item: { matchId, matchStatus: status, state: JSON.stringify(storedMatch((json) => (json.matchId = matchId))) },
+        }),
+      );
+    await before('m1', 'IN_PROGRESS');
+    await before('m2', 'COMPLETED');
+
+    expect(await repositoryAt(NOW).save(storedMatch())).toBe(true);
+    expect(await repositoryAt(NOW).save(storedMatch((json) => (json.matchId = 'm2')))).toBe(false);
+  });
+
+  it('fails clearly on a stored state it cannot read', async () => {
+    await dynamo.client.send(
+      new PutCommand({ TableName: tableName, Item: { matchId: 'm1', matchStatus: 'IN_PROGRESS', state: 'not json' } }),
+    );
+
+    await expect(repositoryAt(NOW).findById('m1')).rejects.toThrow('Stored state for match m1 could not be read');
+  });
+
+  it('passes on an error other than a failed condition', async () => {
+    const noTable = new DynamoDbMatchRepository(dynamo.client, `missing-${crypto.randomUUID()}`, () => NOW);
+
+    await expect(noTable.save(storedMatch())).rejects.toMatchObject({ name: 'ResourceNotFoundException' });
   });
 });

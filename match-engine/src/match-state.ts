@@ -92,6 +92,11 @@ export const ProfileUpdateSchema = z.object({
   location: javaString,
 });
 
+/** Legs finished so far, by either player. Never goes down during a match. */
+export function legsPlayed(match: MatchState): number {
+  return match.initiatorUserMatchState.legsWon + match.challengedUserMatchState.legsWon;
+}
+
 export type GameMode = z.infer<typeof GameModeSchema>;
 export type MatchStatus = z.infer<typeof MatchStatusSchema>;
 export type ScoreEntry = z.infer<typeof ScoreEntrySchema>;

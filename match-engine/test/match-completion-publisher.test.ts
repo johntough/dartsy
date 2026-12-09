@@ -65,11 +65,21 @@ describe('SqsMatchCompletionPublisher', () => {
     expect(MESSAGE_GROUP_ID).toBe('match-completion');
   });
 
-  it('does not throw when SQS is unavailable', async () => {
+  it('sends a match with no matchId without a deduplication ID', async () => {
+    const sqs = new FakeSqs();
+    const noId = completedMatch();
+    noId.matchId = null;
+
+    await publisherWith(sqs).publishMatchComplete(noId);
+
+    expect(sqs.sent[0]!.input.MessageDeduplicationId).toBeUndefined();
+  });
+
+  it('throws when SQS is unavailable, so the score update fails and the UI sends it again', async () => {
     const sqs = new FakeSqs();
     sqs.failWith = new Error('queue unavailable');
 
-    await expect(publisherWith(sqs).publishMatchComplete(completedMatch())).resolves.toBeUndefined();
+    await expect(publisherWith(sqs).publishMatchComplete(completedMatch())).rejects.toThrow('queue unavailable');
   });
 
   describe("contract with match-completion-service's schema", () => {

@@ -31,18 +31,28 @@ Every service needs Node.js 26 and npm. Run `npm ci` in a service's directory be
 npm run typecheck
 npm test                  # unit tests, no containers
 npm run test:integration  # DynamoDB Local via Testcontainers; needs Docker (e.g. OrbStack)
+npm run test:coverage     # both, with coverage of src/; needs Docker
 npm run build
 ```
+
+Coverage works as in match-completion-service: unit and integration tests together, per-file thresholds in
+`vitest.config.ts`, enforced in CI's integration job and reported on each PR.
 
 Unit tests (`test/*.test.ts`):
 
 - **`handler.test.ts`**: the handler end to end, driven by API Gateway payload 2.0 events, with real services over
   in-memory fakes. Covers routing, auth, configuring a match and updating its state.
 - **`match-service.test.ts`, `match-access.test.ts`**: configuring, updating and restoring matches, and who may
-  access a match.
+  access a match. Includes a save from another tab or device landing between a read and a write.
+- **`fakes.test.ts`**: the in-memory repositories the unit tests use, checked against the same contracts
+  (`test/*-repository-contract.ts`) as the DynamoDB repositories, so they behave alike.
 - **`user-service.test.ts`, `cognito-user-info.test.ts`**: registering a user on first sign-in (from Cognito's
   userInfo endpoint), profile updates and lifetime stats.
 - **`match-state.test.ts`**: request body validation, which is kept as lenient as the old Java API's.
+- **`match-rules.test.ts`**: the plausibility rules a score update must pass, since a completed match's totals become
+  lifetime stats: no negative counts, no more legs than win the match, no checkout over 170, no more scored than 60
+  a dart, enough darts for the 100+/140+/180 counts, totals that fit the legs won, and one winner when completed.
+  Only rules no real game breaks; the UI's tests check that by simulation (below).
 - **`caller.test.ts`**: reading the caller's identity from the authorizer's claims.
 - **`routes.test.ts`**: matching paths to the route list that the handler, the local gateway and `infra/` share.
 - **`match-completion-publisher.test.ts`**: the SQS message, plus a **contract test** against
@@ -50,7 +60,12 @@ Unit tests (`test/*.test.ts`):
 - **`jwt-authorizer.test.ts`, `to-event.test.ts`, `one-at-a-time.test.ts`**: the local gateway that stands in for
   API Gateway in docker compose (JWT checks, event building, CORS, one invocation at a time).
 
-Integration tests (`test/*.integration.test.ts`): `match-repository` and `user-repository` against DynamoDB Local.
+Integration tests (`test/*.integration.test.ts`), against DynamoDB Local:
+
+- **`match-repository`, `user-repository`**: the repository contracts, plus what's specific to DynamoDB (the stored
+  item, expiry, the conditional save that stops an older copy of a match overwriting a newer one).
+- **`handler`**: the handler wired to the real repositories, as a player signs up, edits their profile and plays a
+  match through to completion.
 
 The contract test imports match-completion-service's schema, so run `npm ci` in `match-completion-service` too. CI
 reruns match-engine's checks whenever match-completion-service changes, for the same reason.
@@ -122,6 +137,17 @@ fails on any lint warning. Unit tests (`src/lib/**/*.test.ts`):
 - **`match-storage.test.ts`**: the match kept in local storage, which matches it restores, and whether a save to the
   server is still owed.
 - **`bot/bot.test.ts`**: the bot's dartboard model, throw scatter, checkout strategy and whole visits.
+- **`match-requests.test.ts`**: a **contract test** for the API. The UI's request bodies, built by its own code
+  (`match-requests.ts`, `visit.ts`), are read with match-engine's schemas, and every field must arrive: match-engine
+  parses leniently, so a renamed field would otherwise quietly save as 0. It also plays 300 simulated matches (bots
+  of every level, every starting score, marker corrections) and checks every saved state passes match-engine's
+  plausibility rules, so a rule can't reject a real game.
+- **`match-responses.test.ts`**: the other direction. match-engine's real handler, over its in-memory test fakes,
+  answers the UI's requests, and the responses are read with the UI's readers (`match-responses.ts`): the profile,
+  lifetime stats, and a restored match, which must come back exactly as saved.
+
+The contract tests import match-engine's code, so run `npm ci` in `match-engine` too. CI reruns the UI's checks when
+match-engine's code changes.
 
 `npm run calibrate:bot` isn't a test. It finds each bot level's throw spreads by simulation and prints the table for
 `src/lib/bot/levels.ts`. Run it after changing the bot.

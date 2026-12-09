@@ -1,3 +1,4 @@
+import type { Context } from 'aws-lambda';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createHandler } from '../src/handler';
 import type { HttpResponse } from '../src/http';
@@ -12,6 +13,7 @@ import {
   FakeUserRepository,
   fixtureJson,
   fixtureText,
+  playLegs,
   storedMatch,
 } from './fakes';
 
@@ -72,6 +74,19 @@ describe('routing and auth', () => {
     expect(users.findByIdCalls).toBe(0);
   });
 
+  it('returns 400 for a path parameter that is not valid URL encoding', async () => {
+    const response = await call('GET', '/match/restore/%E0%A4%A');
+
+    expect(response.statusCode).toBe(400);
+    expect(bodyOf(response)).toEqual({ message: 'Bad Request' });
+  });
+
+  it('accepts the Lambda context, for the request ID in the logs', async () => {
+    const context = { awsRequestId: 'request-1', functionName: 'match-engine' } as Context;
+
+    expect((await handler(apiEvent('GET', '/user/me/lifetimeStats'), context)).statusCode).toBe(200);
+  });
+
   it('returns 500 with no detail on an unexpected error', async () => {
     matches.findById = async () => {
       throw new Error('dynamodb unavailable at 10.0.0.1');
@@ -126,8 +141,19 @@ describe('PUT /match/local/{matchId}/updateState', () => {
 
   it('publishes a completed match', async () => {
     const body = fixtureJson('ui-update.json');
-    body.matchStatus = 'COMPLETED';
+    playLegs(body, 2, 1, 'COMPLETED');
 
+    expect((await call('PUT', '/match/local/m1/updateState', { body })).statusCode).toBe(204);
+    expect(publisher.published).toHaveLength(1);
+  });
+
+  it('returns 500 if the completed match could not be published, so the UI sends it again', async () => {
+    const body = fixtureJson('ui-update.json');
+    playLegs(body, 2, 1, 'COMPLETED');
+    publisher.failWith = new Error('queue unavailable');
+
+    expect((await call('PUT', '/match/local/m1/updateState', { body })).statusCode).toBe(500);
+    publisher.failWith = undefined;
     expect((await call('PUT', '/match/local/m1/updateState', { body })).statusCode).toBe(204);
     expect(publisher.published).toHaveLength(1);
   });
@@ -140,6 +166,18 @@ describe('PUT /match/local/{matchId}/updateState', () => {
     expect(response.statusCode).toBe(409);
     expect(JSON.parse(response.body!)).toEqual({ message: 'Conflict' });
     expect(matches.saved).toEqual([]);
+  });
+
+  it('returns 400 for claimed stats no real match could have', async () => {
+    const body = fixtureJson('ui-update.json');
+    playLegs(body, 2, 0, 'COMPLETED');
+    body.initiatorUserMatchState.highestCheckout = 501;
+
+    const response = await call('PUT', '/match/local/m1/updateState', { body });
+
+    expect(response.statusCode).toBe(400);
+    expect(matches.saved).toEqual([]);
+    expect(publisher.published).toEqual([]);
   });
 
   it("returns 403 on someone else's match", async () => {

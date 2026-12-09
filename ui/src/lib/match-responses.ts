@@ -1,0 +1,53 @@
+import { z } from "zod";
+import { MatchSchema } from "@/lib/match-storage";
+import type { LifetimeStats, MatchData, PlayerProfile } from "@/lib/types";
+
+/*
+ * Reading match-engine's responses. Each schema lists exactly the fields the UI uses, with no defaults: a field the
+ * server stops sending (or renames) fails here, rather than showing as undefined or NaN. Extra fields are ignored.
+ * match-responses.test.ts runs match-engine's own handler and reads its real responses with these.
+ */
+
+/** GET /match/restore/{matchId}. Throws if the body isn't a match. */
+export function readMatch(json: unknown): MatchData {
+  return MatchSchema.parse(json) as MatchData;
+}
+
+/** A new user has no location, and may have no name or email, until they edit their profile: the server sends null. */
+const ProfileSchema = z.object({
+  idpSubject: z.string().min(1),
+  name: z.string().nullable(),
+  email: z.string().nullable(),
+  location: z.string().nullable(),
+});
+
+/**
+ * GET or PUT /user/me: the fields of the user the UI keeps. Throws if the body isn't a user. Null name, email and
+ * location pass through as null, as they always have; PlayerProfile's types don't say so yet.
+ */
+export function readProfile(json: unknown): PlayerProfile {
+  const { idpSubject, name, email, location } = ProfileSchema.parse(json);
+  return { idpSubject, name, email, location } as PlayerProfile;
+}
+
+const LifetimeStatsSchema = z.object({
+  gamesPlayed: z.number(),
+  gamesWon: z.number(),
+  highestCheckout: z.number(),
+  bestLeg: z.number(),
+  oneHundredPlusScores: z.number(),
+  oneHundredFortyPlusScores: z.number(),
+  oneHundredEightyScores: z.number(),
+  numberOfDartsThrown: z.number(),
+  totalScore: z.number(),
+});
+
+/** GET /user/me/lifetimeStats, with the win percentage and three-dart average worked out. Throws if it isn't stats. */
+export function readLifetimeStats(json: unknown): LifetimeStats {
+  const stats = LifetimeStatsSchema.parse(json);
+  return {
+    ...stats,
+    winPercentage: stats.gamesPlayed > 0 ? (stats.gamesWon / stats.gamesPlayed) * 100 : 0,
+    lifetimeAverage: stats.numberOfDartsThrown > 0 ? (stats.totalScore / stats.numberOfDartsThrown) * 3 : 0,
+  };
+}

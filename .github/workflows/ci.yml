@@ -55,7 +55,8 @@ jobs:
           # output name, then the paths (regex alternatives) whose change makes it true. ci.yml itself counts for all.
           # match-engine's contract test imports match-completion-service's schema, so it reruns when that changes.
           # infra's stacks take routes and IAM attributes from the services' code and its tests build both services,
-          # so it reruns when either changes.
+          # so it reruns when either changes. ui's contract tests run match-engine's code (schemas, rules, handler and its
+          # test fakes) against the UI's requests and readers.
           while read -r name paths; do
             if [ "$changed" = ALL ] || echo "$changed" | grep -qE "^($paths|\.github/workflows/ci\.yml$)"; then
               echo "$name=true" >> "$GITHUB_OUTPUT"
@@ -66,7 +67,7 @@ jobs:
           infra infra/|match-completion-service/|match-engine/
           match-completion-service match-completion-service/
           match-engine match-engine/|match-completion-service/
-          ui ui/
+          ui ui/|match-engine/src/|match-engine/test/(events|fakes)\.ts$
           MAP
 
   match-completion-service-check:
@@ -207,10 +208,59 @@ jobs:
         with:
           node-version: '26'
           cache: npm
-          cache-dependency-path: match-engine/package-lock.json
+          cache-dependency-path: |
+            match-engine/package-lock.json
+            match-completion-service/package-lock.json
+      # The coverage run includes the unit tests, whose contract test imports match-completion-service's schema.
       - run: npm ci --no-audit --no-fund
+        working-directory: match-completion-service
+      - run: npm ci --no-audit --no-fund
+      # Unit and integration tests together with coverage (the repositories are only exercised by the integration
+      # tests). Fails if any src/ file is below the per-file thresholds in vitest.config.ts.
       # Testcontainers starts DynamoDB Local in the runner's Docker.
-      - run: npm run test:integration
+      - run: npm run test:coverage
+      # For the coverage comment job. Also when the thresholds fail, so the report shows which file fell short.
+      # Vitest writes no report when a test fails, hence the check that it exists.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('match-engine/coverage/coverage-summary.json') != '' }}
+        with:
+          name: coverage-match-engine
+          path: |
+            match-engine/coverage/coverage-summary.json
+            match-engine/coverage/coverage-final.json
+          retention-days: 7
+
+  # As match-completion-service-coverage-comment, for match-engine.
+  match-engine-coverage-comment:
+    name: match-engine / coverage comment
+    needs: match-engine-integration
+    if: >-
+      !cancelled()
+      && needs.match-engine-integration.result != 'skipped'
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No artifact when a test failed (no coverage report); there's nothing to post then.
+      - id: download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: coverage-match-engine
+          path: match-engine/coverage
+      - if: steps.download.outcome == 'success'
+        uses: davelosert/vitest-coverage-report-action@74c2d9210b4fc44c84d8213f61d7ec99837b7aa0 # v2.13.2
+        with:
+          name: match-engine
+          working-directory: match-engine
 
   infra-check:
     name: infra / typecheck, tests
@@ -259,7 +309,13 @@ jobs:
         with:
           node-version: '26'
           cache: npm
-          cache-dependency-path: ui/package-lock.json
+          cache-dependency-path: |
+            ui/package-lock.json
+            match-engine/package-lock.json
+      # The contract tests (src/lib/match-requests.test.ts, match-responses.test.ts) run match-engine's code, whose own
+      # imports (zod, the AWS SDK) resolve from match-engine/node_modules. The typecheck covers those tests too.
+      - run: npm ci --no-audit --no-fund
+        working-directory: match-engine
       - run: npm ci --no-audit --no-fund
       # next.config.ts sets typescript.ignoreBuildErrors, so the build doesn't typecheck: this step is the only one that does.
       - run: npm run typecheck

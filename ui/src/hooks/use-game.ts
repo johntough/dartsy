@@ -15,11 +15,14 @@ import {
     storedMatchEntry,
 } from "@/lib/match-storage";
 import type {
+    LifetimeStats,
     MatchData,
+    PlayerProfile,
     UserMatchState,
     RoundScore,
-    MatchConfigRequest,
 } from "@/lib/types";
+import { configureRequest, newMatch, profileUpdate } from "@/lib/match-requests";
+import { readLifetimeStats, readMatch } from "@/lib/match-responses";
 import { editVisit } from "@/lib/score-edit";
 import { applyVisit, hasWonMatch, type VisitOutcome } from "@/lib/visit";
 import { botLevelOf, skillFor, throwVisit } from "@/lib/bot";
@@ -28,27 +31,8 @@ import { Hub } from "aws-amplify/utils";
 import { authFetch, getAccessToken, MATCH_ENGINE_URL, RELOAD_USER, USER_CHANNEL } from "@/lib/auth";
 
 export type Player = "player1" | "player2";
-export type PlayerProfile = {
-  id: number;
-  name: string;
-  idpSubject: string;
-  email: string;
-  location: string; // country code
-};
-
-export type LifetimeStats = {
-    gamesPlayed: number;
-    gamesWon: number;
-    winPercentage: number;
-    oneHundredPlusScores: number;
-    oneHundredFortyPlusScores: number;
-    oneHundredEightyScores: number;
-    lifetimeAverage: number;
-    highestCheckout: number;
-    bestLeg: number;
-    numberOfDartsThrown: number;
-    totalScore: number;
-};
+// In lib/types.ts with the other API types; re-exported for the components that import them from here.
+export type { LifetimeStats, PlayerProfile } from "@/lib/types";
 
 // Types aligned with frontend state
 export type LegHistory = { player1: RoundScore[]; player2: RoundScore[] };
@@ -91,7 +75,6 @@ const INITIAL_STATS: { player1: PlayerStats, player2: PlayerStats } = {
 };
 
 const INITIAL_PROFILE: PlayerProfile = {
-  id: 0,
   name: "",
   email: "",
   idpSubject: "",
@@ -126,7 +109,7 @@ const saveProfileToBackend = async (profile: PlayerProfile): Promise<void> => {
       headers: {
           'Content-Type': 'application/json'
       },
-      body: JSON.stringify({ name: profile.name, location: profile.location })
+      body: JSON.stringify(profileUpdate(profile))
   });
 
   if (response.status === 401) {
@@ -139,23 +122,8 @@ const saveProfileToBackend = async (profile: PlayerProfile): Promise<void> => {
   console.log("Profile saved successfully.");
 };
 
+/** The signed-in user's lifetime stats; all zeros if they can't be loaded (logged). */
 const fetchLifetimeStatsFromBackend = async (): Promise<LifetimeStats> => {
-    console.log("Fetching lifetime stats from backend...");
-
-    const stats: LifetimeStats = {
-        gamesPlayed: 0,
-        gamesWon: 0,
-        winPercentage: 0,
-        oneHundredPlusScores: 0,
-        oneHundredFortyPlusScores: 0,
-        oneHundredEightyScores: 0,
-        lifetimeAverage: 0,
-        highestCheckout: 0,
-        bestLeg: 0,
-        numberOfDartsThrown: 0,
-        totalScore: 0
-    };
-
     try {
         const response = await authFetch(`${MATCH_ENGINE_URL}/user/me/lifetimeStats`);
 
@@ -167,30 +135,11 @@ const fetchLifetimeStatsFromBackend = async (): Promise<LifetimeStats> => {
             throw new Error("Something went wrong.");
         }
 
-        const data = await response.json();
-
-        stats.gamesPlayed = data.gamesPlayed;
-        stats.gamesWon = data.gamesWon;
-        if (data.gamesPlayed > 0) {
-            stats.winPercentage = (data.gamesWon / data.gamesPlayed) * 100;
-        }
-
-        stats.oneHundredPlusScores = data.oneHundredPlusScores;
-        stats.oneHundredFortyPlusScores = data.oneHundredFortyPlusScores;
-        stats.oneHundredEightyScores = data.oneHundredEightyScores;
-        stats.highestCheckout = data.highestCheckout;
-        stats.bestLeg = data.bestLeg;
-        if (data.numberOfDartsThrown > 0) {
-            stats.lifetimeAverage = (data.totalScore / data.numberOfDartsThrown) * 3;
-        }
-        stats.numberOfDartsThrown = data.numberOfDartsThrown;
-        stats.totalScore = data.totalScore;
-
-        console.log("Lifetime stats fetched:", stats);
+        return readLifetimeStats(await response.json());
     } catch (error) {
         console.error('Error returning lifetime stats', error);
+        return { ...INITIAL_LIFETIME_STATS };
     }
-    return stats;
 }
 
 
@@ -269,7 +218,7 @@ type RestoreResult = { kind: "found"; match: MatchData } | { kind: "gone" } | { 
 async function fetchMatchFromBackend(matchId: string): Promise<RestoreResult> {
   try {
     const response = await authFetch(`${MATCH_ENGINE_URL}/match/restore/${matchId}`);
-    if (response.ok) return { kind: "found", match: await response.json() };
+    if (response.ok) return { kind: "found", match: readMatch(await response.json()) };
     if (response.status === 403 || response.status === 404) return { kind: "gone" };
     console.error(`Restoring match ${matchId} failed: ${response.status}`);
     return { kind: "unavailable" };
@@ -569,19 +518,7 @@ export function useGame() {
         return false;
     }
 
-    const matchConfigRequest: MatchConfigRequest = {
-        initiatorUserSubject: profile.idpSubject,
-        initiatorUserName: profile.name,
-        initiatorUserLocation: profile.location,
-        challengedUserSubject: config.player2Subject,
-        challengedUserName: config.player2Name,
-        challengedUserLocation: "",
-        gameMode: 'LOCAL',
-        initialStartingScore: config.initialScore,
-        totalLegs: config.legs,
-        currentLegStarterPlayerSubject: 'user1_subject',
-        currentTurnPlayerSubject: 'user1_subject'
-    };
+    const matchConfigRequest = configureRequest(profile, config);
 
     let matchId: string;
     try {
@@ -608,43 +545,7 @@ export function useGame() {
         return false;
     }
 
-    const newMatchData: MatchData = {
-        matchId,
-        matchStatus: 'IN_PROGRESS',
-        gameMode: 'LOCAL',
-        initialStartingScore: config.initialScore,
-        totalLegs: config.legs,
-        currentLegStarterPlayerSubject: 'user1_subject',
-        currentTurnPlayerSubject: 'user1_subject',
-        initiatorUserMatchState: {
-            subject: profile.idpSubject,
-            name: profile.name,
-            location: profile.location,
-            highestCheckout: 0,
-            bestLeg: null,
-            oneHundredAndEightyCount: 0,
-            oneHundredAndFortyCount: 0,
-            oneHundredCount: 0,
-            legsWon: 0,
-            totalMatchScore: 0,
-            totalMatchDartsThrown: 0,
-            scores: []
-        },
-        challengedUserMatchState: {
-            subject: config.player2Subject,
-            name: config.player2Name,
-            location: 'none',
-            highestCheckout: 0,
-            bestLeg: null,
-            oneHundredAndEightyCount: 0,
-            oneHundredAndFortyCount: 0,
-            oneHundredCount: 0,
-            legsWon: 0,
-            totalMatchScore: 0,
-            totalMatchDartsThrown: 0,
-            scores: []
-        }
-    };
+    const newMatchData = newMatch(matchId, profile, config);
 
     writeStoredMatch(storedMatchEntry(newMatchData, profile.idpSubject, 0));
     setMatchData(newMatchData);

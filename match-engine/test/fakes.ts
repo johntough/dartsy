@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { MatchCompletionPublisher, MatchRepository } from '../src/match-service';
-import { type MatchState, MatchStateSchema, type ProfileUpdate } from '../src/match-state';
+import { type MatchState, MatchStateSchema, type ProfileUpdate, legsPlayed } from '../src/match-state';
 import type { NewUser, StoredUser, UserRepository } from '../src/user-repository';
 import type { CognitoUserInfo, UserInfoClient } from '../src/user-service';
 
@@ -21,27 +21,69 @@ export function storedMatch(change: (json: Record<string, any>) => void = () => 
   return MatchStateSchema.parse(json);
 }
 
-/** An in-memory matches table. Saves are deep copies, so later changes to a saved object don't leak in. */
+/**
+ * Sets each player's legs won in a match's JSON, with totals a real match could have (see match-rules.ts): each leg
+ * won adds the starting score and 15 darts to what the player has scored in the current leg. Optionally sets the
+ * status too, e.g. COMPLETED once a player has the legs to win.
+ */
+export function playLegs(
+  json: Record<string, any>,
+  initiatorLegs: number,
+  challengedLegs: number,
+  status?: 'IN_PROGRESS' | 'COMPLETED',
+): void {
+  for (const [key, legs] of [
+    ['initiatorUserMatchState', initiatorLegs],
+    ['challengedUserMatchState', challengedLegs],
+  ] as const) {
+    const player = json[key];
+    player.legsWon = legs;
+    player.totalMatchScore = (player.totalMatchScore ?? 0) + legs * json.initialStartingScore;
+    player.totalMatchDartsThrown = (player.totalMatchDartsThrown ?? 0) + legs * 15;
+  }
+  if (status !== undefined) {
+    json.matchStatus = status;
+  }
+}
+
+/**
+ * An in-memory matches table with the same save rule as DynamoDbMatchRepository (match-repository-contract.ts runs
+ * the same tests against both). Saves are deep copies, so later changes to a saved object don't leak in.
+ */
 export class FakeMatchRepository implements MatchRepository {
   readonly matches = new Map<string, MatchState>();
+  /** Every save that was written. */
   readonly saved: MatchState[] = [];
+  /** Run before each save is checked; lets a test land another save "concurrently". */
+  beforeSave: (matchState: MatchState) => void = () => {};
 
   async findById(matchId: string): Promise<MatchState | undefined> {
     const match = this.matches.get(matchId);
     return match === undefined ? undefined : structuredClone(match);
   }
 
-  async save(matchState: MatchState): Promise<void> {
+  async save(matchState: MatchState): Promise<boolean> {
+    this.beforeSave(matchState);
+    const stored = this.matches.get(matchState.matchId!);
+    if (stored !== undefined && (stored.matchStatus === 'COMPLETED' || legsPlayed(stored) > legsPlayed(matchState))) {
+      return false;
+    }
     const copy = structuredClone(matchState);
     this.saved.push(copy);
     this.matches.set(copy.matchId!, copy);
+    return true;
   }
 }
 
 export class FakePublisher implements MatchCompletionPublisher {
   readonly published: MatchState[] = [];
+  /** Set to make publishing fail, as the real publisher does when SQS is unavailable. */
+  failWith: Error | undefined;
 
   async publishMatchComplete(matchState: MatchState): Promise<void> {
+    if (this.failWith !== undefined) {
+      throw this.failWith;
+    }
     this.published.push(structuredClone(matchState));
   }
 }

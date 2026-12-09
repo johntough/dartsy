@@ -1,16 +1,17 @@
+import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import { type DynamoDBDocumentClient, GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { type Clock, systemClock } from './config';
 import type { MatchRepository } from './match-service';
-import { type MatchState, MatchStateSchema, type MatchStatus } from './match-state';
+import { type MatchState, MatchStateSchema, type MatchStatus, legsPlayed } from './match-state';
 
 /** How long a match is kept after its last save: long enough to finish a match, then to restore its result screen. */
 export const ACTIVE_TTL_SECONDS = 24 * 60 * 60;
 export const FINISHED_TTL_SECONDS = 60 * 60;
 
 /**
- * The "matches" table, keyed by matchId. Each item is { matchId, matchStatus, state, expiresAt }:
+ * The "matches" table, keyed by matchId. Each item is { matchId, matchStatus, legsPlayed, state, expiresAt }:
  * - state is the MatchState as a JSON string, always read and written whole;
- * - matchStatus is copied from the state, for debugging;
+ * - matchStatus and legsPlayed are copied from the state, for the save condition (and debugging);
  * - expiresAt (epoch seconds) is the table's TTL attribute. Every save pushes it forward, so a match only expires once
  *   nobody has saved it for the TTL.
  */
@@ -39,18 +40,40 @@ export class DynamoDbMatchRepository implements MatchRepository {
     }
   }
 
-  async save(matchState: MatchState): Promise<void> {
-    await this.client.send(
-      new PutCommand({
-        TableName: this.tableName,
-        Item: {
-          matchId: matchState.matchId,
-          matchStatus: matchState.matchStatus,
-          state: JSON.stringify(matchState),
-          expiresAt: this.nowSeconds() + ttlSecondsFor(matchState.matchStatus),
-        },
-      }),
-    );
+  /**
+   * A conditional put: a new match, or a stored one that isn't completed and has no more legs played than this. Items
+   * saved before legsPlayed was stored pass on status alone (they expire within a day).
+   */
+  async save(matchState: MatchState): Promise<boolean> {
+    try {
+      await this.client.send(
+        new PutCommand({
+          TableName: this.tableName,
+          Item: {
+            matchId: matchState.matchId,
+            matchStatus: matchState.matchStatus,
+            legsPlayed: legsPlayed(matchState),
+            state: JSON.stringify(matchState),
+            expiresAt: this.nowSeconds() + ttlSecondsFor(matchState.matchStatus),
+          },
+          ConditionExpression:
+            'attribute_not_exists(#matchId) OR ' +
+            '(#matchStatus <> :completed AND (attribute_not_exists(#legsPlayed) OR #legsPlayed <= :legsPlayed))',
+          ExpressionAttributeNames: {
+            '#matchId': 'matchId',
+            '#matchStatus': 'matchStatus',
+            '#legsPlayed': 'legsPlayed',
+          },
+          ExpressionAttributeValues: { ':completed': 'COMPLETED', ':legsPlayed': legsPlayed(matchState) },
+        }),
+      );
+      return true;
+    } catch (error) {
+      if (error instanceof ConditionalCheckFailedException) {
+        return false;
+      }
+      throw error;
+    }
   }
 
   private isExpired(expiresAt: unknown): boolean {
