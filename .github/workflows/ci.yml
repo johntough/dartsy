@@ -1,0 +1,116 @@
+name: CI
+
+# Runs on every PR (no path filters), so the required "CI result" check always reports. Path filters on the
+# workflow would leave it "Expected" forever on PRs that don't match, blocking them. Instead, the changes job
+# decides which service jobs run; jobs it skips count as passed.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Read-only token: nothing here writes to the repo or talks to AWS.
+permissions:
+  contents: read
+
+# A newer push to the same PR or branch cancels the run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Detect changed services
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      match-completion-service: ${{ steps.diff.outputs.match-completion-service }}
+    steps:
+      # Actions are pinned to commit SHAs (tags can be moved); the comment gives the version.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          base=$([ "$EVENT" = pull_request ] && echo "$PR_BASE" || echo "$PUSH_BEFORE")
+          # No usable base (new branch, force push): run everything.
+          if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            changed=ALL
+          else
+            changed=$(git diff --name-only "$base...$HEAD")
+          fi
+          echo "Changed files:"; echo "$changed"
+          for svc in match-completion-service; do
+            if [ "$changed" = ALL ] || echo "$changed" | grep -qE "^($svc/|\.github/workflows/ci\.yml$)"; then
+              echo "$svc=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "$svc=false" >> "$GITHUB_OUTPUT"
+            fi
+          done
+
+  match-completion-service-check:
+    name: match-completion-service / typecheck, unit tests, build
+    needs: changes
+    if: needs.changes.outputs.match-completion-service == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: match-completion-service
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: match-completion-service/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  match-completion-service-integration:
+    name: match-completion-service / integration tests
+    needs: changes
+    if: needs.changes.outputs.match-completion-service == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: match-completion-service
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: match-completion-service/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      # Testcontainers starts DynamoDB Local in the runner's Docker.
+      - run: npm run test:integration
+
+  # The one required status check (set in the main branch ruleset). Add every new job to needs.
+  result:
+    name: CI result
+    needs:
+      - changes
+      - match-completion-service-check
+      - match-completion-service-integration
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: |
+          if [ "$FAILED" = true ]; then echo "A required job failed or was cancelled."; exit 1; fi
+          echo "All jobs passed or were skipped."
