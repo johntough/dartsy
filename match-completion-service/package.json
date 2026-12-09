@@ -12,11 +12,13 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
-    "test:all": "vitest run"
+    "test:all": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
     "@types/aws-lambda": "8.10.164",
     "@types/node": "26.6.11",
+    "@vitest/coverage-v8": "5.1.2",
     "esbuild": "0.28.2",
     "testcontainers": "12.2.2",
     "typescript": "7.0.2",

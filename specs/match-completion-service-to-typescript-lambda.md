@@ -254,15 +254,15 @@ Not built by this work (D9). Recorded so the function is written to fit it.
 - **No shared message contract.** The producer is Java and the consumer TypeScript, so a renamed field in match-engine's `MatchState` would silently become 0 here (D6 defaults). The fixture JSON is the guard. A follow-up could have match-engine's `MatchCompletionPublisherTest` assert its output against the same fixture file.
 - **The stats shape is now a contract between two languages.** match-engine still saves the whole user item, so on a profile edit it reads `lifetimeStats` into `LifetimeStats.java` and writes it back. A field the Lambda adds that the Java class doesn't map is erased by the next profile save, with no error. A field renamed on one side reads as 0 on the other. Before, the Java compiler and two near-identical classes made this visible; now only the comments (see [Changes outside this service](#changes-outside-this-service)) and the integration tests guard it. A follow-up could share a fixture of a stored user item that both test suites read, or move match-engine's profile save to an `UpdateItem` on `name` and `location` only, which ends the coupling.
   - **Update 2026-12-05: removed.** `specs/match-engine-to-typescript-lambda-mvp.md` D7 did exactly that: match-engine now writes only `name` and `location` on a profile edit, and leaves `version` alone, so it can no longer erase stats fields, and `version` guards only `lifetimeStats`. A renamed field still reads as 0 on the other side; match-engine's publisher test now checks the message against this service's schema and fixture.
-- **Double-counting on retry (unchanged).** For a REMOTE match, if the first player's update succeeds and the second's fails, the retry counts the first player's stats again. Batching doesn't make this worse, because FIFO partial failure only retries from the failed record onward. A fix would be idempotency on `matchId`, for example Powertools' idempotency utility or a processed-match marker written in the same update. Out of scope.
+- **Double-counting on retry (fixed after the port).** For a REMOTE match, if the first player's update succeeded and the second's failed, the retry counted the first player's stats again. Each stats update now also writes `lastAppliedMatchId` on the user item, and a user who already has the message's `matchId` is skipped. One marker per user is enough because every message shares one FIFO message group, so nothing else is processed while a message is retried. Still not covered: a message with no `matchId`, and a message redriven from the DLQ after later matches were applied.
 - **Local fidelity.** The poller emulates the event source mapping; it doesn't emulate scaling, cold starts or throttling. Those can only be checked in AWS.
 - **Cold starts.** A bundled Node function of this size typically cold-starts in a few hundred ms. Nobody waits on it (stats are asynchronous), so it doesn't matter here.
 
 ## Out of scope
 
 - Provisioning anything in AWS (ECR repo, function, event source mapping, IAM, alarms), or picking the IaC tool.
-- Idempotency (see Risks).
-- One message group per match instead of a single fixed group.
+- Idempotency in the original port (added later; see Risks).
+- One message group per match instead of a single fixed group. Note that the `lastAppliedMatchId` marker relies on the single group: with several groups, another match could overwrite a user's marker while a message waits to be retried.
 - Replacing the read-then-write with atomic `ADD` / conditional `SET` updates that need no read. Possible, but the max/min rules for `highestCheckout` and `bestLeg` make it fiddly, and the retry loop works.
 - Migrating any other service off Java.
 

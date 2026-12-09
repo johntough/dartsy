@@ -1,14 +1,65 @@
+import { readFileSync } from 'node:fs';
 import { CreateTableCommand, DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import type { Context, SQSEvent } from 'aws-lambda';
 import { GenericContainer, type StartedTestContainer } from 'testcontainers';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { EMPTY_LIFETIME_STATS, type LifetimeStats, VersionConflictError } from '../src/match-completion';
+import { createHandler } from '../src/handler';
+import {
+  EMPTY_LIFETIME_STATS,
+  type LifetimeStats,
+  type UserRepository,
+  VersionConflictError,
+} from '../src/match-completion';
 import { DynamoDbUserRepository } from '../src/user-repository';
+import { userRepositoryContract } from './support/user-repository-contract';
 
 /*
  * One DynamoDB Local container for the file; each test gets its own uniquely named table with the same key schema
  * as dynamodb/init.sh, so tests don't see each other's data.
  */
+
+/** A new empty users table, as dynamodb/init.sh creates it. */
+async function createUsersTable(): Promise<string> {
+  const tableName = `users-${crypto.randomUUID()}`;
+  await client.send(
+    new CreateTableCommand({
+      TableName: tableName,
+      AttributeDefinitions: [{ AttributeName: 'idpSubject', AttributeType: 'S' }],
+      KeySchema: [{ AttributeName: 'idpSubject', KeyType: 'HASH' }],
+      BillingMode: 'PAY_PER_REQUEST',
+    }),
+  );
+  return tableName;
+}
+
+/** Shaped like the item match-engine creates on first sign-in (PUT /user/me). */
+async function putRegisteredUser(
+  tableName: string,
+  subject: string,
+  extra: Record<string, unknown> = { version: 1 },
+): Promise<void> {
+  await client.send(
+    new PutCommand({
+      TableName: tableName,
+      Item: {
+        idpSubject: subject,
+        email: 'player@example.com',
+        name: 'Player One',
+        location: 'Leeds',
+        roles: ['ROLE_USER'],
+        ...extra,
+      },
+    }),
+  );
+}
+
+async function rawItem(tableName: string, subject: string): Promise<Record<string, unknown> | undefined> {
+  const { Item } = await client.send(
+    new GetCommand({ TableName: tableName, Key: { idpSubject: subject }, ConsistentRead: true }),
+  );
+  return Item;
+}
 
 let container: StartedTestContainer;
 let client: DynamoDBDocumentClient;
@@ -44,67 +95,41 @@ const FULL_STATS: LifetimeStats = {
   totalScore: 15000,
 };
 
+userRepositoryContract('DynamoDB', async () => {
+  const tableName = await createUsersTable();
+  return {
+    repository: new DynamoDbUserRepository(client, tableName),
+    // Left-out fields are left out of the item (the document client rejects undefined values).
+    seed: (user) => {
+      const present = Object.entries(user).filter(([, value]) => value !== undefined);
+      return putRegisteredUser(tableName, user.idpSubject, Object.fromEntries(present));
+    },
+  };
+});
+
 describe('DynamoDbUserRepository', () => {
   let tableName: string;
   let repository: DynamoDbUserRepository;
 
   beforeEach(async () => {
-    tableName = `users-${crypto.randomUUID()}`;
-    await client.send(
-      new CreateTableCommand({
-        TableName: tableName,
-        AttributeDefinitions: [{ AttributeName: 'idpSubject', AttributeType: 'S' }],
-        KeySchema: [{ AttributeName: 'idpSubject', KeyType: 'HASH' }],
-        BillingMode: 'PAY_PER_REQUEST',
-      }),
-    );
+    tableName = await createUsersTable();
     repository = new DynamoDbUserRepository(client, tableName);
   });
 
-  /** Shaped like the item match-engine creates on first sign-in (PUT /user/me). */
-  async function putRegisteredUser(subject: string, extra: Record<string, unknown> = { version: 1 }): Promise<void> {
-    await client.send(
-      new PutCommand({
-        TableName: tableName,
-        Item: {
-          idpSubject: subject,
-          email: 'player@example.com',
-          name: 'Player One',
-          location: 'Leeds',
-          roles: ['ROLE_USER'],
-          ...extra,
-        },
-      }),
-    );
-  }
-
-  async function rawItem(subject: string): Promise<Record<string, unknown> | undefined> {
-    const { Item } = await client.send(
-      new GetCommand({ TableName: tableName, Key: { idpSubject: subject }, ConsistentRead: true }),
-    );
-    return Item;
-  }
-
-  it('round trips every lifetime stats field', async () => {
-    await putRegisteredUser('player-1');
-
-    await repository.saveLifetimeStats('player-1', FULL_STATS, 1);
-
-    expect(await repository.findById('player-1')).toEqual({
-      idpSubject: 'player-1',
-      lifetimeStats: FULL_STATS,
-      version: 2,
-    });
-  });
-
   it('saving stats keeps every other attribute and bumps the version', async () => {
-    await putRegisteredUser('player-1');
+    await putRegisteredUser(tableName, 'player-1');
 
     const user = await repository.findById('player-1');
-    expect(user).toEqual({ idpSubject: 'player-1', lifetimeStats: undefined, version: 1 });
-    await repository.saveLifetimeStats('player-1', { ...EMPTY_LIFETIME_STATS, gamesPlayed: 1 }, user!.version);
+    expect(user).toEqual({
+      idpSubject: 'player-1',
+      lifetimeStats: undefined,
+      version: 1,
+      lastAppliedMatchId: undefined,
+    });
+    const stats = { ...EMPTY_LIFETIME_STATS, gamesPlayed: 1 };
+    await repository.saveLifetimeStats('player-1', stats, user!.version, 'match-1');
 
-    expect(await rawItem('player-1')).toEqual({
+    expect(await rawItem(tableName, 'player-1')).toEqual({
       idpSubject: 'player-1',
       email: 'player@example.com',
       name: 'Player One',
@@ -112,35 +137,22 @@ describe('DynamoDbUserRepository', () => {
       roles: ['ROLE_USER'],
       lifetimeStats: { ...EMPTY_LIFETIME_STATS, gamesPlayed: 1 },
       version: 2,
+      lastAppliedMatchId: 'match-1',
     });
   });
 
   it('writes exactly the nine stats fields', async () => {
-    await putRegisteredUser('player-1');
+    await putRegisteredUser(tableName, 'player-1');
     const withExtra = { ...FULL_STATS, notAStat: 42 } as LifetimeStats;
 
-    await repository.saveLifetimeStats('player-1', withExtra, 1);
+    await repository.saveLifetimeStats('player-1', withExtra, 1, 'match-1');
 
-    const stored = (await rawItem('player-1'))?.lifetimeStats as Record<string, unknown>;
+    const stored = (await rawItem(tableName, 'player-1'))?.lifetimeStats as Record<string, unknown>;
     expect(Object.keys(stored).sort()).toEqual(Object.keys(EMPTY_LIFETIME_STATS).sort());
   });
 
-  it('a save from an out-of-date version is rejected', async () => {
-    await putRegisteredUser('player-1');
-    const staleVersion = (await repository.findById('player-1'))!.version;
-
-    // Another stats update (e.g. a retried message) saves first: version 1 -> 2.
-    const firstStats = { ...FULL_STATS, gamesPlayed: 1 };
-    await repository.saveLifetimeStats('player-1', firstStats, staleVersion);
-
-    await expect(repository.saveLifetimeStats('player-1', FULL_STATS, staleVersion)).rejects.toBeInstanceOf(
-      VersionConflictError,
-    );
-    expect(await rawItem('player-1')).toMatchObject({ lifetimeStats: firstStats, version: 2 });
-  });
-
   it("a profile edit between the read and the write doesn't conflict, and both changes survive", async () => {
-    await putRegisteredUser('player-1');
+    await putRegisteredUser(tableName, 'player-1');
     const readVersion = (await repository.findById('player-1'))!.version;
 
     // match-engine saves a profile edit: only name and location, version untouched (its D7).
@@ -154,9 +166,9 @@ describe('DynamoDbUserRepository', () => {
       }),
     );
 
-    await repository.saveLifetimeStats('player-1', FULL_STATS, readVersion);
+    await repository.saveLifetimeStats('player-1', FULL_STATS, readVersion, 'match-1');
 
-    expect(await rawItem('player-1')).toMatchObject({
+    expect(await rawItem(tableName, 'player-1')).toMatchObject({
       name: 'Renamed',
       location: 'York',
       lifetimeStats: FULL_STATS,
@@ -164,35 +176,21 @@ describe('DynamoDbUserRepository', () => {
     });
   });
 
-  it('a save to a user with no version attribute sets it to 1', async () => {
-    await putRegisteredUser('player-1', {});
-    const user = await repository.findById('player-1');
-    expect(user?.version).toBeUndefined();
+  it('an error other than a failed condition is passed on as it is, not as a version conflict', async () => {
+    const noTable = new DynamoDbUserRepository(client, `missing-${crypto.randomUUID()}`);
 
-    await repository.saveLifetimeStats('player-1', FULL_STATS, undefined);
+    const error = await noTable.saveLifetimeStats('player-1', FULL_STATS, 1, 'match-1').catch((e: unknown) => e);
 
-    expect(await rawItem('player-1')).toMatchObject({ version: 1, lifetimeStats: FULL_STATS });
-  });
-
-  it('a save without a version is rejected once the user has one', async () => {
-    await putRegisteredUser('player-1');
-
-    await expect(repository.saveLifetimeStats('player-1', FULL_STATS, undefined)).rejects.toBeInstanceOf(
-      VersionConflictError,
-    );
-  });
-
-  it('a save for a user that does not exist fails and creates nothing', async () => {
-    await expect(repository.saveLifetimeStats('missing', FULL_STATS, 1)).rejects.toBeInstanceOf(VersionConflictError);
-    await expect(repository.saveLifetimeStats('missing', FULL_STATS, undefined)).rejects.toBeInstanceOf(
-      VersionConflictError,
-    );
-
-    expect(await rawItem('missing')).toBeUndefined();
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(VersionConflictError);
+    expect((error as Error).name).toBe('ResourceNotFoundException');
   });
 
   it('missing stats fields read as 0', async () => {
-    await putRegisteredUser('player-1', { version: 3, lifetimeStats: { gamesPlayed: 4, highestCheckout: 80 } });
+    await putRegisteredUser(tableName, 'player-1', {
+      version: 3,
+      lifetimeStats: { gamesPlayed: 4, highestCheckout: 80 },
+    });
 
     expect((await repository.findById('player-1'))?.lifetimeStats).toEqual({
       ...EMPTY_LIFETIME_STATS,
@@ -200,8 +198,146 @@ describe('DynamoDbUserRepository', () => {
       highestCheckout: 80,
     });
   });
+});
 
-  it('findById returns nothing for a missing user', async () => {
-    expect(await repository.findById('missing')).toBeUndefined();
+/*
+ * The Lambda handler wired to the real repository: an SQS event in, the stored user items out. The unit tests cover
+ * each layer with the others replaced; these check they fit together.
+ */
+describe('handler with DynamoDB', () => {
+  /** The REMOTE match the producer contract fixture describes: initiator-sub wins 2-1 against challenged-sub. */
+  const PRODUCER_MESSAGE = readFileSync(new URL('./fixtures/producer-message.json', import.meta.url), 'utf8');
+  const context = { awsRequestId: 'test-request', functionName: 'match-completion' } as Context;
+
+  let tableName: string;
+  let repository: DynamoDbUserRepository;
+
+  beforeEach(async () => {
+    tableName = await createUsersTable();
+    repository = new DynamoDbUserRepository(client, tableName);
+    await putRegisteredUser(tableName, 'initiator-sub');
+    await putRegisteredUser(tableName, 'challenged-sub');
+  });
+
+  function event(...bodies: string[]): SQSEvent {
+    return {
+      Records: bodies.map((body, index) => ({
+        messageId: `message-${index + 1}`,
+        receiptHandle: `receipt-${index + 1}`,
+        body,
+        attributes: {
+          ApproximateReceiveCount: '1',
+          SentTimestamp: '0',
+          SenderId: 'local',
+          ApproximateFirstReceiveTimestamp: '0',
+          MessageGroupId: 'match-completion',
+          MessageDeduplicationId: `dedup-${index + 1}`,
+          SequenceNumber: String(index + 1),
+        },
+        messageAttributes: {},
+        md5OfBody: '',
+        eventSource: 'aws:sqs',
+        eventSourceARN: 'arn:aws:sqs:eu-west-2:000000000000:match-completion-queue.fifo',
+        awsRegion: 'eu-west-2',
+      })),
+    };
+  }
+
+  function withMatchId(matchId: string): string {
+    return JSON.stringify({ ...JSON.parse(PRODUCER_MESSAGE), matchId });
+  }
+
+  const failedIds = (response: { batchItemFailures: { itemIdentifier: string }[] }) =>
+    response.batchItemFailures.map((failure) => failure.itemIdentifier);
+
+  it('a REMOTE match message updates both players and leaves their other attributes alone', async () => {
+    const response = await createHandler(repository)(event(PRODUCER_MESSAGE), context);
+
+    expect(failedIds(response)).toEqual([]);
+    expect(await rawItem(tableName, 'initiator-sub')).toEqual({
+      idpSubject: 'initiator-sub',
+      email: 'player@example.com',
+      name: 'Player One',
+      location: 'Leeds',
+      roles: ['ROLE_USER'],
+      version: 2,
+      lastAppliedMatchId: 'match-123',
+      lifetimeStats: {
+        gamesPlayed: 1,
+        gamesWon: 1,
+        highestCheckout: 120,
+        bestLeg: 15,
+        oneHundredPlusScores: 3,
+        oneHundredFortyPlusScores: 2,
+        oneHundredEightyScores: 1,
+        numberOfDartsThrown: 45,
+        totalScore: 1503,
+      },
+    });
+    expect(await rawItem(tableName, 'challenged-sub')).toMatchObject({
+      version: 2,
+      lastAppliedMatchId: 'match-123',
+      lifetimeStats: {
+        gamesPlayed: 1,
+        gamesWon: 0,
+        highestCheckout: 80,
+        bestLeg: 18,
+        oneHundredPlusScores: 4,
+        oneHundredFortyPlusScores: 1,
+        oneHundredEightyScores: 0,
+        numberOfDartsThrown: 48,
+        totalScore: 1300,
+      },
+    });
+  });
+
+  it('a redelivered message is not counted twice', async () => {
+    const handler = createHandler(repository);
+
+    await handler(event(PRODUCER_MESSAGE), context);
+    const response = await handler(event(PRODUCER_MESSAGE), context);
+
+    expect(failedIds(response)).toEqual([]);
+    for (const subject of ['initiator-sub', 'challenged-sub']) {
+      expect(await rawItem(tableName, subject)).toMatchObject({ version: 2, lifetimeStats: { gamesPlayed: 1 } });
+    }
+  });
+
+  it("when the challenged player's save fails, the redelivery finishes the match, counting it once", async () => {
+    // The real repository, except the challenged player's first save fails as if DynamoDB were unavailable.
+    let failChallenged = true;
+    const flaky: UserRepository = {
+      findById: (subject) => repository.findById(subject),
+      saveLifetimeStats: async (subject, stats, readVersion, matchId) => {
+        if (subject === 'challenged-sub' && failChallenged) {
+          failChallenged = false;
+          throw new Error('dynamodb unavailable');
+        }
+        return repository.saveLifetimeStats(subject, stats, readVersion, matchId);
+      },
+    };
+    const handler = createHandler(flaky);
+
+    expect(failedIds(await handler(event(PRODUCER_MESSAGE), context))).toEqual(['message-1']);
+    expect(await rawItem(tableName, 'initiator-sub')).toMatchObject({ lifetimeStats: { gamesPlayed: 1 } });
+    expect((await rawItem(tableName, 'challenged-sub'))?.lifetimeStats).toBeUndefined();
+
+    expect(failedIds(await handler(event(PRODUCER_MESSAGE), context))).toEqual([]);
+
+    expect(await rawItem(tableName, 'initiator-sub')).toMatchObject({ version: 2, lifetimeStats: { gamesPlayed: 1 } });
+    expect(await rawItem(tableName, 'challenged-sub')).toMatchObject({ version: 2, lifetimeStats: { gamesPlayed: 1 } });
+  });
+
+  it('a FIFO batch applies the records before a bad one and leaves the rest for retry', async () => {
+    const response = await createHandler(repository)(
+      event(withMatchId('match-1'), 'not json', withMatchId('match-3')),
+      context,
+    );
+
+    expect(failedIds(response)).toEqual(['message-2', 'message-3']);
+    expect(await rawItem(tableName, 'initiator-sub')).toMatchObject({
+      lastAppliedMatchId: 'match-1',
+      lifetimeStats: { gamesPlayed: 1 },
+    });
   });
 });

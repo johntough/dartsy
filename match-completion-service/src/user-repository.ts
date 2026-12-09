@@ -13,8 +13,8 @@ const STAT_FIELDS = Object.keys(EMPTY_LIFETIME_STATS) as (keyof LifetimeStats)[]
 /**
  * The shared "users" table, keyed by idpSubject.
  *
- * Writes only lifetimeStats and version, never the whole item, so the attributes match-engine owns (email, name,
- * location, roles) are left alone. match-engine creates a user at version 1 and from then on writes only name and
+ * Writes only lifetimeStats, version and lastAppliedMatchId, never the whole item, so the attributes match-engine owns
+ * (email, name, location, roles) are left alone. match-engine ignores lastAppliedMatchId. match-engine creates a user at version 1 and from then on writes only name and
  * location, without touching version, so version guards only lifetimeStats: it detects concurrent stats updates.
  * The rule is the one the Java enhanced client's @DynamoDbVersionAttribute used:
  *
@@ -36,7 +36,7 @@ export class DynamoDbUserRepository implements UserRepository {
         TableName: this.tableName,
         Key: { idpSubject },
         ConsistentRead: true,
-        ProjectionExpression: 'idpSubject, lifetimeStats, version',
+        ProjectionExpression: 'idpSubject, lifetimeStats, version, lastAppliedMatchId',
       }),
     );
     if (Item === undefined) {
@@ -46,27 +46,40 @@ export class DynamoDbUserRepository implements UserRepository {
       idpSubject: Item.idpSubject as string,
       lifetimeStats: Item.lifetimeStats === undefined ? undefined : readStats(Item.lifetimeStats),
       version: Item.version === undefined ? undefined : Number(Item.version),
+      lastAppliedMatchId: typeof Item.lastAppliedMatchId === 'string' ? Item.lastAppliedMatchId : undefined,
     };
   }
 
-  async saveLifetimeStats(idpSubject: string, stats: LifetimeStats, readVersion: number | undefined): Promise<void> {
+  async saveLifetimeStats(
+    idpSubject: string,
+    stats: LifetimeStats,
+    readVersion: number | undefined,
+    matchId: string | undefined,
+  ): Promise<void> {
     const versionCondition = readVersion === undefined ? 'attribute_not_exists(#version)' : '#version = :expected';
+    const setMatchId = matchId !== undefined;
+    const set = ['#lifetimeStats = :stats', '#version = :next'];
+    if (setMatchId) {
+      set.push('#lastAppliedMatchId = :matchId');
+    }
     try {
       await this.client.send(
         new UpdateCommand({
           TableName: this.tableName,
           Key: { idpSubject },
-          UpdateExpression: 'SET #lifetimeStats = :stats, #version = :next',
+          UpdateExpression: `SET ${set.join(', ')}`,
           ConditionExpression: `attribute_exists(#idpSubject) AND ${versionCondition}`,
           ExpressionAttributeNames: {
             '#idpSubject': 'idpSubject',
             '#lifetimeStats': 'lifetimeStats',
             '#version': 'version',
+            ...(setMatchId && { '#lastAppliedMatchId': 'lastAppliedMatchId' }),
           },
           ExpressionAttributeValues: {
             ':stats': pickStats(stats),
             ':next': (readVersion ?? 0) + 1,
             ...(readVersion === undefined ? {} : { ':expected': readVersion }),
+            ...(setMatchId && { ':matchId': matchId }),
           },
         }),
       );

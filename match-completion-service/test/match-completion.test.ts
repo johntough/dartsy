@@ -3,45 +3,12 @@ import {
   EMPTY_LIFETIME_STATS,
   type LifetimeStats,
   MAX_SAVE_ATTEMPTS,
-  type StoredUser,
-  type UserRepository,
   VersionConflictError,
+  applyMatchStats,
   persistMatchStats,
 } from '../src/match-completion';
 import type { GameMode, MatchState } from '../src/match-state';
-
-/** In-memory users with the same version rule as the DynamoDB repository. */
-class FakeUserRepository implements UserRepository {
-  readonly users = new Map<string, StoredUser>();
-  readonly findCalls: string[] = [];
-  readonly saveCalls: { subject: string; stats: LifetimeStats; readVersion: number | undefined }[] = [];
-  /** Run before each save; lets a test change the stored user "concurrently" or force a failure. */
-  beforeSave: (subject: string) => void = () => {};
-
-  async findById(subject: string): Promise<StoredUser | undefined> {
-    this.findCalls.push(subject);
-    const user = this.users.get(subject);
-    return user && structuredClone(user);
-  }
-
-  async saveLifetimeStats(subject: string, stats: LifetimeStats, readVersion: number | undefined): Promise<void> {
-    this.saveCalls.push({ subject, stats: structuredClone(stats), readVersion });
-    this.beforeSave(subject);
-    const user = this.users.get(subject);
-    if (user === undefined || user.version !== readVersion) {
-      throw new VersionConflictError(subject);
-    }
-    this.users.set(subject, { ...user, lifetimeStats: structuredClone(stats), version: (readVersion ?? 0) + 1 });
-  }
-
-  add(subject: string, lifetimeStats?: LifetimeStats, version = 1): void {
-    this.users.set(subject, { idpSubject: subject, lifetimeStats, version });
-  }
-
-  stats(subject: string): LifetimeStats | undefined {
-    return this.users.get(subject)?.lifetimeStats;
-  }
-}
+import { FakeUserRepository } from './support/fake-user-repository';
 
 function statsWith(overrides: Partial<LifetimeStats>): LifetimeStats {
   return { ...EMPTY_LIFETIME_STATS, ...overrides };
@@ -214,5 +181,182 @@ describe('persistMatchStats', () => {
     await persistMatchStats(matchState, repository);
 
     expect(repository.stats('initiator-sub')?.gamesPlayed).toBe(1);
+  });
+
+  describe('records', () => {
+    it('a higher checkout replaces the stored one', async () => {
+      repository.add('initiator-sub', statsWith({ highestCheckout: 80 }));
+
+      await persistMatchStats(match('LOCAL', 501, 2, 1), repository);
+
+      expect(repository.stats('initiator-sub')?.highestCheckout).toBe(100);
+    });
+
+    it('a better (shorter) best leg replaces the stored one', async () => {
+      repository.add('initiator-sub', statsWith({ bestLeg: 18 }));
+
+      await persistMatchStats(match('LOCAL', 501, 2, 1), repository);
+
+      expect(repository.stats('initiator-sub')?.bestLeg).toBe(15);
+    });
+
+    it('a match with no best leg recorded (0) keeps the stored one', async () => {
+      repository.add('initiator-sub', statsWith({ bestLeg: 12 }));
+      const matchState = match('LOCAL', 501, 2, 1);
+      matchState.initiatorUserMatchState.bestLeg = 0;
+
+      await persistMatchStats(matchState, repository);
+
+      expect(repository.stats('initiator-sub')?.bestLeg).toBe(12);
+    });
+  });
+
+  it("remote match applies each player's own stats to that player", async () => {
+    repository.add('initiator-sub');
+    repository.add('challenged-sub');
+    const matchState = match('REMOTE', 501, 1, 2);
+    matchState.challengedUserMatchState = {
+      subject: 'challenged-sub',
+      legsWon: 2,
+      highestCheckout: 64,
+      bestLeg: 21,
+      oneHundredCount: 5,
+      oneHundredAndFortyCount: 4,
+      oneHundredAndEightyCount: 2,
+      totalMatchDartsThrown: 55,
+      totalMatchScore: 1400,
+    };
+
+    await persistMatchStats(matchState, repository);
+
+    expect(repository.stats('initiator-sub')).toEqual({
+      gamesPlayed: 1,
+      gamesWon: 0,
+      highestCheckout: 100,
+      bestLeg: 15,
+      oneHundredPlusScores: 3,
+      oneHundredFortyPlusScores: 2,
+      oneHundredEightyScores: 1,
+      numberOfDartsThrown: 40,
+      totalScore: 1000,
+    });
+    expect(repository.stats('challenged-sub')).toEqual({
+      gamesPlayed: 1,
+      gamesWon: 1,
+      highestCheckout: 64,
+      bestLeg: 21,
+      oneHundredPlusScores: 5,
+      oneHundredFortyPlusScores: 4,
+      oneHundredEightyScores: 2,
+      numberOfDartsThrown: 55,
+      totalScore: 1400,
+    });
+  });
+
+  it('remote match with a missing initiator still updates the challenged user', async () => {
+    repository.add('challenged-sub');
+
+    await persistMatchStats(match('REMOTE', 501, 2, 1), repository);
+
+    expect(repository.stats('challenged-sub')).toMatchObject({ gamesPlayed: 1, gamesWon: 0 });
+  });
+
+  describe('a match applied more than once (redelivery)', () => {
+    it('each save records the matchId', async () => {
+      repository.add('initiator-sub');
+      repository.add('challenged-sub');
+
+      await persistMatchStats(match('REMOTE', 501, 2, 1), repository);
+
+      expect(repository.saveCalls.map((call) => call.matchId)).toEqual(['match-123', 'match-123']);
+      expect(repository.users.get('initiator-sub')?.lastAppliedMatchId).toBe('match-123');
+      expect(repository.users.get('challenged-sub')?.lastAppliedMatchId).toBe('match-123');
+    });
+
+    it('a redelivered match is not counted twice', async () => {
+      repository.add('initiator-sub');
+
+      await persistMatchStats(match('LOCAL', 501, 2, 1), repository);
+      await persistMatchStats(match('LOCAL', 501, 2, 1), repository);
+
+      expect(repository.stats('initiator-sub')).toMatchObject({ gamesPlayed: 1, gamesWon: 1, totalScore: 1000 });
+      expect(repository.saveCalls).toHaveLength(1);
+    });
+
+    it("remote match: when the challenged player's save fails, the retry counts the initiator once", async () => {
+      repository.add('initiator-sub');
+      repository.add('challenged-sub');
+      let failChallenged = true;
+      repository.beforeSave = (subject) => {
+        if (subject === 'challenged-sub' && failChallenged) {
+          failChallenged = false;
+          throw new Error('dynamodb unavailable');
+        }
+      };
+
+      await expect(persistMatchStats(match('REMOTE', 501, 2, 1), repository)).rejects.toThrow('dynamodb unavailable');
+      expect(repository.stats('initiator-sub')?.gamesPlayed).toBe(1);
+      expect(repository.stats('challenged-sub')).toBeUndefined();
+
+      // SQS redelivers the message.
+      await persistMatchStats(match('REMOTE', 501, 2, 1), repository);
+
+      expect(repository.stats('initiator-sub')).toMatchObject({ gamesPlayed: 1, gamesWon: 1 });
+      expect(repository.stats('challenged-sub')).toMatchObject({ gamesPlayed: 1, gamesWon: 0 });
+      expect(repository.saveCalls.map((call) => call.subject)).toEqual([
+        'initiator-sub',
+        'challenged-sub',
+        'challenged-sub',
+      ]);
+    });
+
+    it('after a conflict, the re-read sees the match was applied meanwhile and stops', async () => {
+      repository.add('initiator-sub', statsWith({ gamesPlayed: 5 }), 1);
+      repository.beforeSave = (subject) => {
+        // Another delivery of the same match lands between our read and our write.
+        repository.add(subject, statsWith({ gamesPlayed: 6 }), 2, 'match-123');
+        repository.beforeSave = () => {};
+      };
+
+      await persistMatchStats(match('LOCAL', 501, 2, 1), repository);
+
+      expect(repository.saveCalls).toHaveLength(1);
+      expect(repository.stats('initiator-sub')?.gamesPlayed).toBe(6);
+    });
+
+    it('a different match is applied after an earlier one', async () => {
+      repository.add('initiator-sub', statsWith({ gamesPlayed: 3 }), 4, 'match-earlier');
+
+      await persistMatchStats(match('LOCAL', 501, 2, 1), repository);
+
+      expect(repository.stats('initiator-sub')?.gamesPlayed).toBe(4);
+      expect(repository.users.get('initiator-sub')?.lastAppliedMatchId).toBe('match-123');
+    });
+
+    it('a match with no matchId cannot be recognised, so a redelivery is counted again', async () => {
+      repository.add('initiator-sub', undefined, 1, 'match-earlier');
+      const matchState = match('LOCAL', 501, 2, 1);
+      matchState.matchId = null;
+
+      await persistMatchStats(matchState, repository);
+      await persistMatchStats(matchState, repository);
+
+      expect(repository.stats('initiator-sub')?.gamesPlayed).toBe(2);
+      // The earlier marker is kept, not cleared.
+      expect(repository.users.get('initiator-sub')?.lastAppliedMatchId).toBe('match-earlier');
+    });
+  });
+});
+
+describe('applyMatchStats', () => {
+  it('returns new stats and does not modify the stored ones', () => {
+    const current = statsWith({ gamesPlayed: 2, highestCheckout: 40, bestLeg: 20 });
+    const before = structuredClone(current);
+
+    const next = applyMatchStats(current, match('LOCAL', 501, 2, 1).initiatorUserMatchState, 501, true);
+
+    expect(current).toEqual(before);
+    expect(next).not.toBe(current);
+    expect(next).toMatchObject({ gamesPlayed: 3, highestCheckout: 100, bestLeg: 15 });
   });
 });
