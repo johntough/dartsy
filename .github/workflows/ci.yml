@@ -4,7 +4,7 @@ name: CI
 # workflow would leave it "Expected" forever on PRs that don't match, blocking them. Instead, the changes job
 # decides which jobs run; jobs it skips count as passed.
 #
-# On pushes to main, once CI result passes, changed service stacks are deployed to AWS. DartsyData (tables and
+# On every push to main, once CI result passes, the service stacks are deployed to AWS. DartsyData (tables and
 # queues) is never deployed from here: it stays a manual `cdk deploy DartsyData`.
 on:
   pull_request:
@@ -151,15 +151,17 @@ jobs:
           if [ "$FAILED" = true ]; then echo "A required job failed or was cancelled."; exit 1; fi
           echo "All jobs passed or were skipped."
 
+  # Runs on every push to main, with no change detection: a newer push can replace a pending run on main, and a deploy
+  # can fail, so "what changed in this push" can miss changes that never reached AWS. Deploying every time brings AWS
+  # level with main; when nothing changed, CDK reports "no changes" and leaves the stack alone.
   deploy-match-completion:
     name: Deploy DartsyMatchCompletion
-    needs: [changes, result]
+    needs: result
     # !cancelled() because some of result's needs may have been skipped, which would otherwise skip this job too.
     if: >-
       !cancelled()
       && github.event_name == 'push' && github.ref == 'refs/heads/main'
       && needs.result.result == 'success'
-      && (needs.changes.outputs.match-completion-service == 'true' || needs.changes.outputs.infra == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # The AWS role trusts only this environment, which only main may use.
@@ -167,7 +169,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    # One deploy at a time across all runs; a queued one waits rather than cancelling the running one.
+    # One deploy at a time across all runs; a queued one waits rather than cancelling the running one. A newer deploy
+    # may replace a queued one, which is safe: it checks out a later commit of main, so it includes the replaced changes.
     concurrency:
       group: deploy-production
       cancel-in-progress: false
