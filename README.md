@@ -77,7 +77,7 @@ small change at a time, such as `>` to `>=` or a deleted check, and runs the uni
 must make a test fail: the score must be 100%, in CI too. If a change survives, add the test that catches it; if no
 test can (it doesn't change behaviour), disable it where it occurs with a `// Stryker disable next-line` comment that
 says why. Logging is never mutated (`stryker-ignore-logging.mjs`). The HTML report is written to
-`reports/mutation/index.html`.
+`reports/mutation/index.html`. On a PR, CI posts the score per file, and anything not caught, as a comment.
 
 ### match-completion-service
 

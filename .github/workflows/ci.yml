@@ -189,10 +189,88 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm test
-      # Stryker over the core logic (stryker.config.json): seconds, and fails below a 100% score. Survivors are listed
-      # in the log.
-      - run: npm run test:mutation
       - run: npm run build
+      # Stryker over the core logic (stryker.config.json): seconds, and fails below a 100% score. Survivors are listed
+      # in the log, and on the PR by match-engine-mutation-comment.
+      - run: npm run test:mutation
+      - if: ${{ !cancelled() && hashFiles('match-engine/reports/mutation/mutation.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-match-engine
+          path: match-engine/reports/mutation/mutation.json
+          retention-days: 7
+
+  # Posts match-engine's mutation score on the PR, and what wasn't caught. Like the coverage comments: the only job
+  # with write access to the PR, and it runs no npm code (jq turns Stryker's JSON report into markdown). One comment,
+  # updated on each push, as infra-diff does.
+  match-engine-mutation-comment:
+    name: match-engine / mutation comment
+    needs: match-engine-check
+    if: >-
+      !cancelled()
+      && needs.match-engine-check.result != 'skipped'
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # No artifact when an earlier step failed (the mutation tests didn't run); there's nothing to post then.
+      - id: download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: mutation-match-engine
+          path: ${{ runner.temp }}/mutation
+      - if: steps.download.outcome == 'success'
+        name: Post the mutation score on the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          marker='<!-- mutation-match-engine -->'
+          {
+            echo "$marker"
+            echo "### match-engine mutation tests"
+            echo "Commit \`${SHA:0:7}\`. Stryker changes the core logic one small step at a time; each change should fail a test."
+            echo
+            jq -r '
+            def n(s): map(select(.status == s)) | length;
+            def caught: n("Killed") + n("Timeout");
+            def score: caught as $c | ($c + n("Survived") + n("NoCoverage")) as $t
+              | if $t == 0 then "n/a" else "\((10000 * $c / $t | floor) / 100)%" end;
+            def row($name): "| \($name) | \(caught) | \(n("Survived")) | \(n("NoCoverage")) | \(n("Ignored")) | \(score) |";
+            def code: gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ") | .[0:100];
+            [.files | to_entries[] | {file: .key, lines: (.value.source | split("\n")), mutants: .value.mutants}] as $files
+            | ($files | map(.mutants) | add) as $all
+            | [$files[] as $f | $f.mutants[] | select(.status == "Survived" or .status == "NoCoverage")
+                | "- `\($f.file):\(.location.start.line)` \(.mutatorName)\(if .status == "NoCoverage" then ", no test reaches it" else "" end): ``` \($f.lines[.location.start.line - 1] | code) ``` → ``` \(.replacement // "" | code) ```"]
+              as $missed
+            | if ($missed | length) == 0
+              then "**All \($all | caught) mutants caught (100%).** Every change Stryker made to the core logic failed a test."
+              else "**\($missed | length) mutant(s) not caught: score \($all | score), 100% required.** For each, add a test that fails, or, if it cannot change behaviour, a `// Stryker disable next-line` comment saying why."
+              end,
+              "",
+              "| File | Caught | Survived | No coverage | Ignored | Score |",
+              "|---|--:|--:|--:|--:|--:|",
+              ($files[] | .file as $file | .mutants | row($file)),
+              ($all | row("**All**")),
+              (if ($missed | length) > 0 then "", "Not caught:", $missed[] else empty end)
+            ' "$RUNNER_TEMP/mutation/mutation.json"
+          } > "$RUNNER_TEMP/comment.md"
+          cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
+          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+          fi
 
   match-engine-integration:
     name: match-engine / integration tests
