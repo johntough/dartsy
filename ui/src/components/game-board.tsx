@@ -1,13 +1,11 @@
-
 "use client";
 
+import type { ReactNode } from "react";
 import type { GameAverages, LegHistory, Player } from "@/hooks/use-game";
+import BotThrow from "./bot-throw";
 import Numpad from "@/components/numpad";
+import Scoreboard from "./scoreboard";
 import ScoreHistory from "./score-history";
-import { QuickScoreButtons } from "./quick-score-buttons";
-import { Button } from "./ui/button";
-import CheckoutSuggestions from "./checkout-suggestions";
-import { Grid, BarChart3 } from "lucide-react";
 
 interface GameBoardProps {
   scores: { player1: number; player2: number };
@@ -25,17 +23,23 @@ interface GameBoardProps {
   legsWon: { player1: number; player2: number };
   legStarter: Player;
   showAverage: boolean;
-  checkoutSuggestions: string[];
-  isSuggestionsLoading: boolean;
   handleNumberPress: (num: string) => void;
   handleDelete: () => void;
   handleSubmit: () => void;
-  handleQuickScore: (score: string) => void;
-  handleCheckout: () => void;
-  openDartboard: () => void;
-  toggleStatsScreen: () => void;
+  /** A visit being corrected, and how to start or stop correcting one (by tapping it in the history). */
+  editTarget: { player: Player; row: number } | null;
+  toggleEdit: (player: Player, row: number) => void;
+  /** Shown to the right of the entered score: the match menu. */
+  menu?: ReactNode;
+  /** Player 2 is a bot; it's throwing now. */
+  isBotMatch?: boolean;
+  isBotTurn?: boolean;
 }
 
+/**
+ * Fills the height it's given without scrolling the page: only the score history scrolls. Portrait stacks scoreboard,
+ * history and keypad; landscape (tablets on their side, phones on their side, desktops) puts the keypad on the right.
+ */
 export default function GameBoard({
   scores,
   matchAverages,
@@ -52,27 +56,21 @@ export default function GameBoard({
   legsWon,
   legStarter,
   showAverage,
-  checkoutSuggestions,
-  isSuggestionsLoading,
   handleNumberPress,
   handleDelete,
   handleSubmit,
-  handleQuickScore,
-  handleCheckout,
-  openDartboard,
-  toggleStatsScreen,
+  editTarget,
+  toggleEdit,
+  menu,
+  isBotMatch = false,
+  isBotTurn = false,
 }: GameBoardProps) {
-  const isDisabled = !!winner || !!matchWinner;
-
-  const BOGEY_NUMBERS = [169, 168, 166, 165, 163, 162, 159];
-  const currentScore = scores[currentPlayer];
-  const canCheckout = currentScore <= 170 && !BOGEY_NUMBERS.includes(currentScore);
+  const isDisabled = !!winner || !!matchWinner || isBotTurn;
 
   return (
-    <div className="grid w-full max-w-6xl grid-cols-1 gap-8 px-4 md:grid-cols-3 md:px-6">
-      <div className="md:col-span-2">
-        <ScoreHistory
-          history={history}
+    <div className="mx-auto flex h-full w-full max-w-6xl flex-col gap-2 p-2 sm:gap-3 sm:p-4 landscape:grid landscape:grid-cols-[minmax(0,1fr)_minmax(16rem,24rem)] landscape:grid-rows-[minmax(0,1fr)] landscape:lg:gap-6">
+      <section className="flex min-h-0 flex-1 flex-col gap-2 sm:gap-3" aria-label="Scores">
+        <Scoreboard
           player1Name={player1Name}
           player2Name={player2Name}
           player1Location={player1Location}
@@ -85,55 +83,36 @@ export default function GameBoard({
           legsWon={legsWon}
           legStarter={legStarter}
           showAverage={showAverage}
+          player2IsBot={isBotMatch}
+          player2IsThrowing={isBotTurn}
         />
-      </div>
-
-      <div className="flex flex-col gap-8 md:col-span-1">
-        <div className="w-full max-w-xs mx-auto">
-          <Numpad
-            currentValue={inputValue}
-            onNumberPress={handleNumberPress}
-            onDelete={handleDelete}
-            onSubmit={handleSubmit}
-            disabled={isDisabled}
+        <div className="min-h-0 flex-1">
+          <ScoreHistory
+            history={history}
+            inputValue={inputValue}
+            currentPlayer={isDisabled ? null : currentPlayer}
+            editing={editTarget}
+            onEditVisit={isDisabled ? undefined : toggleEdit}
+            lockedPlayer={isBotMatch ? "player2" : undefined}
+            throwingPlayer={isBotTurn ? "player2" : null}
           />
-          <QuickScoreButtons
-            onScorePress={handleQuickScore}
-            disabled={isDisabled}
-          />
-          <div className="grid grid-cols-2 gap-2 mt-4">
-             <Button
-                variant="destructive"
-                className="w-full h-20 text-xl font-bold"
-                onClick={() => handleQuickScore("0")}
-                disabled={isDisabled}
-              >
-                NO SCORE
-              </Button>
-            {canCheckout && !isDisabled ? (
-              <Button
-                variant="default"
-                className="w-full h-20 text-xl font-bold bg-green-500 hover:bg-green-600 text-white"
-                onClick={handleCheckout}
-              >
-                CHECKOUT
-              </Button>
-            ) : <div /> }
-          </div>
-          <Button variant="outline" className="w-full mt-4 h-16 text-xl" onClick={openDartboard} disabled={isDisabled}>
-            <Grid className="mr-2 h-6 w-6" />
-            Visual Score
-          </Button>
-          <Button variant="outline" className="w-full mt-2 h-16 text-xl" onClick={toggleStatsScreen}>
-            <BarChart3 className="mr-2 h-6 w-6" />
-            Match Stats
-          </Button>
-
-          {canCheckout && (
-            <CheckoutSuggestions suggestions={checkoutSuggestions} isLoading={isSuggestionsLoading} />
-          )}
         </div>
-      </div>
+      </section>
+
+      <section className="flex shrink-0 flex-col gap-2 landscape:min-h-0 landscape:justify-end" aria-label="Score entry">
+        <div className="flex h-12 shrink-0 items-center justify-end gap-2">
+          {isBotMatch && <BotThrow isThrowing={isBotTurn} />}
+          {menu}
+        </div>
+        <Numpad
+          currentValue={inputValue}
+          onNumberPress={handleNumberPress}
+          onDelete={handleDelete}
+          onSubmit={handleSubmit}
+          disabled={isDisabled}
+          className="h-[clamp(14rem,38dvh,22rem)] landscape:h-auto landscape:max-h-[28rem] landscape:min-h-0 landscape:flex-1"
+        />
+      </section>
     </div>
   );
 }

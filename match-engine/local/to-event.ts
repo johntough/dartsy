@@ -4,6 +4,7 @@
  * image.
  */
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
+import type { RouteMatch } from '../src/routes';
 import type { EventClaims } from './jwt-authorizer';
 
 export interface IncomingRequest {
@@ -29,17 +30,15 @@ export interface OutgoingResponse {
   body: Buffer;
 }
 
-const ROUTE_KEY = 'ANY /{proxy+}';
-
 export function toEvent(
   request: IncomingRequest,
   authorization: Authorization,
   requestId: string,
   now: Date,
+  route: RouteMatch,
 ): APIGatewayProxyEventV2WithJWTAuthorizer {
-  const queryStart = request.url.indexOf('?');
-  const rawPath = queryStart === -1 ? request.url : request.url.slice(0, queryStart);
-  const rawQueryString = queryStart === -1 ? '' : request.url.slice(queryStart + 1);
+  const { rawPath, rawQueryString } = splitUrl(request.url);
+  const pathParameters = Object.entries(route.params).map(([name, value]) => [name, safeDecode(value)]);
 
   // Payload 2.0: header names lower-cased, repeated headers joined with commas, cookies in their own list.
   const headers: Record<string, string> = {};
@@ -60,7 +59,7 @@ export function toEvent(
 
   const event = {
     version: '2.0',
-    routeKey: ROUTE_KEY,
+    routeKey: route.routeKey,
     rawPath,
     rawQueryString,
     ...(cookies !== undefined && { cookies }),
@@ -80,15 +79,24 @@ export function toEvent(
         userAgent: headers['user-agent'] ?? '',
       },
       requestId,
-      routeKey: ROUTE_KEY,
+      routeKey: route.routeKey,
       stage: '$default',
       time: formatTime(now),
       timeEpoch: now.getTime(),
     },
-    pathParameters: { proxy: safeDecode(rawPath.replace(/^\//, '')) },
+    // Only routes with {name} segments have pathParameters at all.
+    ...(pathParameters.length > 0 && { pathParameters: Object.fromEntries(pathParameters) }),
     ...(body !== undefined && body),
   };
   return event as unknown as APIGatewayProxyEventV2WithJWTAuthorizer;
+}
+
+/** The request target split as API Gateway does: rawPath and rawQueryString, both still URL-encoded. */
+export function splitUrl(url: string): { rawPath: string; rawQueryString: string } {
+  const queryStart = url.indexOf('?');
+  return queryStart === -1
+    ? { rawPath: url, rawQueryString: '' }
+    : { rawPath: url.slice(0, queryStart), rawQueryString: url.slice(queryStart + 1) };
 }
 
 /** UTF-8 text is passed as-is; anything else base64-encoded. No body at all: no body field. */
@@ -196,8 +204,9 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 /*
  * CORS, as the HTTP API's CORS configuration answers it (it replaces the Java WebConfig): one allowed origin, methods
- * GET, POST and PUT, headers Authorization and Content-Type, no credentials. With CORS configured, API Gateway answers
- * preflights itself, before the authorizer, and adds the allow-origin header to every response for an allowed origin.
+ * GET, POST and PUT, headers Authorization and Content-Type, no credentials. With CORS configured and no route matching
+ * OPTIONS, API Gateway answers preflights itself, before the authorizer, and adds the allow-origin header to every
+ * response for an allowed origin.
  */
 
 export interface CorsSettings {

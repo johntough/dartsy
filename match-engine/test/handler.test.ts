@@ -132,6 +132,16 @@ describe('PUT /match/local/{matchId}/updateState', () => {
     expect(publisher.published).toHaveLength(1);
   });
 
+  it('returns 409 for an update with fewer legs played than stored', async () => {
+    matches.matches.set('m1', storedMatch((json) => (json.initiatorUserMatchState.legsWon = 1)));
+
+    const response = await call('PUT', '/match/local/m1/updateState', { body: fixtureText('ui-update.json') });
+
+    expect(response.statusCode).toBe(409);
+    expect(JSON.parse(response.body!)).toEqual({ message: 'Conflict' });
+    expect(matches.saved).toEqual([]);
+  });
+
   it("returns 403 on someone else's match", async () => {
     const response = await call('PUT', '/match/local/m1/updateState', { subject: 'mallory', body: fixtureText('ui-update.json') });
 

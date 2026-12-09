@@ -1,147 +1,131 @@
-
 "use client";
 
-import { useMemo } from "react";
-import { Card, CardContent } from "@/components/ui/card";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import type { GameAverages, LegHistory, Player } from "@/hooks/use-game";
-import { Separator } from "./ui/separator";
-import PlayerCard from "./player-card";
-import { User } from "lucide-react";
-import { Badge } from "./ui/badge";
-import { ALL_COUNTRIES } from "@/lib/countries";
+import { useEffect, useRef } from "react";
+import type { LegHistory, Player } from "@/hooks/use-game";
 
 interface ScoreHistoryProps {
   history: LegHistory;
-  player1Name: string;
-  player2Name: string;
-  player1Location: string;
-  scores: { player1: number; player2: number };
-  matchAverages: GameAverages;
-  legAverages: GameAverages;
-  currentPlayer: Player;
-  winner: Player | null;
-  legs: number;
-  legsWon: { player1: number; player2: number };
-  legStarter: Player;
-  showAverage: boolean;
+  /** The score being typed. */
+  inputValue: string;
+  /** Whose next visit is being entered; null when no score can be entered (the match is over). */
+  currentPlayer: Player | null;
+  /** A visit being corrected; while set, the typed score goes there instead of into the next visit. */
+  editing: { player: Player; row: number } | null;
+  /** Tapping a recorded visit edits it (tapping it again stops). Without it, visits can't be tapped. */
+  onEditVisit?: (player: Player, row: number) => void;
+  /** A player whose visits can't be corrected (a bot's). */
+  lockedPlayer?: Player;
+  /** A player throwing now (a bot): their next row shows that a visit is on its way. */
+  throwingPlayer?: Player | null;
 }
 
-const getFlag = (locationCode: string) => {
-  if (!locationCode || locationCode === 'none') return null;
-  const country = ALL_COUNTRIES.find(c => c.code === locationCode);
-  return country?.flag;
-};
+const PLAYER_LABEL: Record<Player, string> = { player1: "Player 1", player2: "Player 2" };
 
-
+/**
+ * This leg's visits, one row per round: player 1's score, darts thrown so far, player 2's score. A bust shows as "-".
+ * The score being typed shows in place, in a blue box: in the thrower's next row, or in the visit being corrected.
+ * Keeps the newest round in view.
+ */
 export default function ScoreHistory({
   history,
-  player1Name,
-  player2Name,
-  player1Location,
-  scores,
-  matchAverages,
-  legAverages,
+  inputValue,
   currentPlayer,
-  winner,
-  legs,
-  legsWon,
-  legStarter,
-  showAverage,
+  editing,
+  onEditVisit,
+  lockedPlayer,
+  throwingPlayer,
 }: ScoreHistoryProps) {
-  const { player1: p1History, player2: p2History } = history;
-  const player1Flag = getFlag(player1Location);
+  const { player1, player2 } = history;
+  const nextRow = currentPlayer && !editing ? history[currentPlayer].length : -1;
+  const throwingRow = throwingPlayer ? history[throwingPlayer].length : -1;
+  const rounds = Math.max(player1.length, player2.length, nextRow + 1, throwingRow + 1);
+  const endRef = useRef<HTMLDivElement>(null);
 
-  // Function to calculate remaining score based on history
-  const calculateRemaining = (initialScore: number, history: LegHistory['player1']) => {
-    return history.map((turn, index) => {
-        const scoreSoFar = history.slice(0, index + 1).reduce((sum, t) => sum + t.roundScore, 0);
-        return initialScore - scoreSoFar;
-    });
-  }
-  
-  const initialScore = useMemo(() => scores.player1 + p1History.reduce((sum, t) => sum + t.roundScore, 0), [scores.player1, p1History]);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [rounds, player1.length, player2.length]);
 
-  const p1Remaining = calculateRemaining(initialScore, p1History);
-  const p2Remaining = calculateRemaining(initialScore, p2History);
+  const show = (roundScore: number) => (roundScore > 0 ? roundScore : "-");
+  const text = "text-3xl font-bold sm:text-4xl";
 
+  // The box the keypad types into. `was` is the score being corrected, shown faintly until a new one is typed.
+  const entryBox = (label: string, was?: number) => (
+    <output
+      className={`mx-auto flex h-[1.25em] w-fit min-w-[3.5ch] items-center justify-center rounded-md bg-blue-600/10 px-1 text-blue-700 ring-2 ring-blue-600 ${text}`}
+      aria-live="polite"
+      aria-label={label}
+    >
+      {inputValue || (was !== undefined && <span className="opacity-30">{show(was)}</span>)}
+      <span className="ml-0.5 h-[0.8em] w-0.5 animate-pulse bg-blue-600" aria-hidden />
+    </output>
+  );
+
+  const cell = (player: Player, row: number) => {
+    const visit = history[player][row];
+    const darts = (row + 1) * 3;
+
+    if (editing?.player === player && editing.row === row) {
+      return (
+        <td className="py-0.5">
+          <button
+            type="button"
+            className="w-full"
+            onClick={() => onEditVisit?.(player, row)}
+            aria-label={`Stop correcting ${PLAYER_LABEL[player]}'s score at ${darts} darts`}
+          >
+            {entryBox(`Corrected score for ${PLAYER_LABEL[player]} at ${darts} darts`, visit?.roundScore)}
+          </button>
+        </td>
+      );
+    }
+    if (row === nextRow && player === currentPlayer) {
+      return <td className="py-0.5">{entryBox("Score entered")}</td>;
+    }
+    if (row === throwingRow && player === throwingPlayer) {
+      return (
+        <td className={`py-0.5 ${text} animate-pulse text-muted-foreground`} aria-label="Throwing">
+          …
+        </td>
+      );
+    }
+    if (!visit) return <td className="py-0.5" />;
+    if (!onEditVisit || player === lockedPlayer) return <td className={`py-0.5 ${text}`}>{show(visit.roundScore)}</td>;
+    return (
+      <td className="py-0.5">
+        <button
+          type="button"
+          className={`w-full rounded-md ${text} active:bg-blue-600/10`}
+          onClick={() => onEditVisit(player, row)}
+          aria-label={`Correct ${PLAYER_LABEL[player]}'s score of ${visit.roundScore} at ${darts} darts`}
+        >
+          {show(visit.roundScore)}
+        </button>
+      </td>
+    );
+  };
 
   return (
-    <Card className="shadow-sm w-full h-full">
-      <CardContent className="p-6">
-        <div className="text-center mb-4">
-          <Badge variant="secondary" className="text-base px-4 py-2">
-            Best of {legs} legs
-          </Badge>
-        </div>
-        <div className="grid grid-cols-2 gap-4">
-            <div className="text-center">
-              <p className="text-xl font-semibold">Legs</p>
-              <p className="text-7xl font-bold text-primary">{legsWon.player1}</p>
-            </div>
-             <div className="text-center">
-              <p className="text-xl font-semibold">Legs</p>
-              <p className="text-7xl font-bold text-primary">{legsWon.player2}</p>
-            </div>
-        </div>
-        
-        <div className="grid grid-cols-2 gap-4 mb-6 mt-4">
-          <PlayerCard
-            name={player1Name}
-            score={scores.player1}
-            matchAverage={matchAverages.player1}
-            legAverage={legAverages.player1}
-            isCurrentPlayer={currentPlayer === "player1"}
-            isWinner={winner === "player1"}
-            isLegStarter={legStarter === "player1"}
-            icon={player1Flag ? <span className="text-3xl">{player1Flag}</span> : <User className="h-6 w-6 text-primary" />}
-            showAverage={showAverage}
-          />
-          <PlayerCard
-            name={player2Name}
-            score={scores.player2}
-            matchAverage={matchAverages.player2}
-            legAverage={legAverages.player2}
-            isCurrentPlayer={currentPlayer === "player2"}
-            isWinner={winner === "player2"}
-            isLegStarter={legStarter === "player2"}
-            icon={<User className="h-6 w-6 text-primary" />}
-            showAverage={showAverage}
-          />
-        </div>
-        <Separator />
-        <ScrollArea className="h-[40vh] w-full mt-4">
-           <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-4 px-4 text-center h-full min-h-full">
-            <ul className="mt-2 space-y-2 text-right">
-              {p1History.map((turn, index) => (
-                <li
-                  key={`p1-score-${index}`}
-                  className="text-muted-foreground font-mono py-1 flex justify-end items-baseline gap-4"
-                >
-                  <span className="text-xs w-8 text-left">{(turn.roundIndex + 1) * 3}</span>
-                  <span className="text-3xl w-16 text-right">{turn.roundScore > 0 ? turn.roundScore : "-"}</span>
-                  <span className="text-5xl font-bold w-24 text-right">{p1Remaining[index]}</span>
-                </li>
-              ))}
-            </ul>
-
-            <Separator orientation="vertical" className="h-full" />
-
-            <ul className="mt-2 space-y-2 text-left">
-              {p2History.map((turn, index) => (
-                <li
-                  key={`p2-score-${index}`}
-                  className="text-muted-foreground font-mono py-1 flex justify-start items-baseline gap-4"
-                >
-                   <span className="text-5xl font-bold w-24 text-left">{p2Remaining[index]}</span>
-                  <span className="text-3xl w-16 text-left">{turn.roundScore > 0 ? turn.roundScore : "-"}</span>
-                  <span className="text-xs w-8 text-right">{(turn.roundIndex + 1) * 3}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </ScrollArea>
-      </CardContent>
-    </Card>
+    <div className="h-full overflow-y-auto overscroll-contain">
+      <table className="w-full table-fixed text-center tabular-nums">
+        <caption className="sr-only">Scores this leg. Select a score to correct it.</caption>
+        <thead className="sr-only">
+          <tr>
+            <th scope="col">Player 1</th>
+            <th scope="col">Darts</th>
+            <th scope="col">Player 2</th>
+          </tr>
+        </thead>
+        <tbody>
+          {Array.from({ length: rounds }, (_, i) => (
+            <tr key={i}>
+              {cell("player1", i)}
+              <td className="w-16 py-0.5 text-lg text-muted-foreground">{(i + 1) * 3}</td>
+              {cell("player2", i)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div ref={endRef} />
+    </div>
   );
 }

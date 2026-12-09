@@ -1,4 +1,5 @@
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
+import { matchRoute } from '../src/routes';
 
 export interface EventOptions {
   /** The caller's sub; null for an event with no authorizer context at all. Default "alice". */
@@ -12,16 +13,24 @@ export interface EventOptions {
   base64?: boolean;
 }
 
-/** A payload format 2.0 event, as the HTTP API sends for ANY /{proxy+} after its JWT authorizer passes. */
+/**
+ * A payload format 2.0 event, as the HTTP API sends after a route's JWT authorizer passes. For a path that matches no
+ * route (which API Gateway would answer itself), routeKey is "$default" and there are no pathParameters: the handler
+ * must still answer 404.
+ */
 export function apiEvent(method: string, path: string, options: EventOptions = {}): APIGatewayProxyEventV2WithJWTAuthorizer {
   const subject = options.subject === undefined ? 'alice' : options.subject;
   const token = options.token === undefined ? `token-${subject}` : options.token;
   const rawBody =
     options.body === undefined ? undefined : typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
 
+  const route = matchRoute(method, path);
+  const routeKey = route?.routeKey ?? '$default';
+  const pathParameters = route === undefined ? {} : route.params;
+
   const event = {
     version: '2.0',
-    routeKey: 'ANY /{proxy+}',
+    routeKey,
     rawPath: path,
     rawQueryString: '',
     headers: {
@@ -35,7 +44,7 @@ export function apiEvent(method: string, path: string, options: EventOptions = {
       domainPrefix: 'localhost',
       http: { method, path, protocol: 'HTTP/1.1', sourceIp: '127.0.0.1', userAgent: 'vitest' },
       requestId: 'request-1',
-      routeKey: 'ANY /{proxy+}',
+      routeKey,
       stage: '$default',
       time: '05/Dec/2026:12:00:00 +0000',
       timeEpoch: 1796472000000,
@@ -50,7 +59,7 @@ export function apiEvent(method: string, path: string, options: EventOptions = {
         },
       }),
     },
-    pathParameters: { proxy: path.slice(1) },
+    ...(Object.keys(pathParameters).length > 0 && { pathParameters }),
     isBase64Encoded: options.base64 === true,
     ...(rawBody !== undefined && { body: options.base64 ? Buffer.from(rawBody).toString('base64') : rawBody }),
   };

@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,6 @@ import type { PlayerProfile } from "@/hooks/use-game";
 import { PRIORITY_COUNTRIES, OTHER_COUNTRIES } from "@/lib/countries";
 import { ArrowLeft, X } from "lucide-react";
 import OnScreenKeyboard from './on-screen-keyboard';
-import { cn } from '@/lib/utils';
 
 interface ProfilePageProps {
     profile: PlayerProfile;
@@ -23,6 +22,13 @@ interface ProfilePageProps {
 export default function ProfilePage({ profile, setProfile, onSave, onCancel }: ProfilePageProps) {
   const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
+
+  // The keyboard takes the bottom of the screen: keep the name field visible above it.
+  useEffect(() => {
+    if (isKeyboardVisible) {
+      nameInputRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [isKeyboardVisible]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,12 +53,13 @@ export default function ProfilePage({ profile, setProfile, onSave, onCancel }: P
   };
   
   return (
-    <div className="flex min-h-screen w-full flex-col items-center justify-center bg-secondary p-4">
-      <Card className="w-full max-w-2xl shadow-2xl relative overflow-hidden">
-        <div className={cn("transition-all duration-300 ease-in-out", isKeyboardVisible ? 'pb-[280px]' : 'pb-0')}>
-          <CardHeader>
+    // One screen high: the form scrolls, the keyboard (when open) stays at the bottom.
+    <div className="flex h-[100dvh] w-full flex-col items-center justify-center bg-secondary p-2 sm:p-4">
+      <Card className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden shadow-2xl">
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <CardHeader className="p-4 sm:p-6">
               <div className='flex justify-between items-center'>
-                  <CardTitle className="text-4xl">Your Profile</CardTitle>
+                  <CardTitle className="text-3xl sm:text-4xl">Your Profile</CardTitle>
                   <Button onClick={onCancel} variant="outline" size="icon" className='h-12 w-12'>
                       <ArrowLeft className="h-6 w-6" />
                       <span className="sr-only">Back</span>
@@ -62,8 +69,8 @@ export default function ProfilePage({ profile, setProfile, onSave, onCancel }: P
               Update your name and location. Your country flag will be shown during matches.
             </CardDescription>
           </CardHeader>
-          <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-8">
+          <CardContent className="px-4 sm:px-6">
+            <form onSubmit={handleSubmit} className="space-y-6 sm:space-y-8">
               <div className="space-y-2">
                 <Label htmlFor="name" className="text-lg">Player Name</Label>
                 <div className="relative">
@@ -119,10 +126,7 @@ export default function ProfilePage({ profile, setProfile, onSave, onCancel }: P
           </CardContent>
         </div>
         
-        <div className={cn(
-          "absolute bottom-0 left-0 right-0 z-10 bg-background/50 backdrop-blur-sm transition-transform duration-300 ease-in-out",
-          isKeyboardVisible ? 'translate-y-0' : 'translate-y-full'
-        )}>
+        <div className="shrink-0">
           {isKeyboardVisible && (
             <OnScreenKeyboard
               onKeyPress={handleKeyboardInput}

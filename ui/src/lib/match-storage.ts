@@ -1,0 +1,148 @@
+import { z } from "zod";
+import type { MatchData, UserMatchState } from "@/lib/types";
+
+/*
+ * The match in the browser (spec: browser-match-state-and-leg-end-saves). The browser copy is the working copy and is
+ * written after every change; the server is saved only at the end of each leg. Pure functions: the hook does the
+ * localStorage and network calls.
+ */
+
+export const MATCH_STORAGE_KEY = "dartsy.match";
+
+/** The key before this change, holding only the match ID. Removed wherever it's found. */
+export const LEGACY_MATCH_ID_KEY = "matchId";
+
+const STORAGE_VERSION = 1;
+
+export interface StoredMatch {
+  version: typeof STORAGE_VERSION;
+  /** The signed-in user's idpSubject: an entry is only ever restored for that user. */
+  ownerSubject: string;
+  match: MatchData;
+  /** Legs played at the last successful server save. A save is owed while the match has more (see isSaveOwed). */
+  savedLegs: number;
+}
+
+/*
+ * The shape check guards against old or corrupt entries, not against values the server legitimately sends. Text that
+ * comes from a profile or the server is nullable, as match-engine treats it: a new user has no location (and may have
+ * no name) until they edit their profile.
+ */
+const text = z.string().nullable();
+
+const RoundScoreSchema = z.object({
+  userSubject: text,
+  roundIndex: z.number(),
+  roundScore: z.number(),
+  winningScore: z.boolean(),
+});
+
+const UserMatchStateSchema = z.object({
+  subject: text,
+  name: text,
+  location: text,
+  highestCheckout: z.number(),
+  bestLeg: z.number().nullable(),
+  oneHundredAndEightyCount: z.number(),
+  oneHundredAndFortyCount: z.number(),
+  oneHundredCount: z.number(),
+  legsWon: z.number(),
+  totalMatchScore: z.number(),
+  totalMatchDartsThrown: z.number(),
+  scores: z.array(RoundScoreSchema),
+});
+
+const StoredMatchSchema = z.object({
+  version: z.literal(STORAGE_VERSION),
+  ownerSubject: z.string().min(1),
+  savedLegs: z.number(),
+  match: z.object({
+    matchId: z.string().min(1),
+    matchStatus: z.enum(["IN_PROGRESS", "COMPLETED"]),
+    gameMode: z.literal("LOCAL"),
+    initialStartingScore: z.number(),
+    totalLegs: z.number(),
+    currentLegStarterPlayerSubject: text,
+    currentTurnPlayerSubject: text,
+    initiatorUserMatchState: UserMatchStateSchema,
+    challengedUserMatchState: UserMatchStateSchema,
+  }),
+});
+
+/**
+ * The stored entry, if it's one this user may restore. Undefined for nothing stored, unreadable JSON, another version
+ * or another user: the caller removes the entry in every one of those cases.
+ */
+export function readStoredMatch(raw: string | null, ownerSubject: string): StoredMatch | undefined {
+  if (raw === null || ownerSubject === "") return undefined;
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  const result = StoredMatchSchema.safeParse(value);
+  if (!result.success || result.data.ownerSubject !== ownerSubject) return undefined;
+  return result.data as StoredMatch;
+}
+
+export function storedMatchEntry(match: MatchData, ownerSubject: string, savedLegs: number): StoredMatch {
+  return { version: STORAGE_VERSION, ownerSubject, match, savedLegs };
+}
+
+/** Legs finished so far, by either player. */
+export function legsPlayed(match: MatchData): number {
+  return match.initiatorUserMatchState.legsWon + match.challengedUserMatchState.legsWon;
+}
+
+/** Throws entered in the current leg, by either player. */
+export function throwsInCurrentLeg(match: MatchData): number {
+  return match.initiatorUserMatchState.scores.length + match.challengedUserMatchState.scores.length;
+}
+
+/**
+ * Whichever copy of a match is further on: more legs played, then more throws in the current leg. A tie goes to the
+ * first (the browser's copy, which is at least as fresh as the server's).
+ */
+export function furtherOn(first: MatchData, second: MatchData): MatchData {
+  const legDifference = legsPlayed(second) - legsPlayed(first);
+  if (legDifference !== 0) return legDifference > 0 ? second : first;
+  return throwsInCurrentLeg(second) > throwsInCurrentLeg(first) ? second : first;
+}
+
+/**
+ * Whether the server hasn't seen the latest finished leg. This also covers the final save: winning the match finishes
+ * a leg, so a completed match owes a save until it's accepted (after which the entry is removed).
+ */
+export function isSaveOwed(entry: StoredMatch): boolean {
+  return legsPlayed(entry.match) > entry.savedLegs;
+}
+
+/**
+ * A match as the UI should continue it after a refresh:
+ * - if the last throw won a leg, both players' scores are cleared, so the next leg starts at the full score. The
+ *   server does the same on save; the browser copy is stored in that state as the leg is won, before the next starts;
+ * - a best leg of 0 or null means "none yet". The server stores the UI's null as 0, so both are read as null.
+ */
+export function normaliseRestored(match: MatchData): MatchData {
+  const legJustWon = endsWithWinningScore(match.initiatorUserMatchState) || endsWithWinningScore(match.challengedUserMatchState);
+  const normalisePlayer = (player: UserMatchState): UserMatchState => ({
+    ...player,
+    bestLeg: player.bestLeg === null || player.bestLeg === 0 ? null : player.bestLeg,
+    scores: legJustWon ? [] : [...player.scores],
+  });
+  return {
+    ...match,
+    initiatorUserMatchState: normalisePlayer(match.initiatorUserMatchState),
+    challengedUserMatchState: normalisePlayer(match.challengedUserMatchState),
+  };
+}
+
+/** A player's best leg (fewest darts) after winning a leg in `darts` darts. Null and 0 both mean "none yet". */
+export function bestLegAfter(bestLeg: number | null, darts: number): number {
+  return bestLeg === null || bestLeg === 0 || darts < bestLeg ? darts : bestLeg;
+}
+
+function endsWithWinningScore(player: UserMatchState): boolean {
+  return player.scores.at(-1)?.winningScore === true;
+}

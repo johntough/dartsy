@@ -4,19 +4,18 @@
 import { useState } from "react";
 import GameBoard from "@/components/game-board";
 import Header from "@/components/header";
+import MatchMenu from "@/components/match-menu";
+import { useSignedInUser } from "@/hooks/use-signed-in-user";
 import { GameSetupWizard } from "@/components/game-setup-wizard";
 import { useGame } from "@/hooks/use-game";
 import CheckoutDartsDialog from "@/components/checkout-darts-dialog";
-import WinnerDialog from "@/components/winner-dialog";
 import { Button } from "@/components/ui/button";
 import { LogIn } from "lucide-react";
-import DartboardDialog from "@/components/dartboard-dialog";
 import MatchStats from "@/components/match-stats";
 import type { GameConfig } from "@/hooks/use-game";
 import MatchWinnerDialog from "@/components/match-winner-dialog";
 import ProfilePage from "@/components/profile-page";
 import LifetimeStatsPage from "@/components/lifetime-stats-page";
-import HowToPlay from "@/components/how-to-play";
 
 export default function Home() {
   const [isSettingUp, setIsSettingUp] = useState(false);
@@ -36,12 +35,8 @@ export default function Home() {
     isGameStarted,
     isCheckoutPending,
     checkoutScore,
-    isLegWon,
     legStarter,
     showAverage,
-    checkoutSuggestions,
-    isSuggestionsLoading,
-    isDartboardOpen,
     isLoggedIn,
     setIsLoggedIn,
     profile,
@@ -53,29 +48,28 @@ export default function Home() {
     isMatchWinnerDialogOpen,
     isProfilePageVisible,
     toggleProfilePage,
-    isHowToPlayVisible,
-    toggleHowToPlay,
     handleLogin,
     handleLogout,
     handleSetupComplete,
     handleNumberPress,
     handleDelete,
     handleSubmit,
+    editTarget,
+    toggleEdit,
     startNewMatch,
-    handleQuickScore,
-    handleCheckout,
     handleCheckoutDartsSelected,
     cancelCheckout,
-    acknowledgeLegWin,
     acknowledgeMatchWin,
     toggleShowAverage,
-    openDartboard,
-    closeDartboard,
-    handleDartboardSubmit,
     isLifetimeStatsVisible,
     lifetimeStats,
     toggleLifetimeStats,
+    isBotMatch,
+    isBotTurn,
   } = useGame();
+
+  // Here rather than in the header, which isn't shown during a match.
+  useSignedInUser(setIsLoggedIn, setProfile);
 
   const handleStartSetup = () => {
     setIsSettingUp(true);
@@ -102,26 +96,16 @@ export default function Home() {
     toggleProfilePage();
   };
 
-  if (isHowToPlayVisible) {
-    return <HowToPlay onBack={toggleHowToPlay} />;
-  }
-
   if (!isLoggedIn) {
     return (
       <div className="flex min-h-screen w-full flex-col items-center bg-secondary">
-        <Header 
+        <Header
           isLoggedIn={isLoggedIn}
-          setIsLoggedIn={setIsLoggedIn}
           profile={profile}
-          setProfile={setProfile}
           onLogin={handleLogin}
           onLogout={handleLogout}
-          showAverage={false} 
-          onToggleAverage={() => {}} 
-          isGameInProgress={false} 
           onToggleProfile={toggleProfilePage}
           onToggleLifetimeStats={toggleLifetimeStats}
-          onToggleHowToPlay={toggleHowToPlay}
         />
         <main className="flex flex-grow flex-col items-center justify-center text-center p-4">
           <div className="space-y-4">
@@ -169,7 +153,7 @@ export default function Home() {
 
     if (isStatsVisible) {
       screenToRender = (
-          <main className="flex flex-grow flex-col items-center py-8 w-full">
+          <main className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto py-8 w-full">
             <MatchStats
                 stats={stats}
                 player1Name={player1Name}
@@ -184,7 +168,7 @@ export default function Home() {
       );
     } else {
       screenToRender = (
-          <main className="flex flex-grow flex-col items-center py-8 w-full">
+          <main className="min-h-0 flex-1 w-full">
             <GameBoard
                 scores={scores}
                 matchAverages={matchAverages}
@@ -201,36 +185,31 @@ export default function Home() {
                 legsWon={gameConfig.legsWon}
                 legStarter={legStarter}
                 showAverage={showAverage}
-                checkoutSuggestions={checkoutSuggestions}
-                isSuggestionsLoading={isSuggestionsLoading}
                 handleNumberPress={handleNumberPress}
                 handleDelete={handleDelete}
                 handleSubmit={handleSubmit}
-                handleQuickScore={handleQuickScore}
-                handleCheckout={handleCheckout}
-                openDartboard={openDartboard}
-                toggleStatsScreen={toggleStatsScreen}
+                editTarget={editTarget}
+                toggleEdit={toggleEdit}
+                isBotMatch={isBotMatch}
+                isBotTurn={isBotTurn}
+                menu={
+                  <MatchMenu
+                    showAverage={showAverage}
+                    onToggleAverage={toggleShowAverage}
+                    onShowMatchStats={toggleStatsScreen}
+                    onShowLifetimeStats={toggleLifetimeStats}
+                    onResetGame={handleNewMatch}
+                    onLogout={handleLogout}
+                  />
+                }
             />
           </main>
       );
     }
+    // No header during a match (its actions are in the match menu), and a fixed full-screen height: the keypad stays
+    // put and only the score history scrolls.
     return (
-      <div className="flex min-h-screen w-full flex-col items-center bg-secondary">
-        <Header
-          isLoggedIn={isLoggedIn}
-          setIsLoggedIn={setIsLoggedIn}
-          profile={profile}
-          setProfile={setProfile}
-          onLogin={handleLogin}
-          onLogout={handleLogout}
-          onNewGame={handleNewMatch}
-          showAverage={showAverage}
-          onToggleAverage={toggleShowAverage}
-          isGameInProgress={true}
-          onToggleProfile={toggleProfilePage}
-          onToggleLifetimeStats={toggleLifetimeStats}
-          onToggleHowToPlay={toggleHowToPlay}
-        />
+      <div className="flex h-[100dvh] w-full flex-col items-center overflow-hidden bg-secondary">
         {screenToRender}
         <CheckoutDartsDialog
           isOpen={isCheckoutPending}
@@ -238,20 +217,10 @@ export default function Home() {
           onDartsSelected={handleCheckoutDartsSelected}
           onCancel={cancelCheckout}
         />
-        <WinnerDialog
-          isOpen={isLegWon}
-          winnerName={winner === "player1" ? player1Name : player2Name}
-          onClose={acknowledgeLegWin}
-        />
         <MatchWinnerDialog
           isOpen={isMatchWinnerDialogOpen}
           winnerName={matchWinner === "player1" ? player1Name : player2Name}
           onViewStats={acknowledgeMatchWin}
-        />
-        <DartboardDialog 
-          isOpen={isDartboardOpen}
-          onClose={closeDartboard}
-          onSubmit={handleDartboardSubmit}
         />
       </div>
     );
@@ -267,20 +236,13 @@ export default function Home() {
 
   return (
     <div className="flex min-h-screen w-full flex-col items-center bg-secondary">
-      <Header 
+      <Header
         isLoggedIn={isLoggedIn}
-        setIsLoggedIn={setIsLoggedIn}
         profile={profile}
-        setProfile={setProfile}
         onLogin={handleLogin}
         onLogout={handleLogout}
-        onNewGame={handleStartSetup} 
-        showAverage={showAverage} 
-        onToggleAverage={toggleShowAverage} 
-        isGameInProgress={false} 
         onToggleProfile={toggleProfilePage}
         onToggleLifetimeStats={toggleLifetimeStats}
-        onToggleHowToPlay={toggleHowToPlay}
       />
       <main className="flex flex-grow flex-col items-center justify-center text-center p-4">
             <div className="space-y-4">
@@ -291,7 +253,7 @@ export default function Home() {
               />
               <h1 className="text-4xl font-bold">Welcome to Dartsy</h1>
               <p className="text-xl text-muted-foreground max-w-md mx-auto">
-                The ultimate darts scoring app. Start a new game to play a friend.
+                The ultimate darts scoring app. Start a new game to play a friend or a bot.
               </p>
               <Button size="lg" onClick={handleStartSetup} disabled={!isLoggedIn} className="h-14 px-8 text-lg">
                 Start New Game

@@ -1,15 +1,17 @@
 /*
- * Local stand-in for the API Gateway HTTP API in front of the function (D6): CORS, the JWT authorizer, and the
- * Lambda proxy integration. Never part of the Lambda image.
+ * Local stand-in for the API Gateway HTTP API in front of the function (D6): CORS, the routes, the JWT authorizer, and
+ * the Lambda proxy integration. Never part of the Lambda image.
  *
  * Listens where the Java service did (port 8080), so the UI's MATCH_ENGINE_URL doesn't change. For each request:
- * answer a CORS preflight itself; otherwise authorize the bearer token as the JWT authorizer would (401 without calling
- * the function if it fails); build a payload 2.0 event; POST it to the function's Runtime Interface Emulator; and map
+ * answer a CORS preflight itself; answer 404 if no route matches (src/routes.ts, the same list the real API is built
+ * from); otherwise authorize the bearer token as the JWT authorizer would (401 without calling the function if it
+ * fails); build a payload 2.0 event; POST it to the function's Runtime Interface Emulator; and map
  * the result back to an HTTP response.
  */
 import { randomUUID } from 'node:crypto';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import { createRemoteJWKSet } from 'jose';
+import { matchRoute } from '../src/routes';
 import { type AuthorizerSettings, authorize, issuerFor } from './jwt-authorizer';
 import { oneAtATime } from './one-at-a-time';
 import {
@@ -21,6 +23,7 @@ import {
   isPreflight,
   jsonResponse,
   preflightResponse,
+  splitUrl,
   toEvent,
   withCors,
 } from './to-event';
@@ -87,8 +90,9 @@ async function respond(request: IncomingRequest): Promise<OutgoingResponse> {
     return preflightResponse(request.headers, cors);
   }
 
-  // ANY /{proxy+} doesn't match the root path; API Gateway answers that itself.
-  if (request.url === '/' || request.url.startsWith('/?')) {
+  // API Gateway matches the route before running the route's authorizer, so an unknown path is a 404 even without a token.
+  const route = matchRoute(request.method, splitUrl(request.url).rawPath);
+  if (route === undefined) {
     return withCors(jsonResponse(404, { message: 'Not Found' }), request.headers, cors);
   }
 
@@ -100,7 +104,7 @@ async function respond(request: IncomingRequest): Promise<OutgoingResponse> {
   }
 
   const requestId = randomUUID();
-  const event = toEvent(request, { claims: result.claims, scopes: result.scopes }, requestId, new Date());
+  const event = toEvent(request, { claims: result.claims, scopes: result.scopes }, requestId, new Date(), route);
 
   let status: number;
   let body: string;

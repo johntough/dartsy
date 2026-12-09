@@ -72,6 +72,11 @@ export default {
         sm: 'calc(var(--radius) - 4px)',
       },
       keyframes: {
+        // A gentle dim and back: the bot's panel while it throws.
+        throwing: {
+          '0%, 100%': { opacity: '1' },
+          '50%': { opacity: '0.7' },
+        },
         'accordion-down': {
           from: {
             height: '0',
@@ -92,6 +97,7 @@ export default {
       animation: {
         'accordion-down': 'accordion-down 0.2s ease-out',
         'accordion-up': 'accordion-up 0.2s ease-out',
+        throwing: 'throwing 1s ease-in-out infinite',
       },
     },
   },

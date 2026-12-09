@@ -1,0 +1,26 @@
+{
+  "name": "dartsy-infra",
+  "version": "0.0.1",
+  "private": true,
+  "description": "AWS CDK app for the darts app: DynamoDB tables first, then the queue, the Lambdas and the API.",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "cdk": "cdk",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "aws-cdk": "2.1149.0",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.278.0",
+    "constructs": "10.8.1"
+  }
+}

@@ -1,6 +1,6 @@
 {
   "version": "2.0",
-  "routeKey": "ANY /{proxy+}",
+  "routeKey": "PUT /match/local/{matchId}/updateState",
   "rawPath": "/match/local/m1/updateState",
   "rawQueryString": "",
   "headers": {
@@ -20,7 +20,7 @@
       "userAgent": "curl"
     },
     "requestId": "sample-request",
-    "routeKey": "ANY /{proxy+}",
+    "routeKey": "PUT /match/local/{matchId}/updateState",
     "stage": "$default",
     "time": "05/Dec/2026:12:00:00 +0000",
     "timeEpoch": 1796472000000,
@@ -40,7 +40,7 @@
     }
   },
   "pathParameters": {
-    "proxy": "match/local/m1/updateState"
+    "matchId": "m1"
   },
   "isBase64Encoded": false,
   "body": "{\"matchId\": \"m1\", \"matchStatus\": \"IN_PROGRESS\", \"gameMode\": \"LOCAL\", \"aiLevel\": 3, \"initialStartingScore\": 501, \"totalLegs\": 3, \"currentLegStarterPlayerSubject\": \"user1_subject\", \"currentTurnPlayerSubject\": \"user2_subject\", \"initiatorUserMatchState\": {\"subject\": \"alice\", \"name\": \"Alice\", \"location\": \"GB\", \"highestCheckout\": 0, \"bestLeg\": null, \"oneHundredAndEightyCount\": 0, \"oneHundredAndFortyCount\": 0, \"oneHundredCount\": 1, \"legsWon\": 0, \"totalMatchScore\": 100, \"totalMatchDartsThrown\": 3, \"scores\": [{\"roundScore\": 100, \"roundIndex\": 1, \"winningScore\": false, \"userSubject\": \"alice\"}]}, \"challengedUserMatchState\": {\"subject\": \"user2_subject\", \"name\": \"Player 2\", \"location\": \"none\", \"highestCheckout\": 0, \"bestLeg\": null, \"oneHundredAndEightyCount\": 0, \"oneHundredAndFortyCount\": 0, \"oneHundredCount\": 0, \"legsWon\": 0, \"totalMatchScore\": 0, \"totalMatchDartsThrown\": 0, \"scores\": []}}"

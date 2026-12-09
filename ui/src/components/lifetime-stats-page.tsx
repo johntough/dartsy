@@ -12,9 +12,9 @@ interface LifetimeStatsPageProps {
 }
 
 const StatRow = ({ label, value }: { label: string; value: string | number }) => (
-    <div className="flex justify-between items-center py-4 border-b">
-        <dt className="text-lg text-muted-foreground">{label}</dt>
-        <dd className="text-2xl font-bold text-primary">{value}</dd>
+    <div className="flex justify-between items-center gap-4 py-3 border-b sm:py-4">
+        <dt className="text-base text-muted-foreground sm:text-lg">{label}</dt>
+        <dd className="text-xl font-bold text-primary sm:text-2xl">{value}</dd>
     </div>
 );
 
@@ -22,7 +22,7 @@ const StatRow = ({ label, value }: { label: string; value: string | number }) =>
 export default function LifetimeStatsPage({ stats, onBack }: LifetimeStatsPageProps) {
     if (!stats) {
         return (
-            <div className="flex min-h-screen w-full flex-col items-center justify-center bg-secondary p-4">
+            <div className="flex min-h-[100dvh] w-full flex-col items-center justify-center bg-secondary p-2 sm:p-4">
                 <Card className="w-full max-w-2xl shadow-2xl">
                     <CardHeader>
                         <CardTitle>Loading Stats...</CardTitle>
@@ -36,22 +36,22 @@ export default function LifetimeStatsPage({ stats, onBack }: LifetimeStatsPagePr
     }
 
   return (
-    <div className="flex min-h-screen w-full flex-col items-center justify-center bg-secondary p-4">
+    <div className="flex min-h-[100dvh] w-full flex-col items-center justify-center bg-secondary p-2 sm:p-4">
       <Card className="w-full max-w-2xl shadow-2xl">
-        <CardHeader>
+        <CardHeader className="p-4 sm:p-6">
             <div className="flex justify-between items-start">
                 <div>
-                    <CardTitle className="text-4xl flex items-center gap-3">
-                        <BarChart3 className="h-10 w-10 text-primary" />
+                    <CardTitle className="text-3xl flex items-center gap-3 sm:text-4xl">
+                        <BarChart3 className="h-8 w-8 text-primary sm:h-10 sm:w-10" />
                         Lifetime Stats
                     </CardTitle>
-                    <CardDescription className="mt-2 text-lg">
+                    <CardDescription className="mt-2 text-base sm:text-lg">
                         Your all-time performance overview.
                     </CardDescription>
                 </div>
             </div>
         </CardHeader>
-        <CardContent>
+        <CardContent className="px-4 sm:px-6">
             <dl className="grid grid-cols-1 md:grid-cols-2 gap-x-8">
               <div>
                 <StatRow label="Games Played" value={stats.gamesPlayed} />

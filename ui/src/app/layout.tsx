@@ -4,9 +4,30 @@ import './globals.css';
 import { Toaster } from "@/components/ui/toaster"
 import AmplifyProvider from "@/components/amplify-provider";
 
+const title = 'Dartsy';
+const description = 'The ultimate darts scoring app.';
+// Link previews (WhatsApp, Slack, iMessage, social sites) need an absolute image URL; metadataBase makes it absolute.
+const previewImage = { url: '/images/dart.png', width: 512, height: 512, alt: 'Dartsy' };
+
 export const metadata: Metadata = {
-  title: 'Dartsy',
-  description: 'A darts scoring app.',
+  metadataBase: new URL('https://www.dartsy.co.uk'),
+  title,
+  description,
+  openGraph: {
+    type: 'website',
+    url: '/',
+    siteName: title,
+    title,
+    description,
+    images: [previewImage],
+  },
+  twitter: {
+    // The image is square, so the small card suits it better than summary_large_image.
+    card: 'summary',
+    title,
+    description,
+    images: [previewImage],
+  },
 };
 
 export default async function RootLayout({

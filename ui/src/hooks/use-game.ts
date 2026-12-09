@@ -1,15 +1,28 @@
 
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
-import { CHECKOUT_DATA } from "@/lib/checkout-data";
+import {
+    LEGACY_MATCH_ID_KEY,
+    MATCH_STORAGE_KEY,
+    type StoredMatch,
+    furtherOn,
+    isSaveOwed,
+    legsPlayed,
+    normaliseRestored,
+    readStoredMatch,
+    storedMatchEntry,
+} from "@/lib/match-storage";
 import type {
     MatchData,
     UserMatchState,
     RoundScore,
     MatchConfigRequest,
 } from "@/lib/types";
+import { editVisit } from "@/lib/score-edit";
+import { applyVisit, hasWonMatch, type VisitOutcome } from "@/lib/visit";
+import { botLevelOf, skillFor, throwVisit } from "@/lib/bot";
 import { signInWithRedirect, signOut } from "aws-amplify/auth";
 import { Hub } from "aws-amplify/utils";
 import { authFetch, getAccessToken, MATCH_ENGINE_URL, RELOAD_USER, USER_CHANNEL } from "@/lib/auth";
@@ -42,7 +55,7 @@ export type LegHistory = { player1: RoundScore[]; player2: RoundScore[] };
 
 export type PlayerStats = {
     highestCheckout: number;
-    bestLeg: number; // in darts
+    bestLeg: number | null; // in darts; null until the player wins a leg
     oneHundredAndEightyCount: number;
     oneHundredAndFortyCount: number;
     oneHundredCount: number;
@@ -64,7 +77,7 @@ export type GameConfig = {
 
 const INITIAL_PLAYER_STATS: PlayerStats = {
   highestCheckout: 0,
-  bestLeg: Infinity,
+  bestLeg: null,
   oneHundredAndEightyCount: 0,
   oneHundredAndFortyCount: 0,
   oneHundredCount: 0,
@@ -100,6 +113,9 @@ const INITIAL_LIFETIME_STATS: LifetimeStats = {
 };
 
 const BOGEY_NUMBERS = [169, 168, 166, 165, 163, 162, 159];
+
+/** How long the bot's whole turn takes, so the user sees it happen. */
+const BOT_TURN_MS = 1000;
 
 const saveProfileToBackend = async (profile: PlayerProfile): Promise<void> => {
   console.log("Saving profile to backend:", profile);
@@ -187,26 +203,98 @@ async function hasSession(): Promise<boolean> {
   }
 }
 
+/*
+ * The match in localStorage (spec: browser-match-state-and-leg-end-saves). Storage can throw (some private browsing
+ * modes, quota): the game carries on without it, and only restoring after a refresh is lost.
+ */
+
+function loadStoredMatch(ownerSubject: string): StoredMatch | undefined {
+  try {
+    const raw = localStorage.getItem(MATCH_STORAGE_KEY);
+    const entry = readStoredMatch(raw, ownerSubject);
+    // Unreadable, old or another user's: never restorable, so don't keep it.
+    if (raw !== null && entry === undefined && ownerSubject !== "") {
+      console.warn("Discarding a stored match that can't be restored for this user", raw);
+      localStorage.removeItem(MATCH_STORAGE_KEY);
+    }
+    return entry;
+  } catch (error) {
+    console.error("Could not read the stored match", error);
+    return undefined;
+  }
+}
+
+function writeStoredMatch(entry: StoredMatch): void {
+  try {
+    localStorage.setItem(MATCH_STORAGE_KEY, JSON.stringify(entry));
+  } catch (error) {
+    console.error("Could not store the match", error);
+  }
+}
+
+function removeStoredMatch(): void {
+  try {
+    localStorage.removeItem(MATCH_STORAGE_KEY);
+    localStorage.removeItem(LEGACY_MATCH_ID_KEY);
+  } catch (error) {
+    console.error("Could not remove the stored match", error);
+  }
+}
+
+/**
+ * The outcome of a save: "saved"; "rejected" when retrying can't help (the match is gone, isn't ours, or the server
+ * already has a newer copy: 4xx other than 401); "failed" when it might succeed later (network, 401, 5xx).
+ */
+type SaveOutcome = "saved" | "rejected" | "failed";
+
+async function saveMatchToBackend(match: MatchData): Promise<SaveOutcome> {
+  try {
+    const response = await authFetch(`${MATCH_ENGINE_URL}/match/local/${match.matchId}/updateState`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(match),
+    });
+    if (response.ok) return "saved";
+    console.error(`Saving match ${match.matchId} failed: ${response.status}`);
+    return response.status >= 400 && response.status < 500 && response.status !== 401 ? "rejected" : "failed";
+  } catch (error) {
+    console.error(`Saving match ${match.matchId} failed`, error);
+    return "failed";
+  }
+}
+
+type RestoreResult = { kind: "found"; match: MatchData } | { kind: "gone" } | { kind: "unavailable" };
+
+/** The server's copy of a match. "gone" for 403/404 (expired, or not ours); "unavailable" when it couldn't be asked. */
+async function fetchMatchFromBackend(matchId: string): Promise<RestoreResult> {
+  try {
+    const response = await authFetch(`${MATCH_ENGINE_URL}/match/restore/${matchId}`);
+    if (response.ok) return { kind: "found", match: await response.json() };
+    if (response.status === 403 || response.status === 404) return { kind: "gone" };
+    console.error(`Restoring match ${matchId} failed: ${response.status}`);
+    return { kind: "unavailable" };
+  } catch (error) {
+    console.error(`Restoring match ${matchId} failed`, error);
+    return { kind: "unavailable" };
+  }
+}
+
 export function useGame() {
   const [matchData, setMatchData] = useState<MatchData | null>(null);
   const [isGameStarted, setIsGameStarted] = useState(false);
   
   const [inputValue, setInputValue] = useState("");
+  /** A visit of this leg being corrected: the keypad enters its new score instead of the next visit's. */
+  const [editTarget, setEditTarget] = useState<{ player: Player; row: number } | null>(null);
   const [winner, setWinner] = useState<Player | null>(null);
   const [matchWinner, setMatchWinner] = useState<Player | null>(null);
   
-  const [isLegWon, setIsLegWon] = useState(false);
   const [isMatchWinnerDialogOpen, setIsMatchWinnerDialogOpen] = useState(false);
 
   const [isCheckoutPending, setIsCheckoutPending] = useState(false);
   const [pendingCheckout, setPendingCheckout] = useState<{player: Player; score: number} | null>(null);
   
-  const [showAverage, setShowAverage] = useState(true);
-
-  const [checkoutSuggestions, setCheckoutSuggestions] = useState<string[]>([]);
-  const [isSuggestionsLoading, setIsSuggestionsLoading] = useState(false);
-
-  const [isDartboardOpen, setIsDartboardOpen] = useState(false);
+  const [showAverage, setShowAverage] = useState(false);
 
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [profile, setProfile] = useState<PlayerProfile>(INITIAL_PROFILE);
@@ -216,62 +304,134 @@ export function useGame() {
   const [isProfilePageVisible, setIsProfilePageVisible] = useState(false);
   const toggleProfilePage = () => setIsProfilePageVisible(prev => !prev);
 
-  const [isHowToPlayVisible, setIsHowToPlayVisible] = useState(false);
-  const toggleHowToPlay = () => setIsHowToPlayVisible(prev => !prev);
-
   const [isLifetimeStatsVisible, setIsLifetimeStatsVisible] = useState(false);
   const [lifetimeStats, setLifetimeStats] = useState<LifetimeStats>(INITIAL_LIFETIME_STATS);
 
   const { toast } = useToast();
 
-    const fetchMatchStateFromBackend = async (): Promise<MatchData | null> => {
-        console.log("Attempting to fetch match state from backend...");
-
-        const localStorageMatchId = localStorage.getItem("matchId");
-        if (!localStorageMatchId) return null;
-
-        try {
-            const response = await authFetch(`${MATCH_ENGINE_URL}/match/restore/${localStorageMatchId}`);
-
-            if (response.status === 401) {
-                throw new Error("Unauthorized");
-            }
-
-            if (!response.ok) {
-                throw new Error("Something went wrong.");
-            }
-
-            return await response.json();
-        } catch (error) {
-            console.error('Error restoring match', error);
-            return null;
-        }
-    }
-
   const restoreGameFromData = useCallback((data: MatchData) => {
     setMatchData(data);
     setIsGameStarted(true);
     // Reset transient state that isn't saved
-    setIsLegWon(false);
     setWinner(null);
     setInputValue("");
     setMatchWinner(data.matchStatus === 'COMPLETED' ? (data.initiatorUserMatchState.legsWon > data.challengedUserMatchState.legsWon ? 'player1' : 'player2') : null);
     setIsCheckoutPending(false);
     setPendingCheckout(null);
+    setEditTarget(null);
   },[]);
 
-  // On mount, try to restore game state
+  const ownerSubject = isLoggedIn ? profile.idpSubject : "";
+  const ownerSubjectRef = useRef(ownerSubject);
+  ownerSubjectRef.current = ownerSubject;
+  const isSavingRef = useRef(false);
+
+  /**
+   * Sends the stored match to the server if a finished leg hasn't been saved yet (or, for a completed match, until the
+   * final save is accepted). Called at each leg end, after a restore, before starting a new match, before signing out
+   * and when the browser comes back online. Reads the match from storage, so it also covers a completed match that's
+   * no longer on screen. Returns whether a save is still owed afterwards.
+   */
+  const saveOwedMatch = useCallback(async (): Promise<boolean> => {
+    const owner = ownerSubjectRef.current;
+    const entry = loadStoredMatch(owner);
+    if (entry === undefined || !isSaveOwed(entry)) return false;
+    // One save at a time; the one in flight saves again afterwards if more is owed by then.
+    if (isSavingRef.current) return true;
+
+    isSavingRef.current = true;
+    let outcome: SaveOutcome;
+    try {
+      outcome = await saveMatchToBackend(entry.match);
+    } finally {
+      isSavingRef.current = false;
+    }
+    if (outcome === "failed") return true;
+
+    // Saved, or rejected for good (retrying can't help): either way this many legs are no longer owed. The stored match
+    // may have moved on during the save, so update what's there now.
+    const sentLegs = legsPlayed(entry.match);
+    const latest = loadStoredMatch(owner);
+    if (latest !== undefined && latest.match.matchId === entry.match.matchId) {
+      const savedLegs = Math.max(latest.savedLegs, sentLegs);
+      if (latest.match.matchStatus === "COMPLETED" && legsPlayed(latest.match) <= savedLegs) {
+        removeStoredMatch();
+      } else {
+        writeStoredMatch({ ...latest, savedLegs });
+      }
+    }
+    if (outcome === "rejected") {
+      console.warn(`The server rejected match ${entry.match.matchId}; it won't be saved again`);
+      return false;
+    }
+    return saveOwedMatch();
+  }, []);
+
+  // Keep the stored match in step with the one on screen, after every change.
   useEffect(() => {
+    if (matchData === null || ownerSubject === "") return;
+    const existing = loadStoredMatch(ownerSubject);
+    const savedLegs = existing?.match.matchId === matchData.matchId ? existing.savedLegs : 0;
+    // A completed match whose final save was accepted has been removed: don't store it again.
+    if (matchData.matchStatus === "COMPLETED" && legsPlayed(matchData) <= savedLegs) return;
+    writeStoredMatch(storedMatchEntry(matchData, ownerSubject, savedLegs));
+  }, [matchData, ownerSubject]);
+
+  // Once signed in (the stored match belongs to one user), restore it: the browser's copy or the server's, whichever
+  // is further on. Once per user per page load.
+  const restoredForRef = useRef("");
+  useEffect(() => {
+    if (ownerSubject === "" || restoredForRef.current === ownerSubject) return;
+    restoredForRef.current = ownerSubject;
+
     const restore = async () => {
-        const data = await fetchMatchStateFromBackend();
-        if (data) {
-            restoreGameFromData(data);
+        try {
+            localStorage.removeItem(LEGACY_MATCH_ID_KEY);
+        } catch {
+            // Storage unavailable: nothing to restore either.
         }
+        const entry = loadStoredMatch(ownerSubject);
+        if (entry === undefined) return;
+
+        // A completed match is never shown again; it's only kept until its final save is accepted.
+        if (entry.match.matchStatus === "COMPLETED") {
+            await saveOwedMatch();
+            return;
+        }
+
+        const server = await fetchMatchFromBackend(entry.match.matchId);
+        if (server.kind === "gone") {
+            // Expired (no leg finished for 24 hours) or not this user's: abandoned.
+            removeStoredMatch();
+            return;
+        }
+
+        let match = entry.match;
+        if (server.kind === "found") {
+            match = furtherOn(entry.match, server.match);
+            if (match === server.match) {
+                if (server.match.matchStatus === "COMPLETED") {
+                    // Finished elsewhere: nothing to continue here.
+                    removeStoredMatch();
+                    return;
+                }
+                writeStoredMatch(storedMatchEntry(server.match, ownerSubject, legsPlayed(server.match)));
+            }
+        }
+        // "unavailable" (offline, server error): carry on from the browser's copy; the owed save catches up later.
+        restoreGameFromData(normaliseRestored(match));
+        await saveOwedMatch();
     };
     restore();
-  }, [restoreGameFromData]);
+  }, [ownerSubject, restoreGameFromData, saveOwedMatch]);
 
-  
+  // Back online: send any leg that couldn't be saved.
+  useEffect(() => {
+    const onOnline = () => { void saveOwedMatch(); };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [saveOwedMatch]);
+
   const gameConfig: GameConfig | null = useMemo(() => {
     if (!matchData) return null;
     return {
@@ -279,6 +439,7 @@ export function useGame() {
         legs: matchData.totalLegs,
         player1Name: matchData.initiatorUserMatchState.name,
         player2Name: matchData.challengedUserMatchState.name,
+        player2Subject: matchData.challengedUserMatchState.subject,
         player1Location: matchData.initiatorUserMatchState.location,
         legsWon: {
             player1: matchData.initiatorUserMatchState.legsWon,
@@ -294,8 +455,13 @@ export function useGame() {
     return { player1: p1Score, player2: p2Score };
   }, [matchData]);
   
-  const currentPlayer = useMemo(() => matchData?.currentTurnPlayerSubject === "user1_subject" ? "player1" : "player2", [matchData]);
-  const legStarter = useMemo(() => matchData?.currentLegStarterPlayerSubject === "user1_subject" ? "player1" : "player2", [matchData]);
+  const currentPlayer: Player = matchData?.currentTurnPlayerSubject === "user1_subject" ? "player1" : "player2";
+  const legStarter: Player = matchData?.currentLegStarterPlayerSubject === "user1_subject" ? "player1" : "player2";
+
+  // Against a bot, player 2 is the bot (spec: play-against-bot). It throws whenever it's its turn in a live leg.
+  const botLevel = botLevelOf(matchData?.challengedUserMatchState.subject);
+  const isBotMatch = botLevel !== undefined;
+  const isBotTurn = isBotMatch && matchData?.matchStatus === "IN_PROGRESS" && currentPlayer === "player2" && !winner && !matchWinner;
 
   const stats = useMemo(() => {
     if (!matchData) return INITIAL_STATS;
@@ -330,7 +496,8 @@ export function useGame() {
         return;
     }
 
-    localStorage.removeItem('matchId');
+    // No stored match is removed here: it belongs to one user, and is only restored for them (or removed when someone
+    // else signs in). Removing it would lose an unsaved leg of a user whose session simply expired.
     try {
         // Cognito managed login sends the user straight to Google, then back to the app with a code that Amplify exchanges.
         await signInWithRedirect({ provider: 'Google' });
@@ -345,7 +512,9 @@ export function useGame() {
   };
 
   const handleLogout = async () => {
-      localStorage.removeItem('matchId');
+      // Last chance to send an unsaved leg (or a completed match's stats) while still signed in.
+      await saveOwedMatch();
+      removeStoredMatch();
       setIsLoggedIn(false);
       setProfile(INITIAL_PROFILE);
       setMatchData(null);
@@ -387,6 +556,13 @@ export function useGame() {
    * so the match isn't playable before then. Returns whether the match started.
    */
   const handleSetupComplete = async (config: Omit<GameConfig, 'legsWon' | 'player1Location'>): Promise<boolean> => {
+    // The stored match is about to be replaced: a previous match's unsaved leg, or unsaved final result, must reach the
+    // server first. Creating a match needs the server anyway, so if this fails, so would that.
+    if (await saveOwedMatch()) {
+        toast({ title: "Couldn't Save Last Match", description: "Your previous match hasn't been saved yet. Check your connection and try again.", variant: "destructive" });
+        return false;
+    }
+
     const matchConfigRequest: MatchConfigRequest = {
         initiatorUserSubject: profile.idpSubject,
         initiatorUserName: profile.name,
@@ -439,7 +615,7 @@ export function useGame() {
             name: profile.name,
             location: profile.location,
             highestCheckout: 0,
-            bestLeg: Infinity,
+            bestLeg: null,
             oneHundredAndEightyCount: 0,
             oneHundredAndFortyCount: 0,
             oneHundredCount: 0,
@@ -453,7 +629,7 @@ export function useGame() {
             name: config.player2Name,
             location: 'none',
             highestCheckout: 0,
-            bestLeg: Infinity,
+            bestLeg: null,
             oneHundredAndEightyCount: 0,
             oneHundredAndFortyCount: 0,
             oneHundredCount: 0,
@@ -464,7 +640,7 @@ export function useGame() {
         }
     };
 
-    localStorage.setItem('matchId', matchId);
+    writeStoredMatch(storedMatchEntry(newMatchData, profile.idpSubject, 0));
     setMatchData(newMatchData);
     setIsGameStarted(true);
     return true;
@@ -484,87 +660,68 @@ export function useGame() {
     });
     setInputValue("");
     setWinner(null);
-    setIsLegWon(false);
     setIsCheckoutPending(false);
     setPendingCheckout(null);
+    setEditTarget(null);
   }, [matchData, matchWinner]);
 
+  /**
+   * Leaves the match for the home screen: after it's won, or when the user resets (abandons) it. An abandoned match
+   * is forgotten, or a refresh would restore it; the server's copy just expires. A completed match stays stored until
+   * its final save is accepted, so its stats aren't lost (saveOwedMatch removes it).
+   */
   const startNewMatch = useCallback(() => {
+    if (loadStoredMatch(ownerSubjectRef.current)?.match.matchStatus === "IN_PROGRESS") {
+      removeStoredMatch();
+    }
     setIsGameStarted(false);
     setMatchData(null);
     setMatchWinner(null);
     setWinner(null);
     setIsStatsVisible(false);
+    setEditTarget(null);
   }, []);
 
-  const finalizeWinner = useCallback((winningPlayer: Player, checkoutScore: number, dartsUsedInLeg: number) => {
-      setWinner(winningPlayer);
-
-      setMatchData(prev => {
-        if (!prev) return null;
-
-        let newMatchData = { ...prev };
-        const winningPlayerStateKey = winningPlayer === 'player1' ? 'initiatorUserMatchState' : 'challengedUserMatchState';
-        
-        const playerState = newMatchData[winningPlayerStateKey];
-        let newPlayerState = { ...playerState };
-
-        // TODO: is there an issue here or if it's infinity at setup is that fine? (if you only get here through winning a leg, i.e. losing a leg won't register a best leg of 0?)
-        if (dartsUsedInLeg < newPlayerState.bestLeg) {
-            newPlayerState.bestLeg = dartsUsedInLeg;
-        }
-        if (checkoutScore > newPlayerState.highestCheckout) {
-            newPlayerState.highestCheckout = checkoutScore;
-        }
-
-        newMatchData[winningPlayerStateKey] = newPlayerState;
-        
-        const legsToWin = Math.ceil(newMatchData.totalLegs / 2);
-        if (newPlayerState.legsWon >= legsToWin) {
-          newMatchData.matchStatus = 'COMPLETED';
+  /**
+   * Finishes a leg won with the given match (the winning visit already applied by applyVisit): completes the match if
+   * that was the deciding leg, then stores it and saves it to the server. This is the only server save during a
+   * match. Kept out of any state updater, which React may call twice.
+   */
+  const finalizeWinner = (match: MatchData, winningPlayer: Player) => {
+      const newMatchData: MatchData = hasWonMatch(match, winningPlayer) ? { ...match, matchStatus: 'COMPLETED' } : match;
+      if (newMatchData.matchStatus === 'COMPLETED') {
           setMatchWinner(winningPlayer);
           setIsMatchWinnerDialogOpen(true);
-          localStorage.removeItem('matchId');
-        } else {
-          setIsLegWon(true);
-        }
+      }
+      setWinner(winningPlayer);
+      setMatchData(newMatchData);
 
-        queueMicrotask(() => saveMatchStateToBackend(newMatchData));
+      // Stored now rather than by the effect after the next render, so the save below sends this leg.
+      const existing = loadStoredMatch(ownerSubject);
+      const savedLegs = existing?.match.matchId === newMatchData.matchId ? existing.savedLegs : 0;
+      writeStoredMatch(storedMatchEntry(newMatchData, ownerSubject, savedLegs));
+      void saveOwedMatch();
 
-        return newMatchData;
-      });
+      // No "leg won" dialog: the next leg starts straight away (its updates apply after the ones above).
+      if (newMatchData.matchStatus !== 'COMPLETED') {
+          startNewLeg();
+      }
+  };
 
-  }, []);
-  
+  /** Applies a visit by `player`, however it was decided (keypad or bot): the same rules and stats for both. */
+  const playVisit = (match: MatchData, player: Player, outcome: VisitOutcome) => {
+      const after = applyVisit(match, player, outcome);
+      if (outcome.kind === "checkout") {
+          finalizeWinner(after, player);
+      } else {
+          // Stored in the browser (see the effect on matchData); the server is only saved when a leg is won.
+          setMatchData(after);
+      }
+  };
+
   const handleCheckoutDartsSelected = (darts: number) => {
     if (pendingCheckout && matchData) {
-      const { player, score } = pendingCheckout;
-      const playerStateKey = player === 'player1' ? 'initiatorUserMatchState' : 'challengedUserMatchState';
-      const totalTurns = matchData[playerStateKey].scores.length;
-      const dartsThrownInLeg = (totalTurns * 3) + darts;
-      
-      const newMatchData = { ...matchData };
-      const playerState = { ...newMatchData[playerStateKey] };
-
-      // TODO :check this si correct
-      const nextLegStarterSubject = matchData.currentLegStarterPlayerSubject === 'user1_subject' ? 'user2_subject' : 'user1_subject';
-      newMatchData.currentLegStarterPlayerSubject = nextLegStarterSubject;
-      newMatchData.currentTurnPlayerSubject = nextLegStarterSubject;
-
-      playerState.legsWon += 1;
-      playerState.totalMatchDartsThrown += darts;
-      playerState.totalMatchScore += score;
-      playerState.scores.push({
-          roundScore: score, 
-          roundIndex: playerState.scores.length + 1,
-          winningScore: true,
-          userSubject: player === 'player1' ? 'user1_subject' : 'user2_subject'
-      });
-
-      newMatchData[playerStateKey] = playerState;
-      setMatchData(newMatchData);
-      
-      finalizeWinner(player, score, dartsThrownInLeg);
+      playVisit(matchData, pendingCheckout.player, { kind: "checkout", score: pendingCheckout.score, darts });
     }
     setIsCheckoutPending(false);
     setPendingCheckout(null);
@@ -575,114 +732,63 @@ export function useGame() {
     setPendingCheckout(null);
   }, []);
 
-  const handleCheckout = useCallback(() => {
-    if (winner || matchWinner) return;
-    const currentScore = scores[currentPlayer];
-    const possibleCheckout = currentScore <= 170 && !BOGEY_NUMBERS.includes(currentScore);
-    if (!possibleCheckout) {
-        toast({
-            title: "Invalid Checkout",
-            description: `You cannot checkout on a score of ${currentScore}.`,
-            variant: "destructive",
-        });
-        return;
-    }
-    setPendingCheckout({ player: currentPlayer, score: scores[currentPlayer] });
-    setIsCheckoutPending(true);
-    setInputValue("");
-  }, [winner, matchWinner, scores, currentPlayer, toast]);
-  
-  const submitScore = useCallback((scoreToSubmit: number) => {
-    if (winner || matchWinner || isCheckoutPending || !matchData) return;
-
-    const score = scoreToSubmit;
-    if (isNaN(score)) return;
-    
-    const newMatchData = { ...matchData };
-    const playerStateKey = currentPlayer === 'player1' ? 'initiatorUserMatchState' : 'challengedUserMatchState';
-    const playerState = { ...newMatchData[playerStateKey] };
-    
-    playerState.totalMatchDartsThrown += 3;
-    playerState.oneHundredAndEightyCount += score === 180 ? 1 : 0;
-    playerState.oneHundredAndFortyCount += (score >= 140 && score < 180) ? 1 : 0;
-    playerState.oneHundredCount += (score >= 100 && score < 140) ? 1 : 0;
+  const submitScore = (score: number) => {
+    if (winner || matchWinner || isCheckoutPending || isBotTurn || !matchData || isNaN(score)) return;
 
     const currentScore = scores[currentPlayer];
     const newScore = currentScore - score;
-    const roundIndex = playerState.scores.length + 1;
+    setInputValue("");
 
-    if (newScore < 0 || newScore === 1) { // Bust
+    if (newScore < 0 || newScore === 1) {
       toast({
         title: "Bust!",
         description: `Your score remains at ${currentScore}.`,
         variant: "destructive",
       });
-      playerState.scores.push({ roundScore: 0, roundIndex, winningScore: false, userSubject: playerState.subject });
-      newMatchData.currentTurnPlayerSubject = currentPlayer === 'player1' ? 'user2_subject' : 'user1_subject';
+      playVisit(matchData, currentPlayer, { kind: "bust" });
     } else if (newScore === 0) {
-      const possibleCheckout = currentScore <= 170 && !BOGEY_NUMBERS.includes(currentScore);
-      if (possibleCheckout) {
-        setPendingCheckout({ player: currentPlayer, score: score });
+      if (currentScore <= 170 && !BOGEY_NUMBERS.includes(currentScore)) {
+        // Applied once the darts used are known (the checkout dialog).
+        setPendingCheckout({ player: currentPlayer, score });
         setIsCheckoutPending(true);
-        setInputValue("");
-        // Don't save yet, wait for darts selection
-        return; 
       } else {
         toast({
           title: "Invalid Checkout",
           description: `You cannot checkout on a score of ${currentScore}.`,
           variant: "destructive",
         });
-        playerState.scores.push({ roundScore: 0, roundIndex, winningScore: false, userSubject: playerState.subject });
-        newMatchData.currentTurnPlayerSubject = currentPlayer === 'player1' ? 'user2_subject' : 'user1_subject';
+        playVisit(matchData, currentPlayer, { kind: "bust" });
       }
     } else {
-      playerState.totalMatchScore += score;
-      playerState.scores.push({ roundScore: score, roundIndex, winningScore: false, userSubject: playerState.subject });
-      newMatchData.currentTurnPlayerSubject = currentPlayer === 'player1' ? 'user2_subject' : 'user1_subject';
+      playVisit(matchData, currentPlayer, { kind: "score", score });
     }
+  };
 
-    newMatchData[playerStateKey] = playerState;
-    setMatchData(newMatchData);
-    setInputValue("");
+  /** The bot's visit: thrown from its remaining score, then applied like any other visit. */
+  const playBotVisit = () => {
+    if (!isBotTurn || !matchData || botLevel === undefined) return;
+    const visit = throwVisit(scores.player2, skillFor(botLevel));
+    playVisit(matchData, "player2", visit.kind === "checkout"
+      ? { kind: "checkout", score: visit.score, darts: visit.darts.length }
+      : visit.kind === "bust" ? { kind: "bust" } : { kind: "score", score: visit.score });
+  };
+  const playBotVisitRef = useRef(playBotVisit);
+  playBotVisitRef.current = playBotVisit;
 
-    saveMatchStateToBackend(newMatchData);
-    
-  }, [winner, matchWinner, scores, currentPlayer, toast, isCheckoutPending, matchData]);
-
-  const saveMatchStateToBackend = async (state: MatchData): Promise<void> => {
-    console.log("Saving match state to backend:", state);
-
-    switch (state.gameMode) {
-      case "LOCAL": {
-          try {
-              const response = await authFetch(`${MATCH_ENGINE_URL}/match/local/${state.matchId}/updateState`, {
-                  method: 'PUT',
-                  headers: {
-                      'Content-Type': 'application/json'
-                  },
-                  body: JSON.stringify(state)
-              });
-
-              if (response.status === 401) {
-                  throw new Error("Unauthorized");
-              }
-
-              if (!response.ok) {
-                  throw new Error("Something went wrong.");
-              }
-
-              console.log("Match state saved.");
-          } catch (error) {
-              console.error("Failed to save match state:", error);
-              throw error; // rethrow if you want the caller to handle it
-          }
-          break;
-      }
-    }
-  }
+  // The bot's turn takes BOT_TURN_MS, then its visit is applied in one go. One timer per turn, keyed on the visit
+  // number: re-renders in between don't restart it, and the cleanup cancels it (Strict Mode's double effect run, a new
+  // match, sign-out). A refresh mid-turn just throws the visit again.
+  const botTurnKey = isBotTurn && matchData
+      ? `${matchData.matchId}:${legsPlayed(matchData)}:${matchData.challengedUserMatchState.scores.length}`
+      : null;
+  useEffect(() => {
+    if (botTurnKey === null) return;
+    const timer = setTimeout(() => playBotVisitRef.current(), BOT_TURN_MS);
+    return () => clearTimeout(timer);
+  }, [botTurnKey]);
 
   const handleNumberPress = (num: string) => {
+    if (isBotTurn) return;
     setInputValue((prev) => {
       const newValue = prev + num;
       if (parseInt(newValue, 10) > 180) {
@@ -698,48 +804,48 @@ export function useGame() {
   };
 
   const handleSubmit = () => {
-    if(!inputValue) return;
+    if(!inputValue || isBotTurn) return;
     const enteredScore = parseInt(inputValue, 10);
+    if (editTarget) {
+      applyEdit(enteredScore);
+      return;
+    }
     submitScore(enteredScore);
   }
 
-  const handleQuickScore = (score: string) => {
-    const enteredScore = parseInt(score, 10);
-    submitScore(enteredScore);
-  }
+  /** Tapping a visit in the history corrects it; tapping it again (or Enter) leaves edit mode. */
+  const toggleEdit = (player: Player, row: number) => {
+    // The bot's visits are what it threw: only the user's own can be corrected.
+    if (winner || matchWinner || isCheckoutPending || isBotTurn || (isBotMatch && player === "player2")) return;
+    setEditTarget(target => (target?.player === player && target.row === row ? null : { player, row }));
+    setInputValue("");
+  };
+
+  const applyEdit = (newScore: number) => {
+    if (!matchData || !editTarget) return;
+    const result = editVisit(matchData, editTarget.player, editTarget.row, newScore);
+    setInputValue("");
+    if (!result.ok) {
+      toast({
+        title: "Can't change that score",
+        description: result.reason === "impossible" && result.left === 0
+          ? `That would finish the leg after ${result.darts} darts.`
+          : result.reason === "impossible"
+            ? `That would leave ${result.left} after ${result.darts} darts, which isn't possible.`
+            : "Scores are 0 to 180.",
+        variant: "destructive",
+      });
+      return;
+    }
+    setMatchData(result.match);
+    setEditTarget(null);
+  };
+
   
-  const acknowledgeLegWin = useCallback(() => {
-    setIsLegWon(false);
-     if (!matchWinner) {
-       setTimeout(() => {
-        startNewLeg();
-      }, 500); // short delay
-    } else {
-       setIsMatchWinnerDialogOpen(true);
-     }
-  }, [matchWinner, startNewLeg]);
-
   const acknowledgeMatchWin = () => {
     setIsMatchWinnerDialogOpen(false);
     setIsStatsVisible(true);
   };
-
-  useEffect(() => {
-    const score = scores[currentPlayer];
-    const canCheckout = score <= 170 && !BOGEY_NUMBERS.includes(score);
-
-    if (canCheckout && !winner) {
-      const suggestions = CHECKOUT_DATA[score as keyof typeof CHECKOUT_DATA];
-      if (suggestions) {
-        setCheckoutSuggestions([suggestions.join(', ')]);
-      } else {
-        setCheckoutSuggestions([]);
-      }
-    } else {
-      setCheckoutSuggestions([]);
-    }
-  }, [scores, currentPlayer, winner]);
-
 
   const matchAverages = useMemo(() => {
     if (!stats) return { player1: 0, player2: 0 };
@@ -768,13 +874,6 @@ export function useGame() {
   }, [legHistory]);
   
   const toggleShowAverage = () => setShowAverage(prev => !prev);
-  const openDartboard = () => setIsDartboardOpen(true);
-  const closeDartboard = () => setIsDartboardOpen(false);
-
-  const handleDartboardSubmit = (score: number) => {
-    submitScore(score);
-    closeDartboard();
-  };
   
   const toggleStatsScreen = () => setIsStatsVisible(prev => !prev);
   
@@ -793,13 +892,9 @@ export function useGame() {
     isGameStarted,
     isCheckoutPending,
     checkoutScore: pendingCheckout?.score ?? 0,
-    isLegWon,
     isMatchWinnerDialogOpen,
     legStarter,
     showAverage,
-    checkoutSuggestions,
-    isSuggestionsLoading,
-    isDartboardOpen,
     isLoggedIn,
     setIsLoggedIn,
     profile,
@@ -810,25 +905,21 @@ export function useGame() {
     toggleStatsScreen,
     isProfilePageVisible,
     toggleProfilePage,
-    isHowToPlayVisible,
-    toggleHowToPlay,
     handleLogin,
     handleLogout,
-    acknowledgeLegWin,
     acknowledgeMatchWin,
     handleSetupComplete,
     handleNumberPress,
     handleDelete: () => setInputValue(prev => prev.slice(0, -1)),
+    isBotMatch,
+    isBotTurn,
     handleSubmit,
+    editTarget,
+    toggleEdit,
     startNewMatch,
-    handleQuickScore,
-    handleCheckout,
     handleCheckoutDartsSelected,
     cancelCheckout,
     toggleShowAverage,
-    openDartboard,
-    closeDartboard,
-    handleDartboardSubmit,
     isLifetimeStatsVisible,
     lifetimeStats,
     toggleLifetimeStats,

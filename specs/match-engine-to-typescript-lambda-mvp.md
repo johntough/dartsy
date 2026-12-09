@@ -21,7 +21,7 @@ Behaviour of everything kept must not change, apart from the deliberate changes 
 |---|---|---|
 | D1 | **Remove the features from the UI first, then port only what's left. Don't trim the Java.** | The Java service is deleted at the end, so removing remote/AI code from it would be throwaway work. The UI commits (1 and 2) run against the current Java backend, which still has the extra endpoints, but nothing calls them any more. The port then covers only the endpoints in [the kept surface](#endpoints-kept-and-removed). |
 | D2 | **Keep the `gameMode` field, with the single value `LOCAL`. Keep the URL paths as they are.** | match-completion's schema and the stored match JSON both have `gameMode`; keeping it means no change to the consumer or the message contract. `/match/local/configure` and `/match/local/{id}/updateState` keep their names, even though "local" no longer contrasts with anything. Renaming them would be churn in both packages for no MVP benefit. |
-| D3 | **One Lambda function behind an API Gateway HTTP API (payload format 2.0), one route `ANY /{proxy+}`; the handler does the routing.** | Seven routes share models, repositories and clients, so splitting them into separate functions would mean seven deployments and seven cold-start pools for no gain. A **Lambda function URL** was considered and rejected: its only auth option is IAM, and the browser holds a Cognito token, not AWS credentials. A REST API (v1) costs more and adds nothing needed here. |
+| D3 | **One Lambda function behind an API Gateway HTTP API (payload format 2.0), one explicit route per endpoint, all to the same function; the handler maps each route to its code.** *Revised 2026-12-07, when the API was deployed: originally one route, `ANY /{proxy+}`. In AWS that route also caught CORS preflights, which then hit the JWT authorizer and got 401, so browsers blocked every call. With explicit routes no route matches `OPTIONS`, so API Gateway answers preflights itself, and unknown paths are a 404 from API Gateway without invoking the function. The route keys live in one list, `src/routes.ts`, used by the handler, the local gateway and the CDK stack.* | Seven routes share models, repositories and clients, so splitting them into separate functions would mean seven deployments and seven cold-start pools for no gain. A **Lambda function URL** was considered and rejected: its only auth option is IAM, and the browser holds a Cognito token, not AWS credentials. A REST API (v1) costs more and adds nothing needed here. |
 | D4 | **Token validation moves to the HTTP API's JWT authorizer.** Issuer `https://cognito-idp.<region>.amazonaws.com/<poolId>`, audience `[<appClientId>]`. **The handler also requires `token_use == "access"`.** | This replaces `SecurityConfig` and Spring's resource server. Cognito access tokens have no `aud`; for those, API Gateway checks `client_id` against the audience list instead. Cognito **ID tokens** carry `aud = <appClientId>`, so the authorizer would accept them too. The handler's `token_use` check restores what `SecurityConfig.cognitoAccessTokenValidator` does today. The caller's subject comes only from `requestContext.authorizer.jwt.claims.sub` (D11 of the Cognito spec still holds). If the authorizer context is missing, the handler returns 401: it fails closed if the route is ever deployed without the authorizer. |
 | D5 | **Same toolchain as match-completion-service.** Container image from `public.ecr.aws/lambda/nodejs:26`; esbuild to one ESM bundle; Vitest; `tsc --noEmit`; zod; AWS SDK v3 (`@aws-sdk/lib-dynamodb`, `@aws-sdk/client-sqs`); Powertools `Logger`; Testcontainers with `amazon/dynamodb-local:2.6.1`. Pin exact versions, matching match-completion's where they overlap. | Copy match-completion's `package.json`, `tsconfig.json`, `build.mjs`, `vitest.config.ts` and Dockerfile as the starting point. The lessons from its implementation notes carry over: npm 11 install-script blocking, esbuild's `createRequire` banner, building with the Lambda image's own npm. |
 | D6 | **Locally, emulate the HTTP API with a small gateway container in front of the RIE.** | It listens on **port 8080**, so the UI's `MATCH_ENGINE_URL` doesn't change. It answers CORS preflights, validates the bearer token the way the JWT authorizer does (`jose` against the dev pool's JWKS), builds a payload 2.0 event with `requestContext.authorizer.jwt.claims`, POSTs it to the RIE, and maps the result back to an HTTP response. It's the counterpart of match-completion's SQS poller (that spec's D3) and is built into its own Dockerfile target. See [Local development](#local-development). |
@@ -109,10 +109,10 @@ Checked and unaffected: `header.tsx` (only `/user/me`), `how-to-play.tsx`, `prof
 
 ```
 Browser ── Authorization: Bearer <access token> ──► API Gateway HTTP API
-                                                     │  CORS (preflights answered here)
+                                                     │  CORS (preflights answered here), 7 routes
                                                      │  JWT authorizer: issuer, exp, client_id
                                                      ▼
-                                                   match-engine Lambda (ANY /{proxy+})
+                                                   match-engine Lambda (one route each)
                                                      │  token_use == access, sub = caller
                                                      ├─► DynamoDB users, matches
                                                      ├─► Cognito /oauth2/userInfo (first sign-in only)
@@ -153,18 +153,19 @@ All Java sources, `pom.xml`, `mvnw*`, `.mvn`, `settings.gradle` and `.gitattribu
 
 ### Routing
 
-The handler matches `requestContext.http.method` and `rawPath` against a table of seven routes. Path parameters are captured with a regex, because the `{proxy+}` route doesn't name them. Anything else is a 404. The table is small enough that a router library isn't needed.
+The seven route keys live in `src/routes.ts`, as API Gateway writes them (`PUT /match/local/{matchId}/updateState`). `matchRoute(method, rawPath)` matches a request against them, each `{name}` matching one path segment as in API Gateway. The handler matches `requestContext.http.method` and `rawPath` itself rather than trusting the event's `routeKey`, so it behaves the same behind any routes. Anything that matches nothing is a 404. The table is small enough that a router library isn't needed.
 
 ```ts
-const routes: Route[] = [
-  { method: 'POST', path: /^\/match\/local\/configure$/,              handle: configureMatch },
-  { method: 'PUT',  path: /^\/match\/local\/([^/]+)\/updateState$/,    handle: updateMatchState },
-  { method: 'GET',  path: /^\/match\/restore\/([^/]+)$/,               handle: restoreMatch },
-  { method: 'GET',  path: /^\/user\/me$/,                              handle: getMe },
-  { method: 'PUT',  path: /^\/user\/me$/,                              handle: registerMe },
-  { method: 'PUT',  path: /^\/user\/me\/profile$/,                     handle: updateProfile },
-  { method: 'GET',  path: /^\/user\/me\/lifetimeStats$/,               handle: getLifetimeStats },
-];
+// Record<RouteKey, Handle>: TypeScript requires exactly one function per route key.
+const routes: Record<RouteKey, Handle> = {
+  'POST /match/local/configure': configureMatch,
+  'PUT /match/local/{matchId}/updateState': updateMatchState,
+  'GET /match/restore/{matchId}': restoreMatch,
+  'GET /user/me': getMe,
+  'PUT /user/me': registerMe,
+  'PUT /user/me/profile': updateProfile,
+  'GET /user/me/lifetimeStats': getLifetimeStats,
+};
 ```
 
 Clients (`DynamoDBDocumentClient`, `SQSClient`) are created at module scope. Logging uses Powertools `Logger`, with the same messages as today's controllers, plus the route and the caller's subject.
@@ -240,9 +241,10 @@ Both join `app-network`. The gateway needs outbound internet for the JWKS; so do
 About 120 lines on `node:http`, no framework. For each request:
 
 1. **`OPTIONS`**: answer the preflight itself with the same headers the HTTP API's CORS settings produce (allowed origin, methods `GET, POST, PUT`, headers `Authorization, Content-Type`). Never forward it.
-2. **Authorize**, as the HTTP API JWT authorizer does: take a `Bearer` token from `Authorization`, verify its signature against `https://cognito-idp.<region>.amazonaws.com/<poolId>/.well-known/jwks.json` (cached by `jose`'s `createRemoteJWKSet`), and check `iss`, `exp` and `nbf`, then `aud` if present or else `client_id`, against the app client ID. Any failure: 401 `{"message":"Unauthorized"}`, without calling the function. Like the real authorizer, it does **not** check `token_use`; the handler does (D4).
-3. **Build the event**: `version: "2.0"`, `routeKey: "ANY /{proxy+}"`, `rawPath`, `rawQueryString`, lower-cased `headers`, `body` (base64 only if not UTF-8 text), `requestContext.http.{method,path}`, `requestContext.authorizer.jwt.{claims,scopes}`, and a `requestId`.
-4. **Invoke**: POST to `FUNCTION_URL`. Map `{ statusCode, headers, body, isBase64Encoded }` back to the HTTP response, adding the CORS headers. If the RIE returns an `errorType` (a crash or timeout), return 500 as API Gateway would, and log it.
+2. **Route**: if no route in `src/routes.ts` matches, answer 404 without checking the token, as API Gateway does.
+3. **Authorize**, as the HTTP API JWT authorizer does: take a `Bearer` token from `Authorization`, verify its signature against `https://cognito-idp.<region>.amazonaws.com/<poolId>/.well-known/jwks.json` (cached by `jose`'s `createRemoteJWKSet`), and check `iss`, `exp` and `nbf`, then `aud` if present or else `client_id`, against the app client ID. Any failure: 401 `{"message":"Unauthorized"}`, without calling the function. Like the real authorizer, it does **not** check `token_use`; the handler does (D4).
+4. **Build the event**: `version: "2.0"`, the matched `routeKey`, `pathParameters` by name (only for routes that have them), `rawPath`, `rawQueryString`, lower-cased `headers`, `body` (base64 only if not UTF-8 text), `requestContext.http.{method,path}`, `requestContext.authorizer.jwt.{claims,scopes}`, and a `requestId`.
+5. **Invoke**: POST to `FUNCTION_URL`. Map `{ statusCode, headers, body, isBase64Encoded }` back to the HTTP response, adding the CORS headers. If the RIE returns an `errorType` (a crash or timeout), return 500 as API Gateway would, and log it.
 
 Unit-test `jwt-authorizer.ts` (with a local key pair, not Cognito) and `to-event.ts` without the network.
 
@@ -291,10 +293,10 @@ Not built by this work (D11). Recorded so the function is written to fit it.
 
 | Setting | Value | Why |
 |---|---|---|
-| API | HTTP API, payload format 2.0, route `ANY /{proxy+}` → the function | D3 |
-| Authorizer | JWT; identity source `$request.header.Authorization`; issuer `https://cognito-idp.<region>.amazonaws.com/<poolId>`; audience `[<appClientId>]`; attached to the route | D4 |
-| CORS | Allow origin = the UI's origin; methods `GET, POST, PUT`; headers `Authorization, Content-Type`; no credentials | Replaces `WebConfig`. With CORS configured, the HTTP API answers preflights itself, without the authorizer. |
-| Throttling | A stage-level rate and burst limit (e.g. 50 rps / 100 burst) | Cheap protection for an MVP with a public endpoint |
+| API | HTTP API, payload format 2.0, one route per endpoint (`src/routes.ts`) → the function | D3 |
+| Authorizer | JWT; identity source `$request.header.Authorization`; issuer `https://cognito-idp.<region>.amazonaws.com/<poolId>`; audience `[<appClientId>]`; attached to every route | D4 |
+| CORS | Allow origin = the UI's origin; methods `GET, POST, PUT`; headers `Authorization, Content-Type`; no credentials | Replaces `WebConfig`. With CORS configured and no route matching `OPTIONS`, the HTTP API answers preflights itself, without the authorizer. |
+| Throttling | A stage-level rate and burst limit: deployed with 2 rps / 10 burst | Caps the cost of abuse of a public endpoint (worst case about 5 million requests a month) |
 | Function timeout | 10 s | One or two DynamoDB calls, an SQS send, and `userInfo` once per user |
 | Memory | 512 MB | User-facing now, and CPU scales with memory; tune once real latency is seen |
 | Env | `DYNAMODB_USERS_TABLE`, `DYNAMODB_MATCHES_TABLE`, `MATCH_COMPLETION_QUEUE_URL`, `COGNITO_DOMAIN`, `NODE_OPTIONS=--enable-source-maps` | |
@@ -419,7 +421,7 @@ Implemented on `aws-migration` in the seven commits planned above. What differed
 - Commit 7's `git grep` "done when" still matches `aiLevel` in match-engine's tests and fixtures. That's deliberate: they check that the UI's old `aiLevel` key is accepted and dropped (D8).
 
 **Local gateway**
-- Beyond the spec, it follows these API Gateway rules: a token without the `Bearer ` prefix is accepted; only RSA algorithms; `exp` required and `iat` not in the future; claims passed as strings (an array claim becomes `"[a b]"`); `/` is a 404 without auth, because `ANY /{proxy+}` doesn't match the root; a 401 carries `www-authenticate: Bearer`.
+- Beyond the spec, it follows these API Gateway rules: a token without the `Bearer ` prefix is accepted; only RSA algorithms; `exp` required and `iat` not in the future; claims passed as strings (an array claim becomes `"[a b]"`); an unknown path (including `/`) is a 404 without auth, because no route matches it; a 401 carries `www-authenticate: Bearer`.
 - CORS: `access-control-allow-origin` goes on every response for the allowed origin, including 401s. A preflight from another origin gets a 204 with no CORS headers. The CORS helpers live in `local/to-event.ts` rather than a fourth file.
 - The function's RIE port is 8083. `match-engine` depends on `elasticmq`.
 - **Found in the first browser test:** the RIE runs one invocation at a time. A concurrent one (the UI sends `GET /user/me` and a restore together on page load) fails with `ReserveFailed: AlreadyReserved`, and the emulator panics and exits. The browser saw a 500, the header showed the user as signed out while Amplify still held their tokens, and "Log in" then failed with `UserAlreadyAuthenticatedException` ("Could not start sign-in"). The gateway now queues invocations and sends them one at a time (`local/one-at-a-time.ts`), as to a function with one instance, and `match-engine` restarts if it dies anyway. In AWS, Lambda runs concurrent requests in separate instances.

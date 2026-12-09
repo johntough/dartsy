@@ -44,49 +44,49 @@ export default function OnScreenKeyboard({ onKeyPress, onBackspace, onEnter, onD
   }
 
   return (
-    <div className={cn("bg-muted/80 backdrop-blur-sm p-2 rounded-t-lg shadow-lg space-y-2 w-full", className)}>
+    <div className={cn("w-full space-y-1 rounded-t-lg bg-muted/80 p-1 shadow-lg backdrop-blur-sm sm:space-y-2 sm:p-2", className)}>
       <div className="flex justify-end pr-2">
-         <Button variant="ghost" size="icon" onClick={onClose} className="h-10 w-10">
+         <Button variant="ghost" size="icon" onClick={onClose} className="h-9 w-9 sm:h-10 sm:w-10">
             <X />
             <span className="sr-only">Close Keyboard</span>
         </Button>
       </div>
       {keyRows.map((row, rowIndex) => (
-        <div key={rowIndex} className="flex justify-center gap-2">
-          {rowIndex === 1 && <div className="w-6" />}
+        <div key={rowIndex} className="flex justify-center gap-1 sm:gap-2">
+          {rowIndex === 1 && <div className="w-[4%] shrink-0" />}
           {rowIndex === 2 && (
-             <Button variant="secondary" size="icon" onClick={handleShift} className={cn("h-12 w-14 text-lg", (isShift || isCaps) && 'bg-primary/50')}>
+             <Button variant="secondary" size="icon" onClick={handleShift} aria-label="Shift" className={cn("h-11 w-11 shrink-0 text-lg sm:h-12 sm:w-14", (isShift || isCaps) && 'bg-primary/50')}>
                 <ArrowUp />
             </Button>
           )}
           {row.map(key => (
-            <Button key={key} variant="secondary" onClick={() => handleKeyPress(key)} className="h-12 w-12 text-xl flex-1">
+            <Button key={key} variant="secondary" onClick={() => handleKeyPress(key)} className="h-11 min-w-0 flex-1 px-0 text-lg sm:h-12 sm:text-xl">
               {isShift || isCaps ? key.toUpperCase() : key}
             </Button>
           ))}
            {rowIndex === 2 && (
-             <Button variant="secondary" size="icon" onClick={onBackspace} className="h-12 w-14">
+             <Button variant="secondary" size="icon" onClick={onBackspace} aria-label="Backspace" className="h-11 w-11 shrink-0 sm:h-12 sm:w-14">
                 <Delete className="h-6 w-6" />
             </Button>
           )}
         </div>
       ))}
-      <div className="flex justify-center gap-2">
-        <Button variant="secondary" onClick={handleCapsLock} className={cn("h-12 w-28 text-lg", isCaps && 'bg-primary text-primary-foreground')}>
+      <div className="flex justify-center gap-1 sm:gap-2">
+        <Button variant="secondary" onClick={handleCapsLock} className={cn("h-11 w-16 shrink-0 px-0 text-base sm:h-12 sm:w-28 sm:text-lg", isCaps && 'bg-primary text-primary-foreground')}>
           Caps
         </Button>
-        <Button variant="secondary" onClick={() => handleKeyPress(' ')} className="h-12 flex-grow text-lg">
+        <Button variant="secondary" onClick={() => handleKeyPress(' ')} className="h-11 min-w-0 flex-grow text-base sm:h-12 sm:text-lg">
           Space
         </Button>
         {onEnter && (
-            <Button variant="secondary" onClick={onEnter} className="h-12 w-28 text-lg">
-                <CornerDownLeft className="mr-2" />
+            <Button variant="secondary" onClick={onEnter} className="h-11 w-20 shrink-0 px-0 text-base sm:h-12 sm:w-28 sm:text-lg">
+                <CornerDownLeft className="hidden sm:block" />
                 Enter
             </Button>
         )}
         {onDone && (
-            <Button variant="primary" onClick={onDone} className="h-12 w-28 text-lg">
-                <Check className="mr-2" />
+            <Button onClick={onDone} className="h-11 w-20 shrink-0 px-0 text-base sm:h-12 sm:w-28 sm:text-lg">
+                <Check className="hidden sm:block" />
                 Done
             </Button>
         )}

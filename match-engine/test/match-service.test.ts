@@ -119,6 +119,38 @@ describe('updateState', () => {
     expect(repository.saved[0]!.initiatorUserMatchState.scores).toHaveLength(2);
   });
 
+  it('ignores an update to a completed match: nothing saved, nothing published again', async () => {
+    repository.matches.set('m1', storedMatch((json) => (json.matchStatus = 'COMPLETED')));
+
+    await service.updateState('m1', 'alice', update((json) => (json.matchStatus = 'COMPLETED')));
+
+    expect(repository.saved).toEqual([]);
+    expect(publisher.published).toEqual([]);
+  });
+
+  it('returns 409 for an update with fewer legs played than stored, and saves nothing', async () => {
+    repository.matches.set('m1', storedMatch((json) => (json.initiatorUserMatchState.legsWon = 1)));
+
+    await expectStatus(service.updateState('m1', 'alice', update()), 409);
+
+    expect(repository.saved).toEqual([]);
+    expect(publisher.published).toEqual([]);
+  });
+
+  it.each([
+    ['the same number of legs (a retried save)', 0],
+    ['more legs', 1],
+  ])('saves an update with %s', async (_, challengedLegsWon) => {
+    repository.matches.set('m1', storedMatch((json) => (json.initiatorUserMatchState.legsWon = 1)));
+
+    await service.updateState('m1', 'alice', update((json) => {
+      json.initiatorUserMatchState.legsWon = 1;
+      json.challengedUserMatchState.legsWon = challengedLegsWon;
+    }));
+
+    expect(repository.saved).toHaveLength(1);
+  });
+
   it('returns 404 for an unknown match, and saves and publishes nothing', async () => {
     await expectStatus(service.updateState('missing', 'alice', update((json) => (json.matchId = 'missing'))), 404);
 
