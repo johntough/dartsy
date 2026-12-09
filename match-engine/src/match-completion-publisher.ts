@@ -20,8 +20,8 @@ export class SqsMatchCompletionPublisher implements MatchCompletionPublisher {
    * The body is the MatchState JSON that match-completion's schema reads. A repeat publish of the same match within
    * SQS's 5-minute deduplication window is dropped.
    *
-   * Never throws: the match is already saved, so a queue failure doesn't fail the score update. Its stats are then
-   * never counted (a known limitation; see the spec's Risks).
+   * Logs and rethrows a failure. The match is already saved, but the score update then fails (500), so the UI sends
+   * it again and match-service publishes the saved match again (see MatchService.updateState).
    */
   async publishMatchComplete(matchState: MatchState): Promise<void> {
     const matchId = matchState.matchId;
@@ -40,6 +40,7 @@ export class SqsMatchCompletionPublisher implements MatchCompletionPublisher {
         matchId,
         error,
       });
+      throw error;
     }
   }
 }

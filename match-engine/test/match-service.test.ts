@@ -128,6 +128,46 @@ describe('updateState', () => {
     expect(publisher.published).toEqual([]);
   });
 
+  describe('the same completing save arriving again: published again (duplicates are dropped downstream)', () => {
+    const final = () => update((json) => playLegs(json, 2, 1, 'COMPLETED'));
+
+    it('after the SDK retried a write that had committed (the retry fails the save condition)', async () => {
+      // The first attempt commits; its response is lost, so the SDK retries and the condition rejects the retry.
+      repository.beforeSave = (matchState) => repository.matches.set('m1', structuredClone(matchState));
+
+      await service.updateState('m1', 'alice', final());
+
+      expect(publisher.published).toEqual([final()]);
+    });
+
+    it('from the UI, after the request failed between the save and the publish', async () => {
+      publisher.failWith = new Error('queue unavailable');
+      await expect(service.updateState('m1', 'alice', final())).rejects.toThrow('queue unavailable');
+      expect(repository.matches.get('m1')!.matchStatus).toBe('COMPLETED');
+
+      publisher.failWith = undefined;
+      await service.updateState('m1', 'alice', final());
+
+      expect(repository.saved).toHaveLength(1);
+      expect(publisher.published).toEqual([final()]);
+    });
+
+    it('with a leg-winning visit, which is stored with the scores cleared', async () => {
+      const withWinningVisit = () =>
+        update((json) => {
+          playLegs(json, 2, 1, 'COMPLETED');
+          const winningVisit = { roundScore: 401, roundIndex: 2, winningScore: true, userSubject: 'alice' };
+          json.initiatorUserMatchState.scores.push(winningVisit);
+        });
+      await service.updateState('m1', 'alice', withWinningVisit());
+
+      await service.updateState('m1', 'alice', withWinningVisit());
+
+      expect(publisher.published).toHaveLength(2);
+      expect(publisher.published[1]!.initiatorUserMatchState.scores).toEqual([]);
+    });
+  });
+
   it('returns 409 for an update with fewer legs played than stored, and saves nothing', async () => {
     repository.matches.set('m1', storedMatch((json) => (json.initiatorUserMatchState.legsWon = 1)));
 

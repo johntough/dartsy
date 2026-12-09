@@ -77,8 +77,13 @@ export class FakeMatchRepository implements MatchRepository {
 
 export class FakePublisher implements MatchCompletionPublisher {
   readonly published: MatchState[] = [];
+  /** Set to make publishing fail, as the real publisher does when SQS is unavailable. */
+  failWith: Error | undefined;
 
   async publishMatchComplete(matchState: MatchState): Promise<void> {
+    if (this.failWith !== undefined) {
+      throw this.failWith;
+    }
     this.published.push(structuredClone(matchState));
   }
 }

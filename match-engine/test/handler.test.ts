@@ -147,6 +147,17 @@ describe('PUT /match/local/{matchId}/updateState', () => {
     expect(publisher.published).toHaveLength(1);
   });
 
+  it('returns 500 if the completed match could not be published, so the UI sends it again', async () => {
+    const body = fixtureJson('ui-update.json');
+    playLegs(body, 2, 1, 'COMPLETED');
+    publisher.failWith = new Error('queue unavailable');
+
+    expect((await call('PUT', '/match/local/m1/updateState', { body })).statusCode).toBe(500);
+    publisher.failWith = undefined;
+    expect((await call('PUT', '/match/local/m1/updateState', { body })).statusCode).toBe(204);
+    expect(publisher.published).toHaveLength(1);
+  });
+
   it('returns 409 for an update with fewer legs played than stored', async () => {
     matches.matches.set('m1', storedMatch((json) => (json.initiatorUserMatchState.legsWon = 1)));
 

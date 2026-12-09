@@ -80,7 +80,7 @@ describe('a player signing up and editing their profile', () => {
 });
 
 describe('a player playing a match', () => {
-  it('creates, saves, restores and completes it; the match is published once', async () => {
+  it('creates, saves, restores and completes it; ignores a stale copy, republishes a resent final save', async () => {
     const matchId = await configure();
 
     // A leg in progress: saved, and restored as saved.
@@ -88,14 +88,20 @@ describe('a player playing a match', () => {
     const restored = bodyOf(await call('GET', `/match/restore/${matchId}`));
     expect(restored.initiatorUserMatchState.scores).toHaveLength(1);
 
-    // The final save, then a retry of it: published once.
+    // The final save, then a stale copy from another device: published once.
     const final = update(matchId, (json) => {
       playLegs(json, 2, 0, 'COMPLETED');
     });
     expect((await call('PUT', `/match/local/${matchId}/updateState`, { body: final })).statusCode).toBe(204);
-    expect((await call('PUT', `/match/local/${matchId}/updateState`, { body: final })).statusCode).toBe(204);
+    expect((await call('PUT', `/match/local/${matchId}/updateState`, { body: update(matchId) })).statusCode).toBe(204);
     expect(publisher.published).toHaveLength(1);
     expect(publisher.published[0]).toMatchObject({ matchId, matchStatus: 'COMPLETED' });
+
+    // The final save sent again (its response was lost): published again, as the stored copy; the queue and
+    // match-completion drop the duplicate.
+    expect((await call('PUT', `/match/local/${matchId}/updateState`, { body: final })).statusCode).toBe(204);
+    expect(publisher.published).toHaveLength(2);
+    expect(publisher.published[1]).toEqual(publisher.published[0]);
     expect(bodyOf(await call('GET', `/match/restore/${matchId}`)).matchStatus).toBe('COMPLETED');
   });
 
@@ -131,6 +137,22 @@ describe('a player playing a match', () => {
     expect(stored).toMatchObject({ matchStatus: 'COMPLETED', initiatorUserMatchState: { legsWon: 2 } });
     // The other device's own request publishes the match; this one, which lost, must not publish it again.
     expect(publisher.published).toHaveLength(0);
+  });
+
+  it('publishes a completed match whose write the SDK retried after it had committed', async () => {
+    const matchId = await configure();
+    // The first attempt commits but its response is lost; the SDK's retry then fails the save condition.
+    const save = matches.save.bind(matches);
+    matches.save = async (matchState) => {
+      await save(matchState);
+      return save(matchState);
+    };
+    const final = update(matchId, (json) => playLegs(json, 2, 0, 'COMPLETED'));
+
+    expect((await call('PUT', `/match/local/${matchId}/updateState`, { body: final })).statusCode).toBe(204);
+
+    expect(publisher.published).toHaveLength(1);
+    expect(publisher.published[0]).toMatchObject({ matchId, matchStatus: 'COMPLETED' });
   });
 
   it("keeps one player's match from another", async () => {
