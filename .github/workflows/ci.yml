@@ -51,13 +51,19 @@ jobs:
             changed=$(git diff --name-only "$base...$HEAD")
           fi
           echo "Changed files:"; echo "$changed"
-          for dir in infra match-completion-service match-engine; do
-            if [ "$changed" = ALL ] || echo "$changed" | grep -qE "^($dir/|\.github/workflows/ci\.yml$)"; then
-              echo "$dir=true" >> "$GITHUB_OUTPUT"
+          # output name, then the paths (regex alternatives) whose change makes it true. ci.yml itself counts for all.
+          # match-engine's contract test imports match-completion-service's schema, so it reruns when that changes.
+          while read -r name paths; do
+            if [ "$changed" = ALL ] || echo "$changed" | grep -qE "^($paths|\.github/workflows/ci\.yml$)"; then
+              echo "$name=true" >> "$GITHUB_OUTPUT"
             else
-              echo "$dir=false" >> "$GITHUB_OUTPUT"
+              echo "$name=false" >> "$GITHUB_OUTPUT"
             fi
-          done
+          done <<'MAP'
+          infra infra/
+          match-completion-service match-completion-service/
+          match-engine match-engine/|match-completion-service/
+          MAP
 
   match-completion-service-check:
     name: match-completion-service / typecheck, unit tests, build
@@ -121,7 +127,13 @@ jobs:
         with:
           node-version: '26'
           cache: npm
-          cache-dependency-path: match-engine/package-lock.json
+          cache-dependency-path: |
+            match-engine/package-lock.json
+            match-completion-service/package-lock.json
+      # The contract test (test/match-completion-publisher.test.ts) imports match-completion-service's schema, whose
+      # own imports (zod) resolve from match-completion-service/node_modules.
+      - run: npm ci --no-audit --no-fund
+        working-directory: match-completion-service
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm test
