@@ -44,6 +44,23 @@ describe('implausibility', () => {
     expect(implausibility(MatchStateSchema.parse(fixtureJson('ui-update.json')))).toBeUndefined();
   });
 
+  it('accepts a new match from the lowest start a leg can be won from (2, double 1)', () => {
+    const fromTwo = MatchStateSchema.parse({ ...fixtureJson('stored-match.json'), initialStartingScore: 2 });
+    expect(implausibility(fromTwo)).toBeUndefined();
+  });
+
+  it('accepts a best of 1, and a total at the most the legs played allow', () => {
+    const bestOfOne = completed((json) => {
+      json.totalLegs = 1;
+      Object.assign(json.initiatorUserMatchState, { legsWon: 1, totalMatchScore: 501 + 499 });
+      Object.assign(json.challengedUserMatchState, { legsWon: 0, highestCheckout: 0, bestLeg: 0 });
+      json.challengedUserMatchState.totalMatchScore = 499;
+    });
+    expect(implausibility(bestOfOne)).toBeUndefined();
+    // 2 × 501, then 499 in each of the other two legs (the one lost, and the one in progress).
+    expect(implausibility(completed(alice((p) => (p.totalMatchScore = 2000))))).toBeUndefined();
+  });
+
   it('accepts the limits themselves: a 170 checkout and a nine-dart leg', () => {
     const limits = completed(alice((p) => Object.assign(p, { highestCheckout: 170, bestLeg: 9 })));
     expect(implausibility(limits)).toBeUndefined();
@@ -54,7 +71,9 @@ describe('implausibility', () => {
     ['a negative total', alice((p) => (p.totalMatchScore = -501)), 'totalMatchScore is negative'],
     ['more legs than win the match', alice((p) => (p.legsWon = 3)), '3 legs won, but 2 wins a best of 3'],
     ['a checkout over 170', alice((p) => (p.highestCheckout = 171)), 'over 170'],
-    ['a checkout without a leg won', (json) => (json.challengedUserMatchState.legsWon = 0), 'without a leg won'],
+    ['a checkout and best leg without a leg won', (json) => playerWithNoLegs(json, 40, 18), 'without a leg won'],
+    ['a checkout without a leg won', (json) => playerWithNoLegs(json, 40, 0), 'without a leg won'],
+    ['a best leg without a leg won', (json) => playerWithNoLegs(json, 0, 18), 'without a leg won'],
     ['an eight-dart leg from 501', alice((p) => (p.bestLeg = 8)), 'a best leg of 8 darts from 501'],
     ['more than 60 a dart', alice((p) => (p.totalMatchDartsThrown = 22)), '1350 scored with 22 darts'],
     ['more 180s than darts allow', alice((p) => (p.oneHundredAndEightyCount = 13)), 'need 51 darts'],
@@ -63,6 +82,7 @@ describe('implausibility', () => {
     ['more than the other legs could score', alice((p) => (p.totalMatchScore = 2001)), 'a total of 2001'],
     ['a completed match with no winner', (json) => playersLegs(json, 1, 1), 'exactly one player'],
     ['no legs to play', (json) => (json.totalLegs = 0), "don't make a match"],
+    ['a starting score of 1', (json) => (json.initialStartingScore = 1), "don't make a match"],
   ])('rejects %s', (_, change, reason) => {
     expect(implausibility(completed(change))).toContain(reason);
   });
@@ -77,6 +97,11 @@ describe('implausibility', () => {
     expect([1, 3, 5, 31].map((totalLegs) => legsToWin({ totalLegs }))).toEqual([1, 2, 3, 16]);
   });
 });
+
+/** Bob, with no legs won (and a total that fits), and the given highest checkout and best leg. */
+function playerWithNoLegs(json: Record<string, any>, highestCheckout: number, bestLeg: number): void {
+  Object.assign(json.challengedUserMatchState, { legsWon: 0, highestCheckout, bestLeg, totalMatchScore: 699 });
+}
 
 /** Sets both players' legs won and keeps their totals plausible for that. */
 function playersLegs(json: Record<string, any>, initiatorLegs: number, challengedLegs: number): void {

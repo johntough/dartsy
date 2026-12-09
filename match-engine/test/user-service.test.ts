@@ -39,6 +39,8 @@ describe('findOrRegister', () => {
     const created = await service.findOrRegister('player-1', 'access-token');
 
     expect(userInfo.tokens).toEqual(['access-token']);
+    // Created as sent, so it isn't read back.
+    expect(repository.findByIdCalls).toBe(1);
     expect(repository.created).toEqual([
       { idpSubject: 'player-1', email: 'player@example.com', name: 'Player One', roles: ['ROLE_USER'] },
     ]);
