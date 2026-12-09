@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { Hub } from "aws-amplify/utils";
 import type { PlayerProfile } from "@/hooks/use-game";
 import { authFetch, getAccessToken, MATCH_ENGINE_URL, RELOAD_USER, USER_CHANNEL } from "@/lib/auth";
+import { readProfile } from "@/lib/match-responses";
 import { useToast } from "@/hooks/use-toast";
 
 /**
@@ -23,14 +24,7 @@ async function loadSignedInUser(): Promise<PlayerProfile | null> {
     throw new Error(`Loading the user failed: ${response.status}`);
   }
 
-  const json = await response.json();
-  return {
-    id: json.id,
-    name: json.name,
-    email: json.email,
-    idpSubject: json.idpSubject,
-    location: json.location
-  };
+  return readProfile(await response.json());
 }
 
 /**

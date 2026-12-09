@@ -52,21 +52,24 @@ const UserMatchStateSchema = z.object({
   scores: z.array(RoundScoreSchema),
 });
 
+/** A match as the UI holds it: in local storage, and as match-engine's restore returns it (match-responses.ts). */
+export const MatchSchema = z.object({
+  matchId: z.string().min(1),
+  matchStatus: z.enum(["IN_PROGRESS", "COMPLETED"]),
+  gameMode: z.literal("LOCAL"),
+  initialStartingScore: z.number(),
+  totalLegs: z.number(),
+  currentLegStarterPlayerSubject: text,
+  currentTurnPlayerSubject: text,
+  initiatorUserMatchState: UserMatchStateSchema,
+  challengedUserMatchState: UserMatchStateSchema,
+});
+
 const StoredMatchSchema = z.object({
   version: z.literal(STORAGE_VERSION),
   ownerSubject: z.string().min(1),
   savedLegs: z.number(),
-  match: z.object({
-    matchId: z.string().min(1),
-    matchStatus: z.enum(["IN_PROGRESS", "COMPLETED"]),
-    gameMode: z.literal("LOCAL"),
-    initialStartingScore: z.number(),
-    totalLegs: z.number(),
-    currentLegStarterPlayerSubject: text,
-    currentTurnPlayerSubject: text,
-    initiatorUserMatchState: UserMatchStateSchema,
-    challengedUserMatchState: UserMatchStateSchema,
-  }),
+  match: MatchSchema,
 });
 
 /**

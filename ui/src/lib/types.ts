@@ -51,3 +51,26 @@ export interface MatchConfigRequest {
   currentLegStarterPlayerSubject: string;
   currentTurnPlayerSubject: string;
 }
+
+/** The signed-in player's profile, from GET /user/me. Name and location are null until set (the server sends null). */
+export type PlayerProfile = {
+  name: string;
+  idpSubject: string;
+  email: string;
+  location: string; // country code
+};
+
+/** GET /user/me/lifetimeStats, plus the two figures the UI works out from it. */
+export type LifetimeStats = {
+  gamesPlayed: number;
+  gamesWon: number;
+  winPercentage: number;
+  oneHundredPlusScores: number;
+  oneHundredFortyPlusScores: number;
+  oneHundredEightyScores: number;
+  lifetimeAverage: number;
+  highestCheckout: number;
+  bestLeg: number;
+  numberOfDartsThrown: number;
+  totalScore: number;
+};
