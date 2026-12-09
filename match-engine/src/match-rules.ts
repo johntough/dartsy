@@ -52,6 +52,8 @@ export function implausibility(match: MatchState): string | undefined {
 
   if (match.matchStatus === 'COMPLETED') {
     const winners = [match.initiatorUserMatchState, match.challengedUserMatchState].filter(
+      // With two players, "exactly one has the legs to win" and "exactly one hasn't" are the same rule.
+      // Stryker disable next-line EqualityOperator: so !== can't be told apart from ===.
       (player) => player.legsWon === legsToWin(match),
     );
     if (winners.length !== 1) {

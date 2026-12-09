@@ -163,7 +163,7 @@ jobs:
           working-directory: match-completion-service
 
   match-engine-check:
-    name: match-engine / typecheck, unit tests, build
+    name: match-engine / typecheck, unit and mutation tests, build
     needs: changes
     if: needs.changes.outputs.match-engine == 'true'
     runs-on: ubuntu-24.04
@@ -189,6 +189,9 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm test
+      # Stryker over the core logic (stryker.config.json): seconds, and fails below a 100% score. Survivors are listed
+      # in the log.
+      - run: npm run test:mutation
       - run: npm run build
 
   match-engine-integration:

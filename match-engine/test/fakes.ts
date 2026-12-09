@@ -54,6 +54,8 @@ export class FakeMatchRepository implements MatchRepository {
   readonly matches = new Map<string, MatchState>();
   /** Every save that was written. */
   readonly saved: MatchState[] = [];
+  /** Saves attempted, including those the save rule rejected: a service check that makes one needless is a write. */
+  saveCalls = 0;
   /** Run before each save is checked; lets a test land another save "concurrently". */
   beforeSave: (matchState: MatchState) => void = () => {};
 
@@ -63,6 +65,7 @@ export class FakeMatchRepository implements MatchRepository {
   }
 
   async save(matchState: MatchState): Promise<boolean> {
+    this.saveCalls++;
     this.beforeSave(matchState);
     const stored = this.matches.get(matchState.matchId!);
     if (stored !== undefined && (stored.matchStatus === 'COMPLETED' || legsPlayed(stored) > legsPlayed(matchState))) {

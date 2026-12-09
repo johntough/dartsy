@@ -1,0 +1,52 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "_comment": [
+    "Mutation tests for match-engine's core logic: npm run test:mutation. Only the files that decide what is saved,",
+    "rejected and published; adapters (handler routing, repositories, AWS clients) are covered by integration tests.",
+    "String and object literals aren't mutated (here: log messages and error text the API never returns), nor logger",
+    "calls (stryker-ignore-logging.mjs).",
+    "A mutant that can't change behaviour is disabled where it occurs, with the reason. break is 100: add a test, or",
+    "a reasoned disable comment, never lower it.",
+    "tsconfigFile names no file, so Stryker doesn't rewrite tsconfig.json: TypeScript 7 has no JS API, and Vitest",
+    "doesn't read it."
+  ],
+  "testRunner": "vitest",
+  "plugins": [
+    "@stryker-mutator/vitest-runner",
+    "./stryker-ignore-logging.mjs"
+  ],
+  "ignorers": [
+    "logging"
+  ],
+  "vitest": {
+    "configFile": "vitest.mutation.config.ts"
+  },
+  "coverageAnalysis": "perTest",
+  "tsconfigFile": "no-tsconfig-for-stryker.json",
+  "mutate": [
+    "src/match-access.ts",
+    "src/match-rules.ts",
+    "src/match-service.ts",
+    "src/match-state.ts",
+    "src/user-service.ts"
+  ],
+  "mutator": {
+    "excludedMutations": [
+      "StringLiteral",
+      "ObjectLiteral"
+    ]
+  },
+  "reporters": [
+    "clear-text",
+    "progress",
+    "html"
+  ],
+  "htmlReporter": {
+    "fileName": "reports/mutation/index.html"
+  },
+  "thresholds": {
+    "high": 100,
+    "low": 95,
+    "break": 100
+  }
+}

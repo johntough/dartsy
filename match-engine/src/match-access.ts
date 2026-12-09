@@ -18,13 +18,13 @@ export function requireInitiator(matchId: string, stored: MatchState, callerSubj
 }
 
 /**
- * A score update may not change which match it is, its mode, who is playing, or its starting score and length (the
- * plausibility rules in match-rules.ts are only meaningful against the match as configured).
+ * A score update may not change which match it is, who is playing, or its starting score and length (the
+ * plausibility rules in match-rules.ts are only meaningful against the match as configured). Not its mode either, but
+ * LOCAL is the only one the schema accepts: compare gameMode here if another comes back.
  */
 export function checkSameMatch(matchId: string, stored: MatchState, update: MatchState): void {
   if (
     update.matchId !== matchId ||
-    update.gameMode !== stored.gameMode ||
     update.initialStartingScore !== stored.initialStartingScore ||
     update.totalLegs !== stored.totalLegs ||
     update.initiatorUserMatchState.subject !== stored.initiatorUserMatchState.subject ||

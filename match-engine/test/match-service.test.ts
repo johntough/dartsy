@@ -119,12 +119,12 @@ describe('updateState', () => {
     expect(repository.saved[0]!.initiatorUserMatchState.scores).toHaveLength(2);
   });
 
-  it('ignores an update to a completed match: nothing saved, nothing published again', async () => {
+  it('ignores an update to a completed match: no write attempted, nothing published again', async () => {
     repository.matches.set('m1', storedMatch((json) => (json.matchStatus = 'COMPLETED')));
 
     await service.updateState('m1', 'alice', update((json) => playLegs(json, 2, 1, 'COMPLETED')));
 
-    expect(repository.saved).toEqual([]);
+    expect(repository.saveCalls).toBe(0);
     expect(publisher.published).toEqual([]);
   });
 
@@ -168,12 +168,12 @@ describe('updateState', () => {
     });
   });
 
-  it('returns 409 for an update with fewer legs played than stored, and saves nothing', async () => {
+  it('returns 409 for an update with fewer legs played than stored, without attempting a write', async () => {
     repository.matches.set('m1', storedMatch((json) => (json.initiatorUserMatchState.legsWon = 1)));
 
     await expectStatus(service.updateState('m1', 'alice', update()), 409);
 
-    expect(repository.saved).toEqual([]);
+    expect(repository.saveCalls).toBe(0);
     expect(publisher.published).toEqual([]);
   });
 

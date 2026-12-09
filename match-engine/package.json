@@ -13,9 +13,12 @@
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "test:all": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "test:mutation": "stryker run"
   },
   "devDependencies": {
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/aws-lambda": "8.10.164",
     "@types/node": "26.6.11",
     "@vitest/coverage-v8": "5.1.2",
@@ -31,5 +34,10 @@
     "@aws-sdk/client-sqs": "3.1184.0",
     "@aws-sdk/lib-dynamodb": "3.1184.0",
     "zod": "4.6.7"
+  },
+  "overrides": {
+    "typed-rest-client": {
+      "qs": "6.17.1"
+    }
   }
 }

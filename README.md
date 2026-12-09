@@ -32,6 +32,7 @@ npm run typecheck
 npm test                  # unit tests, no containers
 npm run test:integration  # DynamoDB Local via Testcontainers; needs Docker (e.g. OrbStack)
 npm run test:coverage     # both, with coverage of src/; needs Docker
+npm run test:mutation     # Stryker over the core logic; a few seconds, no containers
 npm run build
 ```
 
@@ -69,6 +70,14 @@ Integration tests (`test/*.integration.test.ts`), against DynamoDB Local:
 
 The contract test imports match-completion-service's schema, so run `npm ci` in `match-completion-service` too. CI
 reruns match-engine's checks whenever match-completion-service changes, for the same reason.
+
+Mutation tests (`npm run test:mutation`, config in `stryker.config.json`): Stryker changes the code that decides what
+is saved, rejected and published (`match-rules`, `match-service`, `match-access`, `match-state`, `user-service`) one
+small change at a time, such as `>` to `>=` or a deleted check, and runs the unit tests against each. Every change
+must make a test fail: the score must be 100%, in CI too. If a change survives, add the test that catches it; if no
+test can (it doesn't change behaviour), disable it where it occurs with a `// Stryker disable next-line` comment that
+says why. Logging is never mutated (`stryker-ignore-logging.mjs`). The HTML report is written to
+`reports/mutation/index.html`.
 
 ### match-completion-service
 
