@@ -267,14 +267,17 @@ jobs:
           role-session-name: github-diff-${{ github.run_id }}
           aws-region: eu-west-2
       # Every stack, DartsyData included: a change there needs a manual `cdk deploy DartsyData` after merging.
-      # The role can't assume CDK's lookup role, so CDK warns once and carries on with the role's own permissions.
+      # The role can't assume CDK's lookup role (deliberately: its ReadOnlyAccess can read table items), so CDK warns
+      # per stack and carries on with the role's own permissions. The log keeps the warnings; the comment drops them.
       - name: cdk diff
         working-directory: infra
         run: |
           set -o pipefail
           npx cdk diff --method=template --no-color 2>&1 \
             | grep -vE '^\s*$|dist/handler\.mjs|Done in [0-9]+ms|^Bundling asset' \
-            | tee "$RUNNER_TEMP/diff.txt"
+            | tee "$RUNNER_TEMP/diff-log.txt"
+          grep -vE "could not be used to assume .*lookup-role|^Lookup role .* was not assumed" \
+            "$RUNNER_TEMP/diff-log.txt" > "$RUNNER_TEMP/diff.txt"
       - name: Post the diff on the PR
         env:
           GH_TOKEN: ${{ github.token }}
