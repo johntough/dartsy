@@ -194,7 +194,7 @@ jobs:
         working-directory: infra
 
   ui-check:
-    name: ui / typecheck, unit tests, build
+    name: ui / typecheck, lint, unit tests, build
     needs: changes
     if: needs.changes.outputs.ui == 'true'
     runs-on: ubuntu-24.04
@@ -214,11 +214,13 @@ jobs:
       - run: npm ci --no-audit --no-fund
       # next.config.ts sets typescript.ignoreBuildErrors, so the build doesn't typecheck: this step is the only one that does.
       - run: npm run typecheck
+      # --max-warnings 0: a warning fails the job too, so they can't pile up unseen. Turn a rule off in
+      # eslint.config.mjs (or disable it on one line, with a reason) rather than leaving warnings.
+      - run: npm run lint -- --max-warnings 0
       - run: npm test
       # Catches what the typecheck can't (unresolvable imports, CSS and font errors). NEXT_PUBLIC_* aren't set, so the
       # app falls back to its local defaults; Amplify's own build uses each environment's values.
       - run: npm run build
-      # No lint step: ESLint isn't set up in ui/, and `next lint` would stop to ask how to configure it.
 
   # The one required status check (set in the main branch ruleset). Add every new check job to needs.
   result:

@@ -96,5 +96,6 @@ export function useSignedInUser(
       stopReload();
       stopAuth();
     };
-  }, []);
+    // All three are stable (useState setters and the module-level toast), so this still subscribes once.
+  }, [setIsLoggedIn, setProfile, toast]);
 }
