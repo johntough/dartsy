@@ -39,6 +39,11 @@ export interface StoredUser {
   lifetimeStats: LifetimeStats | undefined;
   /** Optimistic-locking version; absent only on items written without one. */
   version: number | undefined;
+  /**
+   * The matchId of the last match applied to this user's stats, written in the same update as the stats. A message
+   * whose matchId equals it has already been applied (see updateUserStats).
+   */
+  lastAppliedMatchId: string | undefined;
 }
 
 export interface UserRepository {
@@ -46,10 +51,16 @@ export interface UserRepository {
   findById(idpSubject: string): Promise<StoredUser | undefined>;
 
   /**
-   * Writes only lifetimeStats and version, and only if the item still has {@link readVersion} and still exists.
-   * Throws {@link VersionConflictError} if not.
+   * Writes only lifetimeStats, version and (when {@link matchId} is given) lastAppliedMatchId, and only if the item
+   * still has {@link readVersion} and still exists. Throws {@link VersionConflictError} if not. Without a matchId the
+   * stored lastAppliedMatchId is left as it is.
    */
-  saveLifetimeStats(idpSubject: string, stats: LifetimeStats, readVersion: number | undefined): Promise<void>;
+  saveLifetimeStats(
+    idpSubject: string,
+    stats: LifetimeStats,
+    readVersion: number | undefined,
+    matchId: string | undefined,
+  ): Promise<void>;
 }
 
 /** The user changed (or was deleted) between our read and our write. */
@@ -62,31 +73,43 @@ export class VersionConflictError extends Error {
 
 export const MAX_SAVE_ATTEMPTS = 3;
 
-/** LOCAL and AI matches update the initiator only; REMOTE matches update both players. */
+/**
+ * LOCAL and AI matches update the initiator only; REMOTE matches update both players.
+ *
+ * Safe to run again for the same match: each user's update records the matchId, and a user who already has it is
+ * skipped. That matters for REMOTE matches, where the initiator can be saved and the challenged player's save then
+ * fail; the message is retried, and without the marker the initiator would be counted twice.
+ *
+ * One marker per user is enough because every message shares one FIFO message group: while a message is being
+ * retried, no later message is processed, so nothing can overwrite the marker in between. Limits: a message with no
+ * matchId can't be recognised and is applied again, and so is a message redriven from the DLQ after later matches.
+ */
 export async function persistMatchStats(matchState: MatchState, userRepository: UserRepository): Promise<void> {
   const initiator = matchState.initiatorUserMatchState;
   const challenged = matchState.challengedUserMatchState;
   const startingScore = matchState.initialStartingScore;
   const initiatorWon = isInitiatorWinner(matchState);
+  const matchId = matchState.matchId ?? undefined;
 
   switch (matchState.gameMode) {
     case 'LOCAL':
     case 'AI':
-      await updateUserStats(userRepository, initiator.subject, initiator, startingScore, initiatorWon);
+      await updateUserStats(userRepository, matchId, initiator.subject, initiator, startingScore, initiatorWon);
       break;
     case 'REMOTE':
       if (challenged.subject == null) {
         // Checked before any write, so a bad message doesn't update the initiator and then fail.
         throw new Error(`REMOTE match ${matchState.matchId} has no challenged user subject`);
       }
-      await updateUserStats(userRepository, initiator.subject, initiator, startingScore, initiatorWon);
-      await updateUserStats(userRepository, challenged.subject, challenged, startingScore, !initiatorWon);
+      await updateUserStats(userRepository, matchId, initiator.subject, initiator, startingScore, initiatorWon);
+      await updateUserStats(userRepository, matchId, challenged.subject, challenged, startingScore, !initiatorWon);
       break;
   }
 }
 
 async function updateUserStats(
   userRepository: UserRepository,
+  matchId: string | undefined,
   subject: string,
   userMatchState: UserMatchState,
   initialStartingScore: number,
@@ -103,10 +126,15 @@ async function updateUserStats(
       return;
     }
 
+    if (matchId !== undefined && user.lastAppliedMatchId === matchId) {
+      logger.info(`Match ${matchId} already applied to user: ${subject}; skipping`, { subject, matchId });
+      return;
+    }
+
     const stats = applyMatchStats(user.lifetimeStats, userMatchState, initialStartingScore, isUserWinner);
 
     try {
-      await userRepository.saveLifetimeStats(subject, stats, user.version);
+      await userRepository.saveLifetimeStats(subject, stats, user.version, matchId);
     } catch (error) {
       if (!(error instanceof VersionConflictError) || attempt >= MAX_SAVE_ATTEMPTS) {
         // Rethrow so the SQS message is retried and, if it keeps failing, dead-lettered.

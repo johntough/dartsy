@@ -69,10 +69,15 @@ Unit tests:
 - **`handler.test.ts`**: the SQS handler with batches of messages. Covers partial batch failures, and that a FIFO
   batch stops at the first failure so later records aren't processed out of order.
 - **`match-completion.test.ts`**: adding a match to lifetime stats (totals accumulate, records only improve, best leg
-  for 501 only), skipping a missing user, and retrying from the latest copy when another write lands first.
+  for 501 only), skipping a missing user, and retrying from the latest copy when another write lands first. Also that
+  a redelivered match isn't counted twice, including a REMOTE match whose second player's save failed.
+- **`fake-user-repository.test.ts`**: the in-memory repository the unit tests use, checked against the same contract
+  (`test/support/user-repository-contract.ts`) as the DynamoDB repository, so the two behave alike.
 - **`batch-outcome.test.ts`**: the local SQS poller's rule for which messages to delete.
 
-Integration tests: `user-repository.integration.test.ts` against DynamoDB Local, including version conflicts.
+Integration tests: `user-repository.integration.test.ts` against DynamoDB Local. Runs the repository contract
+(including version conflicts), checks the item attributes match-engine owns are left alone, and sends SQS events
+through the real handler into DynamoDB, including a redelivery after a partial failure.
 
 ### infra
 
