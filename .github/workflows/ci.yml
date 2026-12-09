@@ -30,6 +30,7 @@ jobs:
       infra: ${{ steps.diff.outputs.infra }}
       match-completion-service: ${{ steps.diff.outputs.match-completion-service }}
       match-engine: ${{ steps.diff.outputs.match-engine }}
+      ui: ${{ steps.diff.outputs.ui }}
     steps:
       # Actions are pinned to commit SHAs (tags can be moved); the comment gives the version.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,6 +64,7 @@ jobs:
           infra infra/
           match-completion-service match-completion-service/
           match-engine match-engine/|match-completion-service/
+          ui ui/
           MAP
 
   match-completion-service-check:
@@ -191,6 +193,33 @@ jobs:
       - run: npm test
         working-directory: infra
 
+  ui-check:
+    name: ui / typecheck, unit tests, build
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      # next.config.ts sets typescript.ignoreBuildErrors, so the build doesn't typecheck: this step is the only one that does.
+      - run: npm run typecheck
+      - run: npm test
+      # Catches what the typecheck can't (unresolvable imports, CSS and font errors). NEXT_PUBLIC_* aren't set, so the
+      # app falls back to its local defaults; Amplify's own build uses each environment's values.
+      - run: npm run build
+      # No lint step: ESLint isn't set up in ui/, and `next lint` would stop to ask how to configure it.
+
   # The one required status check (set in the main branch ruleset). Add every new check job to needs.
   result:
     name: CI result
@@ -201,6 +230,7 @@ jobs:
       - match-engine-check
       - match-engine-integration
       - infra-check
+      - ui-check
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
