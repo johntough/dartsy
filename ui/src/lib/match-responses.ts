@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { MatchSchema } from "@/lib/match-storage";
 import type { LifetimeStats, MatchData, PlayerProfile } from "@/lib/types";
 import { threeDartAverage } from "@/lib/visit";

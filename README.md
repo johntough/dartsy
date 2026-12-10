@@ -136,6 +136,8 @@ npm run lint -- --max-warnings 0
 npm test                  # every test, a few seconds
 npm run test:coverage     # the same, with coverage of src/
 npm run test:mutation     # Stryker over the core logic; about 10 seconds
+npm run test:e2e          # browser tests (Playwright): builds the app, then a minute or so
+npm run test:e2e:ui       # the same in Playwright's UI, to watch and step through them
 npm run build
 ```
 
@@ -172,7 +174,7 @@ Unit tests (`src/**/*.test.ts`):
 - **`match-requests.test.ts`, `match-responses.test.ts`**: the same code without match-engine, for the mutation tests.
 
 Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, Amplify and toasts
-(`src/test/fakes.ts`), which a test can make fail or hold a response:
+(`src/test/fakes.ts`; the match-engine fake is in `fake-match-engine.ts`, shared with the browser tests), which a test can make fail or hold a response:
 
 - **`hooks/use-game.test.tsx`**: the match as the user plays it. Creating it, scoring, busts and checkouts,
   corrections, winning legs and the match. Saving each leg (retried when back online, a leg finished mid-save, a
@@ -196,6 +198,23 @@ in those files. The run uses `vitest.mutation.config.ts`: the unit tests of `src
 (Stryker's sandbox has no match-engine; `match-requests.test.ts` and `match-responses.test.ts` cover the same code)
 or the calibration. The HTML report is written to `reports/mutation/index.html`. On a PR, CI posts the score per file,
 and anything not caught, as a comment.
+
+Browser tests (`e2e/*.spec.ts`, config in `playwright.config.ts`): the production build (`next build`, `next start`)
+in real browsers, on an Android phone (Chromium), an iPhone and an iPad in landscape (WebKit, Safari's engine). They
+cover what the tests above can't, and leave the rules to them:
+
+- **`match.spec.ts`**: a match played to the end, with the keypad in view throughout; a refresh mid-leg; a leg
+  finished offline, saved once the browser is back online.
+- **`csp.spec.ts`**: the CSP is enforced (an injected script is blocked), and a sign-in and a token refresh, through
+  Amplify's real code, get past it.
+- **`accessibility.spec.ts`**: axe's WCAG 2.1 A and AA checks on each screen; a serious or critical problem fails.
+
+The app is built with `CSP_MODE=enforce`, and every test fails on a CSP violation or on a request nothing answered.
+match-engine is the fake the hook tests use (`src/test/fake-match-engine.ts`); Cognito, Google Fonts and a signed-in
+session are stood in for by `e2e/fixtures.ts`, so nothing leaves the machine. The build goes to `.next` with test
+settings: run `npm run build` again before `npm start`. The first time, install the browsers with
+`npx playwright install chromium webkit`. On a failure, CI keeps Playwright's report and a trace of each failed test
+as the `playwright-report` artifact (`npx playwright show-trace <trace.zip>` steps through it).
 
 `npm run calibrate:bot` isn't a test. It finds each bot level's throw spreads by simulation and prints the table for
 `src/lib/bot/levels.ts`. Run it after changing the bot.

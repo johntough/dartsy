@@ -37,8 +37,8 @@ export default function LifetimeStatsPage({ stats, onBack }: LifetimeStatsPagePr
             </div>
         </CardHeader>
         <CardContent className="px-4 sm:px-6">
-            <dl className="grid grid-cols-1 md:grid-cols-2 gap-x-8">
-              <div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8">
+              <dl>
                 <StatRow label="Games Played" value={stats.gamesPlayed} />
                 <StatRow label="Games Won" value={`${stats.gamesWon} (${Number.isInteger(stats.winPercentage)
                     ? stats.winPercentage
@@ -46,15 +46,15 @@ export default function LifetimeStatsPage({ stats, onBack }: LifetimeStatsPagePr
                 <StatRow label="Highest Checkout" value={stats.highestCheckout === 0 ? '-' : stats.highestCheckout} />
                 <StatRow label="Best Leg (501 games only)" value={stats.bestLeg === 0 ? '-' : stats.bestLeg} />
                 <StatRow label="3-Dart Average" value={stats.lifetimeAverage === 0 ? '-' : stats.lifetimeAverage.toFixed(2)} />
-              </div>
-              <div>
+              </dl>
+              <dl>
                 <StatRow label="100+ Scores" value={stats.oneHundredPlusScores} />
                 <StatRow label="140+ Scores" value={stats.oneHundredFortyPlusScores} />
                 <StatRow label="180 Scores" value={stats.oneHundredEightyScores} />
                 <StatRow label="Total Darts Thrown" value={stats.numberOfDartsThrown} />
                 <StatRow label="Total Points Scored" value={stats.totalScore} />
-              </div>
-            </dl>
+              </dl>
+            </div>
              <div className="mt-8 flex justify-center">
                 <Button onClick={onBack} className="h-14 px-8 text-lg">
                     <ArrowLeft className="mr-2 h-5 w-5" />

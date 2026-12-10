@@ -39,21 +39,22 @@ const StatRow = ({
   highlightP1: boolean;
   highlightP2: boolean;
 }) => (
+  // The label first, as a description list needs (and a screen reader reads it first); the grid shows it in the middle.
   <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 py-2 sm:gap-4 sm:py-3">
+    <dt className="col-start-2 row-start-1 max-w-[7rem] text-xs font-medium text-muted-foreground text-center sm:max-w-none sm:text-sm">
+      {label}
+    </dt>
     <dd
       className={cn(
-        "text-xl sm:text-2xl font-bold text-primary text-right rounded-md px-2 py-1 transition-colors",
+        "col-start-1 row-start-1 text-xl sm:text-2xl font-bold text-primary text-right rounded-md px-2 py-1 transition-colors",
         highlightP1 && "bg-green-100 dark:bg-green-900/40"
       )}
     >
       {valueP1}
     </dd>
-    <dt className="max-w-[7rem] text-xs font-medium text-muted-foreground text-center sm:max-w-none sm:text-sm">
-      {label}
-    </dt>
     <dd
       className={cn(
-        "text-xl sm:text-2xl font-bold text-primary text-left rounded-md px-2 py-1 transition-colors",
+        "col-start-3 row-start-1 text-xl sm:text-2xl font-bold text-primary text-left rounded-md px-2 py-1 transition-colors",
         highlightP2 && "bg-green-100 dark:bg-green-900/40"
       )}
     >
@@ -115,7 +116,7 @@ export default function MatchStats({
           </div>
         </div>
 
-        <div className="divide-y divide-border">
+        <dl className="divide-y divide-border">
           <StatRow
             label="Legs Won"
             valueP1={legsWon.player1}
@@ -165,7 +166,7 @@ export default function MatchStats({
             highlightP1={bestLegHighlights.p1}
             highlightP2={bestLegHighlights.p2}
           />
-        </div>
+        </dl>
 
         <Separator className="my-6 sm:my-8" />
 
