@@ -3,8 +3,8 @@ import { APP_URL, COGNITO, MATCH_ENGINE_URL, PORT } from "./e2e/settings";
 
 /*
  * Browser tests of the production build (e2e/). match-engine and Cognito are answered by the tests, through Playwright's
- * request interception; nothing leaves the machine. The CSP is enforced, and every test fails on a CSP violation or a
- * request nothing answered (e2e/fixtures.ts).
+ * request interception; nothing leaves the machine. The CSP is enforced, as in production, and every test fails on a
+ * CSP violation or a request nothing answered (e2e/browser.ts).
  *
  * The build goes to .next, as `npm run build`'s does, but with the test settings below: run `npm run build` again
  * before `npm start`.
@@ -39,7 +39,6 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 300_000,
     env: {
-      CSP_MODE: "enforce",
       NEXT_PUBLIC_MATCH_ENGINE_URL: MATCH_ENGINE_URL,
       NEXT_PUBLIC_COGNITO_USER_POOL_ID: COGNITO.userPoolId,
       NEXT_PUBLIC_COGNITO_CLIENT_ID: COGNITO.clientId,

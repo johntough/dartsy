@@ -210,7 +210,7 @@ cover what the tests above can't, and leave the rules to them:
   Amplify's real code, get past it.
 - **`accessibility.spec.ts`**: axe's WCAG 2.1 A and AA checks on each screen; a serious or critical problem fails.
 
-The app is built with `CSP_MODE=enforce`, and every test fails on a CSP violation or on a request nothing answered.
+The CSP is enforced, as in production, and every test fails on a CSP violation or on a request nothing answered.
 match-engine is the fake the hook tests use (`src/test/fake-match-engine.ts`); Cognito, Google Fonts and a signed-in
 session are stood in for by `e2e/fixtures.ts`, so nothing leaves the machine. The build goes to `.next` with test
 settings: run `npm run build` again before `npm start`. The first time, install the browsers with

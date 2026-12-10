@@ -3,9 +3,9 @@ import { answer, CORS, expect, openHome, storeSession, test, tokens } from "./fi
 import { APP_URL, COGNITO, MATCH_ENGINE_URL } from "./settings";
 
 /*
- * The Content-Security-Policy (src/proxy.ts), enforced as CSP_MODE=enforce would enforce it in production. Every test
- * fails on a violation (fixtures.ts), so the match tests cover the game's screens and match-engine; these cover that the
- * policy is really enforced, and the requests only a sign-in makes: Amplify's to Cognito's OAuth endpoints and API.
+ * The Content-Security-Policy (src/proxy.ts), enforced as in production. Every test fails on a violation (browser.ts),
+ * so the match tests cover the game's screens and match-engine; these cover that the policy is really enforced, and the
+ * requests only a sign-in makes: Amplify's to Cognito's OAuth endpoints and API.
  * Cognito and Google's own pages aren't the app's, so the tests stand in for them.
  */
 

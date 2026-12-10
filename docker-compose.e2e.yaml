@@ -53,6 +53,3 @@ services:
         NEXT_PUBLIC_COGNITO_USER_POOL_ID: eu-west-2_e2eStack
         NEXT_PUBLIC_COGNITO_CLIENT_ID: e2estackclient
         NEXT_PUBLIC_COGNITO_DOMAIN: auth.dartsy.test
-    environment:
-      # The CSP as it will be enforced in production.
-      CSP_MODE: enforce
