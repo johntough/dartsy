@@ -87,6 +87,7 @@ npm run typecheck
 npm test                  # unit tests, no containers
 npm run test:integration  # DynamoDB Local via Testcontainers; needs Docker
 npm run test:coverage     # both, with coverage of src/; needs Docker
+npm run test:mutation     # Stryker over the stats logic and DynamoDB requests; a few seconds, no containers
 npm run build
 ```
 
@@ -103,11 +104,18 @@ Unit tests:
   a redelivered match isn't counted twice, including a REMOTE match whose second player's save failed.
 - **`fake-user-repository.test.ts`**: the in-memory repository the unit tests use, checked against the same contract
   (`test/support/user-repository-contract.ts`) as the DynamoDB repository, so the two behave alike.
+- **`user-requests.test.ts`**: the exact DynamoDB requests: what's read and written, and the version condition that
+  stops two updates overwriting each other.
 - **`batch-outcome.test.ts`**: the local SQS poller's rule for which messages to delete.
 
 Integration tests: `user-repository.integration.test.ts` against DynamoDB Local. Runs the repository contract
 (including version conflicts), checks the item attributes match-engine owns are left alone, and sends SQS events
 through the real handler into DynamoDB, including a redelivery after a partial failure.
+
+Mutation tests (`npm run test:mutation`), as in match-engine and with the same rules (100% score, in CI too): the
+stats logic (`match-completion.ts`), how the message is read (`match-state.ts`), the DynamoDB requests
+(`user-requests.ts`, kept apart from the repository's I/O so they can be unit-tested) and the local poller's delete rule
+(`local/batch-outcome.ts`). The run uses `vitest.mutation.config.ts`: the unit tests only.
 
 ### infra
 

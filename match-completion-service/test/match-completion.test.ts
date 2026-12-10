@@ -333,6 +333,17 @@ describe('persistMatchStats', () => {
       expect(repository.users.get('initiator-sub')?.lastAppliedMatchId).toBe('match-123');
     });
 
+    it('a match with no matchId is applied to a user with no marker yet, each time it arrives', async () => {
+      repository.add('initiator-sub', undefined, 1);
+      const matchState = match('LOCAL', 501, 2, 1);
+      matchState.matchId = null;
+
+      await persistMatchStats(matchState, repository);
+      await persistMatchStats(matchState, repository);
+
+      expect(repository.stats('initiator-sub')?.gamesPlayed).toBe(2);
+    });
+
     it('a match with no matchId cannot be recognised, so a redelivery is counted again', async () => {
       repository.add('initiator-sub', undefined, 1, 'match-earlier');
       const matchState = match('LOCAL', 501, 2, 1);

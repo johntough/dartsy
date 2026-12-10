@@ -10,6 +10,10 @@ describe('decideBatchOutcome (local poller delete rule)', () => {
     expect(decideBatchOutcome(ids, ok({}))).toEqual({ kind: 'success', deleteIds: ids });
     expect(decideBatchOutcome(ids, ok('null'))).toEqual({ kind: 'success', deleteIds: ids });
     expect(decideBatchOutcome(ids, ok(''))).toEqual({ kind: 'success', deleteIds: ids });
+    expect(decideBatchOutcome(ids, ok(' \n'))).toEqual({ kind: 'success', deleteIds: ids });
+    expect(decideBatchOutcome(ids, ok({ batchItemFailures: null }))).toEqual({ kind: 'success', deleteIds: ids });
+    // The edge of the 2xx range.
+    expect(decideBatchOutcome(ids, { status: 299, body: '' })).toEqual({ kind: 'success', deleteIds: ids });
   });
 
   it('success with batchItemFailures deletes every message not listed', () => {
@@ -29,6 +33,12 @@ describe('decideBatchOutcome (local poller delete rule)', () => {
 
   it('a function error deletes none', () => {
     expect(decideBatchOutcome(ids, { status: 500, body: '' }).kind).toBe('function-error');
+    expect(decideBatchOutcome(ids, { status: 199, body: '' })).toEqual({
+      kind: 'function-error',
+      deleteIds: [],
+      reason: 'HTTP 199',
+    });
+    expect(decideBatchOutcome(ids, { status: 300, body: '' }).kind).toBe('function-error');
     expect(decideBatchOutcome(ids, { status: 502, body: ok({ batchItemFailures: [] }).body }).deleteIds).toEqual([]);
 
     // How the RIE reports a handler that threw: HTTP 200 with an error object.
@@ -42,5 +52,13 @@ describe('decideBatchOutcome (local poller delete rule)', () => {
     expect(decideBatchOutcome(ids, ok({ batchItemFailures: [{ itemIdentifier: 'other' }] })).deleteIds).toEqual([]);
     expect(decideBatchOutcome(ids, ok({ batchItemFailures: [{ itemIdentifier: '' }] })).deleteIds).toEqual([]);
     expect(decideBatchOutcome(ids, ok({ batchItemFailures: [{}] })).deleteIds).toEqual([]);
+    expect(decideBatchOutcome(ids, ok({ batchItemFailures: [null] })).deleteIds).toEqual([]);
+    // One bad ID spoils the batch, even beside a good one.
+    const mixed = decideBatchOutcome(ids, ok({ batchItemFailures: [{ itemIdentifier: 'm1' }, { itemIdentifier: 'x' }] }));
+    expect(mixed).toEqual({
+      kind: 'function-error',
+      deleteIds: [],
+      reason: 'batchItemFailures names a message that is not in the batch',
+    });
   });
 });

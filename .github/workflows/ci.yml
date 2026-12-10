@@ -59,7 +59,7 @@ jobs:
           # infra's stacks take routes and IAM attributes from the services' code and its tests build both services,
           # so it reruns when either changes. ui's contract tests run match-engine's code (schemas, rules, handler and its
           # test fakes) against the UI's requests and readers.
-          # Both services' mutation comment jobs use .github/actions/mutation-comment.
+          # Every service's mutation comment job uses .github/actions/mutation-comment.
           while read -r name paths; do
             if [ "$changed" = ALL ] || echo "$changed" | grep -qE "^($paths|\.github/workflows/ci\.yml$)"; then
               echo "$name=true" >> "$GITHUB_OUTPUT"
@@ -68,13 +68,13 @@ jobs:
             fi
           done <<'MAP'
           infra infra/|match-completion-service/|match-engine/
-          match-completion-service match-completion-service/
+          match-completion-service match-completion-service/|\.github/actions/mutation-comment/
           match-engine match-engine/|match-completion-service/|\.github/actions/mutation-comment/
           ui ui/|match-engine/src/|match-engine/test/(events|fakes)\.ts$|\.github/actions/mutation-comment/
           MAP
 
   match-completion-service-check:
-    name: match-completion-service / typecheck, unit tests, build
+    name: match-completion-service / typecheck, unit and mutation tests, build
     needs: changes
     if: needs.changes.outputs.match-completion-service == 'true'
     runs-on: ubuntu-24.04
@@ -95,6 +95,50 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+      # Stryker over the stats logic, the DynamoDB requests and the local poller's rules (stryker.config.json):
+      # seconds, and fails below a 100% score. Survivors are listed in the log, and on the PR by
+      # match-completion-service-mutation-comment.
+      - run: npm run test:mutation
+      - if: ${{ !cancelled() && hashFiles('match-completion-service/reports/mutation/mutation.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-match-completion-service
+          path: match-completion-service/reports/mutation/mutation.json
+          retention-days: 7
+
+  # Posts match-completion-service's mutation score on the PR, as match-engine-mutation-comment does.
+  match-completion-service-mutation-comment:
+    name: match-completion-service / mutation comment
+    needs: match-completion-service-check
+    if: >-
+      !cancelled()
+      && needs.match-completion-service-check.result != 'skipped'
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # For the local action only.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No artifact when an earlier step failed (the mutation tests didn't run); there's nothing to post then.
+      - id: download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: mutation-match-completion-service
+          path: ${{ runner.temp }}/mutation
+      - if: steps.download.outcome == 'success'
+        uses: ./.github/actions/mutation-comment
+        with:
+          name: match-completion-service
+          report: ${{ runner.temp }}/mutation/mutation.json
 
   match-completion-service-integration:
     name: match-completion-service / integration tests

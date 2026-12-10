@@ -27,8 +27,9 @@ export function decideBatchOutcome(messageIds: readonly string[], result: Invoke
     return functionError(`HTTP ${result.status}`);
   }
 
+  // An empty body is a handler that returned nothing; JSON null (handled below) is the same.
   const trimmed = result.body.trim();
-  if (trimmed === '' || trimmed === 'null') {
+  if (trimmed === '') {
     return { kind: 'success', deleteIds: [...messageIds] };
   }
 
@@ -39,11 +40,11 @@ export function decideBatchOutcome(messageIds: readonly string[], result: Invoke
     return functionError('response is not JSON');
   }
 
-  if (isObject(response) && typeof response.errorType === 'string') {
-    return functionError(`${response.errorType}: ${String(response.errorMessage ?? '')}`);
+  const { errorType, errorMessage, batchItemFailures: failures } = fieldsOf(response);
+  if (typeof errorType === 'string') {
+    return functionError(`${errorType}: ${String(errorMessage ?? '')}`);
   }
 
-  const failures = isObject(response) ? response.batchItemFailures : undefined;
   if (failures === undefined || failures === null || (Array.isArray(failures) && failures.length === 0)) {
     return { kind: 'success', deleteIds: [...messageIds] };
   }
@@ -51,9 +52,10 @@ export function decideBatchOutcome(messageIds: readonly string[], result: Invoke
     return functionError('batchItemFailures is not a list');
   }
 
-  const failedIds = failures.map((failure) => (isObject(failure) ? failure.itemIdentifier : undefined));
-  const batch = new Set(messageIds);
-  if (failedIds.some((id) => typeof id !== 'string' || id === '' || !batch.has(id))) {
+  // A batch's message IDs are non-empty strings, so this also rejects a missing, empty or non-string ID.
+  const failedIds = failures.map((failure) => fieldsOf(failure).itemIdentifier);
+  const batch = new Set<unknown>(messageIds);
+  if (failedIds.some((id) => !batch.has(id))) {
     return functionError('batchItemFailures names a message that is not in the batch');
   }
 
@@ -69,6 +71,7 @@ function functionError(reason: string): BatchOutcome {
   return { kind: 'function-error', deleteIds: [], reason };
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
+/** A parsed JSON value's fields; none for null. A number or string has none of the fields read here either. */
+function fieldsOf(value: unknown): Record<string, unknown> {
+  return (value ?? {}) as Record<string, unknown>;
 }
