@@ -1,0 +1,200 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import Home from "@/app/page";
+import { amplifyAuthModule, api, resetFakes, session } from "@/test/fakes";
+
+vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
+vi.mock("aws-amplify/auth", async () => (await import("@/test/fakes")).amplifyAuthModule);
+vi.mock("aws-amplify/utils", async () => (await import("@/test/fakes")).utilsModule);
+vi.mock("@/hooks/use-toast", async () => (await import("@/test/fakes")).toastModule);
+
+/*
+ * The app as a user sees it: the page with its real hooks and components, against the fake match-engine. The hooks'
+ * own tests cover the rules and failure cases; these check that the screens are wired to them.
+ */
+
+beforeEach(() => {
+  resetFakes();
+});
+
+const click = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
+
+async function signedInHome() {
+  render(<Home />);
+  await screen.findByText("Start New Game");
+}
+
+/** Sets up a best-of-1 match from the home screen. */
+async function startMatch(opponent: "Play Against Bot" | "Local 2 Player Game", startingScore = "301") {
+  await click("Start New Game");
+  await click(opponent);
+  await click("Next");
+  await userEvent.click(screen.getByRole("tab", { name: startingScore }));
+  await click("Next");
+  act(() => screen.getByRole("slider").focus());
+  await userEvent.keyboard("{Home}");
+  await click("Start Game");
+  await screen.findByRole("button", { name: "Enter score" });
+}
+
+/** Types a score on the keypad and enters it. */
+async function enter(score: number) {
+  for (const digit of String(score)) await click(digit);
+  await click("Enter score");
+}
+
+const legsWon = (name: string) => screen.getByLabelText(new RegExp(`^${name} legs won:`)).textContent;
+
+describe("the app", () => {
+  it("asks a signed-out user to log in, and starts sign-in", async () => {
+    session.token = undefined;
+    render(<Home />);
+
+    expect(await screen.findByText("Please log in to start playing.")).toBeInTheDocument();
+    const [headerLogin, mainLogin] = screen.getAllByRole("button", { name: "Login" });
+    await userEvent.click(mainLogin);
+    await userEvent.click(headerLogin);
+
+    expect(amplifyAuthModule.signInWithRedirect).toHaveBeenCalledTimes(2);
+  });
+
+  it("plays a local match to the end: scores, a bust, the checkout, the winner, the stats, then home", async () => {
+    await signedInHome();
+    await startMatch("Local 2 Player Game");
+
+    expect(screen.getByText(/^Best of/)).toHaveTextContent("Best of1");
+    await enter(180);
+    expect(screen.getByText("121")).toBeInTheDocument();
+    await enter(60);
+    await enter(122); // leaves -1: bust
+    await enter(60);
+
+    await enter(121);
+    const dialog = await screen.findByRole("alertdialog", { name: "Checkout Successful!" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "3 Darts" }));
+
+    const winner = await screen.findByRole("alertdialog", { name: "Match won by Alice!" });
+    expect(legsWon("Alice")).toBe("1");
+    await waitFor(() => expect(api.matches.get("m1")?.matchStatus).toBe("COMPLETED"));
+    await userEvent.click(within(winner).getByRole("button", { name: "View Match Stats" }));
+
+    expect(screen.getByText("Match Statistics")).toBeInTheDocument();
+    expect(screen.getByText("Best Leg (Darts)").parentElement).toHaveTextContent("9");
+    await click("Back to Home");
+    expect(screen.getByRole("button", { name: "Start New Game" })).toBeInTheDocument();
+  });
+
+  it("goes back home when setting up a match is cancelled", async () => {
+    await signedInHome();
+    await click("Start New Game");
+
+    await click("Cancel");
+
+    expect(screen.getByRole("button", { name: "Start New Game" })).toBeInTheDocument();
+    expect(api.requests.some((r) => r.path.endsWith("configure"))).toBe(false);
+  });
+
+  it("corrects a visit by selecting it in the history", async () => {
+    await signedInHome();
+    await startMatch("Local 2 Player Game");
+    await enter(100);
+
+    await click("Correct Player 1's score of 100 at 3 darts");
+    await enter(140);
+
+    expect(screen.getByText("161")).toBeInTheDocument();
+  });
+
+  it("plays against a bot, which throws its own visits", { timeout: 10_000 }, async () => {
+    await signedInHome();
+    await startMatch("Play Against Bot", "501");
+    expect(screen.getByLabelText("Bot")).toBeInTheDocument();
+
+    await enter(60);
+
+    expect(screen.getByText("Throwing…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "1" })).toBeDisabled();
+    // The bot's turn takes a second; allow for a slow CI runner.
+    await waitFor(() => expect(screen.queryByText("Throwing…")).toBeNull(), { timeout: 4000 });
+    expect(screen.getByRole("button", { name: "1" })).toBeEnabled();
+  });
+
+  it("opens the match stats and averages from the match menu, and ends the match", async () => {
+    await signedInHome();
+    await startMatch("Local 2 Player Game");
+    await enter(180);
+
+    await click("Menu");
+    await userEvent.click(screen.getByRole("switch", { name: "Show averages" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByText("Avg 180.0 · Leg 180.0")).toBeInTheDocument();
+
+    await click("Menu");
+    await click("Match Stats");
+    expect(screen.getByText("Match Statistics")).toBeInTheDocument();
+    await click("Back to Game");
+
+    await click("Menu");
+    await click("End Game");
+    await click("End game");
+    expect(screen.getByRole("button", { name: "Start New Game" })).toBeInTheDocument();
+  });
+
+  it("edits the profile with the on-screen keyboard and the country list, and saves it", async () => {
+    await signedInHome();
+
+    await click("Edit profile");
+    await userEvent.click(screen.getByLabelText("Player Name"));
+    await click("Backspace");
+    await click("Backspace");
+    await click("x");
+    await click("Done");
+    expect(screen.getByLabelText("Player Name")).toHaveValue("Alix");
+    await userEvent.click(screen.getByRole("combobox", { name: "Location" }));
+    await userEvent.click(await screen.findByRole("option", { name: "🇮🇪 Ireland" }));
+    await click("Save Profile");
+
+    await waitFor(() => expect(api.user).toMatchObject({ name: "Alix", location: "IE" }));
+    expect(screen.getByRole("button", { name: "Edit profile" })).toHaveTextContent("Alix");
+  });
+
+  // The clear button is inside the form: it used to submit it, saving the old name and leaving the page.
+  it("clears the name without saving, and goes back", async () => {
+    await signedInHome();
+    await click("Edit profile");
+
+    await click("Clear player name");
+    expect(screen.getByLabelText("Player Name")).toHaveValue("");
+    await userEvent.click(screen.getByLabelText("Player Name"));
+    await click("Close Keyboard");
+    expect(screen.queryByRole("button", { name: "Space" })).toBeNull();
+    await click("Back");
+
+    expect(api.requests.some((r) => r.path === "/user/me/profile")).toBe(false);
+  });
+
+  it("shows the lifetime stats", async () => {
+    Object.assign(api.lifetimeStats, { gamesPlayed: 3, gamesWon: 1, highestCheckout: 121, bestLeg: 15, numberOfDartsThrown: 90, totalScore: 1500 });
+    await signedInHome();
+
+    await click("Lifetime Stats");
+
+    const row = (label: string) => screen.getByText(label).parentElement;
+    expect(await screen.findByText("Your all-time performance overview.")).toBeInTheDocument();
+    expect(row("Games Won")).toHaveTextContent("1 (33.3%)");
+    expect(row("Highest Checkout")).toHaveTextContent("121");
+    expect(row("3-Dart Average")).toHaveTextContent("50.00");
+    await click("Back");
+    expect(screen.getByRole("button", { name: "Start New Game" })).toBeInTheDocument();
+  });
+
+  it("logs out", async () => {
+    await signedInHome();
+
+    await click("Logout");
+
+    expect(await screen.findByText("Please log in to start playing.")).toBeInTheDocument();
+    expect(amplifyAuthModule.signOut).toHaveBeenCalled();
+  });
+});

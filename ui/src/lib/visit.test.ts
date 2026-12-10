@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { botLevelOf, botName, botSubject } from "@/lib/bot";
 import type { MatchData, UserMatchState } from "@/lib/types";
-import { applyVisit, hasWonMatch } from "@/lib/visit";
+import { applyVisit, checkoutDartCounts, hasWonMatch, judgeEntry, threeDartAverage } from "@/lib/visit";
 
 function player(subject: string, change: Partial<UserMatchState> = {}): UserMatchState {
   return {
@@ -138,5 +138,55 @@ describe("bot subjects", () => {
     for (const subject of ["user2_subject", "bot:0", "bot:11", "bot:x", "bot:", null, undefined, ""]) {
       expect(botLevelOf(subject)).toBeUndefined();
     }
+  });
+});
+
+describe("judgeEntry", () => {
+  const BOGEYS = [159, 162, 163, 165, 166, 168, 169];
+
+  it("scores a visit that leaves 2 or more", () => {
+    expect(judgeEntry(501, 180)).toBe("score");
+    expect(judgeEntry(42, 40)).toBe("score");
+    expect(judgeEntry(40, 0)).toBe("score");
+  });
+
+  it("busts below 0 and on 1", () => {
+    expect(judgeEntry(40, 41)).toBe("bust");
+    expect(judgeEntry(40, 39)).toBe("bust");
+  });
+
+  it("checks out from every score that can be finished in one visit, and nothing else", () => {
+    for (let left = 2; left <= 180; left++) {
+      const finishable = left <= 170 && !BOGEYS.includes(left);
+      expect(judgeEntry(left, left), `from ${left}`).toBe(finishable ? "checkout" : "no-checkout");
+    }
+  });
+});
+
+describe("checkoutDartCounts", () => {
+  it.each([
+    [2, [1, 2, 3]],
+    [40, [1, 2, 3]],
+    [50, [1, 2, 3]], // the bull is a double
+    [3, [2, 3]],
+    [41, [2, 3]],
+    [100, [2, 3]],
+    [110, [2, 3]], // T20, bull
+    [99, [3]],
+    [105, [3]],
+    [108, [3]],
+    [170, [3]],
+    [169, []],
+    [171, []],
+  ])("from %i: %j", (score, darts) => {
+    expect(checkoutDartCounts(score)).toEqual(darts);
+  });
+});
+
+describe("threeDartAverage", () => {
+  it("is the score per three darts, and 0 before any dart", () => {
+    expect(threeDartAverage(501, 9)).toBe(167);
+    expect(threeDartAverage(100, 2)).toBe(150);
+    expect(threeDartAverage(0, 0)).toBe(0);
   });
 });

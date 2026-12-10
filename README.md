@@ -133,18 +133,31 @@ Both service stack tests also check that every resource is retained, as `cdk imp
 ```sh
 npm run typecheck
 npm run lint -- --max-warnings 0
-npm test
+npm test                  # every test, a few seconds
+npm run test:coverage     # the same, with coverage of src/
 npm run build
 ```
 
 `next build` doesn't fail on type errors (`ignoreBuildErrors`), so `npm run typecheck` is the only type check. CI
-fails on any lint warning. Unit tests (`src/lib/**/*.test.ts`):
+fails on any lint warning. Tests run in two Vitest projects: `unit` (`*.test.ts`, in Node) and `dom` (`*.test.tsx`,
+in happy-dom with Testing Library). Coverage works as in the services: per-file thresholds in `vitest.config.ts`,
+enforced in CI and reported on each PR. The shadcn/ui primitives (`src/components/ui/`) are left out of it: they wrap
+Radix, and are exercised through the components that use them.
+
+Unit tests (`src/**/*.test.ts`):
 
 - **`visit.test.ts`**: applying a visit (score, bust, checkout) to a match, leg and match wins, and per-leg stats.
+  Also what a typed score means (a bust, a checkout, or no checkout from a bogey number), the dart counts a
+  checkout could have taken, and averages.
 - **`score-edit.test.ts`**: correcting an earlier visit, and refusing a correction that's out of range or would leave
   the leg impossible (on 0 or 1, or a later visit busting).
-- **`match-storage.test.ts`**: the match kept in local storage, which matches it restores, and whether a save to the
-  server is still owed.
+- **`match-storage.test.ts`**: the match kept in local storage, which matches it restores, whether a save to the
+  server is still owed, what's stored after a save, and which copy a refresh continues from.
+- **`match-store.test.ts`**: local storage itself, and the copy in memory that stands in when storage throws, so the
+  legs are still saved to the server.
+- **`countries.test.ts`**: each country's code (saved as a player's location) and flag.
+- **`auth.test.ts`**: the access token on every match-engine request.
+- **`proxy.test.ts`**: the Content-Security-Policy and security headers on every page.
 - **`bot/bot.test.ts`**: the bot's dartboard model, throw scatter, checkout strategy and whole visits.
 - **`match-requests.test.ts`**: a **contract test** for the API. The UI's request bodies, built by its own code
   (`match-requests.ts`, `visit.ts`), are read with match-engine's schemas, and every field must arrive: match-engine
@@ -154,6 +167,18 @@ fails on any lint warning. Unit tests (`src/lib/**/*.test.ts`):
 - **`match-responses.test.ts`**: the other direction. match-engine's real handler, over its in-memory test fakes,
   answers the UI's requests, and the responses are read with the UI's readers (`match-responses.ts`): the profile,
   lifetime stats, and a restored match, which must come back exactly as saved.
+
+Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, Amplify and toasts
+(`src/test/fakes.ts`), which a test can make fail or hold a response:
+
+- **`hooks/use-game.test.tsx`**: the match as the user plays it. Creating it, scoring, busts and checkouts,
+  corrections, winning legs and the match. Saving each leg (retried when back online, a leg finished mid-save, a
+  rejected save, storage that can't be used). Restoring after a refresh from the browser's or the server's copy, or
+  discarding it. The bot's turn, signing in and out, the profile and lifetime stats.
+- **`hooks/use-signed-in-user.test.tsx`**: loading or registering the signed-in user, and following Amplify's events.
+- **`components/*.test.tsx`**: the setup wizard, keypad, score history, checkout dialog, match menu and lifetime stats.
+- **`app/page.test.tsx`**: the whole page with its real hooks: playing a match to the end, against a person or a bot,
+  the match menu, the profile and lifetime stats, logging in and out.
 
 The contract tests import match-engine's code, so run `npm ci` in `match-engine` too. CI reruns the UI's checks when
 match-engine's code changes.

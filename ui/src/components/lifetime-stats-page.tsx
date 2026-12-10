@@ -7,7 +7,7 @@ import type { LifetimeStats } from "@/hooks/use-game";
 import { ArrowLeft, BarChart3 } from "lucide-react";
 
 interface LifetimeStatsPageProps {
-  stats: LifetimeStats | null;
+  stats: LifetimeStats;
   onBack: () => void;
 }
 
@@ -20,21 +20,6 @@ const StatRow = ({ label, value }: { label: string; value: string | number }) =>
 
 
 export default function LifetimeStatsPage({ stats, onBack }: LifetimeStatsPageProps) {
-    if (!stats) {
-        return (
-            <div className="flex min-h-[100dvh] w-full flex-col items-center justify-center bg-secondary p-2 sm:p-4">
-                <Card className="w-full max-w-2xl shadow-2xl">
-                    <CardHeader>
-                        <CardTitle>Loading Stats...</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                        <p>Please wait while we fetch your lifetime statistics.</p>
-                    </CardContent>
-                </Card>
-            </div>
-        )
-    }
-
   return (
     <div className="flex min-h-[100dvh] w-full flex-col items-center justify-center bg-secondary p-2 sm:p-4">
       <Card className="w-full max-w-2xl shadow-2xl">

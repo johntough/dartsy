@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MatchSchema } from "@/lib/match-storage";
 import type { LifetimeStats, MatchData, PlayerProfile } from "@/lib/types";
+import { threeDartAverage } from "@/lib/visit";
 
 /*
  * Reading match-engine's responses. Each schema lists exactly the fields the UI uses, with no defaults: a field the
@@ -48,6 +49,6 @@ export function readLifetimeStats(json: unknown): LifetimeStats {
   return {
     ...stats,
     winPercentage: stats.gamesPlayed > 0 ? (stats.gamesWon / stats.gamesPlayed) * 100 : 0,
-    lifetimeAverage: stats.numberOfDartsThrown > 0 ? (stats.totalScore / stats.numberOfDartsThrown) * 3 : 0,
+    lifetimeAverage: threeDartAverage(stats.totalScore, stats.numberOfDartsThrown),
   };
 }
