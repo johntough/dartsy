@@ -1,0 +1,73 @@
+import { enter, expect, openHome, startMatch, test } from "./fixtures";
+
+/*
+ * A match as a player plays one, on each device: the screens fit, the scores add up, the match is saved, and it
+ * survives a refresh and a lost connection. The rules themselves are tested in src/lib and src/hooks.
+ */
+
+test("plays a match to the end, with the keypad in view throughout", async ({ page, api }) => {
+  await openHome(page);
+  await startMatch(page, "Local 2 Player Game");
+
+  const keypad = [page.getByRole("button", { name: "1", exact: true }), page.getByRole("button", { name: "Enter score" })];
+  for (const key of keypad) await expect(key).toBeInViewport({ ratio: 1 });
+
+  await enter(page, 180);
+  await expect(page.getByText("121", { exact: true })).toBeVisible();
+  await enter(page, 60);
+  await enter(page, 122); // leaves -1: bust
+  await enter(page, 60);
+  for (const key of keypad) await expect(key).toBeInViewport({ ratio: 1 });
+
+  await enter(page, 121);
+  const checkout = page.getByRole("alertdialog", { name: "Checkout Successful!" });
+  await checkout.getByRole("button", { name: "3 Darts" }).click();
+
+  const winner = page.getByRole("alertdialog", { name: "Match won by Alice!" });
+  await expect(winner).toBeVisible();
+  await expect.poll(() => api.matches.get("m1")?.matchStatus).toBe("COMPLETED");
+  await winner.getByRole("button", { name: "View Match Stats" }).click();
+
+  await expect(page.getByText("Match Statistics")).toBeVisible();
+  await page.getByRole("button", { name: "Back to Home" }).click();
+  await expect(page.getByRole("button", { name: "Start New Game" })).toBeVisible();
+});
+
+test("comes back after a refresh mid-leg, with the same scores and thrower", async ({ page, api }) => {
+  await openHome(page);
+  await startMatch(page, "Local 2 Player Game");
+  await enter(page, 100);
+  await enter(page, 45);
+
+  await page.reload();
+
+  const visit = (player: 1 | 2, score: number, darts: number) =>
+    page.getByRole("button", { name: `Correct Player ${player}'s score of ${score} at ${darts} darts` });
+  await expect(visit(1, 100, 3)).toBeVisible();
+  await expect(visit(2, 45, 3)).toBeVisible();
+  await expect(page.getByText("201", { exact: true })).toBeVisible();
+  await expect(page.getByText("256", { exact: true })).toBeVisible();
+  // Player 1's turn again: their visit is the one that lands.
+  await enter(page, 101);
+  await expect(visit(1, 101, 6)).toBeVisible();
+  // Nothing finished a leg, so nothing was saved: the browser's copy is what came back.
+  expect(api.saves()).toEqual([]);
+});
+
+test("saves a leg finished offline once the browser is back online", async ({ page, network, api }) => {
+  await openHome(page);
+  await startMatch(page, "Local 2 Player Game", { legs: 3 });
+
+  await network.setOffline(true);
+  await enter(page, 180);
+  await enter(page, 60);
+  await enter(page, 121);
+  await page.getByRole("alertdialog", { name: "Checkout Successful!" }).getByRole("button", { name: "3 Darts" }).click();
+  await expect(page.getByLabel(/^Alice legs won:/)).toHaveText("1");
+  expect(api.saves()).toEqual([]);
+
+  await network.setOffline(false);
+
+  await expect.poll(() => api.saves().length).toBe(1);
+  expect(api.saves()[0].initiatorUserMatchState.legsWon).toBe(1);
+});

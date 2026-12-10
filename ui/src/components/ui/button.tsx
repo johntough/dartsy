@@ -9,7 +9,9 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/90",
+        // Darker on hover, not lighter: 90% opacity took the text below WCAG AA's 4.5:1 (it was 4.1:1), and iOS Safari
+        // keeps the hover style after a tap.
+        default: "bg-primary text-primary-foreground hover:brightness-90",
         destructive:
           "bg-destructive text-destructive-foreground hover:bg-destructive/90",
         outline:

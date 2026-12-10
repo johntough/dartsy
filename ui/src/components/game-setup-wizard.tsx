@@ -222,7 +222,8 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
             >
               <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4 h-28 sm:h-16 gap-2">
                 {scoreOptions.map((score) => (
-                  <TabsTrigger key={score} value={score} className="h-full text-xl">
+                  // No panels: the tabs only choose the score, so aria-controls would point at nothing.
+                  <TabsTrigger key={score} value={score} className="h-full text-xl" aria-controls={undefined}>
                     {score}
                   </TabsTrigger>
                 ))}
@@ -238,6 +239,7 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
               <p className="text-7xl font-bold text-primary">{legs}</p>
             </div>
             <Slider
+              aria-label="Number of legs"
               defaultValue={[legs]}
               min={1}
               max={31}

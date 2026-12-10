@@ -30,7 +30,7 @@ export default function Header({
       <div className="flex min-w-0 items-center gap-2 sm:gap-4">
         <h1 className="hidden text-xl font-bold sm:block">{isLoggedIn ? "Welcome" : "Dartsy"}</h1>
         {isLoggedIn ? (
-          <Button variant="ghost" onClick={onToggleProfile} className="h-auto min-w-0 p-2" aria-label="Edit profile">
+          <Button variant="ghost" onClick={onToggleProfile} className="h-auto min-w-0 p-2" aria-label={`${profile.name}, Edit profile`}>
             <span className="truncate text-lg font-bold text-primary sm:text-xl">{profile.name}</span>
             <User className="h-6 w-6 shrink-0 text-muted-foreground" />
           </Button>

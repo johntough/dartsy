@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import type { MatchData, UserMatchState } from "@/lib/types";
 
 /*

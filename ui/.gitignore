@@ -25,6 +25,10 @@ yarn-debug.log*
 yarn-error.log*
 /.amplify/
 
+# Playwright (e2e/)
+/test-results
+/playwright-report
+
 # mutation testing
 /reports
 /.stryker-tmp

@@ -144,7 +144,7 @@ describe("the app", () => {
   it("edits the profile with the on-screen keyboard and the country list, and saves it", async () => {
     await signedInHome();
 
-    await click("Edit profile");
+    await click(/Edit profile$/);
     await userEvent.click(screen.getByLabelText("Player Name"));
     await click("Backspace");
     await click("Backspace");
@@ -156,13 +156,13 @@ describe("the app", () => {
     await click("Save Profile");
 
     await waitFor(() => expect(api.user).toMatchObject({ name: "Alix", location: "IE" }));
-    expect(screen.getByRole("button", { name: "Edit profile" })).toHaveTextContent("Alix");
+    expect(screen.getByRole("button", { name: "Alix, Edit profile" })).toBeInTheDocument();
   });
 
   // The clear button is inside the form: it used to submit it, saving the old name and leaving the page.
   it("clears the name without saving, and goes back", async () => {
     await signedInHome();
-    await click("Edit profile");
+    await click(/Edit profile$/);
 
     await click("Clear player name");
     expect(screen.getByLabelText("Player Name")).toHaveValue("");
