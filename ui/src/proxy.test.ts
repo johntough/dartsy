@@ -32,19 +32,23 @@ function directives(policy: string | null): Record<string, string[]> {
 }
 
 describe("proxy", () => {
-  it("reports violations without blocking, until CSP_MODE=enforce", async () => {
-    const reported = await respond();
-    expect(reported.headers.get("Content-Security-Policy-Report-Only")).not.toBeNull();
-    expect(reported.headers.get("Content-Security-Policy")).toBeNull();
-
-    vi.stubEnv("CSP_MODE", "enforce");
+  it("is enforced, unless CSP_MODE=report-only", async () => {
     const enforced = await respond();
     expect(enforced.headers.get("Content-Security-Policy")).not.toBeNull();
     expect(enforced.headers.get("Content-Security-Policy-Report-Only")).toBeNull();
+
+    // The value the setting had before enforcing became the default: still enforced.
+    vi.stubEnv("CSP_MODE", "enforce");
+    expect((await respond()).headers.get("Content-Security-Policy")).not.toBeNull();
+
+    vi.stubEnv("CSP_MODE", "report-only");
+    const reported = await respond();
+    expect(reported.headers.get("Content-Security-Policy-Report-Only")).not.toBeNull();
+    expect(reported.headers.get("Content-Security-Policy")).toBeNull();
   });
 
   it("only runs scripts from the site or with this response's nonce", async () => {
-    const policy = directives((await respond()).headers.get("Content-Security-Policy-Report-Only"));
+    const policy = directives((await respond()).headers.get("Content-Security-Policy"));
     const nonce = policy["script-src"].find((value) => value.startsWith("'nonce-"));
 
     expect(policy["script-src"]).toEqual(["'self'", nonce, "'strict-dynamic'"]);
@@ -57,13 +61,13 @@ describe("proxy", () => {
   it("allows eval for React refresh in development only", async () => {
     vi.stubEnv("NODE_ENV", "development");
 
-    const policy = directives((await respond()).headers.get("Content-Security-Policy-Report-Only"));
+    const policy = directives((await respond()).headers.get("Content-Security-Policy"));
 
     expect(policy["script-src"]).toContain("'unsafe-eval'");
   });
 
   it("connects only to the site, match-engine, and Cognito's sign-in and token endpoints", async () => {
-    const policy = directives((await respond()).headers.get("Content-Security-Policy-Report-Only"));
+    const policy = directives((await respond()).headers.get("Content-Security-Policy"));
 
     expect(policy["connect-src"]).toEqual([
       "'self'",
@@ -76,7 +80,7 @@ describe("proxy", () => {
   it("leaves out the Cognito domain when none is configured (local development)", async () => {
     vi.stubEnv("NEXT_PUBLIC_COGNITO_DOMAIN", "");
 
-    const policy = directives((await respond()).headers.get("Content-Security-Policy-Report-Only"));
+    const policy = directives((await respond()).headers.get("Content-Security-Policy"));
 
     expect(policy["connect-src"]).toEqual(["'self'", "https://api.dartsy.test", "https://cognito-idp.eu-west-2.amazonaws.com"]);
   });
@@ -86,7 +90,7 @@ describe("proxy", () => {
     const first = proxy(new NextRequest("https://www.dartsy.test/"));
     const second = proxy(new NextRequest("https://www.dartsy.test/"));
     const nonceOf = (response: Response) =>
-      directives(response.headers.get("Content-Security-Policy-Report-Only"))["script-src"][1];
+      directives(response.headers.get("Content-Security-Policy"))["script-src"][1];
 
     expect(nonceOf(first)).toMatch(/^'nonce-[A-Za-z0-9+/=]{20,}'$/);
     expect(nonceOf(first)).not.toBe(nonceOf(second));

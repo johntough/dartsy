@@ -5,8 +5,9 @@ import { COGNITO, COGNITO_REGION, MATCH_ENGINE_URL } from '@/lib/config';
  * Content-Security-Policy with a per-request nonce, as in the Next.js CSP guide. Tokens are held in the browser, so
  * the CSP is what makes an injected script hard to run (Cognito spec, D10).
  *
- * Starts as Content-Security-Policy-Report-Only: violations show in the browser console but nothing is blocked. Once a
- * sign-in and a local match run without violations, set CSP_MODE=enforce (read at runtime).
+ * Enforced: the browser blocks whatever the policy doesn't allow. Every browser test runs against it (ui/e2e,
+ * ui/e2e-stack) and fails on a violation. CSP_MODE=report-only is the way back if it blocks something it shouldn't:
+ * the browser then only reports violations, in its console. Set in Amplify, it takes effect on the next deploy.
  */
 export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
@@ -35,9 +36,9 @@ export function proxy(request: NextRequest) {
     `object-src 'none'`,
   ].join('; ');
 
-  const cspHeader = process.env.CSP_MODE === 'enforce'
-    ? 'Content-Security-Policy'
-    : 'Content-Security-Policy-Report-Only';
+  const cspHeader = process.env.CSP_MODE === 'report-only'
+    ? 'Content-Security-Policy-Report-Only'
+    : 'Content-Security-Policy';
 
   // Next reads the nonce from the request's CSP header and adds it to the inline scripts it renders.
   const requestHeaders = new Headers(request.headers);
@@ -48,7 +49,7 @@ export function proxy(request: NextRequest) {
   response.headers.set(cspHeader, csp);
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  // Add Strict-Transport-Security once the app is served over HTTPS.
+  // Strict-Transport-Security is added by Amplify Hosting.
   return response;
 }
 

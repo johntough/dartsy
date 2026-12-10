@@ -4,7 +4,7 @@ import { test as base, expect, type BrowserContext, type Page, type Route } from
  * What both browser test suites share: the mocked one (e2e/, playwright.config.ts) and the full-stack one
  * (e2e-stack/, playwright.stack.config.ts). Every test gets Google Fonts answered by a stand-in stylesheet, so the
  * tests need no network, and two checks after it:
- * - no CSP violations: the app is built with CSP_MODE=enforce, so a violation is something the browser blocked. The
+ * - no CSP violations: the CSP is enforced (src/proxy.ts), so a violation is something the browser blocked. The
  *   browser checks the CSP before interception, so a blocked request never reaches a route here.
  * - no request nothing answered: a request outside the app (and passThroughOrigins) goes to a route, or is refused and
  *   fails the test.
