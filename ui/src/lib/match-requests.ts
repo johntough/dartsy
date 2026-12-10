@@ -2,8 +2,8 @@ import type { MatchConfigRequest, MatchData, UserMatchState } from "@/lib/types"
 
 /*
  * The bodies the UI sends to match-engine, built here rather than inline in use-game so they can be checked against
- * match-engine's own request schemas (match-requests.test.ts). The score updates (PUT .../updateState) send the
- * MatchData that newMatch starts and applyVisit (visit.ts) advances.
+ * match-engine's own request schemas (match-requests.contract.test.ts). The score updates (PUT .../updateState) send
+ * the MatchData that newMatch starts and applyVisit (visit.ts) advances.
  */
 
 /** The signed-in player, as far as the requests need. */

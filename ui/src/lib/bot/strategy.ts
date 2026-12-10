@@ -39,7 +39,7 @@ export function oneDartFinish(left: number): Target | undefined {
 /** A single dart scoring exactly `score`: a single if possible, then 25, a treble, a double, the bull. */
 function oneDartScoring(score: number): Target | undefined {
   if (score < 1) return undefined;
-  if (score >= 1 && score <= 20) return { ring: "single", number: score };
+  if (score <= 20) return { ring: "single", number: score };
   if (score === 25) return { ring: "outerBull" };
   if (score % 3 === 0 && score / 3 <= 20) return { ring: "treble", number: score / 3 };
   if (score % 2 === 0 && score / 2 <= 20) return { ring: "double", number: score / 2 };
@@ -73,6 +73,9 @@ export function dartsToFinish(left: number): 1 | 2 | 3 | undefined {
   return undefined;
 }
 
+// Stryker disable all: where the bot aims, below, is only the bot's play, which calibration.test.ts checks statistically
+// (out of the mutation tests: too slow per mutant, and a small change barely moves an average). The finishes above
+// are mutated: the scoring rules use them (judgeEntry, checkoutDartCounts).
 /**
  * The target that finishes `left` with `dartsLeft` darts, if it can be done. A bull finish is played as a set-up and a
  * double when there's a dart to spare: the bull is a much smaller target.
@@ -130,3 +133,4 @@ export function chooseTarget(left: number, dartsLeft: number): Target {
   }
   return setUpDart(left, dartsLeft);
 }
+// Stryker restore all

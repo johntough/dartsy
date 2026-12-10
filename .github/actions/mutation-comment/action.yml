@@ -1,0 +1,66 @@
+name: Mutation comment
+description: >-
+  Posts a service's Stryker score on the PR, per file, with each mutant not caught: one comment per service, updated
+  in place on each push (as infra-diff does), and in the job summary. Runs no npm code: jq turns Stryker's JSON report
+  into markdown. Used by the mutation comment jobs in ci.yml, the only jobs with write access to the PR.
+inputs:
+  name:
+    description: The service, as the comment's heading and marker name it.
+    required: true
+  report:
+    description: Path to Stryker's JSON report (mutation.json).
+    required: true
+  token:
+    description: A token that can comment on the PR.
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - name: Post the mutation score on the PR
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        REPORT: ${{ inputs.report }}
+        GH_TOKEN: ${{ inputs.token }}
+        REPO: ${{ github.repository }}
+        PR: ${{ github.event.pull_request.number }}
+        SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        marker="<!-- mutation-$NAME -->"
+        {
+          echo "$marker"
+          echo "### $NAME mutation tests"
+          echo "Commit \`${SHA:0:7}\`. Stryker changes the core logic one small step at a time; each change should fail a test."
+          echo
+          jq -r '
+          def n(s): map(select(.status == s)) | length;
+          def caught: n("Killed") + n("Timeout");
+          def score: caught as $c | ($c + n("Survived") + n("NoCoverage")) as $t
+            | if $t == 0 then "n/a" else "\((10000 * $c / $t | floor) / 100)%" end;
+          def row($name): "| \($name) | \(caught) | \(n("Survived")) | \(n("NoCoverage")) | \(n("Ignored")) | \(score) |";
+          def code: gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ") | .[0:100];
+          [.files | to_entries[] | {file: .key, lines: (.value.source | split("\n")), mutants: .value.mutants}] as $files
+          | ($files | map(.mutants) | add) as $all
+          | [$files[] as $f | $f.mutants[] | select(.status == "Survived" or .status == "NoCoverage")
+              | "- `\($f.file):\(.location.start.line)` \(.mutatorName)\(if .status == "NoCoverage" then ", no test reaches it" else "" end): ``` \($f.lines[.location.start.line - 1] | code) ``` → ``` \(.replacement // "" | code) ```"]
+            as $missed
+          | if ($missed | length) == 0
+            then "**All \($all | caught) mutants caught (100%).** Every change Stryker made to the core logic failed a test."
+            else "**\($missed | length) mutant(s) not caught: score \($all | score), 100% required.** For each, add a test that fails, or, if it cannot change behaviour, a `// Stryker disable next-line` comment saying why."
+            end,
+            "",
+            "| File | Caught | Survived | No coverage | Ignored | Score |",
+            "|---|--:|--:|--:|--:|--:|",
+            ($files[] | .file as $file | .mutants | row($file)),
+            ($all | row("**All**")),
+            (if ($missed | length) > 0 then "", "Not caught:", $missed[] else empty end)
+          ' "$REPORT"
+        } > "$RUNNER_TEMP/comment.md"
+        cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
+        id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+          --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -1)
+        if [ -n "$id" ]; then
+          gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+        else
+          gh api "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
+        fi

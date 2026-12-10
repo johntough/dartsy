@@ -1,102 +1,74 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { configureRequest, newMatch, profileUpdate } from "@/lib/match-requests";
+import { describe, expect, it } from "vitest";
+import { newMatch } from "@/lib/match-requests";
 import { readLifetimeStats, readMatch, readProfile } from "@/lib/match-responses";
-import { normaliseRestored } from "@/lib/match-storage";
-import { applyVisit } from "@/lib/visit";
 
 /*
- * match-engine's real responses, read with the UI's readers. The responses come from match-engine's own handler and
- * services, over its in-memory test repositories, driven by the UI's own request bodies: so a field the server renames
- * or stops sending fails here, as does one the UI starts expecting that the server never sends. This imports
- * match-engine's code, so run `npm ci` in match-engine too (CI does).
+ * Reading match-engine's responses. match-responses.contract.test.ts reads the real handler's responses; this runs
+ * without match-engine (for the mutation tests).
  */
 
-// handler.ts reads its configuration when it's loaded, so set it first; its real AWS clients are never called.
-process.env.MATCH_COMPLETION_QUEUE_URL ??= "http://localhost:9324/000000000000/match-completion-queue.fifo";
-process.env.COGNITO_DOMAIN ??= "auth.example.test";
-process.env.AWS_REGION ??= "eu-west-2";
-process.env.POWERTOOLS_LOG_LEVEL ??= "SILENT";
-const { createHandler } = await import("../../../match-engine/src/handler");
-const { MatchService } = await import("../../../match-engine/src/match-service");
-const { UserService } = await import("../../../match-engine/src/user-service");
-const { EMPTY_LIFETIME_STATS } = await import("../../../match-engine/src/user-repository");
-const { apiEvent } = await import("../../../match-engine/test/events");
-const { FakeMatchRepository, FakePublisher, FakeUserInfoClient, FakeUserRepository } = await import(
-  "../../../match-engine/test/fakes"
-);
+describe("readMatch", () => {
+  it("reads a match, and refuses anything else", () => {
+    const match = newMatch("m1", { idpSubject: "a", name: "A", location: "GB" }, {
+      initialScore: 501,
+      legs: 3,
+      player2Name: "B",
+      player2Subject: "user2_subject",
+    });
 
-const profile = { idpSubject: "sub-alice", name: "Alice", location: "GB" };
-const config = { initialScore: 501, legs: 3, player2Name: "Bob", player2Subject: "user2_subject" };
-
-let users: InstanceType<typeof FakeUserRepository>;
-let handler: ReturnType<typeof createHandler>;
-
-beforeEach(() => {
-  users = new FakeUserRepository();
-  handler = createHandler({
-    matchService: new MatchService(new FakeMatchRepository(), new FakePublisher(), () => "m1"),
-    userService: new UserService(users, new FakeUserInfoClient({ email: "alice@example.com", name: "Alice" })),
+    expect(readMatch(JSON.parse(JSON.stringify(match)))).toEqual(match);
+    expect(() => readMatch({ matchId: "m1" })).toThrow();
   });
 });
 
-/** Calls match-engine as the signed-in player; returns the body of a successful response, parsed if it's JSON. */
-async function call(method: string, path: string, body?: unknown): Promise<unknown> {
-  const response = await handler(apiEvent(method, path, { subject: profile.idpSubject, body }));
-  expect(response.statusCode, `${method} ${path}`).toBeLessThan(300);
-  const isJson = response.headers?.["content-type"] === "application/json";
-  return isJson ? JSON.parse(response.body!) : response.body;
-}
+describe("readProfile", () => {
+  const user = { idpSubject: "sub-alice", name: "Alice", email: "alice@example.com", location: "GB" };
 
-describe("match-engine's responses, read by the UI", () => {
-  it("GET /user/me: a new user, then after a profile edit", async () => {
-    expect(readProfile(await call("PUT", "/user/me"))).toEqual({
+  it("keeps the fields the UI uses, and drops the rest", () => {
+    expect(readProfile({ ...user, lifetimeStats: {}, createdAt: "2026-01-01" })).toEqual(user);
+  });
+
+  it("passes on a new user's missing name, email and location as null", () => {
+    expect(readProfile({ idpSubject: "sub-alice", name: null, email: null, location: null })).toEqual({
       idpSubject: "sub-alice",
-      name: "Alice",
-      email: "alice@example.com",
+      name: null,
+      email: null,
       location: null,
     });
-
-    await call("PUT", "/user/me/profile", profileUpdate({ name: "Alice B", location: "GB" }));
-
-    expect(readProfile(await call("GET", "/user/me"))).toMatchObject({ name: "Alice B", location: "GB" });
   });
 
-  it("GET /user/me/lifetimeStats: before any match, and with stats", async () => {
-    await call("PUT", "/user/me");
-    expect(readLifetimeStats(await call("GET", "/user/me/lifetimeStats"))).toMatchObject({
-      gamesPlayed: 0,
-      winPercentage: 0,
-      lifetimeAverage: 0,
-    });
+  it.each([
+    ["no subject", { ...user, idpSubject: "" }],
+    ["a missing field", { idpSubject: "sub-alice", name: "Alice", email: "alice@example.com" }],
+  ])("refuses %s", (_, json) => {
+    expect(() => readProfile(json)).toThrow();
+  });
+});
 
-    // As match-completion-service writes them, field names and all (the server's own list).
-    const user = (await users.findById("sub-alice"))!;
-    const stats = { ...EMPTY_LIFETIME_STATS, gamesPlayed: 4, gamesWon: 3, numberOfDartsThrown: 90, totalScore: 1503 };
-    users.users.set("sub-alice", { ...user, lifetimeStats: stats });
+describe("readLifetimeStats", () => {
+  const stats = {
+    gamesPlayed: 4,
+    gamesWon: 3,
+    highestCheckout: 121,
+    bestLeg: 15,
+    oneHundredPlusScores: 10,
+    oneHundredFortyPlusScores: 4,
+    oneHundredEightyScores: 1,
+    numberOfDartsThrown: 90,
+    totalScore: 1500,
+  };
 
-    const read = readLifetimeStats(await call("GET", "/user/me/lifetimeStats"));
-    expect(read).toMatchObject({ ...stats, winPercentage: 75 });
-    expect(read.lifetimeAverage).toBeCloseTo(50.1);
+  it("works out the win percentage and three-dart average", () => {
+    expect(readLifetimeStats(stats)).toEqual({ ...stats, winPercentage: 75, lifetimeAverage: 50 });
   });
 
-  it("GET /match/restore/{matchId}: a saved match comes back as the UI saved it", async () => {
-    await call("PUT", "/user/me");
-    expect(await call("POST", "/match/local/configure", configureRequest(profile, config))).toBe("m1");
-    let match = newMatch("m1", profile, config);
-    match = applyVisit(match, "player1", { kind: "score", score: 140 });
-    match = applyVisit(match, "player2", { kind: "score", score: 100 });
-    await call("PUT", "/match/local/m1/updateState", match);
-
-    const restored = normaliseRestored(readMatch(await call("GET", "/match/restore/m1")));
-
-    expect(restored).toEqual(match);
+  it("has a win percentage of 0 before any game", () => {
+    expect(readLifetimeStats({ ...stats, gamesPlayed: 0, gamesWon: 0 }).winPercentage).toBe(0);
   });
 
-  it("would catch a field the server stops sending", async () => {
-    await call("PUT", "/user/me");
-    const stats = (await call("GET", "/user/me/lifetimeStats")) as Record<string, unknown>;
-    delete stats.gamesWon;
-
-    expect(() => readLifetimeStats(stats)).toThrow();
+  it("refuses stats with a field missing", () => {
+    const missing: Partial<typeof stats> = { ...stats };
+    delete missing.gamesWon;
+    expect(() => readLifetimeStats(missing)).toThrow();
   });
 });

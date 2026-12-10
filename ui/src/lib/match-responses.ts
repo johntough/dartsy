@@ -6,7 +6,7 @@ import { threeDartAverage } from "@/lib/visit";
 /*
  * Reading match-engine's responses. Each schema lists exactly the fields the UI uses, with no defaults: a field the
  * server stops sending (or renames) fails here, rather than showing as undefined or NaN. Extra fields are ignored.
- * match-responses.test.ts runs match-engine's own handler and reads its real responses with these.
+ * match-responses.contract.test.ts runs match-engine's own handler and reads its real responses with these.
  */
 
 /** GET /match/restore/{matchId}. Throws if the body isn't a match. */

@@ -135,6 +135,7 @@ npm run typecheck
 npm run lint -- --max-warnings 0
 npm test                  # every test, a few seconds
 npm run test:coverage     # the same, with coverage of src/
+npm run test:mutation     # Stryker over the core logic; about 10 seconds
 npm run build
 ```
 
@@ -159,14 +160,16 @@ Unit tests (`src/**/*.test.ts`):
 - **`auth.test.ts`**: the access token on every match-engine request.
 - **`proxy.test.ts`**: the Content-Security-Policy and security headers on every page.
 - **`bot/bot.test.ts`**: the bot's dartboard model, throw scatter, checkout strategy and whole visits.
-- **`match-requests.test.ts`**: a **contract test** for the API. The UI's request bodies, built by its own code
-  (`match-requests.ts`, `visit.ts`), are read with match-engine's schemas, and every field must arrive: match-engine
-  parses leniently, so a renamed field would otherwise quietly save as 0. It also plays 300 simulated matches (bots
-  of every level, every starting score, marker corrections) and checks every saved state passes match-engine's
-  plausibility rules, so a rule can't reject a real game.
-- **`match-responses.test.ts`**: the other direction. match-engine's real handler, over its in-memory test fakes,
-  answers the UI's requests, and the responses are read with the UI's readers (`match-responses.ts`): the profile,
-  lifetime stats, and a restored match, which must come back exactly as saved.
+- **`bot/calibration.test.ts`**: each bot level's average and checkout rate, by simulation.
+- **`match-requests.contract.test.ts`**: a **contract test** for the API. The UI's request bodies, built by its own
+  code (`match-requests.ts`, `visit.ts`), are read with match-engine's schemas, and every field must arrive:
+  match-engine parses leniently, so a renamed field would otherwise quietly save as 0. It also plays 300 simulated
+  matches (bots of every level, every starting score, marker corrections) and checks every saved state passes
+  match-engine's plausibility rules, so a rule can't reject a real game.
+- **`match-responses.contract.test.ts`**: the other direction. match-engine's real handler, over its in-memory test
+  fakes, answers the UI's requests, and the responses are read with the UI's readers (`match-responses.ts`): the
+  profile, lifetime stats, and a restored match, which must come back exactly as saved.
+- **`match-requests.test.ts`, `match-responses.test.ts`**: the same code without match-engine, for the mutation tests.
 
 Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, Amplify and toasts
 (`src/test/fakes.ts`), which a test can make fail or hold a response:
@@ -182,6 +185,17 @@ Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, 
 
 The contract tests import match-engine's code, so run `npm ci` in `match-engine` too. CI reruns the UI's checks when
 match-engine's code changes.
+
+Mutation tests (`npm run test:mutation`, config in `stryker.config.json`), as in match-engine: Stryker changes the
+code that decides the score, what's stored and what's saved (`visit`, `score-edit`, `match-storage`, `match-store`,
+`match-requests`, `match-responses`, and the checkout rules in `bot/strategy.ts`), and every change must fail a unit
+test: the score must be 100%, in CI too. Survivors get a test, or a `// Stryker disable next-line` comment saying why
+the change can't alter behaviour. The rest of the bot is left out: its tests are statistical (the calibration in
+`bot/calibration.test.ts`), so a small change barely moves them. So are the hooks and components, whose decisions are
+in those files. The run uses `vitest.mutation.config.ts`: the unit tests of `src/lib`, without the contract tests
+(Stryker's sandbox has no match-engine; `match-requests.test.ts` and `match-responses.test.ts` cover the same code)
+or the calibration. The HTML report is written to `reports/mutation/index.html`. On a PR, CI posts the score per file,
+and anything not caught, as a comment.
 
 `npm run calibrate:bot` isn't a test. It finds each bot level's throw spreads by simulation and prints the table for
 `src/lib/bot/levels.ts`. Run it after changing the bot.

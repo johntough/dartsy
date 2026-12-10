@@ -8,8 +8,8 @@ import { type MatchState, type UserMatchState, legsPlayed } from './match-state'
  *
  * Only rules that no real game can break: darts physics, and what the UI itself enforces (checkouts of at most 170,
  * at most 40 with one dart and 110 with two; a visit corrected to at most 180; a leg can't be left on 1). The UI's own
- * tests play simulated matches through these rules (ui/src/lib/match-requests.test.ts), so a rule that rejected a real
- * game would fail there.
+ * tests play simulated matches through these rules (ui/src/lib/match-requests.contract.test.ts), so a rule that
+ * rejected a real game would fail there.
  */
 
 /** The most one dart scores (treble 20). */
