@@ -12,10 +12,15 @@ describe('loadConfig', () => {
       usersTableName: 'users',
       matchesTableName: 'matches',
       matchCompletionQueueUrl: 'https://sqs.example/queue.fifo',
-      cognitoDomain: 'auth.example.test',
+      userInfoUrl: 'https://auth.example.test/oauth2/userInfo',
     });
     expect(loadConfig({ ...required, DYNAMODB_USERS_TABLE: 'dartsy-users', DYNAMODB_MATCHES_TABLE: 'dartsy-matches' }))
       .toMatchObject({ usersTableName: 'dartsy-users', matchesTableName: 'dartsy-matches' });
+  });
+
+  it('takes the userInfo URL as given, for the full-stack browser tests', () => {
+    expect(loadConfig({ ...required, COGNITO_USER_INFO_URL: 'http://fake-cognito:9000/oauth2/userInfo' }).userInfoUrl)
+      .toBe('http://fake-cognito:9000/oauth2/userInfo');
   });
 
   it.each(['MATCH_COMPLETION_QUEUE_URL', 'COGNITO_DOMAIN'])('fails the cold start without %s', (name) => {

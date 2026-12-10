@@ -1,0 +1,58 @@
+# The full-stack browser tests (ui/e2e-stack): the stack in docker-compose.yaml, signed in through a stand-in for
+# Cognito instead of the dev user pool, so it needs no AWS account and no .env. Run on top of the main file:
+#
+#   docker compose -f docker-compose.yaml -f docker-compose.e2e.yaml up -d --build
+#   (cd ui && npm run test:stack)
+#   docker compose -f docker-compose.yaml -f docker-compose.e2e.yaml down
+#
+# Its own project, so its containers, images and DynamoDB data never mix with the dev stack's. It uses the same host
+# ports, so stop the dev stack first. The main file's ${COGNITO_*} values must be set for it to parse: from .env, or
+# any value (they're replaced below).
+name: dartsy-e2e
+
+x-user-pool: &user-pool
+  COGNITO_USER_POOL_ID: eu-west-2_e2eStack
+  COGNITO_APP_CLIENT_ID: e2estackclient
+
+services:
+  # Signs tokens with the user pool's issuer, serves the keys and userInfo (fake-cognito/server.mjs).
+  fake-cognito:
+    image: node:26-alpine
+    command: ["node", "/app/server.mjs"]
+    volumes:
+      - ./fake-cognito:/app:ro
+    environment:
+      ISSUER: https://cognito-idp.eu-west-2.amazonaws.com/eu-west-2_e2eStack
+      CLIENT_ID: e2estackclient
+    # The tests create their users here.
+    ports:
+      - "9000:9000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9000/health"]
+      interval: 2s
+      retries: 15
+    networks:
+      - app-network
+
+  match-engine:
+    environment:
+      COGNITO_DOMAIN: auth.dartsy.test
+      COGNITO_USER_INFO_URL: http://fake-cognito:9000/oauth2/userInfo
+    depends_on:
+      fake-cognito:
+        condition: service_healthy
+
+  match-engine-gateway:
+    environment:
+      <<: *user-pool
+      JWKS_URL: http://fake-cognito:9000/.well-known/jwks.json
+
+  ui:
+    build:
+      args:
+        NEXT_PUBLIC_COGNITO_USER_POOL_ID: eu-west-2_e2eStack
+        NEXT_PUBLIC_COGNITO_CLIENT_ID: e2estackclient
+        NEXT_PUBLIC_COGNITO_DOMAIN: auth.dartsy.test
+    environment:
+      # The CSP as it will be enforced in production.
+      CSP_MODE: enforce

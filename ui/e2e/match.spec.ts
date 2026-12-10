@@ -1,4 +1,4 @@
-import { enter, expect, openHome, startMatch, test } from "./fixtures";
+import { enter, expect, openHome, startMatch, test, winLegAsPlayer1 } from "./fixtures";
 
 /*
  * A match as a player plays one, on each device: the screens fit, the scores add up, the match is saved, and it
@@ -59,10 +59,7 @@ test("saves a leg finished offline once the browser is back online", async ({ pa
   await startMatch(page, "Local 2 Player Game", { legs: 3 });
 
   await network.setOffline(true);
-  await enter(page, 180);
-  await enter(page, 60);
-  await enter(page, 121);
-  await page.getByRole("alertdialog", { name: "Checkout Successful!" }).getByRole("button", { name: "3 Darts" }).click();
+  await winLegAsPlayer1(page);
   await expect(page.getByLabel(/^Alice legs won:/)).toHaveText("1");
   expect(api.saves()).toEqual([]);
 

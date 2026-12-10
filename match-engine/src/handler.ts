@@ -2,7 +2,7 @@ import { SQSClient } from '@aws-sdk/client-sqs';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambda';
 import type { z } from 'zod';
 import { type Caller, callerOf } from './caller';
-import { CognitoUserInfoClient, userInfoUrl } from './cognito-user-info';
+import { CognitoUserInfoClient } from './cognito-user-info';
 import { loadConfig, logger } from './config';
 import { type HttpResponse, HttpError, badRequest, empty, errorResponse, json, notFound, text } from './http';
 import { SqsMatchCompletionPublisher } from './match-completion-publisher';
@@ -182,6 +182,6 @@ export const handler = createHandler({
   ),
   userService: new UserService(
     new DynamoDbUserRepository(documentClient, config.usersTableName),
-    new CognitoUserInfoClient(userInfoUrl(config.cognitoDomain)),
+    new CognitoUserInfoClient(config.userInfoUrl),
   ),
 });

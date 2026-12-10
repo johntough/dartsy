@@ -1,4 +1,5 @@
 import { Logger } from '@aws-lambda-powertools/logger';
+import { userInfoUrl } from './cognito-user-info';
 
 /** JSON logs with the Lambda request ID. Level from POWERTOOLS_LOG_LEVEL (default INFO). */
 export const logger = new Logger({ serviceName: 'match-engine' });
@@ -15,8 +16,11 @@ export interface Config {
   matchesTableName: string;
   /** The match-completion FIFO queue's URL. The JS SDK needs a URL, not a name (D9). */
   matchCompletionQueueUrl: string;
-  /** The Cognito domain without https://, for the userInfo endpoint. */
-  cognitoDomain: string;
+  /**
+   * Cognito's userInfo endpoint, from COGNITO_DOMAIN (without https://). COGNITO_USER_INFO_URL replaces it only in the
+   * full-stack browser tests (docker-compose.e2e.yaml), whose stand-in for Cognito serves plain HTTP; never set in AWS.
+   */
+  userInfoUrl: string;
 }
 
 /** Read once per execution environment. A missing required value fails the cold start, not a request. */
@@ -25,7 +29,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     usersTableName: env.DYNAMODB_USERS_TABLE || 'users',
     matchesTableName: env.DYNAMODB_MATCHES_TABLE || 'matches',
     matchCompletionQueueUrl: required(env, 'MATCH_COMPLETION_QUEUE_URL'),
-    cognitoDomain: required(env, 'COGNITO_DOMAIN'),
+    userInfoUrl: env.COGNITO_USER_INFO_URL || userInfoUrl(required(env, 'COGNITO_DOMAIN')),
   };
 }
 
