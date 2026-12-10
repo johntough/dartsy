@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { RADIUS, SEGMENTS, type Target, aimPoint, isFinishingTarget, scoreAt, targetLabel, targetScore } from "./board";
 import { throwVisit, uniformSkill } from "./bot";
 import { sampleLanding } from "./gaussian";
-import { BOT_LEVELS, skillFor } from "./levels";
+import { BOT_LEVELS, botLevel, skillFor } from "./levels";
 import { mulberry32 } from "./rng";
 import { simulateLegs } from "./simulate";
 import { chooseTarget, dartsToFinish, threeDartFinish, twoDartFinish } from "./strategy";
@@ -151,6 +151,11 @@ describe("throwVisit", () => {
 });
 
 describe("levels", () => {
+  it("has levels 1 to 10, and no other", () => {
+    expect(BOT_LEVELS.map((l) => l.level)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(() => botLevel(11)).toThrow("No bot level 11");
+  });
+
   it("each level's match average and checkout rate are close to its targets, and harder levels average more", () => {
     let previous = { average: 0 };
     for (const level of BOT_LEVELS) {

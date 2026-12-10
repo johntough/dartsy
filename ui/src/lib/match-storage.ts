@@ -146,6 +146,43 @@ export function bestLegAfter(bestLeg: number | null, darts: number): number {
   return bestLeg === null || bestLeg === 0 || darts < bestLeg ? darts : bestLeg;
 }
 
+/**
+ * The stored entry once `sent` has been saved, or rejected for good (retrying can't help): its legs are no longer
+ * owed. `latest` is what's stored now, which may have moved on while the save was in flight. "remove" for a completed
+ * match with nothing more owed; undefined when there's nothing to update (nothing stored, or another match).
+ */
+export function afterSave(latest: StoredMatch | undefined, sent: MatchData): StoredMatch | "remove" | undefined {
+  if (latest === undefined || latest.match.matchId !== sent.matchId) return undefined;
+  const savedLegs = Math.max(latest.savedLegs, legsPlayed(sent));
+  if (latest.match.matchStatus === "COMPLETED" && legsPlayed(latest.match) <= savedLegs) return "remove";
+  return { ...latest, savedLegs };
+}
+
+/** The server's copy of a match: "gone" for 403/404 (expired, or not this user's); "unavailable" if it couldn't be asked. */
+export type ServerCopy = { kind: "found"; match: MatchData } | { kind: "gone" } | { kind: "unavailable" };
+
+/**
+ * How to continue an in-progress stored match after a refresh, given the server's copy:
+ * - "discard" when the server's copy is gone (abandoned) or is further on and already completed (finished elsewhere);
+ * - otherwise "continue" from whichever copy is further on, normalised. When that's the server's, `store` is the entry
+ *   to store in its place (all its legs saved). When the server couldn't be asked, the browser's copy carries on and
+ *   any owed save catches up later.
+ */
+export type RestorePlan = { kind: "discard" } | { kind: "continue"; match: MatchData; store?: StoredMatch };
+
+export function planRestore(entry: StoredMatch, server: ServerCopy): RestorePlan {
+  if (server.kind === "gone") return { kind: "discard" };
+  if (server.kind === "unavailable" || furtherOn(entry.match, server.match) === entry.match) {
+    return { kind: "continue", match: normaliseRestored(entry.match) };
+  }
+  if (server.match.matchStatus === "COMPLETED") return { kind: "discard" };
+  return {
+    kind: "continue",
+    match: normaliseRestored(server.match),
+    store: storedMatchEntry(server.match, entry.ownerSubject, legsPlayed(server.match)),
+  };
+}
+
 function endsWithWinningScore(player: UserMatchState): boolean {
   return player.scores.at(-1)?.winningScore === true;
 }

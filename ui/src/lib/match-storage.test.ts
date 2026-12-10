@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  afterSave,
   bestLegAfter,
   furtherOn,
   isSaveOwed,
   normaliseRestored,
+  planRestore,
   readStoredMatch,
   storedMatchEntry,
 } from "@/lib/match-storage";
@@ -163,5 +165,75 @@ describe("bestLegAfter", () => {
     ["a worse leg", 15, 18, 15],
   ])("%s", (_, bestLeg, darts, expected) => {
     expect(bestLegAfter(bestLeg, darts)).toBe(expected);
+  });
+});
+
+describe("afterSave", () => {
+  const sent = match({ legsWon: 1 }, { legsWon: 1 });
+
+  it("marks the sent legs saved, keeping whatever the match has moved on to since", () => {
+    const latest = storedMatchEntry(match({ legsWon: 2, scores: throws(3) }, { legsWon: 1 }), "alice", 1);
+
+    expect(afterSave(latest, sent)).toEqual({ ...latest, savedLegs: 2 });
+  });
+
+  it("never lowers the saved legs (a later save already counted more)", () => {
+    const latest = storedMatchEntry(sent, "alice", 3);
+
+    expect(afterSave(latest, sent)).toEqual(latest);
+  });
+
+  it("removes a completed match once all its legs are saved", () => {
+    const completed = { ...match({ legsWon: 2 }, { legsWon: 1 }), matchStatus: "COMPLETED" as const };
+
+    expect(afterSave(storedMatchEntry(completed, "alice", 2), completed)).toBe("remove");
+  });
+
+  it("keeps a completed match that finished while an earlier leg's save was in flight", () => {
+    const completed = { ...match({ legsWon: 2 }, { legsWon: 1 }), matchStatus: "COMPLETED" as const };
+
+    expect(afterSave(storedMatchEntry(completed, "alice", 1), sent)).toMatchObject({ savedLegs: 2, match: completed });
+  });
+
+  it("changes nothing when nothing is stored, or another match is", () => {
+    expect(afterSave(undefined, sent)).toBeUndefined();
+    expect(afterSave(storedMatchEntry({ ...sent, matchId: "m2" }, "alice", 0), sent)).toBeUndefined();
+  });
+});
+
+describe("planRestore", () => {
+  const browser = match({ legsWon: 1, scores: throws(2) });
+  const entry = storedMatchEntry(browser, "alice", 1);
+
+  it("discards a match the server no longer has (expired, or not this user's)", () => {
+    expect(planRestore(entry, { kind: "gone" })).toEqual({ kind: "discard" });
+  });
+
+  it("carries on from the browser's copy when the server can't be asked", () => {
+    expect(planRestore(entry, { kind: "unavailable" })).toEqual({ kind: "continue", match: normaliseRestored(browser) });
+  });
+
+  it("carries on from the browser's copy when it's further on, or level", () => {
+    const behind = match({ legsWon: 1 });
+
+    expect(planRestore(entry, { kind: "found", match: behind })).toEqual({ kind: "continue", match: normaliseRestored(browser) });
+    expect(planRestore(entry, { kind: "found", match: structuredClone(browser) }).kind).toBe("continue");
+    expect(planRestore(entry, { kind: "found", match: structuredClone(browser) })).not.toHaveProperty("store", expect.anything());
+  });
+
+  it("takes the server's copy when it's further on, and stores it with all its legs saved", () => {
+    const server = match({ legsWon: 1, scores: throws(1, true) }, { legsWon: 1 });
+
+    expect(planRestore(entry, { kind: "found", match: server })).toEqual({
+      kind: "continue",
+      match: normaliseRestored(server),
+      store: storedMatchEntry(server, "alice", 2),
+    });
+  });
+
+  it("discards a match the server has as further on and completed (finished elsewhere)", () => {
+    const server = { ...match({ legsWon: 2 }, { legsWon: 1 }), matchStatus: "COMPLETED" as const };
+
+    expect(planRestore(entry, { kind: "found", match: server })).toEqual({ kind: "discard" });
   });
 });

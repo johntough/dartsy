@@ -5,13 +5,11 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
 import {
     LEGACY_MATCH_ID_KEY,
-    MATCH_STORAGE_KEY,
-    type StoredMatch,
-    furtherOn,
+    type ServerCopy,
+    afterSave,
     isSaveOwed,
     legsPlayed,
-    normaliseRestored,
-    readStoredMatch,
+    planRestore,
     storedMatchEntry,
 } from "@/lib/match-storage";
 import type {
@@ -24,7 +22,8 @@ import type {
 import { configureRequest, newMatch, profileUpdate } from "@/lib/match-requests";
 import { readLifetimeStats, readMatch } from "@/lib/match-responses";
 import { editVisit } from "@/lib/score-edit";
-import { applyVisit, hasWonMatch, type VisitOutcome } from "@/lib/visit";
+import { createMatchStore } from "@/lib/match-store";
+import { applyVisit, hasWonMatch, judgeEntry, threeDartAverage, type VisitOutcome } from "@/lib/visit";
 import { botLevelOf, skillFor, throwVisit } from "@/lib/bot";
 import { signInWithRedirect, signOut } from "aws-amplify/auth";
 import { Hub } from "aws-amplify/utils";
@@ -95,7 +94,6 @@ const INITIAL_LIFETIME_STATS: LifetimeStats = {
     totalScore: 0
 };
 
-const BOGEY_NUMBERS = [169, 168, 166, 165, 163, 162, 159];
 
 /** How long the bot's whole turn takes, so the user sees it happen. */
 const BOT_TURN_MS = 1000;
@@ -152,44 +150,6 @@ async function hasSession(): Promise<boolean> {
   }
 }
 
-/*
- * The match in localStorage (spec: browser-match-state-and-leg-end-saves). Storage can throw (some private browsing
- * modes, quota): the game carries on without it, and only restoring after a refresh is lost.
- */
-
-function loadStoredMatch(ownerSubject: string): StoredMatch | undefined {
-  try {
-    const raw = localStorage.getItem(MATCH_STORAGE_KEY);
-    const entry = readStoredMatch(raw, ownerSubject);
-    // Unreadable, old or another user's: never restorable, so don't keep it.
-    if (raw !== null && entry === undefined && ownerSubject !== "") {
-      console.warn("Discarding a stored match that can't be restored for this user", raw);
-      localStorage.removeItem(MATCH_STORAGE_KEY);
-    }
-    return entry;
-  } catch (error) {
-    console.error("Could not read the stored match", error);
-    return undefined;
-  }
-}
-
-function writeStoredMatch(entry: StoredMatch): void {
-  try {
-    localStorage.setItem(MATCH_STORAGE_KEY, JSON.stringify(entry));
-  } catch (error) {
-    console.error("Could not store the match", error);
-  }
-}
-
-function removeStoredMatch(): void {
-  try {
-    localStorage.removeItem(MATCH_STORAGE_KEY);
-    localStorage.removeItem(LEGACY_MATCH_ID_KEY);
-  } catch (error) {
-    console.error("Could not remove the stored match", error);
-  }
-}
-
 /**
  * The outcome of a save: "saved"; "rejected" when retrying can't help (the match is gone, isn't ours, or the server
  * already has a newer copy: 4xx other than 401); "failed" when it might succeed later (network, 401, 5xx).
@@ -212,10 +172,9 @@ async function saveMatchToBackend(match: MatchData): Promise<SaveOutcome> {
   }
 }
 
-type RestoreResult = { kind: "found"; match: MatchData } | { kind: "gone" } | { kind: "unavailable" };
 
 /** The server's copy of a match. "gone" for 403/404 (expired, or not ours); "unavailable" when it couldn't be asked. */
-async function fetchMatchFromBackend(matchId: string): Promise<RestoreResult> {
+async function fetchMatchFromBackend(matchId: string): Promise<ServerCopy> {
   try {
     const response = await authFetch(`${MATCH_ENGINE_URL}/match/restore/${matchId}`);
     if (response.ok) return { kind: "found", match: readMatch(await response.json()) };
@@ -257,6 +216,8 @@ export function useGame() {
   const [lifetimeStats, setLifetimeStats] = useState<LifetimeStats>(INITIAL_LIFETIME_STATS);
 
   const { toast } = useToast();
+  // One per page load: its in-memory copy (when storage can't be used) must outlive re-renders.
+  const [matchStore] = useState(createMatchStore);
 
   const restoreGameFromData = useCallback((data: MatchData) => {
     setMatchData(data);
@@ -264,7 +225,8 @@ export function useGame() {
     // Reset transient state that isn't saved
     setWinner(null);
     setInputValue("");
-    setMatchWinner(data.matchStatus === 'COMPLETED' ? (data.initiatorUserMatchState.legsWon > data.challengedUserMatchState.legsWon ? 'player1' : 'player2') : null);
+    // Only a match in progress is restored: a completed one is never shown again (see the restore effect).
+    setMatchWinner(null);
     setIsCheckoutPending(false);
     setPendingCheckout(null);
     setEditTarget(null);
@@ -289,7 +251,7 @@ export function useGame() {
     // Loops while more is owed after a save: legs finished while it was in flight.
     for (;;) {
       const owner = ownerSubjectRef.current;
-      const entry = loadStoredMatch(owner);
+      const entry = matchStore.load(owner);
       if (entry === undefined || !isSaveOwed(entry)) return false;
       // One save at a time; the one in flight saves again afterwards if more is owed by then.
       if (isSavingRef.current) return true;
@@ -305,32 +267,28 @@ export function useGame() {
 
       // Saved, or rejected for good (retrying can't help): either way this many legs are no longer owed. The stored
       // match may have moved on during the save, so update what's there now.
-      const sentLegs = legsPlayed(entry.match);
-      const latest = loadStoredMatch(owner);
-      if (latest !== undefined && latest.match.matchId === entry.match.matchId) {
-        const savedLegs = Math.max(latest.savedLegs, sentLegs);
-        if (latest.match.matchStatus === "COMPLETED" && legsPlayed(latest.match) <= savedLegs) {
-          removeStoredMatch();
-        } else {
-          writeStoredMatch({ ...latest, savedLegs });
-        }
+      const updated = afterSave(matchStore.load(owner), entry.match);
+      if (updated === "remove") {
+        matchStore.remove();
+      } else if (updated !== undefined) {
+        matchStore.write(updated);
       }
       if (outcome === "rejected") {
         console.warn(`The server rejected match ${entry.match.matchId}; it won't be saved again`);
         return false;
       }
     }
-  }, []);
+  }, [matchStore]);
 
   // Keep the stored match in step with the one on screen, after every change.
   useEffect(() => {
-    if (matchData === null || ownerSubject === "") return;
-    const existing = loadStoredMatch(ownerSubject);
+    // A completed match is stored once, by finalizeWinner, and removed once its final save is accepted. That save can
+    // finish before this effect runs: storing it here would bring it back, owing a save it has already had.
+    if (matchData === null || ownerSubject === "" || matchData.matchStatus === "COMPLETED") return;
+    const existing = matchStore.load(ownerSubject);
     const savedLegs = existing?.match.matchId === matchData.matchId ? existing.savedLegs : 0;
-    // A completed match whose final save was accepted has been removed: don't store it again.
-    if (matchData.matchStatus === "COMPLETED" && legsPlayed(matchData) <= savedLegs) return;
-    writeStoredMatch(storedMatchEntry(matchData, ownerSubject, savedLegs));
-  }, [matchData, ownerSubject]);
+    matchStore.write(storedMatchEntry(matchData, ownerSubject, savedLegs));
+  }, [matchData, matchStore, ownerSubject]);
 
   // Once signed in (the stored match belongs to one user), restore it: the browser's copy or the server's, whichever
   // is further on. Once per user per page load.
@@ -345,7 +303,7 @@ export function useGame() {
         } catch {
             // Storage unavailable: nothing to restore either.
         }
-        const entry = loadStoredMatch(ownerSubject);
+        const entry = matchStore.load(ownerSubject);
         if (entry === undefined) return;
 
         // A completed match is never shown again; it's only kept until its final save is accepted.
@@ -354,31 +312,18 @@ export function useGame() {
             return;
         }
 
-        const server = await fetchMatchFromBackend(entry.match.matchId);
-        if (server.kind === "gone") {
-            // Expired (no leg finished for 24 hours) or not this user's: abandoned.
-            removeStoredMatch();
+        const plan = planRestore(entry, await fetchMatchFromBackend(entry.match.matchId));
+        if (plan.kind === "discard") {
+            // Expired (no leg finished for 24 hours), not this user's, or finished elsewhere.
+            matchStore.remove();
             return;
         }
-
-        let match = entry.match;
-        if (server.kind === "found") {
-            match = furtherOn(entry.match, server.match);
-            if (match === server.match) {
-                if (server.match.matchStatus === "COMPLETED") {
-                    // Finished elsewhere: nothing to continue here.
-                    removeStoredMatch();
-                    return;
-                }
-                writeStoredMatch(storedMatchEntry(server.match, ownerSubject, legsPlayed(server.match)));
-            }
-        }
-        // "unavailable" (offline, server error): carry on from the browser's copy; the owed save catches up later.
-        restoreGameFromData(normaliseRestored(match));
+        if (plan.store) matchStore.write(plan.store);
+        restoreGameFromData(plan.match);
         await saveOwedMatch();
     };
     restore();
-  }, [ownerSubject, restoreGameFromData, saveOwedMatch]);
+  }, [matchStore, ownerSubject, restoreGameFromData, saveOwedMatch]);
 
   // Back online: send any leg that couldn't be saved.
   useEffect(() => {
@@ -469,7 +414,7 @@ export function useGame() {
   const handleLogout = async () => {
       // Last chance to send an unsaved leg (or a completed match's stats) while still signed in.
       await saveOwedMatch();
-      removeStoredMatch();
+      matchStore.remove();
       setIsLoggedIn(false);
       setProfile(INITIAL_PROFILE);
       setMatchData(null);
@@ -484,13 +429,8 @@ export function useGame() {
   
   const toggleLifetimeStats = async () => {
     if (!isLifetimeStatsVisible) {
-        try {
-            const fetchedStats = await fetchLifetimeStatsFromBackend();
-            setLifetimeStats(fetchedStats);
-        } catch (error) {
-            console.error("Failed to fetch lifetime stats:", error);
-            toast({ title: "Error", description: "Could not load lifetime stats.", variant: "destructive" });
-        }
+        // Never throws: all zeros if they can't be loaded.
+        setLifetimeStats(await fetchLifetimeStatsFromBackend());
     }
     setIsLifetimeStatsVisible(prev => !prev);
   };
@@ -547,7 +487,7 @@ export function useGame() {
 
     const newMatchData = newMatch(matchId, profile, config);
 
-    writeStoredMatch(storedMatchEntry(newMatchData, profile.idpSubject, 0));
+    matchStore.write(storedMatchEntry(newMatchData, profile.idpSubject, 0));
     setMatchData(newMatchData);
     setIsGameStarted(true);
     return true;
@@ -578,8 +518,8 @@ export function useGame() {
    * its final save is accepted, so its stats aren't lost (saveOwedMatch removes it).
    */
   const startNewMatch = useCallback(() => {
-    if (loadStoredMatch(ownerSubjectRef.current)?.match.matchStatus === "IN_PROGRESS") {
-      removeStoredMatch();
+    if (matchStore.load(ownerSubjectRef.current)?.match.matchStatus === "IN_PROGRESS") {
+      matchStore.remove();
     }
     setIsGameStarted(false);
     setMatchData(null);
@@ -587,7 +527,7 @@ export function useGame() {
     setWinner(null);
     setIsStatsVisible(false);
     setEditTarget(null);
-  }, []);
+  }, [matchStore]);
 
   /**
    * Finishes a leg won with the given match (the winning visit already applied by applyVisit): completes the match if
@@ -604,9 +544,9 @@ export function useGame() {
       setMatchData(newMatchData);
 
       // Stored now rather than by the effect after the next render, so the save below sends this leg.
-      const existing = loadStoredMatch(ownerSubject);
+      const existing = matchStore.load(ownerSubject);
       const savedLegs = existing?.match.matchId === newMatchData.matchId ? existing.savedLegs : 0;
-      writeStoredMatch(storedMatchEntry(newMatchData, ownerSubject, savedLegs));
+      matchStore.write(storedMatchEntry(newMatchData, ownerSubject, savedLegs));
       void saveOwedMatch();
 
       // No "leg won" dialog: the next leg starts straight away (its updates apply after the ones above).
@@ -643,31 +583,33 @@ export function useGame() {
     if (winner || matchWinner || isCheckoutPending || isBotTurn || !matchData || isNaN(score)) return;
 
     const currentScore = scores[currentPlayer];
-    const newScore = currentScore - score;
     setInputValue("");
 
-    if (newScore < 0 || newScore === 1) {
-      toast({
-        title: "Bust!",
-        description: `Your score remains at ${currentScore}.`,
-        variant: "destructive",
-      });
-      playVisit(matchData, currentPlayer, { kind: "bust" });
-    } else if (newScore === 0) {
-      if (currentScore <= 170 && !BOGEY_NUMBERS.includes(currentScore)) {
+    switch (judgeEntry(currentScore, score)) {
+      case "bust":
+        toast({
+          title: "Bust!",
+          description: `Your score remains at ${currentScore}.`,
+          variant: "destructive",
+        });
+        playVisit(matchData, currentPlayer, { kind: "bust" });
+        break;
+      case "checkout":
         // Applied once the darts used are known (the checkout dialog).
         setPendingCheckout({ player: currentPlayer, score });
         setIsCheckoutPending(true);
-      } else {
+        break;
+      case "no-checkout":
         toast({
           title: "Invalid Checkout",
           description: `You cannot checkout on a score of ${currentScore}.`,
           variant: "destructive",
         });
         playVisit(matchData, currentPlayer, { kind: "bust" });
-      }
-    } else {
-      playVisit(matchData, currentPlayer, { kind: "score", score });
+        break;
+      case "score":
+        playVisit(matchData, currentPlayer, { kind: "score", score });
+        break;
     }
   };
 
@@ -758,32 +700,19 @@ export function useGame() {
     setIsStatsVisible(true);
   };
 
-  const matchAverages = useMemo(() => {
-    if (!stats) return { player1: 0, player2: 0 };
-    const p1Avg = stats.player1.totalMatchDartsThrown > 0 ? (stats.player1.totalMatchScore / stats.player1.totalMatchDartsThrown) * 3 : 0;
-    const p2Avg = stats.player2.totalMatchDartsThrown > 0 ? (stats.player2.totalMatchScore / stats.player2.totalMatchDartsThrown) * 3 : 0;
-    return { player1: p1Avg, player2: p2Avg };
-  }, [stats]);
+  const matchAverages = useMemo(() => ({
+    player1: threeDartAverage(stats.player1.totalMatchScore, stats.player1.totalMatchDartsThrown),
+    player2: threeDartAverage(stats.player2.totalMatchScore, stats.player2.totalMatchDartsThrown),
+  }), [stats]);
 
+  // Every visit of the leg counted as three darts, the checkout included: the darts of a checkout visit aren't kept per
+  // leg, only in the match total.
   const legAverages = useMemo(() => {
-    if (!legHistory) return { player1: 0, player2: 0 };
-    const calcLegAverage = (playerLegHistory: RoundScore[]) => {
-      if (playerLegHistory.length === 0) return 0;
-      
-      const legScore = playerLegHistory.reduce((sum, turn) => sum + turn.roundScore, 0);
-      // This is a simplification. For accurate leg average, we need to know exact darts for checkout.
-      // The schema doesn't store this per-leg, so we use the match-level data which is more accurate.
-      // A truly accurate leg-by-leg average would require schema changes.
-      const legDarts = playerLegHistory.length * 3;
-
-      return legDarts > 0 ? (legScore / legDarts) * 3 : 0;
-    };
-    return {
-      player1: calcLegAverage(legHistory.player1),
-      player2: calcLegAverage(legHistory.player2),
-    };
+    const legAverage = (visits: RoundScore[]) =>
+      threeDartAverage(visits.reduce((sum, visit) => sum + visit.roundScore, 0), visits.length * 3);
+    return { player1: legAverage(legHistory.player1), player2: legAverage(legHistory.player2) };
   }, [legHistory]);
-  
+
   const toggleShowAverage = () => setShowAverage(prev => !prev);
   
   const toggleStatsScreen = () => setIsStatsVisible(prev => !prev);

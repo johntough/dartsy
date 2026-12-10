@@ -1,3 +1,4 @@
+import { dartsToFinish } from "@/lib/bot/strategy";
 import { bestLegAfter } from "@/lib/match-storage";
 import type { MatchData, UserMatchState } from "@/lib/types";
 
@@ -62,4 +63,29 @@ export function applyVisit(match: MatchData, player: VisitPlayer, outcome: Visit
 /** Whether the match is won now that `player` has won a leg. */
 export function hasWonMatch(match: MatchData, player: VisitPlayer): boolean {
   return match[stateKey(player)].legsWon >= Math.ceil(match.totalLegs / 2);
+}
+
+/**
+ * What a score typed in by the marker means, with `left` to go before the visit:
+ * - "score": the leg goes on;
+ * - "bust": below 0, or left on 1;
+ * - "checkout": reaches 0 from a score that can be finished in one visit (the darts used are asked for next);
+ * - "no-checkout": reaches 0 from a score that can't be (over 170, or a bogey number like 169): a bust.
+ */
+export function judgeEntry(left: number, score: number): "score" | "bust" | "checkout" | "no-checkout" {
+  const after = left - score;
+  if (after < 0 || after === 1) return "bust";
+  if (after > 0) return "score";
+  return dartsToFinish(left) === undefined ? "no-checkout" : "checkout";
+}
+
+/** The darts a checkout of `score` could have used: from the fewest that can finish it up to 3 (a miss still counts). */
+export function checkoutDartCounts(score: number): number[] {
+  const fewest = dartsToFinish(score);
+  return fewest === undefined ? [] : [1, 2, 3].filter((darts) => darts >= fewest);
+}
+
+/** The three-dart average of `score` scored with `darts` darts; 0 before any dart is thrown. */
+export function threeDartAverage(score: number, darts: number): number {
+  return darts > 0 ? (score / darts) * 3 : 0;
 }
