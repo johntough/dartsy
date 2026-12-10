@@ -36,8 +36,11 @@ const authorizer: AuthorizerSettings = {
   issuer: issuerFor(region, requiredEnv('COGNITO_USER_POOL_ID')),
   audience: [requiredEnv('COGNITO_APP_CLIENT_ID')],
 };
-// Fetched on first use and cached; refetched when a token names a key ID it hasn't seen.
-const keys = createRemoteJWKSet(new URL(`${authorizer.issuer}/.well-known/jwks.json`));
+// Fetched on first use and cached; refetched when a token names a key ID it hasn't seen. The dev user pool's keys, unless
+// JWKS_URL names others: the full-stack browser tests' stand-in for Cognito (docker-compose.e2e.yaml), whose tokens
+// name the same issuer.
+const jwksUrl = process.env.JWKS_URL || `${authorizer.issuer}/.well-known/jwks.json`;
+const keys = createRemoteJWKSet(new URL(jwksUrl));
 
 const cors: CorsSettings = {
   allowedOrigin: requiredEnv('CORS_ALLOWED_ORIGIN'),
@@ -65,7 +68,9 @@ const server = createServer((req, res) => {
   });
 });
 
-server.listen(port, () => log('info', `HTTP API emulator on :${port} -> ${functionUrl} (issuer ${authorizer.issuer})`));
+server.listen(port, () =>
+  log('info', `HTTP API emulator on :${port} -> ${functionUrl} (issuer ${authorizer.issuer}, keys ${jwksUrl})`),
+);
 
 process.on('SIGTERM', () => server.close(() => process.exit(0)));
 process.on('SIGINT', () => server.close(() => process.exit(0)));

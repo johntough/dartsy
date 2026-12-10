@@ -1,0 +1,10 @@
+# The image installs and builds for itself (Dockerfile): the host's node_modules (built for macOS) and builds must not
+# be copied in over them. .next may also hold the browser tests' build, made with test settings.
+node_modules
+.next
+coverage
+reports
+test-results
+playwright-report
+.stryker-tmp
+.amplify

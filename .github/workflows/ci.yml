@@ -4,8 +4,10 @@ name: CI
 # workflow would leave it "Expected" forever on PRs that don't match, blocking them. Instead, the changes job
 # decides which jobs run; jobs it skips count as passed.
 #
-# On every push to main, once CI result passes, the service stacks are deployed to AWS. DartsyData (tables and
-# queues) is never deployed from here: it stays a manual `cdk deploy DartsyData`.
+# On every push to main, once CI result passes (including the full-stack browser tests, which run only there), the
+# service stacks are deployed to AWS, then the UI to Amplify. Amplify doesn't build main itself: its production
+# environment's push trigger is off, so nothing reaches AWS without passing CI. DartsyData (tables and queues) is never
+# deployed from here: it stays a manual `cdk deploy DartsyData`.
 on:
   pull_request:
   push:
@@ -576,7 +578,56 @@ jobs:
             gh api "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
           fi
 
-  # The one required status check (set in the main branch ruleset). Add every new check job to needs.
+  # The whole system in docker compose (DynamoDB Local, ElasticMQ, both Lambdas under the Runtime Interface Emulator,
+  # the local API gateway and the UI's production build), driven by the browser tests in ui/e2e-stack. Signs in through
+  # a stand-in for Cognito (docker-compose.e2e.yaml), so it needs no AWS access or secrets. Only on pushes to main: it's
+  # the last check before the deploys below, which wait for it through CI result.
+  full-stack-e2e:
+    name: Full stack / browser tests (Playwright)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMPOSE_FILE: docker-compose.yaml:docker-compose.e2e.yaml
+      # docker-compose.yaml needs these to parse (there's no .env here); docker-compose.e2e.yaml replaces them.
+      COGNITO_USER_POOL_ID: eu-west-2_e2eStack
+      COGNITO_APP_CLIENT_ID: e2estackclient
+      COGNITO_DOMAIN: auth.dartsy.test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Builds every image from this commit and starts the stack. Before npm ci, so no node_modules is in ui/ yet.
+      - run: docker compose up --detach --build
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: ui
+      - run: npx playwright install --with-deps chromium
+        working-directory: ui
+      # Waits for the stack to answer end to end (e2e-stack/global-setup.ts), then runs the tests.
+      - run: npm run test:stack
+        working-directory: ui
+      - if: ${{ failure() }}
+        run: docker compose logs --no-color --timestamps > "$RUNNER_TEMP/compose.log"
+      # Playwright's report and traces, and every container's log.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() }}
+        with:
+          name: full-stack-report
+          path: |
+            ui/playwright-report/stack
+            ui/test-results/stack
+            ${{ runner.temp }}/compose.log
+          retention-days: 7
+      - if: ${{ always() }}
+        run: docker compose down --volumes
+
+  # The one required status check (set in the main branch ruleset). Add every new check job to needs. On main it also
+  # gates the deploys.
   result:
     name: CI result
     needs:
@@ -588,6 +639,8 @@ jobs:
       - infra-check
       - ui-check
       - ui-e2e
+      # Skipped on PRs (it runs only on main), which counts as passed.
+      - full-stack-e2e
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -694,3 +747,45 @@ jobs:
       # --exclusively: don't also deploy DartsyData, which the stack depends on.
       - run: npx cdk deploy DartsyMatchEngine --exclusively --require-approval never --ci --progress events
         working-directory: infra
+
+  # The UI, once both service stacks are deployed (it calls their API). Amplify builds it (with the production
+  # environment's NEXT_PUBLIC_* variables) from this commit's files, uploaded by `amplifygen3 deploy`; Amplify's own
+  # build of main is off, so this is the only way main reaches production. PR previews still build in Amplify.
+  deploy-ui:
+    name: Deploy ui (Amplify)
+    needs: [result, deploy-match-completion, deploy-match-engine]
+    if: >-
+      !cancelled()
+      && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.result.result == 'success'
+      && needs.deploy-match-completion.result == 'success'
+      && needs.deploy-match-engine.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    # The AWS role trusts only this environment, which only main may use.
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    # As the stack deploys: one at a time, and a newer one may replace a queued one (it includes the same changes).
+    concurrency:
+      group: deploy-production-ui
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # amplifygen3 is newer than the runner image's AWS CLI. Installed outside the checkout, which deploy uploads.
+      - run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfo awscliv2.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+          unzip -q awscliv2.zip && sudo ./aws/install --update
+          aws --version && aws amplifygen3 help > /dev/null
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::982081071683:role/dartsy-github-amplify-deploy
+          role-session-name: github-${{ github.run_id }}
+          aws-region: eu-west-2
+      # From the repository root: the app's root directory (ui) is set in Amplify, as for its git builds. Waits for
+      # the build and deploy, and fails the job if either fails.
+      - run: aws amplifygen3 deploy --app dartsy -e production --region eu-west-2

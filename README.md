@@ -19,9 +19,10 @@ Everything runs in AWS `eu-west-2` (London).
 ## Tests
 
 CI (`.github/workflows/ci.yml`) runs the checks for a service only when the PR changes it. The one required check,
-`CI result`, passes once every job that ran has passed. On merge to `main`, the `DartsyMatchEngine` and
-`DartsyMatchCompletion` stacks are deployed. On a PR that changes `infra/` or a backend service, a `cdk diff` is
-posted as a comment.
+`CI result`, passes once every job that ran has passed. On merge to `main`, CI also runs the full-stack browser tests
+(below), then deploys the `DartsyMatchEngine` and `DartsyMatchCompletion` stacks, then the UI to Amplify. Nothing is
+deployed unless every check passes: Amplify doesn't build `main` itself (its production push trigger is off), only
+the previews of PRs. On a PR that changes `infra/` or a backend service, a `cdk diff` is posted as a comment.
 
 Every service needs Node.js 26 and npm. Run `npm ci` in a service's directory before its checks.
 
@@ -218,6 +219,33 @@ as the `playwright-report` artifact (`npx playwright show-trace <trace.zip>` ste
 
 `npm run calibrate:bot` isn't a test. It finds each bot level's throw spreads by simulation and prints the table for
 `src/lib/bot/levels.ts`. Run it after changing the bot.
+
+### Full stack
+
+Browser tests of the whole system (`ui/e2e-stack/`, config in `ui/playwright.stack.config.ts`): the UI's production
+build against the stack in `docker-compose.yaml` (the gateway's JWT authorizer, match-engine, DynamoDB Local,
+ElasticMQ and match-completion-service), with the CSP enforced. They check each service's hand-off to the next, which
+no other test does: a first sign-in registers the player; a finished match is saved and reaches the player's lifetime
+stats through the queue; a refresh after a saved leg is checked against the server's copy; a profile change is kept.
+CI runs them on every push to `main`, before deploying anything.
+
+`docker-compose.e2e.yaml` signs in through a stand-in for Cognito (`fake-cognito/server.mjs`) instead of the dev user
+pool, so it needs no AWS account or `.env`. It signs tokens with a key made when it starts; the gateway checks them
+against its keys (`JWKS_URL`) as against the real pool's, and match-engine reads the player's name and email from its
+userInfo (`COGNITO_USER_INFO_URL`). Each test signs in as a new player. It runs as its own compose project, on the dev
+stack's ports, so stop that first:
+
+```sh
+docker compose stop        # the dev stack
+COMPOSE_FILE=docker-compose.yaml:docker-compose.e2e.yaml \
+  COGNITO_USER_POOL_ID=x COGNITO_APP_CLIENT_ID=x COGNITO_DOMAIN=x \
+  docker compose up --detach --build    # the x values only let docker-compose.yaml parse
+(cd ui && npm run test:stack)
+COMPOSE_FILE=docker-compose.yaml:docker-compose.e2e.yaml COGNITO_USER_POOL_ID=x COGNITO_APP_CLIENT_ID=x \
+  COGNITO_DOMAIN=x docker compose down --volumes
+```
+
+On a failure, CI keeps Playwright's report and every container's log as the `full-stack-report` artifact.
 
 ## Running locally
 
