@@ -13,6 +13,10 @@ export default defineConfig({
   resolve: base.resolve,
   test: {
     environment: "node",
+    // Stryker runs the code with every mutant built in, several times slower: on a CI runner that took the bot's
+    // simulations ("follows the bust rules") past Vitest's 5-second default. Stryker still stops a mutant that loops,
+    // with its own timeout, based on how long the initial run took.
+    testTimeout: 60_000,
     include: ["src/lib/**/*.test.ts"],
     exclude: ["src/lib/**/*.contract.test.ts", "src/lib/bot/calibration.test.ts"],
   },
