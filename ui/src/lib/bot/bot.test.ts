@@ -156,7 +156,9 @@ describe("levels", () => {
     expect(() => botLevel(11)).toThrow("No bot level 11");
   });
 
-  it("each level's match average and checkout rate are close to its targets, and harder levels average more", () => {
+  // 15,000 simulated legs: under a second normally, but coverage instrumentation makes it several times slower, and on a
+  // CI runner that took it past Vitest's 5-second default. Fewer legs would make the tolerances below unreliable.
+  it("each level's match average and checkout rate are close to its targets, and harder levels average more", { timeout: 60_000 }, () => {
     let previous = { average: 0 };
     for (const level of BOT_LEVELS) {
       const skill = skillFor(level.level);

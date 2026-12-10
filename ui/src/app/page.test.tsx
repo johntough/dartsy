@@ -106,7 +106,7 @@ describe("the app", () => {
     expect(screen.getByText("161")).toBeInTheDocument();
   });
 
-  it("plays against a bot, which throws its own visits", async () => {
+  it("plays against a bot, which throws its own visits", { timeout: 10_000 }, async () => {
     await signedInHome();
     await startMatch("Play Against Bot", "501");
     expect(screen.getByLabelText("Bot")).toBeInTheDocument();
@@ -115,7 +115,8 @@ describe("the app", () => {
 
     expect(screen.getByText("Throwing…")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "1" })).toBeDisabled();
-    await waitFor(() => expect(screen.queryByText("Throwing…")).toBeNull(), { timeout: 2000 });
+    // The bot's turn takes a second; allow for a slow CI runner.
+    await waitFor(() => expect(screen.queryByText("Throwing…")).toBeNull(), { timeout: 4000 });
     expect(screen.getByRole("button", { name: "1" })).toBeEnabled();
   });
 
