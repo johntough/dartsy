@@ -1,0 +1,181 @@
+import { describe, expect, it } from "vitest";
+import type { z } from "zod";
+// match-engine's own request schemas: this checks the API contract from the UI's side. They import zod from
+// match-engine/node_modules, so run `npm ci` in match-engine too (CI does).
+import {
+  MatchConfigRequestSchema,
+  MatchStateSchema,
+  ProfileUpdateSchema,
+} from "../../../match-engine/src/match-state";
+import { implausibility } from "../../../match-engine/src/match-rules";
+import { skillFor, throwVisit } from "@/lib/bot";
+import { mulberry32 } from "@/lib/bot/rng";
+import { configureRequest, newMatch, profileUpdate } from "@/lib/match-requests";
+import { editVisit } from "@/lib/score-edit";
+import type { MatchData } from "@/lib/types";
+import { applyVisit, hasWonMatch, stateKey, type VisitOutcome, type VisitPlayer } from "@/lib/visit";
+
+/*
+ * match-engine parses leniently: an unknown key is dropped and a missing number, boolean or string reads as 0, false
+ * or null. So a renamed field on either side wouldn't fail a request: it would quietly save 0. These tests send real
+ * request bodies, built by the UI's own code, through match-engine's schemas and check that every field arrives:
+ * the body and the parsed result have exactly the same fields, all the way down.
+ */
+
+const profile = { idpSubject: "sub-alice", name: "Alice", location: "GB" };
+const config = { initialScore: 501, legs: 3, player2Name: "Bob", player2Subject: "user2_subject" };
+
+/** Every field path in a JSON value, with array items as "[]", e.g. "initiatorUserMatchState.scores[].roundScore". */
+function fieldPaths(value: unknown, prefix = ""): string[] {
+  if (Array.isArray(value)) {
+    // An empty list still counts as a field, so a list the server would default to [] can't go unnoticed.
+    return value.length === 0 ? [prefix] : [...new Set(value.flatMap((item) => fieldPaths(item, `${prefix}[]`)))];
+  }
+  if (typeof value === "object" && value !== null) {
+    return Object.entries(value).flatMap(([key, child]) => fieldPaths(child, prefix === "" ? key : `${prefix}.${key}`));
+  }
+  return [prefix];
+}
+
+/** The body as sent (JSON), parsed by match-engine; fails if any field was dropped or had to be defaulted. */
+function sendThrough<T extends z.ZodType>(schema: T, body: unknown): z.infer<T> {
+  const sent: unknown = JSON.parse(JSON.stringify(body));
+  const parsed = schema.parse(sent);
+  expect(fieldPaths(parsed).sort()).toEqual(fieldPaths(sent).sort());
+  return parsed;
+}
+
+describe("request bodies, read with match-engine's schemas", () => {
+  it("POST /match/local/configure", () => {
+    const parsed = sendThrough(MatchConfigRequestSchema, configureRequest(profile, config));
+
+    expect(parsed).toMatchObject({ initiatorUserName: "Alice", initialStartingScore: 501, totalLegs: 3 });
+  });
+
+  it("PUT /match/local/{matchId}/updateState: a new match", () => {
+    sendThrough(MatchStateSchema, newMatch("m1", profile, config));
+  });
+
+  it("PUT /match/local/{matchId}/updateState: a match in progress, with visits in the leg", () => {
+    let match = newMatch("m1", profile, config);
+    match = applyVisit(match, "player1", { kind: "score", score: 180 });
+    match = applyVisit(match, "player2", { kind: "score", score: 100 });
+    match = applyVisit(match, "player1", { kind: "bust" });
+
+    const parsed = sendThrough(MatchStateSchema, match);
+
+    expect(parsed.initiatorUserMatchState).toMatchObject({ oneHundredAndEightyCount: 1, totalMatchDartsThrown: 6 });
+    expect(parsed.initiatorUserMatchState.scores).toHaveLength(2);
+    expect(parsed.challengedUserMatchState.oneHundredCount).toBe(1);
+  });
+
+  it("PUT /match/local/{matchId}/updateState: a completed match, with the stats match-completion counts", () => {
+    let match = newMatch("m1", profile, { ...config, legs: 1 });
+    match = applyVisit(match, "player1", { kind: "score", score: 180 });
+    match = applyVisit(match, "player2", { kind: "score", score: 60 });
+    match = applyVisit(match, "player1", { kind: "score", score: 180 });
+    match = applyVisit(match, "player2", { kind: "score", score: 60 });
+    match = applyVisit(match, "player1", { kind: "checkout", score: 141, darts: 3 });
+    expect(hasWonMatch(match, "player1")).toBe(true);
+    match = { ...match, matchStatus: "COMPLETED" };
+
+    const parsed = sendThrough(MatchStateSchema, match);
+
+    expect(parsed.matchStatus).toBe("COMPLETED");
+    expect(parsed.initiatorUserMatchState).toMatchObject({
+      legsWon: 1,
+      highestCheckout: 141,
+      bestLeg: 9,
+      oneHundredAndEightyCount: 2,
+      oneHundredAndFortyCount: 1,
+      totalMatchScore: 501,
+      totalMatchDartsThrown: 9,
+    });
+  });
+
+  it("PUT /user/me/profile", () => {
+    expect(sendThrough(ProfileUpdateSchema, profileUpdate({ ...profile, name: "New Name" }))).toEqual({
+      name: "New Name",
+      location: "GB",
+    });
+  });
+
+  it("would catch a field match-engine doesn't know (a rename on either side)", () => {
+    const renamed = { ...newMatch("m1", profile, config), totalNumberOfLegs: 3 } as unknown;
+
+    expect(() => sendThrough(MatchStateSchema, renamed)).toThrow();
+  });
+});
+
+/**
+ * A whole match as the UI plays it: two bots of random levels, a random starting score and length from the setup
+ * screen's options, and now and then a marker's correction of an earlier visit. Returns every state the UI could save.
+ */
+function simulateMatch(seed: number): { states: MatchData[]; corrections: number } {
+  const rng = mulberry32(seed);
+  const pick = <T,>(options: readonly T[]): T => options[Math.floor(rng() * options.length)]!;
+  const start = pick([301, 501, 801, 1001]);
+  const levels = { player1: pick([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]), player2: pick([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) };
+  let match = newMatch("m1", profile, { ...config, initialScore: start, legs: pick([1, 3, 5, 7]) });
+  const states: MatchData[] = [];
+  let corrections = 0;
+
+  for (let visits = 0; visits < 5000; visits++) {
+    const player: VisitPlayer = match.currentTurnPlayerSubject === "user1_subject" ? "player1" : "player2";
+    const left = start - match[stateKey(player)].scores.reduce((sum, visit) => sum + visit.roundScore, 0);
+    const visit = throwVisit(left, skillFor(levels[player]), rng);
+    // As use-game's playBotVisit turns a bot's visit into an outcome.
+    const outcome: VisitOutcome =
+      visit.kind === "checkout" ? { kind: "checkout", score: visit.score, darts: visit.darts.length }
+      : visit.kind === "bust" ? { kind: "bust" }
+      : { kind: "score", score: visit.score };
+    match = applyVisit(match, player, outcome);
+
+    if (outcome.kind === "checkout") {
+      // As use-game's finalizeWinner, then startNewLeg.
+      if (hasWonMatch(match, player)) {
+        states.push({ ...match, matchStatus: "COMPLETED" });
+        return { states, corrections };
+      }
+      states.push(match);
+      match = {
+        ...match,
+        initiatorUserMatchState: { ...match.initiatorUserMatchState, scores: [] },
+        challengedUserMatchState: { ...match.challengedUserMatchState, scores: [] },
+      };
+      continue;
+    }
+
+    const corrected = pick(["player1", "player2"] as const);
+    const rows = match[stateKey(corrected)].scores.length;
+    if (rows > 0 && rng() < 0.1) {
+      const edit = editVisit(match, corrected, Math.floor(rng() * rows), Math.floor(rng() * 181));
+      if (edit.ok) {
+        match = edit.match;
+        corrections++;
+      }
+    }
+    states.push(match);
+  }
+  throw new Error(`Match ${seed} didn't finish`);
+}
+
+describe("match-engine's plausibility rules (match-engine/src/match-rules.ts)", () => {
+  it("accept every state of 300 simulated matches, corrections included", () => {
+    let completed = 0;
+    let corrections = 0;
+    for (let seed = 1; seed <= 300; seed++) {
+      const result = simulateMatch(seed);
+      for (const state of result.states) {
+        const reason = implausibility(MatchStateSchema.parse(JSON.parse(JSON.stringify(state))));
+        const darts = state.initiatorUserMatchState.totalMatchDartsThrown;
+        expect(reason, `match ${seed}, after ${darts} darts`).toBeUndefined();
+      }
+      completed++;
+      corrections += result.corrections;
+    }
+    // The simulation really covered what it's meant to.
+    expect(completed).toBe(300);
+    expect(corrections).toBeGreaterThan(100);
+  });
+});

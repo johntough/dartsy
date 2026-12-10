@@ -6,7 +6,7 @@ import { fixtureJson } from './fakes';
 
 /*
  * Each rule on its own. That real games pass every rule is checked from the UI's side, which plays simulated matches
- * with its own game logic and bots through implausibility() (ui/src/lib/match-requests.test.ts).
+ * with its own game logic and bots through implausibility() (ui/src/lib/match-requests.contract.test.ts).
  */
 
 /** A best of 3 from 501 that Alice won 2-1: every total is one a real match could have. */

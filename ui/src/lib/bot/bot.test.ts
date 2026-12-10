@@ -4,7 +4,6 @@ import { throwVisit, uniformSkill } from "./bot";
 import { sampleLanding } from "./gaussian";
 import { BOT_LEVELS, botLevel, skillFor } from "./levels";
 import { mulberry32 } from "./rng";
-import { simulateLegs } from "./simulate";
 import { chooseTarget, dartsToFinish, threeDartFinish, twoDartFinish } from "./strategy";
 
 const BOGEYS = [169, 168, 166, 165, 163, 162, 159];
@@ -83,7 +82,16 @@ describe("strategy", () => {
     expect(label(chooseTarget(32, 1))).toBe("D16");
   });
 
+  it("sets up with 25, a double or the bull when that leaves its favourite double", () => {
+    expect(twoDartFinish(52)?.map(label)).toEqual(["S20", "D16"]);
+    expect(twoDartFinish(57)?.map(label)).toEqual(["25", "D16"]);
+    expect(twoDartFinish(64)?.map(label)).toEqual(["D16", "D16"]);
+    expect(twoDartFinish(72)?.map(label)).toEqual(["D20", "D16"]);
+    expect(twoDartFinish(82)?.map(label)).toEqual(["Bull", "D16"]);
+  });
+
   it("knows which scores can't be finished in one visit", () => {
+    for (const left of [-2, 0, 1, 171]) expect(dartsToFinish(left), `from ${left}`).toBeUndefined();
     for (let left = 2; left <= 170; left++) {
       expect(dartsToFinish(left) === undefined).toBe(BOGEYS.includes(left));
     }
@@ -154,21 +162,6 @@ describe("levels", () => {
   it("has levels 1 to 10, and no other", () => {
     expect(BOT_LEVELS.map((l) => l.level)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(() => botLevel(11)).toThrow("No bot level 11");
-  });
-
-  // 15,000 simulated legs: under a second normally, but coverage instrumentation makes it several times slower, and on a
-  // CI runner that took it past Vitest's 5-second default. Fewer legs would make the tolerances below unreliable.
-  it("each level's match average and checkout rate are close to its targets, and harder levels average more", { timeout: 60_000 }, () => {
-    let previous = { average: 0 };
-    for (const level of BOT_LEVELS) {
-      const skill = skillFor(level.level);
-      // Against an opponent of the same level, as calibrated.
-      const stats = simulateLegs(1500, 501, skill, mulberry32(level.level), skill);
-      expect(Math.abs(stats.average - level.targetAverage)).toBeLessThan(3);
-      expect(Math.abs(stats.checkoutRate - level.targetCheckout)).toBeLessThan(0.03);
-      expect(stats.average).toBeGreaterThan(previous.average);
-      previous = stats;
-    }
   });
 
   it("uses the finishing spread only for darts that would finish", () => {

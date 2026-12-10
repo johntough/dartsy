@@ -1,0 +1,59 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "_comment": [
+    "Mutation tests for the UI's core logic: npm run test:mutation. Only the files that decide the score, what's stored",
+    "and what's saved: visits and corrections, the stored match and its saves, reading match-engine's responses, the",
+    "request bodies, and the checkout rules (bot/strategy.ts, which the scoring rules use). Not the rest of the bot,",
+    "whose tests are statistical, nor hooks and components, whose decisions are in these files.",
+    "String and object literals aren't mutated (log messages, toast text), nor console calls",
+    "(stryker-ignore-logging.mjs).",
+    "A mutant that can't change behaviour is disabled where it occurs, with the reason. break is 100: add a test, or",
+    "a reasoned disable comment, never lower it.",
+    "tsconfigFile names no file, so Stryker doesn't rewrite tsconfig.json; Vitest doesn't read it."
+  ],
+  "testRunner": "vitest",
+  "plugins": [
+    "@stryker-mutator/vitest-runner",
+    "./stryker-ignore-logging.mjs"
+  ],
+  "ignorers": [
+    "logging"
+  ],
+  "vitest": {
+    "configFile": "vitest.mutation.config.ts"
+  },
+  "coverageAnalysis": "perTest",
+  "tsconfigFile": "no-tsconfig-for-stryker.json",
+  "mutate": [
+    "src/lib/visit.ts",
+    "src/lib/score-edit.ts",
+    "src/lib/match-storage.ts",
+    "src/lib/match-store.ts",
+    "src/lib/match-responses.ts",
+    "src/lib/match-requests.ts",
+    "src/lib/bot/strategy.ts"
+  ],
+  "mutator": {
+    "excludedMutations": [
+      "StringLiteral",
+      "ObjectLiteral"
+    ]
+  },
+  "reporters": [
+    "clear-text",
+    "progress",
+    "html",
+    "json"
+  ],
+  "htmlReporter": {
+    "fileName": "reports/mutation/index.html"
+  },
+  "jsonReporter": {
+    "fileName": "reports/mutation/mutation.json"
+  },
+  "thresholds": {
+    "high": 100,
+    "low": 95,
+    "break": 100
+  }
+}

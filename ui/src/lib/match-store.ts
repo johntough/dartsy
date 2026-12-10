@@ -28,6 +28,8 @@ export function createMatchStore(storage: () => Storage = () => localStorage): M
         const raw = storage().getItem(MATCH_STORAGE_KEY);
         const entry = readStoredMatch(raw, ownerSubject);
         // Unreadable, old or another user's: never restorable, so don't keep it.
+        // Stryker disable next-line ConditionalExpression: with nothing stored, removing it changes nothing (only the
+        // warning would mislead).
         if (raw !== null && entry === undefined && ownerSubject !== "") {
           console.warn("Discarding a stored match that can't be restored for this user", raw);
           storage().removeItem(MATCH_STORAGE_KEY);

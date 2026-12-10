@@ -36,11 +36,23 @@ beforeEach(() => {
 });
 
 describe("createMatchStore", () => {
-  it("writes the entry to storage and loads it back for its owner only", () => {
+  it("writes the entry to storage and loads it back for its owner only, leaving it stored", () => {
     store.write(entry(1));
 
     expect(JSON.parse(storage.items.get(MATCH_STORAGE_KEY)!)).toEqual(entry(1));
     expect(createMatchStore(() => storage as unknown as Storage).load("alice")).toEqual(entry(1));
+    expect(storage.items.has(MATCH_STORAGE_KEY)).toBe(true);
+  });
+
+  it("uses the browser's localStorage unless given another", () => {
+    vi.stubGlobal("localStorage", storage);
+    try {
+      createMatchStore().write(entry(1));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    expect(storage.items.has(MATCH_STORAGE_KEY)).toBe(true);
   });
 
   it("removes an entry that can't be restored for the signed-in user, but not while no one is", () => {
@@ -85,6 +97,42 @@ describe("createMatchStore", () => {
     store.write(entry(2));
     expect(createMatchStore(() => storage as unknown as Storage).load("alice")).toEqual(entry(2));
     expect(store.load("alice")).toEqual(entry(2));
+  });
+
+  it("never gives the copy in memory to no one (signed out)", () => {
+    storage.broken.set = true;
+    store.write(storedMatchEntry(entry().match, "", 0));
+
+    expect(store.load("")).toBeUndefined();
+  });
+
+  it("falls back to the copy in memory when storage stops being readable", () => {
+    store.write(entry(1));
+    storage.broken.get = true;
+
+    expect(store.load("alice")).toEqual(entry(1));
+    expect(store.load("bob")).toBeUndefined();
+  });
+
+  it("goes back to storage once a write succeeds (it may change there, from another tab)", () => {
+    storage.broken.set = true;
+    store.write(entry(1));
+    storage.broken.set = false;
+    store.write(entry(2));
+
+    storage.items.set(MATCH_STORAGE_KEY, JSON.stringify(entry(3)));
+
+    expect(store.load("alice")).toEqual(entry(3));
+  });
+
+  it("goes back to storage once a remove succeeds", () => {
+    storage.broken.set = true;
+    store.write(entry(1));
+    store.remove();
+
+    storage.items.set(MATCH_STORAGE_KEY, JSON.stringify(entry(3)));
+
+    expect(store.load("alice")).toEqual(entry(3));
   });
 
   it("forgets a removed match even when storage can't remove it", () => {

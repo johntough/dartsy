@@ -82,6 +82,7 @@ export function judgeEntry(left: number, score: number): "score" | "bust" | "che
 /** The darts a checkout of `score` could have used: from the fewest that can finish it up to 3 (a miss still counts). */
 export function checkoutDartCounts(score: number): number[] {
   const fewest = dartsToFinish(score);
+  // Stryker disable next-line ConditionalExpression: without the check, no count is >= undefined, so [] all the same.
   return fewest === undefined ? [] : [1, 2, 3].filter((darts) => darts >= fewest);
 }
 

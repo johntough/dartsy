@@ -77,14 +77,8 @@ const StoredMatchSchema = z.object({
  * or another user: the caller removes the entry in every one of those cases.
  */
 export function readStoredMatch(raw: string | null, ownerSubject: string): StoredMatch | undefined {
-  if (raw === null || ownerSubject === "") return undefined;
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    return undefined;
-  }
-  const result = StoredMatchSchema.safeParse(value);
+  // Nothing stored parses as unreadable; no signed-in user ("") matches no entry, whose owner can't be empty.
+  const result = StoredMatchSchema.safeParse(parseJson(raw ?? ""));
   if (!result.success || result.data.ownerSubject !== ownerSubject) return undefined;
   return result.data as StoredMatch;
 }
@@ -108,9 +102,9 @@ export function throwsInCurrentLeg(match: MatchData): number {
  * first (the browser's copy, which is at least as fresh as the server's).
  */
 export function furtherOn(first: MatchData, second: MatchData): MatchData {
-  const legDifference = legsPlayed(second) - legsPlayed(first);
-  if (legDifference !== 0) return legDifference > 0 ? second : first;
-  return throwsInCurrentLeg(second) > throwsInCurrentLeg(first) ? second : first;
+  const legs = legsPlayed(second) - legsPlayed(first);
+  const throws = throwsInCurrentLeg(second) - throwsInCurrentLeg(first);
+  return legs > 0 || (legs === 0 && throws > 0) ? second : first;
 }
 
 /**
@@ -131,7 +125,7 @@ export function normaliseRestored(match: MatchData): MatchData {
   const legJustWon = endsWithWinningScore(match.initiatorUserMatchState) || endsWithWinningScore(match.challengedUserMatchState);
   const normalisePlayer = (player: UserMatchState): UserMatchState => ({
     ...player,
-    bestLeg: player.bestLeg === null || player.bestLeg === 0 ? null : player.bestLeg,
+    bestLeg: player.bestLeg || null,
     scores: legJustWon ? [] : [...player.scores],
   });
   return {
@@ -143,7 +137,7 @@ export function normaliseRestored(match: MatchData): MatchData {
 
 /** A player's best leg (fewest darts) after winning a leg in `darts` darts. Null and 0 both mean "none yet". */
 export function bestLegAfter(bestLeg: number | null, darts: number): number {
-  return bestLeg === null || bestLeg === 0 || darts < bestLeg ? darts : bestLeg;
+  return bestLeg ? Math.min(bestLeg, darts) : darts;
 }
 
 /**
@@ -181,6 +175,17 @@ export function planRestore(entry: StoredMatch, server: ServerCopy): RestorePlan
     match: normaliseRestored(server.match),
     store: storedMatchEntry(server.match, entry.ownerSubject, legsPlayed(server.match)),
   };
+}
+
+/** The value `raw` holds as JSON, or undefined if it isn't JSON. */
+function parseJson(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  }
+  // Stryker disable next-line BlockStatement: an empty catch returns undefined too.
+  catch {
+    return undefined;
+  }
 }
 
 function endsWithWinningScore(player: UserMatchState): boolean {

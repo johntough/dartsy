@@ -112,6 +112,28 @@ describe("applyVisit", () => {
     expect(after.challengedUserMatchState).toMatchObject({ bestLeg: 12, highestCheckout: 120, totalMatchDartsThrown: 1 });
   });
 
+  it("changes only the darts, total and history for a visit under 100", () => {
+    const before = match();
+
+    const after = applyVisit(before, "player1", { kind: "score", score: 99 });
+
+    expect(after.initiatorUserMatchState).toEqual({
+      ...before.initiatorUserMatchState,
+      totalMatchDartsThrown: 3,
+      totalMatchScore: 99,
+      scores: [visit(99, 1)],
+    });
+  });
+
+  it("gives player 1 the throw in the next leg when player 2 started this one", () => {
+    const before = match({ currentLegStarterPlayerSubject: "user2_subject", currentTurnPlayerSubject: "user2_subject" });
+
+    const after = applyVisit(before, "player2", { kind: "checkout", score: 501, darts: 3 });
+
+    expect(after.currentLegStarterPlayerSubject).toBe("user1_subject");
+    expect(after.currentTurnPlayerSubject).toBe("user1_subject");
+  });
+
   it("doesn't change the match it was given", () => {
     const before = match();
     const copy = structuredClone(before);

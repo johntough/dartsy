@@ -7,8 +7,8 @@ import type { LifetimeStats, MatchData, PlayerProfile } from "@/lib/types";
  *
  *   vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
  *
- * and calls resetFakes() in beforeEach. The contract tests (match-requests.test.ts, match-responses.test.ts) check the
- * real API's shapes; this fake only has to answer the way it does, and fail when a test asks it to.
+ * and calls resetFakes() in beforeEach. The contract tests (src/lib/*.contract.test.ts) check the real API's shapes;
+ * this fake only has to answer the way it does, and fail when a test asks it to.
  */
 
 export const MATCH_ENGINE_URL = "https://match-engine.test";

@@ -87,6 +87,23 @@ describe("editVisit", () => {
     expect(editVisit(match(player([180, 180, 81])), "player1", 2, 140)).toEqual({ ok: false, reason: "impossible", left: 1, darts: 9 });
   });
 
+  it("changes only the score and the totals when the visit stays in the same band", () => {
+    const start = match(player([60, 45]));
+
+    const result = editVisit(start, "player1", 1, 41);
+
+    if (!result.ok) throw new Error("refused");
+    expect(result.match.initiatorUserMatchState).toEqual({
+      ...start.initiatorUserMatchState,
+      totalMatchScore: 101,
+      scores: visits(60, 41),
+    });
+  });
+
+  it("refuses to correct a visit that isn't there", () => {
+    expect(() => editVisit(match(player([60])), "player1", 1, 60)).toThrow("No visit 1 for player1");
+  });
+
   it("allows correcting a visit to no score", () => {
     const result = editVisit(match(player([60, 45])), "player1", 0, 0);
 
