@@ -176,15 +176,13 @@ export function applyMatchStats(
     stats.gamesWon += 1;
   }
 
-  if (userMatchState.highestCheckout > stats.highestCheckout) {
-    stats.highestCheckout = userMatchState.highestCheckout;
-  }
+  stats.highestCheckout = Math.max(stats.highestCheckout, userMatchState.highestCheckout);
 
   // Best leg (fewest darts) only means something for 501. 0 means "none recorded".
   if (initialStartingScore === 501) {
     const bestLeg = userMatchState.bestLeg;
-    if (bestLeg > 0 && (stats.bestLeg === 0 || bestLeg < stats.bestLeg)) {
-      stats.bestLeg = bestLeg;
+    if (bestLeg > 0) {
+      stats.bestLeg = stats.bestLeg === 0 ? bestLeg : Math.min(stats.bestLeg, bestLeg);
     }
   }
 
