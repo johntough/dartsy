@@ -218,7 +218,7 @@ describe("the app", () => {
     expect(await screen.findByText("Your all-time performance overview.")).toBeInTheDocument();
     expect(row("Games Won")).toHaveTextContent("1 (33.3%)");
     expect(row("Highest Checkout")).toHaveTextContent("121");
-    expect(row("3-Dart Average")).toHaveTextContent("50.00");
+    expect(row("Lifetime Average")).toHaveTextContent("50.00");
     await click("Back");
     expect(screen.getByRole("button", { name: "Start New Game" })).toBeInTheDocument();
   });

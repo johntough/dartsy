@@ -23,6 +23,8 @@ function match(gameMode: GameMode, startingScore: number, initiatorLegs: number,
     oneHundredAndEightyCount: 0,
     totalMatchScore: 0,
     totalMatchDartsThrown: 0,
+    firstNineScore: 0,
+    firstNineDartsThrown: 0,
   };
   return {
     matchId: 'match-123',
@@ -39,6 +41,8 @@ function match(gameMode: GameMode, startingScore: number, initiatorLegs: number,
       oneHundredAndEightyCount: 1,
       totalMatchDartsThrown: 40,
       totalMatchScore: 1000,
+      firstNineScore: 540,
+      firstNineDartsThrown: 27,
     },
     challengedUserMatchState: { ...noStats, subject: 'challenged-sub', legsWon: challengedLegs },
   };
@@ -67,6 +71,8 @@ describe('persistMatchStats', () => {
       oneHundredEightyScores: 1,
       numberOfDartsThrown: 40,
       totalScore: 1000,
+      firstNineScore: 540,
+      firstNineDartsThrown: 27,
     });
     expect(repository.findCalls).not.toContain('challenged-sub');
     expect(repository.stats('challenged-sub')).toBeUndefined();
@@ -95,7 +101,14 @@ describe('persistMatchStats', () => {
   it('existing stats are accumulated and only improved records replaced', async () => {
     repository.add(
       'initiator-sub',
-      statsWith({ highestCheckout: 150, bestLeg: 12, numberOfDartsThrown: 100, totalScore: 2000 }),
+      statsWith({
+        highestCheckout: 150,
+        bestLeg: 12,
+        numberOfDartsThrown: 100,
+        totalScore: 2000,
+        firstNineScore: 1000,
+        firstNineDartsThrown: 54,
+      }),
     );
 
     await persistMatchStats(match('AI', 501, 2, 0), repository);
@@ -105,6 +118,8 @@ describe('persistMatchStats', () => {
       bestLeg: 12, // 15 darts this match is not better
       numberOfDartsThrown: 140,
       totalScore: 3000,
+      firstNineScore: 1540,
+      firstNineDartsThrown: 81,
     });
   });
 
@@ -225,6 +240,8 @@ describe('persistMatchStats', () => {
       oneHundredAndEightyCount: 2,
       totalMatchDartsThrown: 55,
       totalMatchScore: 1400,
+      firstNineScore: 600,
+      firstNineDartsThrown: 24,
     };
 
     await persistMatchStats(matchState, repository);
@@ -239,6 +256,8 @@ describe('persistMatchStats', () => {
       oneHundredEightyScores: 1,
       numberOfDartsThrown: 40,
       totalScore: 1000,
+      firstNineScore: 540,
+      firstNineDartsThrown: 27,
     });
     expect(repository.stats('challenged-sub')).toEqual({
       gamesPlayed: 1,
@@ -250,6 +269,8 @@ describe('persistMatchStats', () => {
       oneHundredEightyScores: 2,
       numberOfDartsThrown: 55,
       totalScore: 1400,
+      firstNineScore: 600,
+      firstNineDartsThrown: 24,
     });
   });
 

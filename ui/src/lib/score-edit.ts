@@ -1,5 +1,5 @@
 import type { MatchData, UserMatchState } from "@/lib/types";
-import { bucket } from "@/lib/visit";
+import { FIRST_NINE_VISITS, bucket } from "@/lib/visit";
 
 export type EditPlayer = "player1" | "player2";
 
@@ -32,7 +32,10 @@ export function editVisit(match: MatchData, player: EditPlayer, row: number, new
     if (left <= 1) return { ok: false, reason: "impossible", left, darts: (i + 1) * 3 };
   }
 
-  const updated: UserMatchState = { ...state, scores, totalMatchScore: state.totalMatchScore + newScore - old.roundScore };
+  const change = newScore - old.roundScore;
+  const updated: UserMatchState = { ...state, scores, totalMatchScore: state.totalMatchScore + change };
+  // A correction is never a checkout, so the darts stay as they were.
+  if (row < FIRST_NINE_VISITS) updated.firstNineScore += change;
   const before = bucket(old.roundScore);
   const after = bucket(newScore);
   if (before) updated[before] -= 1;

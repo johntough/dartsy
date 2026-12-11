@@ -56,10 +56,16 @@ describe("readLifetimeStats", () => {
     oneHundredEightyScores: 1,
     numberOfDartsThrown: 90,
     totalScore: 1500,
+    firstNineScore: 540,
+    firstNineDartsThrown: 27,
   };
 
-  it("works out the win percentage and three-dart average", () => {
-    expect(readLifetimeStats(stats)).toEqual({ ...stats, winPercentage: 75, lifetimeAverage: 50 });
+  it("works out the win percentage, three-dart average and first 9 average", () => {
+    expect(readLifetimeStats(stats)).toEqual({ ...stats, winPercentage: 75, lifetimeAverage: 50, firstNineAverage: 60 });
+  });
+
+  it("has a first 9 average of 0 before any first 9 darts", () => {
+    expect(readLifetimeStats({ ...stats, firstNineScore: 0, firstNineDartsThrown: 0 }).firstNineAverage).toBe(0);
   });
 
   it("has a win percentage of 0 before any game", () => {

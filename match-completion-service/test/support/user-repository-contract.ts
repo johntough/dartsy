@@ -29,6 +29,8 @@ const FULL_STATS: LifetimeStats = {
   oneHundredEightyScores: 3,
   numberOfDartsThrown: 600,
   totalScore: 15000,
+  firstNineScore: 4200,
+  firstNineDartsThrown: 270,
 };
 
 /**

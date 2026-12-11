@@ -31,7 +31,12 @@ const COUNTS = [
   'legsWon',
   'totalMatchScore',
   'totalMatchDartsThrown',
+  'firstNineScore',
+  'firstNineDartsThrown',
 ] as const;
+
+/** Darts in a leg's first three visits, which the first 9 average counts. */
+const FIRST_NINE_DARTS = 9;
 
 /** Why the match couldn't have been played, or undefined if it could. */
 export function implausibility(match: MatchState): string | undefined {
@@ -86,6 +91,10 @@ function playerImplausibility(match: MatchState, player: UserMatchState): string
   if (player.totalMatchScore > darts * MAX_PER_DART) {
     return `${player.totalMatchScore} scored with ${darts} darts`;
   }
+  const firstNineReason = firstNineImplausibility(match, player);
+  if (firstNineReason !== undefined) {
+    return firstNineReason;
+  }
   // A 140+ (and so a 180) takes three darts: two score at most 120. A 100+ takes at least two.
   const dartsNeeded =
     3 * (player.oneHundredAndEightyCount + player.oneHundredAndFortyCount) + 2 * player.oneHundredCount;
@@ -98,6 +107,29 @@ function playerImplausibility(match: MatchState, player: UserMatchState): string
   const most = player.legsWon * start + otherLegs * (start - 2);
   if (player.totalMatchScore < player.legsWon * start || player.totalMatchScore > most) {
     return `a total of ${player.totalMatchScore} with ${player.legsWon} of ${legsPlayed(match)} legs won from ${start}`;
+  }
+  return undefined;
+}
+
+/**
+ * The first 9 totals are a part of the match totals, at most 9 darts from each leg played and the one in progress, and
+ * at most 60 a dart. Only upper bounds: a match stored before these totals existed carries 0s, and must still pass.
+ */
+function firstNineImplausibility(match: MatchState, player: UserMatchState): string | undefined {
+  const darts = player.firstNineDartsThrown;
+  const score = player.firstNineScore;
+  if (darts > player.totalMatchDartsThrown) {
+    return `${darts} first 9 darts, but ${player.totalMatchDartsThrown} darts in all`;
+  }
+  const legs = legsPlayed(match) + 1;
+  if (darts > legs * FIRST_NINE_DARTS) {
+    return `${darts} first 9 darts in ${legs} legs`;
+  }
+  if (score > player.totalMatchScore) {
+    return `${score} scored in the first 9, but ${player.totalMatchScore} in all`;
+  }
+  if (score > darts * MAX_PER_DART) {
+    return `${score} scored with ${darts} first 9 darts`;
   }
   return undefined;
 }

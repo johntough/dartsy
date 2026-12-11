@@ -24,6 +24,8 @@ function player(subject: string, change: Partial<UserMatchState> = {}): UserMatc
     legsWon: 0,
     totalMatchScore: 0,
     totalMatchDartsThrown: 0,
+    firstNineScore: 0,
+    firstNineDartsThrown: 0,
     scores: [],
     ...change,
   };
@@ -120,6 +122,47 @@ describe("applyVisit", () => {
     expect(after.challengedUserMatchState).toMatchObject({ bestLeg: 12, highestCheckout: 120, totalMatchDartsThrown: 1 });
   });
 
+  describe("first 9", () => {
+    it("counts a leg's first three visits, and not the fourth", () => {
+      let m = match();
+      for (const score of [60, 100, 140, 180]) m = applyVisit(m, "player1", { kind: "score", score });
+      expect(m.initiatorUserMatchState).toMatchObject({ firstNineScore: 300, firstNineDartsThrown: 9 });
+    });
+
+    it("counts a bust as three darts scoring 0", () => {
+      const after = applyVisit(match(), "player2", { kind: "bust" });
+      expect(after.challengedUserMatchState).toMatchObject({ firstNineScore: 0, firstNineDartsThrown: 3 });
+    });
+
+    it("counts only the darts a checkout in the first three visits used", () => {
+      const before = match({
+        initialStartingScore: 101,
+        initiatorUserMatchState: player("me", { firstNineScore: 60, firstNineDartsThrown: 3, scores: [visit(60, 1)] }),
+      });
+      const after = applyVisit(before, "player1", { kind: "checkout", score: 41, darts: 2 });
+      expect(after.initiatorUserMatchState).toMatchObject({ firstNineScore: 101, firstNineDartsThrown: 5 });
+    });
+
+    it("adds each leg's first three visits to the match's", () => {
+      // A leg already played: its first 9 counted, its visits cleared.
+      const before = match({ initiatorUserMatchState: player("me", { firstNineScore: 300, firstNineDartsThrown: 9 }) });
+      const after = applyVisit(before, "player1", { kind: "score", score: 45 });
+      expect(after.initiatorUserMatchState).toMatchObject({ firstNineScore: 345, firstNineDartsThrown: 12 });
+    });
+
+    it("leaves it alone for a checkout after the first three visits", () => {
+      const before = match({
+        initiatorUserMatchState: player("me", {
+          firstNineScore: 300,
+          firstNineDartsThrown: 9,
+          scores: [visit(60, 1), visit(100, 2), visit(140, 3)],
+        }),
+      });
+      const after = applyVisit(before, "player1", { kind: "checkout", score: 100, darts: 2 });
+      expect(after.initiatorUserMatchState).toMatchObject({ firstNineScore: 300, firstNineDartsThrown: 9 });
+    });
+  });
+
   it("changes only the darts, total and history for a visit under 100", () => {
     const before = match();
 
@@ -129,6 +172,8 @@ describe("applyVisit", () => {
       ...before.initiatorUserMatchState,
       totalMatchDartsThrown: 3,
       totalMatchScore: 99,
+      firstNineDartsThrown: 3,
+      firstNineScore: 99,
       scores: [visit(99, 1)],
     });
   });

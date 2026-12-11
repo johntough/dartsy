@@ -38,6 +38,8 @@ describe("newMatch", () => {
       legsWon: 0,
       totalMatchScore: 0,
       totalMatchDartsThrown: 0,
+      firstNineScore: 0,
+      firstNineDartsThrown: 0,
       scores: [],
     };
 

@@ -49,6 +49,9 @@ const UserMatchStateSchema = z.object({
   legsWon: z.number(),
   totalMatchScore: z.number(),
   totalMatchDartsThrown: z.number(),
+  // 0 for a match stored before the first 9 average (its earlier legs aren't counted). match-engine always sends them.
+  firstNineScore: z.number().default(0),
+  firstNineDartsThrown: z.number().default(0),
   scores: z.array(RoundScoreSchema),
 });
 

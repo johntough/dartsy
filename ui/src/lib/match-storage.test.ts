@@ -24,6 +24,8 @@ function player(subject: string, change: Partial<UserMatchState> = {}): UserMatc
     legsWon: 0,
     totalMatchScore: 0,
     totalMatchDartsThrown: 0,
+    firstNineScore: 0,
+    firstNineDartsThrown: 0,
     scores: [],
     ...change,
   };
@@ -67,6 +69,19 @@ describe("readStoredMatch", () => {
     const entry = storedMatchEntry(match(noProfile, noProfile), "alice", 0);
 
     expect(readStoredMatch(raw(entry), "alice")).toEqual(entry);
+  });
+
+  it("reads a match stored before the first 9 totals as having 0 of them", () => {
+    const entry = storedMatchEntry(match({ totalMatchScore: 100, totalMatchDartsThrown: 3 }), "alice", 0);
+    const old = JSON.parse(raw(entry));
+    delete old.match.initiatorUserMatchState.firstNineScore;
+    delete old.match.initiatorUserMatchState.firstNineDartsThrown;
+
+    expect(readStoredMatch(raw(old), "alice")?.match.initiatorUserMatchState).toMatchObject({
+      totalMatchScore: 100,
+      firstNineScore: 0,
+      firstNineDartsThrown: 0,
+    });
   });
 
   it("keeps a null best leg, as JSON stores the UI's 'none yet'", () => {

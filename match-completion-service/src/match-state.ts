@@ -25,6 +25,9 @@ const playerFields = {
   oneHundredAndEightyCount: javaInt,
   totalMatchScore: javaInt,
   totalMatchDartsThrown: javaInt,
+  // Running totals over the first three visits of every leg (the first 9 average). Missing (older UIs) reads as 0.
+  firstNineScore: javaInt,
+  firstNineDartsThrown: javaInt,
 };
 
 const InitiatorSchema = z.object({ subject: z.string(), ...playerFields });

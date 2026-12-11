@@ -318,7 +318,7 @@ describe('PUT /user/me/profile', () => {
 });
 
 describe('GET /user/me/lifetimeStats', () => {
-  it("returns the token's user's nine stats", async () => {
+  it("returns the token's user's stats", async () => {
     const stats = {
       gamesPlayed: 1,
       gamesWon: 1,
@@ -329,6 +329,8 @@ describe('GET /user/me/lifetimeStats', () => {
       oneHundredEightyScores: 0,
       numberOfDartsThrown: 11,
       totalScore: 501,
+      firstNineScore: 420,
+      firstNineDartsThrown: 9,
     };
     users.users.set('alice', { idpSubject: 'alice', email: null, name: null, location: null, roles: null, lifetimeStats: stats });
     users.users.set('bob', { idpSubject: 'bob', email: null, name: null, location: null, roles: null, lifetimeStats: null });

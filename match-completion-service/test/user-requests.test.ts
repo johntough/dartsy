@@ -17,6 +17,8 @@ const STATS: LifetimeStats = {
   oneHundredEightyScores: 3,
   numberOfDartsThrown: 600,
   totalScore: 15000,
+  firstNineScore: 4200,
+  firstNineDartsThrown: 270,
 };
 
 describe('getUserInput', () => {
@@ -67,6 +69,8 @@ describe('toStoredUser', () => {
       oneHundredEightyScores: 0,
       numberOfDartsThrown: 0,
       totalScore: 900,
+      firstNineScore: 0,
+      firstNineDartsThrown: 0,
     });
     expect(user?.version).toBe(2);
   });
@@ -104,7 +108,7 @@ describe('saveStatsInput', () => {
     });
   });
 
-  it('writes exactly the nine stats, nothing else the object carries', () => {
+  it('writes exactly the stats, nothing else the object carries', () => {
     const input = saveStatsInput('users', 'sub-1', { ...STATS, name: 'Mallory' } as LifetimeStats, 1, 'm-1');
 
     expect(input.ExpressionAttributeValues?.[':stats']).toStrictEqual(STATS);

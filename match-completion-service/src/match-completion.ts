@@ -18,6 +18,9 @@ export interface LifetimeStats {
   oneHundredEightyScores: number;
   numberOfDartsThrown: number;
   totalScore: number;
+  /** Scored, and darts thrown, in the first three visits of every leg: the first 9 average. 0 for matches before it. */
+  firstNineScore: number;
+  firstNineDartsThrown: number;
 }
 
 export const EMPTY_LIFETIME_STATS: Readonly<LifetimeStats> = Object.freeze({
@@ -30,6 +33,8 @@ export const EMPTY_LIFETIME_STATS: Readonly<LifetimeStats> = Object.freeze({
   oneHundredEightyScores: 0,
   numberOfDartsThrown: 0,
   totalScore: 0,
+  firstNineScore: 0,
+  firstNineDartsThrown: 0,
 });
 
 /** The parts of a user item this function reads. */
@@ -156,6 +161,8 @@ async function updateUserStats(
       oneHundredFortyPlus: userMatchState.oneHundredAndFortyCount,
       oneHundredEighty: userMatchState.oneHundredAndEightyCount,
       totalDartsThrown: userMatchState.totalMatchDartsThrown,
+      firstNineScore: userMatchState.firstNineScore,
+      firstNineDartsThrown: userMatchState.firstNineDartsThrown,
     });
     return;
   }
@@ -191,6 +198,8 @@ export function applyMatchStats(
   stats.oneHundredEightyScores += userMatchState.oneHundredAndEightyCount;
   stats.numberOfDartsThrown += userMatchState.totalMatchDartsThrown;
   stats.totalScore += userMatchState.totalMatchScore;
+  stats.firstNineScore += userMatchState.firstNineScore;
+  stats.firstNineDartsThrown += userMatchState.firstNineDartsThrown;
 
   return stats;
 }

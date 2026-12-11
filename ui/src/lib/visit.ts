@@ -20,6 +20,9 @@ const other = (player: VisitPlayer): VisitPlayer => (player === "player1" ? "pla
 export const stateKey = (player: VisitPlayer) =>
   player === "player1" ? ("initiatorUserMatchState" as const) : ("challengedUserMatchState" as const);
 
+/** The visits of a leg the first 9 average counts: its first three (nine darts). */
+export const FIRST_NINE_VISITS = 3;
+
 /** Which of the 100+ / 140+ / 180 counters a scoring visit adds to. A bust scores 0, so counts towards none. */
 export function bucket(score: number): "oneHundredAndEightyCount" | "oneHundredAndFortyCount" | "oneHundredCount" | null {
   if (score === 180) return "oneHundredAndEightyCount";
@@ -29,7 +32,8 @@ export function bucket(score: number): "oneHundredAndEightyCount" | "oneHundredA
 }
 
 /**
- * The match after `player` throws a visit: darts, totals, 100+/140+/180 counts, the visit in the leg's history and
+ * The match after `player` throws a visit: darts, totals (and first 9 totals, in the leg's first three visits),
+ * 100+/140+/180 counts, the visit in the leg's history and
  * whose turn it is. A checkout also wins the leg (legs won, best leg, highest checkout) and passes the next leg's
  * throw to the other player. It doesn't complete the match or clear the leg: the caller does that.
  */
@@ -38,12 +42,17 @@ export function applyVisit(match: MatchData, player: VisitPlayer, outcome: Visit
   const before = match[key];
   const roundIndex = before.scores.length + 1;
   const scored = outcome.kind === "bust" ? 0 : outcome.score;
+  const darts = outcome.kind === "checkout" ? outcome.darts : 3;
 
   const after: UserMatchState = {
     ...before,
-    totalMatchDartsThrown: before.totalMatchDartsThrown + (outcome.kind === "checkout" ? outcome.darts : 3),
+    totalMatchDartsThrown: before.totalMatchDartsThrown + darts,
     totalMatchScore: before.totalMatchScore + scored,
   };
+  if (before.scores.length < FIRST_NINE_VISITS) {
+    after.firstNineDartsThrown += darts;
+    after.firstNineScore += scored;
+  }
   const counter = bucket(scored);
   if (counter) after[counter] += 1;
 
