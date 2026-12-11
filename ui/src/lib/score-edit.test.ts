@@ -76,9 +76,61 @@ describe("editVisit", () => {
     expect(start.challengedUserMatchState.scores[0].roundScore).toBe(45);
   });
 
-  it("refuses a score that would leave the player on 0 (the leg would already be won)", () => {
-    // 180 + 180 + 81 = 441, 60 left; making the third visit 141 reaches 0 at 9 darts.
-    expect(editVisit(match(player([180, 180, 81])), "player1", 2, 141)).toEqual({ ok: false, reason: "impossible", left: 0, darts: 9 });
+  it("refuses a score that would leave the player on 0 before the visit being corrected", () => {
+    // 120 + 180 + 141 = 441, 60 left; making the first visit 180 reaches 0 with the third, which was a score, not a checkout.
+    expect(editVisit(match(player([120, 180, 141])), "player1", 0, 180)).toEqual({ ok: false, reason: "impossible", left: 0, darts: 9 });
+  });
+
+  it("turns the player's last visit into a checkout, rewinding the leg to before it", () => {
+    // 501: 180 + 180 + 31 = 391, 110 left; 100 was entered for the 110 that finished. Player 2 (who started) threw after.
+    const p1 = player([180, 180, 31, 100], { oneHundredAndEightyCount: 2, oneHundredCount: 1 });
+    const p2 = player([60, 60, 60, 45, 26]);
+    const start = { ...match(p1, p2), currentLegStarterPlayerSubject: "user2_subject", currentTurnPlayerSubject: "user1_subject" };
+
+    const result = editVisit(start, "player1", 3, 110);
+
+    if (!result.ok || !("checkout" in result)) throw new Error("not a checkout");
+    expect(result.checkout).toBe(110);
+    // Player 1's fourth visit is taken away (the checkout replaces it), and so is player 2's visit after it.
+    expect(result.match.initiatorUserMatchState).toEqual(player([180, 180, 31], { oneHundredAndEightyCount: 2 }));
+    expect(result.match.challengedUserMatchState).toEqual(player([60, 60, 60, 45]));
+    expect(result.match.currentTurnPlayerSubject).toBe("user1_subject");
+  });
+
+  it("discards every later visit of both players when an earlier visit becomes the checkout", () => {
+    // Player 1 started: 180, 180, 81 (60 left), then missed a double (0) and scored 20. The 81 was really a 141.
+    const p1 = player([180, 180, 81, 0, 20], { oneHundredAndEightyCount: 2 });
+    const p2 = player([100, 60, 60, 45, 26], { oneHundredCount: 1 });
+
+    const result = editVisit(match(p1, p2), "player1", 2, 141);
+
+    if (!result.ok || !("checkout" in result)) throw new Error("not a checkout");
+    expect(result.checkout).toBe(141);
+    expect(result.match.initiatorUserMatchState).toEqual(player([180, 180], { oneHundredAndEightyCount: 2 }));
+    expect(result.match.challengedUserMatchState).toEqual(player([100, 60], { oneHundredCount: 1 }));
+  });
+
+  it("rewinds to before player 2's visit when it's player 2's that becomes the checkout", () => {
+    // Player 1 started. Player 2: 180, 180, 41 (100 left) then 0; the 41 was really a 141.
+    const p2 = player([180, 180, 41, 0], { oneHundredAndEightyCount: 2 });
+    const p1 = player([60, 60, 60, 60, 60]);
+
+    const result = editVisit(match(p1, p2), "player2", 2, 141);
+
+    if (!result.ok || !("checkout" in result)) throw new Error("not a checkout");
+    expect(result.match.challengedUserMatchState).toEqual(player([180, 180], { oneHundredAndEightyCount: 2 }));
+    expect(result.match.initiatorUserMatchState).toEqual(player([60, 60, 60]));
+    expect(result.match.currentTurnPlayerSubject).toBe("user2_subject");
+  });
+
+  it("only checks out with the visit being corrected, not from what was left before an earlier one", () => {
+    // 141 left before the third visit (20), so a fourth visit of 141 would bust: 121 left before it.
+    expect(editVisit(match(player([180, 180, 20, 60])), "player1", 3, 141)).toEqual({ ok: false, reason: "impossible", left: -20, darts: 12 });
+  });
+
+  it("refuses a checkout from a score that can't be finished in one visit", () => {
+    // 501 - 332 = 169: a bogey number.
+    expect(editVisit(match(player([180, 152, 100])), "player1", 2, 169)).toEqual({ ok: false, reason: "impossible", left: 0, darts: 9 });
   });
 
   it("refuses a score that would bust a later visit", () => {
