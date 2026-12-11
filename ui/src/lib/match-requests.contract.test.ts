@@ -8,10 +8,12 @@ import {
   ProfileUpdateSchema,
 } from "../../../match-engine/src/match-state";
 import { implausibility } from "../../../match-engine/src/match-rules";
+import { RoundTheBoardRequestSchema } from "../../../match-engine/src/round-the-board";
 import { skillFor, throwVisit } from "@/lib/bot";
 import { mulberry32 } from "@/lib/bot/rng";
 import { configureRequest, newMatch, profileUpdate } from "@/lib/match-requests";
 import { legsPlayed } from "@/lib/match-storage";
+import { DOUBLES, MAX_DARTS_PER_DOUBLE, hit, miss, newGame, roundTheBoardRequest } from "@/lib/round-the-board";
 import { editVisit } from "@/lib/score-edit";
 import type { MatchData } from "@/lib/types";
 import { applyVisit, hasWonMatch, stateKey, type VisitOutcome, type VisitPlayer } from "@/lib/visit";
@@ -102,6 +104,22 @@ describe("request bodies, read with match-engine's schemas", () => {
       name: "New Name",
       location: "GB",
     });
+  });
+
+  it("POST /practice/roundTheBoard: a perfect game, and the slowest the UI allows", () => {
+    let perfect = newGame("3f2b8c1e-6a4d-4e2b-9c7a-1d5e8f0a2b3c");
+    let slowest = newGame("5a1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e");
+    for (let double = 0; double < DOUBLES; double++) {
+      perfect = hit(perfect);
+      // Miss until the UI allows no more, then hit.
+      for (let dart = 0; dart < MAX_DARTS_PER_DOUBLE; dart++) slowest = miss(slowest);
+      slowest = hit(slowest);
+    }
+
+    expect(sendThrough(RoundTheBoardRequestSchema, roundTheBoardRequest(perfect)).dartsPerDouble).toEqual(Array(20).fill(1));
+    expect(sendThrough(RoundTheBoardRequestSchema, roundTheBoardRequest(slowest)).dartsPerDouble).toEqual(
+      Array(20).fill(MAX_DARTS_PER_DOUBLE),
+    );
   });
 
   it("would catch a field match-engine doesn't know (a rename on either side)", () => {

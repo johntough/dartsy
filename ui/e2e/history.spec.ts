@@ -1,9 +1,10 @@
-import { historyMatch } from "../src/test/fake-match-engine";
+import { historyMatch, roundTheBoardHistoryGame } from "../src/test/fake-match-engine";
 import { expect, openHome, test } from "./fixtures";
 
 /*
- * The game history as a player uses it, on each device: from the header to a match, leg by leg, and back. What's
- * shown is tested in src/components/game-history-page.test.tsx.
+ * The histories as a player uses them, on each device: from the header's History to a match, leg by leg, or a Round
+ * the Board game, double by double, and back. What's shown is tested in src/components/game-history-page.test.tsx
+ * and round-the-board-history-page.test.tsx.
  */
 
 test("opens a past match from the header and shows it leg by leg", async ({ page, api }) => {
@@ -13,6 +14,7 @@ test("opens a past match from the header and shows it leg by leg", async ({ page
   ];
   await openHome(page);
 
+  await page.getByRole("button", { name: "History", exact: true }).click();
   await page.getByRole("button", { name: "Game History" }).click();
   const matches = page.getByRole("list", { name: "Completed matches" }).getByRole("button");
   await expect(matches).toHaveCount(2);
@@ -35,12 +37,41 @@ test("opens a past match from the header and shows it leg by leg", async ({ page
   await page.getByRole("button", { name: "Back to History" }).click();
   await expect(matches).toHaveCount(2);
   await page.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Start New Game" })).toBeVisible();
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Play N01" })).toBeVisible();
 });
 
-test("the in-match menu has no game history or lifetime stats", async ({ page }) => {
+test("opens a past Round the Board game from the header and shows every double", async ({ page, api }) => {
+  api.roundTheBoardHistory = [
+    roundTheBoardHistoryGame("g2", "2026-12-10T18:30:00.000Z"),
+    roundTheBoardHistoryGame("g1", "2026-12-09T18:30:00.000Z", Array(20).fill(5)),
+  ];
   await openHome(page);
-  await page.getByRole("button", { name: "Start New Game" }).click();
+
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await page.getByRole("button", { name: "Round The Board History" }).click();
+  const games = page.getByRole("list", { name: "Finished games" }).getByRole("button");
+  await expect(games).toHaveCount(2);
+  await expect(games.first()).toContainText("81 darts");
+  await expect(games.first()).toContainText("24.7%");
+  await page.screenshot({ path: test.info().outputPath("round-the-board-list.png") });
+
+  await games.nth(1).click();
+  const doubles = page.getByRole("table", { name: "Darts and success rate at each double" });
+  await expect(doubles.getByRole("row")).toHaveCount(21);
+  // The last double is on the page, beneath the others: a vertical list, scrolled to on a phone.
+  const d20 = doubles.getByRole("row", { name: /D20/ });
+  await d20.scrollIntoViewIfNeeded();
+  await expect(d20).toContainText("20.0%");
+  await page.screenshot({ path: test.info().outputPath("round-the-board-game.png"), fullPage: true });
+
+  await page.getByRole("button", { name: "Back to History" }).click();
+  await expect(games).toHaveCount(2);
+});
+
+test("the in-match menu has no history or lifetime stats", async ({ page }) => {
+  await openHome(page);
+  await page.getByRole("button", { name: "Play N01" }).click();
   await page.getByRole("button", { name: "Local 2 Player Game" }).click();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click();
@@ -51,5 +82,5 @@ test("the in-match menu has no game history or lifetime stats", async ({ page })
   const menu = page.getByRole("dialog", { name: "Match menu" });
   await expect(menu.getByRole("button", { name: "Match Stats" })).toBeVisible();
   await expect(menu.getByRole("button", { name: "Lifetime Stats" })).toHaveCount(0);
-  await expect(menu.getByRole("button", { name: "Game History" })).toHaveCount(0);
+  await expect(menu.getByRole("button", { name: /History/ })).toHaveCount(0);
 });

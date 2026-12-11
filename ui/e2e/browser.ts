@@ -138,7 +138,7 @@ export { expect };
 /** The home screen, signed in. */
 export async function openHome(page: Page): Promise<void> {
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Start New Game" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play N01" })).toBeVisible();
 }
 
 /**
@@ -150,7 +150,7 @@ export async function startMatch(
   opponent: "Play Against Bot" | "Local 2 Player Game",
   { startingScore = "301", legs = 1, player2 }: { startingScore?: string; legs?: number; player2?: string } = {},
 ) {
-  await page.getByRole("button", { name: "Start New Game" }).click();
+  await page.getByRole("button", { name: "Play N01" }).click();
   await page.getByRole("button", { name: opponent }).click();
   if (player2 === undefined) {
     await page.getByRole("button", { name: "Next" }).click();

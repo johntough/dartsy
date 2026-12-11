@@ -39,7 +39,7 @@ test("plays a match to the end, with the keypad in view throughout", async ({ pa
   await expect(firstNine).toContainText("100.33");
   await expect(firstNine).toContainText("60.00");
   await page.getByRole("button", { name: "Back to Home" }).click();
-  await expect(page.getByRole("button", { name: "Start New Game" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play N01" })).toBeVisible();
 });
 
 test("comes back after a refresh mid-leg, with the same scores and thrower", async ({ page, api }) => {

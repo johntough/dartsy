@@ -6,8 +6,10 @@ import {
   readMatchHistoryDetail,
   readMatchHistoryPage,
   readProfile,
+  readRoundTheBoardHistoryPage,
 } from "@/lib/match-responses";
 import { normaliseRestored } from "@/lib/match-storage";
+import { DOUBLES, hit, miss, newGame, roundTheBoardRequest, totalDarts } from "@/lib/round-the-board";
 import { applyVisit } from "@/lib/visit";
 
 /*
@@ -19,6 +21,7 @@ import { applyVisit } from "@/lib/visit";
 
 // handler.ts reads its configuration when it's loaded, so set it first; its real AWS clients are never called.
 process.env.MATCH_COMPLETION_QUEUE_URL ??= "http://localhost:9324/000000000000/match-completion-queue.fifo";
+process.env.ROUND_THE_BOARD_QUEUE_URL ??= "http://localhost:9324/000000000000/round-the-board-complete.fifo";
 process.env.COGNITO_DOMAIN ??= "auth.example.test";
 process.env.AWS_REGION ??= "eu-west-2";
 process.env.POWERTOOLS_LOG_LEVEL ??= "SILENT";
@@ -26,13 +29,26 @@ const { createHandler } = await import("../../../match-engine/src/handler");
 const { MatchService } = await import("../../../match-engine/src/match-service");
 const { MatchHistoryService } = await import("../../../match-engine/src/match-history");
 const { UserService } = await import("../../../match-engine/src/user-service");
+const { RoundTheBoardService } = await import("../../../match-engine/src/round-the-board");
+const { RoundTheBoardHistoryService } = await import("../../../match-engine/src/round-the-board-history");
 const { EMPTY_LIFETIME_STATS } = await import("../../../match-engine/src/user-repository");
 const { apiEvent } = await import("../../../match-engine/test/events");
-const { FakeMatchHistoryRepository, FakeMatchRepository, FakePublisher, FakeUserInfoClient, FakeUserRepository } =
-  await import("../../../match-engine/test/fakes");
+const {
+  FakeMatchHistoryRepository,
+  FakeMatchRepository,
+  FakePublisher,
+  FakeRoundTheBoardHistoryRepository,
+  FakeRoundTheBoardPublisher,
+  FakeUserInfoClient,
+  FakeUserRepository,
+} = await import("../../../match-engine/test/fakes");
 // What match-completion-service makes of the completed match match-engine publishes: the item it stores in the history.
 const { MatchStateSchema: CompletedMatchSchema } = await import("../../../match-completion-service/src/match-state");
 const { toHistoryItem } = await import("../../../match-completion-service/src/match-history");
+// And what it makes of a finished Round the Board game.
+const { RoundTheBoardMessageSchema, toRoundTheBoardItem, updateBestInput } = await import(
+  "../../../match-completion-service/src/round-the-board"
+);
 
 const profile = { idpSubject: "sub-alice", name: "Alice", location: "GB" };
 const config = { initialScore: 501, legs: 3, player2Name: "Bob", player2Subject: "user2_subject" };
@@ -40,16 +56,22 @@ const config = { initialScore: 501, legs: 3, player2Name: "Bob", player2Subject:
 let users: InstanceType<typeof FakeUserRepository>;
 let publisher: InstanceType<typeof FakePublisher>;
 let history: InstanceType<typeof FakeMatchHistoryRepository>;
+let roundTheBoard: InstanceType<typeof FakeRoundTheBoardPublisher>;
+let roundTheBoardHistory: InstanceType<typeof FakeRoundTheBoardHistoryRepository>;
 let handler: ReturnType<typeof createHandler>;
 
 beforeEach(() => {
   users = new FakeUserRepository();
   publisher = new FakePublisher();
   history = new FakeMatchHistoryRepository();
+  roundTheBoard = new FakeRoundTheBoardPublisher();
+  roundTheBoardHistory = new FakeRoundTheBoardHistoryRepository();
   handler = createHandler({
     matchService: new MatchService(new FakeMatchRepository(), publisher, () => "m1"),
     userService: new UserService(users, new FakeUserInfoClient({ email: "alice@example.com", name: "Alice" })),
     matchHistoryService: new MatchHistoryService(history),
+    roundTheBoardService: new RoundTheBoardService(roundTheBoard),
+    roundTheBoardHistoryService: new RoundTheBoardHistoryService(roundTheBoardHistory),
   });
 });
 
@@ -152,6 +174,43 @@ describe("match-engine's responses, read by the UI", () => {
     expect(detail.legs).toEqual([
       { starter: "initiator", winner: "initiator", checkoutDarts: 3, initiator: [180, 180, 141], challenged: [0, 45] },
     ]);
+  });
+
+  it("POST /practice/roundTheBoard, then GET /practice/roundTheBoard/history: a game the UI played, as kept", async () => {
+    let game = newGame("3f2b8c1e-6a4d-4e2b-9c7a-1d5e8f0a2b3c");
+    for (let double = 1; double <= DOUBLES; double++) {
+      for (let misses = 0; misses < double % 4; misses++) game = miss(game);
+      game = hit(game);
+    }
+
+    await call("POST", "/practice/roundTheBoard", roundTheBoardRequest(game));
+
+    const [message] = roundTheBoard.published;
+    const item = toRoundTheBoardItem(RoundTheBoardMessageSchema.parse(message), "2026-12-11T12:00:00.000Z");
+    expect(item).toMatchObject({
+      idpSubject: "sub-alice",
+      gameId: game.gameId,
+      totalDarts: totalDarts(game),
+      dartsPerDouble: game.completed,
+    });
+
+    // What match-completion stored, the game and the player's best (the item its update leaves for a new best),
+    // listed by match-engine and read by the UI.
+    await roundTheBoardHistory.seed(item);
+    const best = updateBestInput("history", item.idpSubject, item.totalDarts);
+    await roundTheBoardHistory.seed({ ...best.Key, bestTotalDarts: best.ExpressionAttributeValues![":darts"] });
+    expect(readRoundTheBoardHistoryPage(await call("GET", "/practice/roundTheBoard/history"))).toEqual({
+      games: [
+        {
+          gameId: game.gameId,
+          completedAt: "2026-12-11T12:00:00.000Z",
+          totalDarts: totalDarts(game),
+          dartsPerDouble: game.completed,
+        },
+      ],
+      nextCursor: null,
+      bestTotalDarts: totalDarts(game),
+    });
   });
 
   it("would catch a field the server stops sending", async () => {

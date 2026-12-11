@@ -22,7 +22,7 @@ test("is enforced, and blocks a script the page didn't put there", async ({ page
   const headers = response!.headers();
   expect(headers["content-security-policy"]).toContain("script-src 'self' 'nonce-");
   expect(headers["content-security-policy-report-only"]).toBeUndefined();
-  await expect(page.getByRole("button", { name: "Start New Game" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play N01" })).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { injected?: boolean }).injected)).toBeUndefined();
   await expect.poll(() => cspViolations.map((v) => v.directive)).toContain("script-src-elem");
   // Expected here: cleared so the check after the test passes.
@@ -63,7 +63,7 @@ test.describe("signed out", () => {
     await expect(page.getByText("Please log in to start playing.")).toBeVisible();
     await page.getByRole("main").getByRole("button", { name: "Login" }).click();
 
-    await expect(page.getByRole("button", { name: "Start New Game" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Play N01" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Edit profile" })).toHaveText(ALICE.name);
     expect(Object.fromEntries(authorize!.searchParams)).toMatchObject({
       client_id: COGNITO.clientId,

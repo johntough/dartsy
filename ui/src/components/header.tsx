@@ -11,7 +11,8 @@ interface HeaderProps {
   onLogout: () => void;
   onToggleProfile: () => void;
   onToggleLifetimeStats: () => void;
-  onToggleGameHistory: () => void;
+  /** Opens History: Round the Board's or the matches'. */
+  onShowHistory: () => void;
 }
 
 /** The bar shown outside a match (during one, its actions are in the match menu). Icon-only buttons on phones. */
@@ -22,7 +23,7 @@ export default function Header({
   onLogout,
   onToggleProfile,
   onToggleLifetimeStats,
-  onToggleGameHistory,
+  onShowHistory,
 }: HeaderProps) {
   const action = "h-11 px-3 text-base sm:h-14 sm:px-6 sm:text-lg [&_svg]:size-5";
   const label = "sr-only sm:not-sr-only";
@@ -48,9 +49,9 @@ export default function Header({
           </Button>
         )}
         {isLoggedIn && (
-          <Button variant="outline" onClick={onToggleGameHistory} className={action}>
+          <Button variant="outline" onClick={onShowHistory} className={action}>
             <History />
-            <span className={label}>Game History</span>
+            <span className={label}>History</span>
           </Button>
         )}
         {isLoggedIn ? (
