@@ -16,7 +16,7 @@ const data = new DataStack(app, 'DartsyData', {
 
 const matchCompletion = new MatchCompletionStack(app, 'DartsyMatchCompletion', {
   env,
-  description: 'Dartsy match-completion Lambda: completed matches from the queue to lifetime stats',
+  description: 'Dartsy match-completion Lambdas: completed matches to lifetime stats, Round the Board games to their history',
 });
 // Deploy order only: the stack builds the table and queue ARNs from their names, so there are no exports between them.
 matchCompletion.addStackDependency(data);

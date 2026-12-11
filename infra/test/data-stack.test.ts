@@ -15,8 +15,8 @@ const table = (name: string) => {
 };
 
 describe('DataStack', () => {
-  it('has exactly the three tables', () => {
-    expect(Object.keys(tables)).toHaveLength(3);
+  it('has exactly the four tables', () => {
+    expect(Object.keys(tables)).toHaveLength(4);
   });
 
   // Same keys as dynamodb/init.sh and the Lambdas' repositories.
@@ -32,7 +32,7 @@ describe('DataStack', () => {
     expect(t.Properties.Replicas[0].DeletionProtectionEnabled).toBe(true);
   });
 
-  it.each(['dartsy-users', 'dartsy-matches', 'dartsy-match-history'])('%s has a throughput ceiling of 10 request units a second', (name) => {
+  it.each(['dartsy-users', 'dartsy-matches', 'dartsy-match-history', 'dartsy-round-the-board-history'])('%s has a throughput ceiling of 10 request units a second', (name) => {
     const t = table(name);
     expect(t.Properties.WriteOnDemandThroughputSettings).toEqual({ MaxWriteRequestUnits: 10 });
     expect(t.Properties.Replicas[0].ReadOnDemandThroughputSettings).toEqual({ MaxReadRequestUnits: 10 });
@@ -45,11 +45,12 @@ describe('DataStack', () => {
     });
   });
 
-  it('keeps point-in-time recovery on users and match history, not on short-lived matches', () => {
+  it('keeps point-in-time recovery on users and both histories, not on short-lived matches', () => {
     const pitr = (name: string) =>
       table(name).Properties.Replicas[0].PointInTimeRecoverySpecification?.PointInTimeRecoveryEnabled ?? false;
     expect(pitr('dartsy-users')).toBe(true);
     expect(pitr('dartsy-match-history')).toBe(true);
+    expect(pitr('dartsy-round-the-board-history')).toBe(true);
     expect(pitr('dartsy-matches')).toBe(false);
   });
 
@@ -85,7 +86,38 @@ describe('DataStack', () => {
     });
   });
 
-  describe('match-completion queues', () => {
+  describe('Round the Board history', () => {
+    const history = () => table('dartsy-round-the-board-history');
+
+    // Same keys as dynamodb/init.sh and match-completion-service/src/round-the-board.ts.
+    it('is keyed on idpSubject and gameId, on demand, and can never be deleted by a deploy', () => {
+      const t = history();
+      expect(t.Properties.KeySchema).toEqual([
+        { AttributeName: 'idpSubject', KeyType: 'HASH' },
+        { AttributeName: 'gameId', KeyType: 'RANGE' },
+      ]);
+      expect(t.Properties.BillingMode).toBe('PAY_PER_REQUEST');
+      expect(t.DeletionPolicy).toBe('Retain');
+      expect(t.UpdateReplacePolicy).toBe('Retain');
+      expect(t.Properties.Replicas[0].DeletionProtectionEnabled).toBe(true);
+      expect(t.Properties.TimeToLiveSpecification).toBeUndefined();
+    });
+
+    it("lists a user's games by completedAt, projecting everything", () => {
+      expect(history().Properties.LocalSecondaryIndexes).toEqual([
+        {
+          IndexName: 'byCompletedAt',
+          KeySchema: [
+            { AttributeName: 'idpSubject', KeyType: 'HASH' },
+            { AttributeName: 'completedAt', KeyType: 'RANGE' },
+          ],
+          Projection: { ProjectionType: 'ALL' },
+        },
+      ]);
+    });
+  });
+
+  describe('queues', () => {
     const queues = template.findResources('AWS::SQS::Queue');
     const queue = (name: string) => {
       const found = Object.entries(queues).find(([, q]) => q.Properties.QueueName === name);
@@ -93,8 +125,8 @@ describe('DataStack', () => {
       return { logicalId: found[0], Properties: found[1].Properties as Record<string, unknown> };
     };
 
-    it('has exactly the two queues, both FIFO, deduplicated by ID, SQS-encrypted and retained', () => {
-      expect(Object.keys(queues)).toHaveLength(2);
+    it('has exactly the four queues, all FIFO, deduplicated by ID, SQS-encrypted and retained', () => {
+      expect(Object.keys(queues)).toHaveLength(4);
       for (const q of Object.values(queues)) {
         expect(q.Properties).toMatchObject({ FifoQueue: true, ContentBasedDeduplication: false, SqsManagedSseEnabled: true });
         expect(q.DeletionPolicy).toBe('Retain');
@@ -102,9 +134,12 @@ describe('DataStack', () => {
     });
 
     // Same settings as elasticmq/elasticmq.conf.
-    it('sends a match to the dead-letter queue after 3 failed receives, with a 60 s visibility timeout', () => {
-      const main = queue('dartsy-match-completion.fifo');
-      const dlq = queue('dartsy-match-completion-dlq.fifo');
+    it.each([
+      ['dartsy-match-completion.fifo', 'dartsy-match-completion-dlq.fifo'],
+      ['dartsy-round-the-board-complete.fifo', 'dartsy-round-the-board-complete-dlq.fifo'],
+    ])('%s dead-letters after 3 failed receives, with a 60 s visibility timeout', (mainName, dlqName) => {
+      const main = queue(mainName);
+      const dlq = queue(dlqName);
       expect(main.Properties.VisibilityTimeout).toBe(60);
       expect(main.Properties.RedrivePolicy).toEqual({
         deadLetterTargetArn: { 'Fn::GetAtt': [dlq.logicalId, 'Arn'] },
@@ -112,8 +147,11 @@ describe('DataStack', () => {
       });
     });
 
-    it('keeps dead letters for the maximum 14 days', () => {
-      expect(queue('dartsy-match-completion-dlq.fifo').Properties.MessageRetentionPeriod).toBe(14 * 24 * 60 * 60);
-    });
+    it.each(['dartsy-match-completion-dlq.fifo', 'dartsy-round-the-board-complete-dlq.fifo'])(
+      '%s keeps dead letters for the maximum 14 days',
+      (name) => {
+        expect(queue(name).Properties.MessageRetentionPeriod).toBe(14 * 24 * 60 * 60);
+      },
+    );
   });
 });

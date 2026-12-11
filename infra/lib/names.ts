@@ -16,3 +16,14 @@ export const MATCH_COMPLETION_QUEUE_NAME = 'dartsy-match-completion.fifo';
 export const MATCH_COMPLETION_DLQ_NAME = 'dartsy-match-completion-dlq.fifo';
 export const MATCH_COMPLETION_FUNCTION_NAME = 'dartsy-match-completion';
 export const MATCH_ENGINE_FUNCTION_NAME = 'dartsy-match-engine';
+
+// Round the Board (spec: round-the-board). Created by CDK, like the match history table.
+export const ROUND_THE_BOARD_HISTORY_TABLE_NAME = 'dartsy-round-the-board-history';
+/**
+ * The Round the Board history table's local secondary index: a user's games by completedAt. match-engine queries it by
+ * this name (match-engine/src/round-the-board-history-repository.ts): keep the two in step by hand.
+ */
+export const ROUND_THE_BOARD_HISTORY_INDEX_NAME = 'byCompletedAt';
+export const ROUND_THE_BOARD_QUEUE_NAME = 'dartsy-round-the-board-complete.fifo';
+export const ROUND_THE_BOARD_DLQ_NAME = 'dartsy-round-the-board-complete-dlq.fifo';
+export const ROUND_THE_BOARD_FUNCTION_NAME = 'dartsy-round-the-board-completion';

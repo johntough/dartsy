@@ -8,6 +8,10 @@ import {
   MATCH_HISTORY_INDEX_NAME,
   MATCH_HISTORY_TABLE_NAME,
   MATCH_COMPLETION_QUEUE_NAME,
+  ROUND_THE_BOARD_DLQ_NAME,
+  ROUND_THE_BOARD_HISTORY_INDEX_NAME,
+  ROUND_THE_BOARD_HISTORY_TABLE_NAME,
+  ROUND_THE_BOARD_QUEUE_NAME,
   USERS_TABLE_NAME,
 } from './names.ts';
 
@@ -25,7 +29,7 @@ const billing = Billing.onDemand({
 });
 
 /**
- * The stateful resources: the DynamoDB tables and the match-completion queue.
+ * The stateful resources: the DynamoDB tables, and the match-completion and Round the Board queues.
  *
  * Kept apart from the stacks holding the Lambdas and API so those can be changed, or even torn down and redeployed,
  * without any risk to the data. The table definitions mirror dynamodb/init.sh, and the queues mirror
@@ -42,6 +46,12 @@ export class DataStack extends Stack {
   readonly matchCompletionQueue: Queue;
   /** Completed matches that match-completion failed to process three times. */
   readonly matchCompletionDeadLetterQueue: Queue;
+  /** Every finished Round the Board game. Written by the round-the-board-completion Lambda (spec: round-the-board). */
+  readonly roundTheBoardHistoryTable: TableV2;
+  /** Finished Round the Board games, from match-engine to the round-the-board-completion Lambda. */
+  readonly roundTheBoardQueue: Queue;
+  /** Round the Board games that failed to be stored three times. */
+  readonly roundTheBoardDeadLetterQueue: Queue;
 
   constructor(scope: Construct, id: string, props: StackProps) {
     super(scope, id, { ...props, terminationProtection: true });
@@ -111,6 +121,48 @@ export class DataStack extends Stack {
       visibilityTimeout: Duration.seconds(60),
       encryption: QueueEncryption.SQS_MANAGED,
       deadLetterQueue: { queue: this.matchCompletionDeadLetterQueue, maxReceiveCount: 3 },
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    this.roundTheBoardHistoryTable = new TableV2(this, 'RoundTheBoardHistoryTable', {
+      tableName: ROUND_THE_BOARD_HISTORY_TABLE_NAME,
+      // A user's games. gameId (made by the browser) as the sort key makes a repeated write land on the same item.
+      partitionKey: { name: 'idpSubject', type: AttributeType.STRING },
+      sortKey: { name: 'gameId', type: AttributeType.STRING },
+      // The history list, newest first (match-engine). Projects everything: items are about 200 bytes, so a page of the
+      // list holds every game's darts at each double, and no single-game read is needed.
+      localSecondaryIndexes: [
+        {
+          indexName: ROUND_THE_BOARD_HISTORY_INDEX_NAME,
+          sortKey: { name: 'completedAt', type: AttributeType.STRING },
+          projectionType: ProjectionType.ALL,
+        },
+      ],
+      billing,
+      // Like the match history, it can't be rebuilt from anywhere else.
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+      deletionProtection: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    // As the match-completion queues, deduplicated by the gameId match-engine sends.
+    this.roundTheBoardDeadLetterQueue = new Queue(this, 'RoundTheBoardDeadLetterQueue', {
+      queueName: ROUND_THE_BOARD_DLQ_NAME,
+      fifo: true,
+      contentBasedDeduplication: false,
+      retentionPeriod: Duration.days(14),
+      encryption: QueueEncryption.SQS_MANAGED,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    this.roundTheBoardQueue = new Queue(this, 'RoundTheBoardQueue', {
+      queueName: ROUND_THE_BOARD_QUEUE_NAME,
+      fifo: true,
+      contentBasedDeduplication: false,
+      // 6 x the round-the-board-completion function's 10 s timeout.
+      visibilityTimeout: Duration.seconds(60),
+      encryption: QueueEncryption.SQS_MANAGED,
+      deadLetterQueue: { queue: this.roundTheBoardDeadLetterQueue, maxReceiveCount: 3 },
       removalPolicy: RemovalPolicy.RETAIN,
     });
   }

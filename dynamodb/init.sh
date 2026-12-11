@@ -57,6 +57,24 @@ else
   echo "Created table match-history (idpSubject, matchId; index byCompletedAt)"
 fi
 
+# Round the Board history: one item per finished game, per player, and a local index by completedAt. Mirrors
+# infra/lib/data-stack.ts.
+if ddb describe-table --table-name round-the-board-history >/dev/null 2>&1; then
+  echo "Table round-the-board-history already exists"
+else
+  ddb create-table \
+    --table-name round-the-board-history \
+    --attribute-definitions \
+      AttributeName=idpSubject,AttributeType=S \
+      AttributeName=gameId,AttributeType=S \
+      AttributeName=completedAt,AttributeType=S \
+    --key-schema AttributeName=idpSubject,KeyType=HASH AttributeName=gameId,KeyType=RANGE \
+    --local-secondary-indexes \
+      'IndexName=byCompletedAt,KeySchema=[{AttributeName=idpSubject,KeyType=HASH},{AttributeName=completedAt,KeyType=RANGE}],Projection={ProjectionType=ALL}' \
+    --billing-mode PAY_PER_REQUEST >/dev/null
+  echo "Created table round-the-board-history (idpSubject, gameId; index byCompletedAt)"
+fi
+
 if ddb describe-time-to-live --table-name matches | grep -q '"TimeToLiveStatus": "ENABLED"'; then
   echo "TTL already enabled on matches"
 else
