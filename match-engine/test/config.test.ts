@@ -4,6 +4,7 @@ import { loadConfig } from '../src/config';
 describe('loadConfig', () => {
   const required = {
     MATCH_COMPLETION_QUEUE_URL: 'https://sqs.example/queue.fifo',
+    ROUND_THE_BOARD_QUEUE_URL: 'https://sqs.example/round-the-board.fifo',
     COGNITO_DOMAIN: 'auth.example.test',
   };
 
@@ -12,7 +13,9 @@ describe('loadConfig', () => {
       usersTableName: 'users',
       matchesTableName: 'matches',
       matchHistoryTableName: 'match-history',
+      roundTheBoardHistoryTableName: 'round-the-board-history',
       matchCompletionQueueUrl: 'https://sqs.example/queue.fifo',
+      roundTheBoardQueueUrl: 'https://sqs.example/round-the-board.fifo',
       userInfoUrl: 'https://auth.example.test/oauth2/userInfo',
     });
     expect(
@@ -21,11 +24,13 @@ describe('loadConfig', () => {
         DYNAMODB_USERS_TABLE: 'dartsy-users',
         DYNAMODB_MATCHES_TABLE: 'dartsy-matches',
         DYNAMODB_MATCH_HISTORY_TABLE: 'dartsy-match-history',
+        DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: 'dartsy-round-the-board-history',
       }),
     ).toMatchObject({
       usersTableName: 'dartsy-users',
       matchesTableName: 'dartsy-matches',
       matchHistoryTableName: 'dartsy-match-history',
+      roundTheBoardHistoryTableName: 'dartsy-round-the-board-history',
     });
   });
 
@@ -34,7 +39,7 @@ describe('loadConfig', () => {
       .toBe('http://fake-cognito:9000/oauth2/userInfo');
   });
 
-  it.each(['MATCH_COMPLETION_QUEUE_URL', 'COGNITO_DOMAIN'])('fails the cold start without %s', (name) => {
+  it.each(['MATCH_COMPLETION_QUEUE_URL', 'ROUND_THE_BOARD_QUEUE_URL', 'COGNITO_DOMAIN'])('fails the cold start without %s', (name) => {
     expect(() => loadConfig({ ...required, [name]: '' })).toThrow(`${name} must be set`);
   });
 });

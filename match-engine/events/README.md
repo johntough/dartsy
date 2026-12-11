@@ -12,3 +12,7 @@ endpoint; put a real access token there to try it. `update-match-state.json` and
 that `alice` started: configure one first and replace `m1` with the ID it returns. `get-match-history-detail.json`
 names `match-123`, the match in match-completion-service's sample event: invoke that first. For the next page of
 `get-match-history.json`, add `"queryStringParameters": { "cursor": "..." }` with the `nextCursor` it returned.
+`complete-round-the-board.json` sends a finished Round the Board game (81 darts): it needs ROUND_THE_BOARD_QUEUE_URL
+pointing at a queue that exists, as in docker compose.
+`get-round-the-board-history.json` lists alice's finished Round the Board games: invoke match-completion-service's
+`round-the-board-complete.json` first (as `player-sub`, so change the `sub` claim to match).

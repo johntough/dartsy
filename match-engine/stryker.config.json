@@ -29,6 +29,8 @@
     "src/match-rules.ts",
     "src/match-service.ts",
     "src/match-state.ts",
+    "src/round-the-board.ts",
+    "src/round-the-board-history.ts",
     "src/user-service.ts"
   ],
   "mutator": {

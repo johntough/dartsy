@@ -5,11 +5,14 @@ import { MatchHistoryService } from '../src/match-history';
 import { DynamoDbMatchHistoryRepository } from '../src/match-history-repository';
 import { DynamoDbMatchRepository } from '../src/match-repository';
 import { MatchService } from '../src/match-service';
+import { RoundTheBoardService } from '../src/round-the-board';
+import { RoundTheBoardHistoryService } from '../src/round-the-board-history';
+import { DynamoDbRoundTheBoardHistoryRepository } from '../src/round-the-board-history-repository';
 import { DynamoDbUserRepository, EMPTY_LIFETIME_STATS } from '../src/user-repository';
 import { UserService } from '../src/user-service';
 import { useDynamoDbLocal } from './dynamodb-local';
 import { type EventOptions, apiEvent } from './events';
-import { FakePublisher, FakeUserInfoClient, fixtureJson, playLegs } from './fakes';
+import { FakePublisher, FakeRoundTheBoardPublisher, FakeUserInfoClient, fixtureJson, playLegs } from './fakes';
 
 /*
  * The handler wired to the real DynamoDB repositories, driven by payload 2.0 events. handler.test.ts covers each
@@ -32,6 +35,10 @@ beforeEach(async () => {
     userService: new UserService(users, new FakeUserInfoClient({ email: 'alice@example.com', name: 'Alice' })),
     matchHistoryService: new MatchHistoryService(
       new DynamoDbMatchHistoryRepository(dynamo.client, await dynamo.createMatchHistoryTable()),
+    ),
+    roundTheBoardService: new RoundTheBoardService(new FakeRoundTheBoardPublisher()),
+    roundTheBoardHistoryService: new RoundTheBoardHistoryService(
+      new DynamoDbRoundTheBoardHistoryRepository(dynamo.client, await dynamo.createRoundTheBoardHistoryTable()),
     ),
   });
 });

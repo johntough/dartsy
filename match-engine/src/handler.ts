@@ -11,6 +11,10 @@ import { DynamoDbMatchHistoryRepository } from './match-history-repository';
 import { DynamoDbMatchRepository } from './match-repository';
 import { MatchService } from './match-service';
 import { MatchConfigRequestSchema, MatchStateSchema, ProfileUpdateSchema } from './match-state';
+import { RoundTheBoardRequestSchema, RoundTheBoardService } from './round-the-board';
+import { RoundTheBoardHistoryService } from './round-the-board-history';
+import { DynamoDbRoundTheBoardHistoryRepository } from './round-the-board-history-repository';
+import { SqsRoundTheBoardPublisher } from './round-the-board-publisher';
 import { type RouteKey, matchRoute } from './routes';
 import { DynamoDbUserRepository, createDocumentClient } from './user-repository';
 import { UserService } from './user-service';
@@ -29,6 +33,8 @@ export interface Services {
   matchService: MatchService;
   userService: UserService;
   matchHistoryService: MatchHistoryService;
+  roundTheBoardService: RoundTheBoardService;
+  roundTheBoardHistoryService: RoundTheBoardHistoryService;
 }
 
 interface Request {
@@ -55,6 +61,8 @@ const routes: Record<RouteKey, Handle> = {
   'GET /user/me/lifetimeStats': getLifetimeStats,
   'GET /user/me/matches': listMatchHistory,
   'GET /user/me/matches/{matchId}': getMatchHistory,
+  'POST /practice/roundTheBoard': completeRoundTheBoard,
+  'GET /practice/roundTheBoard/history': listRoundTheBoardHistory,
 };
 
 async function configureMatch({ event, caller }: Request, { matchService }: Services): Promise<HttpResponse> {
@@ -116,6 +124,22 @@ async function getMatchHistory({ caller, params }: Request, { matchHistoryServic
   const matchId = params.matchId!;
   logger.info(`GET user/me/matches/${matchId} called`, { matchId });
   return json(200, await matchHistoryService.find(caller.subject, matchId));
+}
+
+/** A finished Round the Board game, for the caller's history. 202: it's stored once match-completion has it. */
+async function completeRoundTheBoard({ event, caller }: Request, { roundTheBoardService }: Services): Promise<HttpResponse> {
+  logger.info('POST practice/roundTheBoard called');
+  await roundTheBoardService.complete(caller.subject, parseBody(event, RoundTheBoardRequestSchema));
+  return empty(202);
+}
+
+/** A page of the caller's finished Round the Board games, newest first. ?cursor= is the previous page's nextCursor. */
+async function listRoundTheBoardHistory(
+  { event, caller }: Request,
+  { roundTheBoardHistoryService }: Services,
+): Promise<HttpResponse> {
+  logger.info('GET practice/roundTheBoard/history called');
+  return json(200, await roundTheBoardHistoryService.list(caller.subject, event.queryStringParameters?.cursor));
 }
 
 /** Creates a handler over the given services. Tests pass services built on fakes; Lambda uses the ones below. */
@@ -192,11 +216,12 @@ function decodePathSegment(segment: string): string {
 // Created once per execution environment, so warm invocations reuse the clients and their connections.
 const config = loadConfig();
 const documentClient = createDocumentClient();
+const sqs = new SQSClient({});
 
 export const handler = createHandler({
   matchService: new MatchService(
     new DynamoDbMatchRepository(documentClient, config.matchesTableName),
-    new SqsMatchCompletionPublisher(new SQSClient({}), config.matchCompletionQueueUrl),
+    new SqsMatchCompletionPublisher(sqs, config.matchCompletionQueueUrl),
   ),
   userService: new UserService(
     new DynamoDbUserRepository(documentClient, config.usersTableName),
@@ -204,5 +229,9 @@ export const handler = createHandler({
   ),
   matchHistoryService: new MatchHistoryService(
     new DynamoDbMatchHistoryRepository(documentClient, config.matchHistoryTableName),
+  ),
+  roundTheBoardService: new RoundTheBoardService(new SqsRoundTheBoardPublisher(sqs, config.roundTheBoardQueueUrl)),
+  roundTheBoardHistoryService: new RoundTheBoardHistoryService(
+    new DynamoDbRoundTheBoardHistoryRepository(documentClient, config.roundTheBoardHistoryTableName),
   ),
 });

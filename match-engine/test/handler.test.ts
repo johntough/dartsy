@@ -4,6 +4,8 @@ import { createHandler } from '../src/handler';
 import type { HttpResponse } from '../src/http';
 import { MatchHistoryService } from '../src/match-history';
 import { MatchService } from '../src/match-service';
+import { RoundTheBoardService } from '../src/round-the-board';
+import { RoundTheBoardHistoryService } from '../src/round-the-board-history';
 import { EMPTY_LIFETIME_STATS } from '../src/user-repository';
 import { UserService } from '../src/user-service';
 import { type EventOptions, apiEvent } from './events';
@@ -11,11 +13,14 @@ import {
   FakeMatchHistoryRepository,
   FakeMatchRepository,
   FakePublisher,
+  FakeRoundTheBoardHistoryRepository,
+  FakeRoundTheBoardPublisher,
   FakeUserInfoClient,
   FakeUserRepository,
   fixtureJson,
   fixtureText,
   historyItem,
+  roundTheBoardItem,
   playLegs,
   storedMatch,
 } from './fakes';
@@ -30,6 +35,8 @@ let publisher: FakePublisher;
 let users: FakeUserRepository;
 let userInfo: FakeUserInfoClient;
 let history: FakeMatchHistoryRepository;
+let roundTheBoard: FakeRoundTheBoardPublisher;
+let roundTheBoardHistory: FakeRoundTheBoardHistoryRepository;
 let handler: ReturnType<typeof createHandler>;
 
 beforeEach(() => {
@@ -38,10 +45,14 @@ beforeEach(() => {
   users = new FakeUserRepository();
   userInfo = new FakeUserInfoClient({ email: 'alice@example.com', name: 'Alice' });
   history = new FakeMatchHistoryRepository();
+  roundTheBoard = new FakeRoundTheBoardPublisher();
+  roundTheBoardHistory = new FakeRoundTheBoardHistoryRepository();
   handler = createHandler({
     matchService: new MatchService(matches, publisher, () => 'new-match-id'),
     userService: new UserService(users, userInfo),
     matchHistoryService: new MatchHistoryService(history),
+    roundTheBoardService: new RoundTheBoardService(roundTheBoard),
+    roundTheBoardHistoryService: new RoundTheBoardHistoryService(roundTheBoardHistory),
   });
 });
 
@@ -409,5 +420,75 @@ describe('GET /user/me/matches/{matchId}', () => {
     expect((await call('GET', '/user/me/matches/missing')).statusCode).toBe(404);
     expect((await call('GET', '/user/me/matches/m1')).statusCode).toBe(404);
     expect((await call('GET', '/user/me/matches/m1', { subject: 'bob' })).statusCode).toBe(200);
+  });
+});
+
+describe('POST /practice/roundTheBoard', () => {
+  const GAME = {
+    gameId: '3f2b8c1e-6a4d-4e2b-9c7a-1d5e8f0a2b3c',
+    dartsPerDouble: [3, 1, 5, 2, 4, 6, 1, 2, 8, 3, 2, 7, 1, 4, 3, 9, 2, 5, 3, 10],
+  };
+
+  it("publishes the caller's finished game and answers 202 with no body", async () => {
+    const response = await call('POST', '/practice/roundTheBoard', { body: GAME });
+
+    expect(response.statusCode).toBe(202);
+    expect(response.body).toBeUndefined();
+    expect(roundTheBoard.published).toEqual([{ idpSubject: 'alice', ...GAME }]);
+  });
+
+  it('takes the player from the token, never from the body', async () => {
+    await call('POST', '/practice/roundTheBoard', { subject: 'bob', body: { ...GAME, idpSubject: 'alice' } });
+
+    expect(roundTheBoard.published).toEqual([{ idpSubject: 'bob', ...GAME }]);
+  });
+
+  it.each<[string, unknown]>([
+    ['no body', undefined],
+    ['19 doubles', { ...GAME, dartsPerDouble: GAME.dartsPerDouble.slice(1) }],
+    ['a double with 101 darts', { ...GAME, dartsPerDouble: [...GAME.dartsPerDouble.slice(1), 101] }],
+    ['a gameId that is not a UUID', { ...GAME, gameId: 'game-1' }],
+  ])('answers 400 for %s, publishing nothing', async (_, body) => {
+    const response = await call('POST', '/practice/roundTheBoard', { body });
+
+    expect(response.statusCode).toBe(400);
+    expect(roundTheBoard.published).toEqual([]);
+  });
+
+  it('answers 500 when the queue is unavailable, so the UI keeps the game and sends it again', async () => {
+    roundTheBoard.failWith = new Error('queue unavailable');
+
+    const response = await call('POST', '/practice/roundTheBoard', { body: GAME });
+
+    expect(response.statusCode).toBe(500);
+  });
+});
+
+describe('GET /practice/roundTheBoard/history', () => {
+  it("lists the caller's games, newest first, and pages with the cursor", async () => {
+    for (let i = 0; i < 21; i++) {
+      await roundTheBoardHistory.seed(roundTheBoardItem(`g${i}`, `2026-12-01T10:${String(i).padStart(2, '0')}:00.000Z`));
+    }
+    await roundTheBoardHistory.seed(roundTheBoardItem('g-bob', '2026-12-02T10:00:00.000Z', 'bob'));
+
+    const first = await call('GET', '/practice/roundTheBoard/history');
+    expect(first.statusCode).toBe(200);
+    const page = bodyOf(first);
+    expect(page.games).toHaveLength(20);
+    expect(page.games[0]).toEqual({
+      gameId: 'g20',
+      completedAt: '2026-12-01T10:20:00.000Z',
+      totalDarts: 20,
+      dartsPerDouble: Array(20).fill(1),
+    });
+
+    const second = bodyOf(await call('GET', '/practice/roundTheBoard/history', { query: { cursor: page.nextCursor } }));
+    expect(second).toEqual({ games: [expect.objectContaining({ gameId: 'g0' })], nextCursor: null, bestTotalDarts: null });
+  });
+
+  it('answers 400 for a cursor it did not hand out', async () => {
+    const response = await call('GET', '/practice/roundTheBoard/history', { query: { cursor: 'nonsense' } });
+
+    expect(response.statusCode).toBe(400);
   });
 });

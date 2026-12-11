@@ -9,6 +9,15 @@ import {
 } from '../src/match-history';
 import type { MatchCompletionPublisher, MatchRepository } from '../src/match-service';
 import { type MatchState, MatchStateSchema, type ProfileUpdate, legsPlayed } from '../src/match-state';
+import type { RoundTheBoardMessage, RoundTheBoardPublisher } from '../src/round-the-board';
+import {
+  BEST_GAME_ID,
+  type RoundTheBoardHistoryEntry,
+  type RoundTheBoardHistoryKey,
+  type RoundTheBoardHistoryRepository,
+  toBest,
+  toRoundTheBoardEntry,
+} from '../src/round-the-board-history';
 import type { NewUser, StoredUser, UserRepository } from '../src/user-repository';
 import type { CognitoUserInfo, UserInfoClient } from '../src/user-service';
 
@@ -96,6 +105,20 @@ export class FakePublisher implements MatchCompletionPublisher {
       throw this.failWith;
     }
     this.published.push(structuredClone(matchState));
+  }
+}
+
+/** Records what would go to the round-the-board-complete queue. */
+export class FakeRoundTheBoardPublisher implements RoundTheBoardPublisher {
+  readonly published: RoundTheBoardMessage[] = [];
+  /** Set to make publishing fail, as the real publisher does when SQS is unavailable. */
+  failWith: Error | undefined;
+
+  async publishRoundTheBoardComplete(message: RoundTheBoardMessage): Promise<void> {
+    if (this.failWith !== undefined) {
+      throw this.failWith;
+    }
+    this.published.push(structuredClone(message));
   }
 }
 
@@ -222,5 +245,54 @@ export class FakeMatchHistoryRepository implements MatchHistoryRepository {
   async find(idpSubject: string, matchId: string): Promise<MatchHistoryDetail | undefined> {
     const item = this.items.find((stored) => stored.idpSubject === idpSubject && stored.matchId === matchId);
     return item === undefined ? undefined : toDetail(structuredClone(item));
+  }
+}
+
+/**
+ * A finished Round the Board game as match-completion-service stores it: Alice's, unless `idpSubject` says otherwise.
+ * Every double hit at the first dart, except double 20, which took `lastDouble` darts.
+ */
+export function roundTheBoardItem(
+  gameId: string,
+  completedAt: string,
+  idpSubject = 'alice',
+  lastDouble = 1,
+): Record<string, any> {
+  const dartsPerDouble = [...Array(19).fill(1), lastDouble];
+  return { idpSubject, gameId, completedAt, totalDarts: 19 + lastDouble, dartsPerDouble, version: 1 };
+}
+
+/** A player's personal best item, as match-completion-service keeps it. */
+export function roundTheBoardBest(bestTotalDarts: number, idpSubject = 'alice'): Record<string, any> {
+  return { idpSubject, gameId: BEST_GAME_ID, bestTotalDarts };
+}
+
+/** An in-memory Round the Board history table with the same rules as DynamoDbRoundTheBoardHistoryRepository. */
+export class FakeRoundTheBoardHistoryRepository implements RoundTheBoardHistoryRepository {
+  readonly items: Record<string, any>[] = [];
+
+  /** Stores an item as match-completion-service would. */
+  async seed(item: Record<string, any>): Promise<void> {
+    this.items.push(structuredClone(item));
+  }
+
+  async list(
+    idpSubject: string,
+    after: RoundTheBoardHistoryKey | undefined,
+    limit: number,
+  ): Promise<RoundTheBoardHistoryEntry[]> {
+    // As the index: only items with a completedAt, so not the personal best.
+    const newestFirst = this.items
+      .filter((item) => item.idpSubject === idpSubject && item.completedAt !== undefined)
+      .sort((a, b) => b.completedAt.localeCompare(a.completedAt));
+    const start =
+      after === undefined
+        ? 0
+        : newestFirst.findIndex((item) => item.completedAt === after.completedAt && item.gameId === after.gameId) + 1;
+    return newestFirst.slice(start, start + limit).map((item) => toRoundTheBoardEntry(structuredClone(item)));
+  }
+
+  async best(idpSubject: string): Promise<number | null> {
+    return toBest(this.items.find((item) => item.idpSubject === idpSubject && item.gameId === BEST_GAME_ID));
   }
 }

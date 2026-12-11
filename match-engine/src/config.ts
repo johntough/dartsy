@@ -16,8 +16,12 @@ export interface Config {
   matchesTableName: string;
   /** Completed matches, one item per player and match: written by match-completion-service, read here. */
   matchHistoryTableName: string;
+  /** Finished Round the Board games, one item per player and game: written by match-completion-service, read here. */
+  roundTheBoardHistoryTableName: string;
   /** The match-completion FIFO queue's URL. The JS SDK needs a URL, not a name (D9). */
   matchCompletionQueueUrl: string;
+  /** The round-the-board-complete FIFO queue's URL (spec: round-the-board). */
+  roundTheBoardQueueUrl: string;
   /**
    * Cognito's userInfo endpoint, from COGNITO_DOMAIN (without https://). COGNITO_USER_INFO_URL replaces it only in the
    * full-stack browser tests (docker-compose.e2e.yaml), whose stand-in for Cognito serves plain HTTP; never set in AWS.
@@ -31,7 +35,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     usersTableName: env.DYNAMODB_USERS_TABLE || 'users',
     matchesTableName: env.DYNAMODB_MATCHES_TABLE || 'matches',
     matchHistoryTableName: env.DYNAMODB_MATCH_HISTORY_TABLE || 'match-history',
+    roundTheBoardHistoryTableName: env.DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE || 'round-the-board-history',
     matchCompletionQueueUrl: required(env, 'MATCH_COMPLETION_QUEUE_URL'),
+    roundTheBoardQueueUrl: required(env, 'ROUND_THE_BOARD_QUEUE_URL'),
     userInfoUrl: env.COGNITO_USER_INFO_URL || userInfoUrl(required(env, 'COGNITO_DOMAIN')),
   };
 }

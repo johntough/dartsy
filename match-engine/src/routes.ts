@@ -16,6 +16,8 @@ export const ROUTE_KEYS = [
   'GET /user/me/lifetimeStats',
   'GET /user/me/matches',
   'GET /user/me/matches/{matchId}',
+  'POST /practice/roundTheBoard',
+  'GET /practice/roundTheBoard/history',
 ] as const;
 
 export type RouteKey = (typeof ROUTE_KEYS)[number];
