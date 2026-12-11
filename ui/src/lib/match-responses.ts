@@ -50,6 +50,9 @@ const LifetimeStatsSchema = z.object({
   totalScore: z.number(),
   firstNineScore: z.number(),
   firstNineDartsThrown: z.number(),
+  // Sent by match-engine since the checkout %; 0 from one before it.
+  dartsAtDouble: z.number().default(0),
+  doublesHit: z.number().default(0),
 });
 
 /** GET /user/me/lifetimeStats, with the win percentage and three-dart and first 9 averages worked out. Throws if it isn't stats. */
@@ -99,6 +102,8 @@ const MatchHistoryDetailSchema = MatchHistoryEntrySchema.extend({
       checkoutDarts: z.number(),
       initiator: z.array(z.number()),
       challenged: z.array(z.number()),
+      // Absent from legs played before the checkout %.
+      dartsAtDouble: z.object({ initiator: z.number(), challenged: z.number() }).optional(),
     }),
   ),
 });

@@ -22,6 +22,7 @@ import type {
 import { configureRequest, newMatch, profileUpdate } from "@/lib/match-requests";
 import { readLifetimeStats, readMatch } from "@/lib/match-responses";
 import { editVisit } from "@/lib/score-edit";
+import { type DoublesRange, botDartsAtDouble, dartsAtDoubleRange } from "@/lib/doubles";
 import { createMatchStore } from "@/lib/match-store";
 import {
     applyVisit,
@@ -54,6 +55,8 @@ export type PlayerStats = {
     totalMatchDartsThrown: number;
     firstNineScore: number;
     firstNineDartsThrown: number;
+    dartsAtDouble: number;
+    doublesHit: number;
 };
 
 export type GameAverages = { player1: number; player2: number };
@@ -78,6 +81,8 @@ const INITIAL_PLAYER_STATS: PlayerStats = {
   totalMatchDartsThrown: 0,
   firstNineScore: 0,
   firstNineDartsThrown: 0,
+  dartsAtDouble: 0,
+  doublesHit: 0,
 };
 
 const INITIAL_STATS: { player1: PlayerStats, player2: PlayerStats } = {
@@ -106,9 +111,24 @@ const INITIAL_LIFETIME_STATS: LifetimeStats = {
     totalScore: 0,
     firstNineScore: 0,
     firstNineDartsThrown: 0,
-    firstNineAverage: 0
+    firstNineAverage: 0,
+    dartsAtDouble: 0,
+    doublesHit: 0,
 };
 
+
+/**
+ * "How many darts missed at a double?", waiting for the marker's answer (spec: checkout-percentage, D6): `range` is
+ * the darts at a double the visit could have had. Then either the visit is played on `match` (with `fromEdit`, it was
+ * a correction to the checkout, so correcting ends), or the player's `row`th visit is corrected to `score`.
+ */
+type DoublesQuestion = {
+  player: Player;
+  range: DoublesRange;
+  then:
+    | { kind: "visit"; match: MatchData; outcome: VisitOutcome; fromEdit: boolean }
+    | { kind: "edit"; row: number; score: number };
+};
 
 /** How long the bot's whole turn takes, so the user sees it happen. */
 const BOT_TURN_MS = 1000;
@@ -202,6 +222,14 @@ async function fetchMatchFromBackend(matchId: string): Promise<ServerCopy> {
   }
 }
 
+/** The darts missed at a double a question offers, fewest first. */
+function missedOptions({ range, then }: DoublesQuestion): number[] {
+  const hit = then.kind === "visit" && then.outcome.kind === "checkout" ? 1 : 0;
+  const options: number[] = [];
+  for (let atDouble = range.min; atDouble <= range.max; atDouble++) options.push(atDouble - hit);
+  return options;
+}
+
 export function useGame() {
   const [matchData, setMatchData] = useState<MatchData | null>(null);
   const [isGameStarted, setIsGameStarted] = useState(false);
@@ -220,6 +248,7 @@ export function useGame() {
    * corrected to the checkout applies to the leg as it was before that visit.
    */
   const [pendingCheckout, setPendingCheckout] = useState<{player: Player; score: number; match?: MatchData} | null>(null);
+  const [doublesQuestion, setDoublesQuestion] = useState<DoublesQuestion | null>(null);
   
   const [showAverage, setShowAverage] = useState(false);
 
@@ -248,6 +277,7 @@ export function useGame() {
     setMatchWinner(null);
     setIsCheckoutPending(false);
     setPendingCheckout(null);
+    setDoublesQuestion(null);
     setEditTarget(null);
   },[]);
 
@@ -381,6 +411,8 @@ export function useGame() {
   const botLevel = botLevelOf(matchData?.challengedUserMatchState.subject);
   const isBotMatch = botLevel !== undefined;
   const isBotTurn = isBotMatch && matchData?.matchStatus === "IN_PROGRESS" && currentPlayer === "player2" && !winner && !matchWinner;
+  // A dialog is waiting for the marker: the darts a checkout used, or the darts missed at a double.
+  const isAsking = isCheckoutPending || doublesQuestion !== null;
 
   // Who throws first can be changed until the first dart (then it alternates each leg). Not on the bot's turn: once it
   // is to throw first, it throws a second later.
@@ -404,7 +436,9 @@ export function useGame() {
         totalMatchScore: state.totalMatchScore,
         totalMatchDartsThrown: state.totalMatchDartsThrown,
         firstNineScore: state.firstNineScore,
-        firstNineDartsThrown: state.firstNineDartsThrown
+        firstNineDartsThrown: state.firstNineDartsThrown,
+        dartsAtDouble: state.dartsAtDouble,
+        doublesHit: state.doublesHit,
     });
     return {
         player1: mapStateToStats(matchData.initiatorUserMatchState),
@@ -542,6 +576,7 @@ export function useGame() {
     setWinner(null);
     setIsCheckoutPending(false);
     setPendingCheckout(null);
+    setDoublesQuestion(null);
     setEditTarget(null);
   }, [matchData, matchWinner]);
 
@@ -559,6 +594,7 @@ export function useGame() {
     setMatchWinner(null);
     setWinner(null);
     setIsStatsVisible(false);
+    setDoublesQuestion(null);
     setEditTarget(null);
   }, [matchStore]);
 
@@ -599,15 +635,54 @@ export function useGame() {
       }
   };
 
+  /**
+   * Plays a visit once its darts at a double are known: straight away when the maths leaves only one count, otherwise
+   * after asking the marker (D6). `fromEdit`: a correction to the checkout, which ends correcting once played.
+   */
+  const playOrAsk = (match: MatchData, player: Player, outcome: VisitOutcome, range: DoublesRange, fromEdit = false) => {
+    if (range.min === range.max) {
+      playVisitAtDouble(match, player, outcome, range.min, fromEdit);
+    } else {
+      setDoublesQuestion({ player, range, then: { kind: "visit", match, outcome, fromEdit } });
+    }
+  };
+
+  const playVisitAtDouble = (match: MatchData, player: Player, outcome: VisitOutcome, dartsAtDouble: number, fromEdit: boolean) => {
+    playVisit(match, player, { ...outcome, dartsAtDouble });
+    if (fromEdit) setEditTarget(null);
+  };
+
   const handleCheckoutDartsSelected = (darts: number) => {
     if (pendingCheckout && matchData) {
-      playVisit(pendingCheckout.match ?? matchData, pendingCheckout.player, { kind: "checkout", score: pendingCheckout.score, darts });
-      // A corrected visit has become the checkout: nothing left to correct.
-      if (pendingCheckout.match) setEditTarget(null);
+      const { player, score } = pendingCheckout;
+      // The checkout's score is what was left before it.
+      const range = dartsAtDoubleRange(score, { kind: "checkout", darts });
+      const outcome: VisitOutcome = { kind: "checkout", score, darts, dartsAtDouble: range.min };
+      playOrAsk(pendingCheckout.match ?? matchData, player, outcome, range, pendingCheckout.match !== undefined);
     }
     setIsCheckoutPending(false);
     setPendingCheckout(null);
   };
+
+  /** The marker's answer: darts missed at a double. A checkout's darts at a double also include the one that hit. */
+  const handleDoublesMissedSelected = (missed: number) => {
+    if (!doublesQuestion) return;
+    const { player, then } = doublesQuestion;
+    setDoublesQuestion(null);
+    if (then.kind === "visit") {
+      const dartsAtDouble = then.outcome.kind === "checkout" ? missed + 1 : missed;
+      playVisitAtDouble(then.match, player, then.outcome, dartsAtDouble, then.fromEdit);
+    } else if (matchData) {
+      const result = editVisit(matchData, player, then.row, then.score, missed);
+      if (result.ok) {
+        setMatchData(result.match);
+        setEditTarget(null);
+      }
+    }
+  };
+
+  /** Cancelling the question takes back the visit (or the correction), as cancelling the checkout dialog does. */
+  const cancelDoublesQuestion = useCallback(() => setDoublesQuestion(null), []);
 
   const cancelCheckout = useCallback(() => {
     setIsCheckoutPending(false);
@@ -615,10 +690,12 @@ export function useGame() {
   }, []);
 
   const submitScore = (score: number) => {
-    if (winner || matchWinner || isCheckoutPending || isBotTurn || !matchData || isNaN(score)) return;
+    if (winner || matchWinner || isAsking || isBotTurn || !matchData || isNaN(score)) return;
 
     const currentScore = scores[currentPlayer];
     setInputValue("");
+    const bust = () =>
+      playOrAsk(matchData, currentPlayer, { kind: "bust", dartsAtDouble: 0 }, dartsAtDoubleRange(currentScore, { kind: "bust" }));
 
     switch (judgeEntry(currentScore, score)) {
       case "bust":
@@ -627,7 +704,7 @@ export function useGame() {
           description: `Your score remains at ${currentScore}.`,
           variant: "destructive",
         });
-        playVisit(matchData, currentPlayer, { kind: "bust" });
+        bust();
         break;
       case "checkout":
         // Applied once the darts used are known (the checkout dialog).
@@ -640,10 +717,15 @@ export function useGame() {
           description: `You cannot checkout on a score of ${currentScore}.`,
           variant: "destructive",
         });
-        playVisit(matchData, currentPlayer, { kind: "bust" });
+        bust();
         break;
       case "score":
-        playVisit(matchData, currentPlayer, { kind: "score", score });
+        playOrAsk(
+          matchData,
+          currentPlayer,
+          { kind: "score", score, dartsAtDouble: 0 },
+          dartsAtDoubleRange(currentScore, { kind: "score", score }),
+        );
         break;
     }
   };
@@ -652,9 +734,11 @@ export function useGame() {
   const playBotVisit = () => {
     if (!isBotTurn || !matchData || botLevel === undefined) return;
     const visit = throwVisit(scores.player2, skillFor(botLevel));
+    // Never asked: what it went for a double with is known from its darts (D7).
+    const dartsAtDouble = botDartsAtDouble(scores.player2, visit.darts);
     playVisit(matchData, "player2", visit.kind === "checkout"
-      ? { kind: "checkout", score: visit.score, darts: visit.darts.length }
-      : visit.kind === "bust" ? { kind: "bust" } : { kind: "score", score: visit.score });
+      ? { kind: "checkout", score: visit.score, darts: visit.darts.length, dartsAtDouble }
+      : visit.kind === "bust" ? { kind: "bust", dartsAtDouble } : { kind: "score", score: visit.score, dartsAtDouble });
   };
   // The bot timer below calls the latest playBotVisit. Updated in an effect, not during render; declared before the
   // timer's effect, and the timer fires BOT_TURN_MS later anyway.
@@ -692,7 +776,7 @@ export function useGame() {
   };
 
   const handleSubmit = () => {
-    if(!inputValue || isBotTurn) return;
+    if(!inputValue || isBotTurn || isAsking) return;
     const enteredScore = parseInt(inputValue, 10);
     if (editTarget) {
       applyEdit(enteredScore);
@@ -704,13 +788,13 @@ export function useGame() {
   /** Tapping a visit in the history corrects it; tapping it again (or Enter) leaves edit mode. */
   const toggleEdit = (player: Player, row: number) => {
     // The bot's visits are what it threw: only the user's own can be corrected.
-    if (winner || matchWinner || isCheckoutPending || isBotTurn || (isBotMatch && player === "player2")) return;
+    if (winner || matchWinner || isAsking || isBotTurn || (isBotMatch && player === "player2")) return;
     setEditTarget(target => (target?.player === player && target.row === row ? null : { player, row }));
     setInputValue("");
   };
 
   const applyEdit = (newScore: number) => {
-    if (!matchData || !editTarget || isCheckoutPending) return;
+    if (!matchData || !editTarget || isAsking) return;
     const result = editVisit(matchData, editTarget.player, editTarget.row, newScore);
     setInputValue("");
     if (!result.ok) {
@@ -729,6 +813,11 @@ export function useGame() {
       // Applied once the darts used are known (the checkout dialog); until then the leg stays as it is, still correcting.
       setPendingCheckout({ player: editTarget.player, score: result.checkout, match: result.match });
       setIsCheckoutPending(true);
+      return;
+    }
+    // The darts at a double of the corrected visit are asked again only if its new score leaves a choice (D9).
+    if (result.dartsAtDouble.min !== result.dartsAtDouble.max) {
+      setDoublesQuestion({ player: editTarget.player, range: result.dartsAtDouble, then: { kind: "edit", row: editTarget.row, score: newScore } });
       return;
     }
     setMatchData(result.match);
@@ -753,6 +842,11 @@ export function useGame() {
 
   // Every visit of the leg counted as three darts, the checkout included: the darts of a checkout visit aren't kept per
   // leg, only in the match total.
+  const checkoutPercentages = useMemo(() => ({
+    player1: { hit: stats.player1.doublesHit, darts: stats.player1.dartsAtDouble },
+    player2: { hit: stats.player2.doublesHit, darts: stats.player2.dartsAtDouble },
+  }), [stats]);
+
   const legAverages = useMemo(() => {
     const legAverage = (visits: RoundScore[]) =>
       threeDartAverage(visits.reduce((sum, visit) => sum + visit.roundScore, 0), visits.length * 3);
@@ -767,6 +861,7 @@ export function useGame() {
     scores,
     matchAverages,
     firstNineAverages,
+    checkoutPercentages,
     legAverages,
     currentPlayer,
     inputValue,
@@ -808,6 +903,11 @@ export function useGame() {
     startNewMatch,
     handleCheckoutDartsSelected,
     cancelCheckout,
+    isDoublesQuestionOpen: doublesQuestion !== null,
+    // Darts missed at a double the marker can choose: a checkout's darts at a double include the one that hit.
+    doublesMissedOptions: doublesQuestion === null ? [] : missedOptions(doublesQuestion),
+    handleDoublesMissedSelected,
+    cancelDoublesQuestion,
     toggleShowAverage,
     isLifetimeStatsVisible,
     lifetimeStats,

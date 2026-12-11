@@ -26,6 +26,8 @@ function player(subject: string, change: Partial<UserMatchState> = {}): UserMatc
     totalMatchDartsThrown: 0,
     firstNineScore: 0,
     firstNineDartsThrown: 0,
+    dartsAtDouble: 0,
+    doublesHit: 0,
     scores: [],
     ...change,
   };
@@ -52,6 +54,7 @@ const throws = (n: number, winningLast = false): RoundScore[] =>
     roundIndex: i + 1,
     roundScore: 60,
     winningScore: winningLast && i === n - 1,
+    dartsAtDouble: 0,
   }));
 
 describe("readStoredMatch", () => {
@@ -83,6 +86,20 @@ describe("readStoredMatch", () => {
       firstNineScore: 0,
       firstNineDartsThrown: 0,
     });
+  });
+
+  it("reads a match stored before the checkout % as having 0 darts at a double, and legs without them", () => {
+    const leg: Leg = { starter: "initiator", winner: "challenged", checkoutDarts: 2, initiator: [100], challenged: [501] };
+    const entry = storedMatchEntry({ ...match({ scores: throws(1) }), legs: [leg] }, "alice", 0);
+    const old = JSON.parse(raw(entry));
+    delete old.match.initiatorUserMatchState.dartsAtDouble;
+    delete old.match.initiatorUserMatchState.doublesHit;
+    delete old.match.initiatorUserMatchState.scores[0].dartsAtDouble;
+
+    const read = readStoredMatch(raw(old), "alice")?.match;
+    expect(read?.initiatorUserMatchState).toMatchObject({ dartsAtDouble: 0, doublesHit: 0 });
+    expect(read?.initiatorUserMatchState.scores[0].dartsAtDouble).toBe(0);
+    expect(read?.legs).toEqual([leg]);
   });
 
   it("reads a match stored before the match history as having no legs, and keeps the legs of one after", () => {

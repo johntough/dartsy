@@ -42,6 +42,8 @@ export class FakeMatchEngine {
     totalScore: 0,
     firstNineScore: 0,
     firstNineDartsThrown: 0,
+    dartsAtDouble: 0,
+    doublesHit: 0,
   };
   nextMatchId = "m1";
   /** The signed-in player's completed matches, newest first, as GET /user/me/matches pages them. */

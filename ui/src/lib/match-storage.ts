@@ -35,6 +35,8 @@ const RoundScoreSchema = z.object({
   roundIndex: z.number(),
   roundScore: z.number(),
   winningScore: z.boolean(),
+  // 0 for a visit stored before the checkout %.
+  dartsAtDouble: z.number().default(0),
 });
 
 const UserMatchStateSchema = z.object({
@@ -52,6 +54,9 @@ const UserMatchStateSchema = z.object({
   // 0 for a match stored before the first 9 average (its earlier legs aren't counted). match-engine always sends them.
   firstNineScore: z.number().default(0),
   firstNineDartsThrown: z.number().default(0),
+  // 0 for a match stored before the checkout % (its earlier legs aren't counted). match-engine always sends them.
+  dartsAtDouble: z.number().default(0),
+  doublesHit: z.number().default(0),
   scores: z.array(RoundScoreSchema),
 });
 
@@ -63,6 +68,8 @@ const LegSchema = z.object({
   checkoutDarts: z.number(),
   initiator: z.array(z.number()),
   challenged: z.array(z.number()),
+  // Absent from a leg finished before the checkout %.
+  dartsAtDouble: z.object({ initiator: z.number(), challenged: z.number() }).optional(),
 });
 
 /** A match as the UI holds it: in local storage, and as match-engine's restore returns it (match-responses.ts). */

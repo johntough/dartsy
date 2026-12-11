@@ -8,6 +8,8 @@ export interface RoundScore {
   roundIndex: number;
   roundScore: number;
   winningScore: boolean;
+  /** Darts the player went for a double with in the visit, 0–3 (spec: checkout-percentage). */
+  dartsAtDouble: number;
 }
 
 export interface UserMatchState {
@@ -26,6 +28,9 @@ export interface UserMatchState {
   /** Scored, and darts thrown, in the first three visits of every leg: the first 9 average. */
   firstNineScore: number;
   firstNineDartsThrown: number;
+  /** Darts thrown at a double, and the ones that won a leg: the checkout %. */
+  dartsAtDouble: number;
+  doublesHit: number;
   scores: RoundScore[];
 }
 
@@ -42,6 +47,8 @@ export interface Leg {
   checkoutDarts: number;
   initiator: number[];
   challenged: number[];
+  /** Each player's darts at a double in the leg. Absent from legs finished before the checkout %. */
+  dartsAtDouble?: Record<LegSide, number>;
 }
 
 export interface MatchData {
@@ -96,6 +103,8 @@ export type LifetimeStats = {
   firstNineScore: number;
   firstNineDartsThrown: number;
   firstNineAverage: number;
+  dartsAtDouble: number;
+  doublesHit: number;
 };
 
 /** One player's totals for a match in the history. */

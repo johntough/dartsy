@@ -34,6 +34,9 @@ const toStats = (player: HistoryPlayer): PlayerStats => ({
   totalMatchDartsThrown: player.totalMatchDartsThrown,
   firstNineScore: player.firstNineScore,
   firstNineDartsThrown: player.firstNineDartsThrown,
+  // Not kept in the history, so no "Checkout %" row is shown for it.
+  dartsAtDouble: 0,
+  doublesHit: 0,
 });
 
 /**

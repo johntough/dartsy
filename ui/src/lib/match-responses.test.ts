@@ -58,10 +58,19 @@ describe("readLifetimeStats", () => {
     totalScore: 1500,
     firstNineScore: 540,
     firstNineDartsThrown: 27,
+    dartsAtDouble: 9,
+    doublesHit: 3,
   };
 
   it("works out the win percentage, three-dart average and first 9 average", () => {
     expect(readLifetimeStats(stats)).toEqual({ ...stats, winPercentage: 75, lifetimeAverage: 50, firstNineAverage: 60 });
+  });
+
+  it("reads checkout % totals from a match-engine before them as 0", () => {
+    const before: Partial<typeof stats> = { ...stats };
+    delete before.dartsAtDouble;
+    delete before.doublesHit;
+    expect(readLifetimeStats(before)).toMatchObject({ dartsAtDouble: 0, doublesHit: 0 });
   });
 
   it("has a first 9 average of 0 before any first 9 darts", () => {

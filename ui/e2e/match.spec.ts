@@ -17,6 +17,10 @@ test("plays a match to the end, with the keypad in view throughout", async ({ pa
   await expect(page.getByText("121", { exact: true })).toBeVisible();
   await enter(page, 60);
   await enter(page, 122); // leaves -1: bust
+  // From 121 a bust may have had a dart at a double (say 60, 11, then one at the bull): asked, and 1 it was.
+  const doubles = page.getByRole("alertdialog", { name: "Darts at a double" });
+  await doubles.getByRole("button", { name: "1", exact: true }).click();
+  await expect(doubles).toBeHidden();
   await enter(page, 60);
   for (const key of keypad) await expect(key).toBeInViewport({ ratio: 1 });
 
@@ -29,7 +33,14 @@ test("plays a match to the end, with the keypad in view throughout", async ({ pa
   await expect.poll(() => api.matches.get("m1")?.matchStatus).toBe("COMPLETED");
   // The leg, as the match history keeps it.
   expect(api.matches.get("m1")?.legs).toEqual([
-    { starter: "initiator", winner: "initiator", checkoutDarts: 3, initiator: [180, 0, 121], challenged: [60, 60] },
+    {
+      starter: "initiator",
+      winner: "initiator",
+      checkoutDarts: 3,
+      initiator: [180, 0, 121],
+      challenged: [60, 60],
+      dartsAtDouble: { initiator: 2, challenged: 0 },
+    },
   ]);
   await winner.getByRole("button", { name: "View Match Stats" }).click();
 
@@ -38,6 +49,10 @@ test("plays a match to the end, with the keypad in view throughout", async ({ pa
   const firstNine = page.getByText("First 9 Average", { exact: true }).locator("..");
   await expect(firstNine).toContainText("100.33");
   await expect(firstNine).toContainText("60.00");
+  // Alice: the double missed in the bust and the one that won the leg. Bob never had a dart at a double.
+  const checkoutPercentage = page.getByText("Checkout %", { exact: true }).locator("..");
+  await expect(checkoutPercentage).toContainText("50.0% (1/2)");
+  await expect(checkoutPercentage).toContainText("-");
   await page.getByRole("button", { name: "Back to Home" }).click();
   await expect(page.getByRole("button", { name: "Play N01" })).toBeVisible();
 });

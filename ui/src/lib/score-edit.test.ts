@@ -3,7 +3,16 @@ import { editVisit } from "@/lib/score-edit";
 import type { MatchData, UserMatchState } from "@/lib/types";
 
 const visits = (...scores: number[]) =>
-  scores.map((roundScore, i) => ({ roundScore, roundIndex: i + 1, winningScore: false, userSubject: "user1_subject" }));
+  scores.map((roundScore, i) => ({ roundScore, roundIndex: i + 1, winningScore: false, userSubject: "user1_subject", dartsAtDouble: 0 }));
+
+/** A player who has thrown `scores` this leg, with the given darts at a double on each visit (and in the total). */
+function withDoubles(state: UserMatchState, atDouble: number[]): UserMatchState {
+  return {
+    ...state,
+    scores: state.scores.map((visit, i) => ({ ...visit, dartsAtDouble: atDouble[i] ?? 0 })),
+    dartsAtDouble: state.dartsAtDouble + atDouble.reduce((a, b) => a + b, 0),
+  };
+}
 
 function player(scores: number[], change: Partial<UserMatchState> = {}): UserMatchState {
   return {
@@ -20,6 +29,8 @@ function player(scores: number[], change: Partial<UserMatchState> = {}): UserMat
     totalMatchDartsThrown: scores.length * 3,
     firstNineScore: scores.slice(0, 3).reduce((a, b) => a + b, 0),
     firstNineDartsThrown: Math.min(scores.length, 3) * 3,
+    dartsAtDouble: 0,
+    doublesHit: 0,
     scores: visits(...scores),
     ...change,
   };
@@ -166,6 +177,76 @@ describe("editVisit", () => {
     const fourth = editVisit(start, "player1", 3, 60);
     if (!fourth.ok) throw new Error("refused");
     expect(fourth.match.initiatorUserMatchState).toMatchObject({ firstNineScore: 205, firstNineDartsThrown: 9 });
+  });
+
+  describe("darts at a double", () => {
+    // 501: 180, 180, 101 leaves 40; then 0, with 3 darts at a double (D20 missed three times).
+    const onForty = () => match(withDoubles(player([180, 180, 101, 0], { oneHundredAndEightyCount: 2, oneHundredCount: 1 }), [0, 0, 0, 3]));
+
+    it("gives what the corrected visit could have had at a double, so it can be asked", () => {
+      const result = editVisit(onForty(), "player1", 3, 20);
+
+      if (!result.ok || "checkout" in result) throw new Error("refused");
+      // From 40, scoring 20: none (S4, S8, S8, all splits) to all three.
+      expect(result.dartsAtDouble).toEqual({ min: 0, max: 3 });
+    });
+
+    it("keeps the corrected visit's count when its new score allows it, and uses the answer when given", () => {
+      const kept = editVisit(onForty(), "player1", 3, 20);
+      const answered = editVisit(onForty(), "player1", 3, 20, 1);
+
+      if (!kept.ok || !answered.ok) throw new Error("refused");
+      expect(kept.match.initiatorUserMatchState.scores[3].dartsAtDouble).toBe(3);
+      expect(kept.match.initiatorUserMatchState.dartsAtDouble).toBe(3);
+      expect(answered.match.initiatorUserMatchState.scores[3].dartsAtDouble).toBe(1);
+      expect(answered.match.initiatorUserMatchState.dartsAtDouble).toBe(1);
+    });
+
+    it("moves a later visit's count into what its new score left allows, without asking, and the total with it", () => {
+      // The 101 was a 61: 80 left before the 0, which can now be at most 2 darts at a double (a bust, after T20).
+      const result = editVisit(onForty(), "player1", 2, 61);
+
+      if (!result.ok || "checkout" in result) throw new Error("refused");
+      // From 260, nothing can be at a double.
+      expect(result.dartsAtDouble).toEqual({ min: 0, max: 0 });
+      expect(result.match.initiatorUserMatchState.scores.map((v) => v.dartsAtDouble)).toEqual([0, 0, 0, 2]);
+      expect(result.match.initiatorUserMatchState.dartsAtDouble).toBe(2);
+    });
+
+    it("gives the answer to the corrected visit only, not the later ones", () => {
+      // 501: 180, 180, 81 leaves 60; then 20 (40 left) with 1 at a double, then 0 with 3.
+      const start = match(withDoubles(player([180, 180, 81, 20, 0]), [0, 0, 0, 1, 3]));
+
+      const result = editVisit(start, "player1", 3, 20, 2);
+
+      if (!result.ok) throw new Error("refused");
+      expect(result.match.initiatorUserMatchState.scores.map((v) => v.dartsAtDouble)).toEqual([0, 0, 0, 2, 3]);
+      expect(result.match.initiatorUserMatchState.dartsAtDouble).toBe(5);
+    });
+
+    it("leaves earlier visits alone", () => {
+      // An earlier visit's count that its score wouldn't allow stays: only the corrected visit and later ones change.
+      const start = match(withDoubles(player([180, 180, 101, 0]), [1, 0, 0, 3]));
+
+      const result = editVisit(start, "player1", 3, 0);
+
+      if (!result.ok) throw new Error("refused");
+      expect(result.match.initiatorUserMatchState.scores.map((v) => v.dartsAtDouble)).toEqual([1, 0, 0, 3]);
+    });
+
+    it("takes the discarded visits' darts at a double back off when a visit becomes the checkout", () => {
+      // Player 1 started: 180, 180, 101 (40 left), then 0 with 3 darts at a double, then 20. The 101 was a 141.
+      const p1 = withDoubles(player([180, 180, 101, 0, 20], { dartsAtDouble: 5 }), [0, 0, 0, 3, 2]);
+      const p2 = withDoubles(player([100, 60, 60, 45]), [0, 0, 1, 2]);
+
+      const result = editVisit(match(p1, p2), "player1", 2, 141);
+
+      if (!result.ok || !("checkout" in result)) throw new Error("not a checkout");
+      // Player 1's earlier darts at a double (5, from legs before) stay; player 2's before the checkout stay.
+      expect(result.match.initiatorUserMatchState.dartsAtDouble).toBe(5);
+      expect(result.match.challengedUserMatchState.dartsAtDouble).toBe(0);
+      expect(result.match.challengedUserMatchState.scores.map((v) => v.dartsAtDouble)).toEqual([0, 0]);
+    });
   });
 
   it("refuses to correct a visit that isn't there", () => {

@@ -52,6 +52,12 @@ function enter(game: Game, score: number): void {
   act(() => game.current.handleSubmit());
 }
 
+/** Answers "How many darts missed at a double?". */
+function missed(game: Game, darts: number): void {
+  expect(game.current.isDoublesQuestionOpen).toBe(true);
+  act(() => game.current.handleDoublesMissedSelected(darts));
+}
+
 async function checkout(game: Game, score: number, darts: number): Promise<void> {
   enter(game, score);
   expect(game.current.isCheckoutPending).toBe(true);
@@ -71,8 +77,8 @@ const stored = () => readStoredMatch(localStorage.getItem(MATCH_STORAGE_KEY), AL
 /** A match in progress with a visit each, as the browser would have stored it. */
 function midLeg(change: (match: MatchData) => MatchData = (m) => m): MatchData {
   let match = newMatch("m1", ALICE, { initialScore: 301, legs: 3, player2Name: "Bob", player2Subject: "user2_subject" });
-  match = applyVisit(match, "player1", { kind: "score", score: 100 });
-  match = applyVisit(match, "player2", { kind: "score", score: 45 });
+  match = applyVisit(match, "player1", { kind: "score", score: 100, dartsAtDouble: 0 });
+  match = applyVisit(match, "player2", { kind: "score", score: 45, dartsAtDouble: 0 });
   return change(match);
 }
 
@@ -165,8 +171,12 @@ describe("entering scores", () => {
     enter(game, 60);
 
     enter(game, score - 180);
+    // From 121, a bust may have had a dart at the bull (T20, S11, then the bull missed).
+    expect(game.current.doublesMissedOptions).toEqual([0, 1]);
+    missed(game, 1);
 
     expect(game.current.scores.player1).toBe(121);
+    expect(game.current.legHistory.player1.at(-1)?.dartsAtDouble).toBe(1);
     expect(game.current.legHistory.player1.at(-1)?.roundScore).toBe(0);
     expect(game.current.currentPlayer).toBe("player2");
     expect(toasts.at(-1)).toMatchObject({ title: "Bust!", description: "Your score remains at 121." });
@@ -387,7 +397,7 @@ describe("restoring after a refresh", () => {
   });
 
   it("takes the server's copy when it's further on", async () => {
-    const server = midLeg((m) => applyVisit(m, "player1", { kind: "score", score: 60 }));
+    const server = midLeg((m) => applyVisit(m, "player1", { kind: "score", score: 60, dartsAtDouble: 0 }));
     api.matches.set("m1", server);
     store(midLeg());
 
@@ -398,7 +408,7 @@ describe("restoring after a refresh", () => {
   });
 
   it("sends a finished leg the server hasn't saved", async () => {
-    const legWon = midLeg((m) => applyVisit(m, "player1", { kind: "checkout", score: 201, darts: 3 }));
+    const legWon = midLeg((m) => applyVisit(m, "player1", { kind: "checkout", score: 201, darts: 3, dartsAtDouble: 1 }));
     api.matches.set("m1", midLeg());
     store(legWon);
 
@@ -431,7 +441,7 @@ describe("restoring after a refresh", () => {
 
   it("doesn't show a completed match again, but sends its final save", async () => {
     const completed: MatchData = {
-      ...midLeg((m) => applyVisit(m, "player1", { kind: "checkout", score: 201, darts: 3 })),
+      ...midLeg((m) => applyVisit(m, "player1", { kind: "checkout", score: 201, darts: 3, dartsAtDouble: 1 })),
       totalLegs: 1,
       matchStatus: "COMPLETED",
     };
@@ -514,6 +524,8 @@ describe("correcting a visit to the checkout", () => {
     enter(game, 180);
     enter(game, 60);
     enter(game, 100);
+    // From 121, leaving 21: a dart may have been thrown with 40 left.
+    missed(game, 0);
     enter(game, 45);
     return game;
   }
@@ -543,7 +555,15 @@ describe("correcting a visit to the checkout", () => {
     });
     expect(game.current.stats.player2).toMatchObject({ totalMatchScore: 60, totalMatchDartsThrown: 3, firstNineScore: 60, firstNineDartsThrown: 3 });
     await waitFor(() => expect(api.matches.get("m1")?.legs).toEqual([
-      { starter: "initiator", winner: "initiator", checkoutDarts: 3, initiator: [180, 121], challenged: [60] },
+      {
+        starter: "initiator",
+        winner: "initiator",
+        checkoutDarts: 3,
+        initiator: [180, 121],
+        challenged: [60],
+        // 121 in 3 darts: only the last could be at a double.
+        dartsAtDouble: { initiator: 1, challenged: 0 },
+      },
     ]));
   });
 
@@ -556,6 +576,125 @@ describe("correcting a visit to the checkout", () => {
 
     expect(game.current).toMatchObject({ isCheckoutPending: false, scores: { player1: 21, player2: 196 }, currentPlayer: "player1" });
     expect(game.current.editTarget).toEqual({ player: "player1", row: 1 });
+  });
+});
+
+describe("darts at a double", () => {
+  /** 301 to 80 left for Alice: 221 in two visits, Bob scoring 60s. */
+  async function onEighty(): Promise<Game> {
+    const game = await signIn();
+    await start(game);
+    enter(game, 180);
+    enter(game, 60);
+    enter(game, 41);
+    enter(game, 60);
+    expect(game.current.scores.player1).toBe(80);
+    return game;
+  }
+
+  it("asks how many darts missed at a double when the score doesn't say, then plays the visit with the answer", async () => {
+    const game = await onEighty();
+
+    enter(game, 60);
+
+    // Not played yet: the question blocks the keypad and the history.
+    expect(game.current).toMatchObject({ isDoublesQuestionOpen: true, doublesMissedOptions: [0, 1, 2], currentPlayer: "player1" });
+    enter(game, 45);
+    act(() => game.current.toggleEdit("player1", 0));
+    expect(game.current.editTarget).toBeNull();
+
+    missed(game, 2);
+
+    expect(game.current).toMatchObject({ isDoublesQuestionOpen: false, scores: { player1: 20 }, currentPlayer: "player2" });
+    expect(game.current.legHistory.player1.at(-1)).toMatchObject({ roundScore: 60, dartsAtDouble: 2 });
+    expect(game.current.stats.player1).toMatchObject({ dartsAtDouble: 2, doublesHit: 0 });
+  });
+
+  it("doesn't ask when the score says (40 left, scored 0: three darts), or nothing could be at a double", async () => {
+    const game = await signIn();
+    await start(game);
+    enter(game, 180);
+    expect(game.current.isDoublesQuestionOpen).toBe(false);
+    enter(game, 60);
+    enter(game, 81);
+    // From 121, leaving 40: a dart may have been thrown with 40 left, so that one asks.
+    missed(game, 0);
+    enter(game, 60);
+
+    enter(game, 0);
+
+    expect(game.current.isDoublesQuestionOpen).toBe(false);
+    expect(game.current.legHistory.player1.map((visit) => visit.dartsAtDouble)).toEqual([0, 0, 3]);
+    expect(game.current.checkoutPercentages.player1).toEqual({ hit: 0, darts: 3 });
+  });
+
+  it("takes the visit back when the question is cancelled", async () => {
+    const game = await onEighty();
+
+    enter(game, 60);
+    act(() => game.current.cancelDoublesQuestion());
+
+    expect(game.current).toMatchObject({ isDoublesQuestionOpen: false, scores: { player1: 80 }, currentPlayer: "player1" });
+    expect(game.current.legHistory.player1).toHaveLength(2);
+  });
+
+  it("asks after the darts a checkout used, when they don't say, counting the dart that hit", async () => {
+    const game = await onEighty();
+
+    enter(game, 80);
+    await act(async () => game.current.handleCheckoutDartsSelected(3));
+    // 80 in 3 darts: T20 then D10 twice (1 missed), or S20, S20, D20 (none).
+    expect(game.current.doublesMissedOptions).toEqual([0, 1]);
+    await act(async () => game.current.handleDoublesMissedSelected(1));
+
+    expect(game.current.gameConfig?.legsWon.player1).toBe(1);
+    expect(game.current.checkoutPercentages.player1).toEqual({ hit: 1, darts: 2 });
+    await waitFor(() => expect(api.matches.get("m1")?.legs.at(-1)?.dartsAtDouble).toEqual({ initiator: 2, challenged: 0 }));
+  });
+
+  it("doesn't ask after a checkout whose darts say (80 in 2: T20, D10)", async () => {
+    const game = await onEighty();
+
+    await checkout(game, 80, 2);
+
+    expect(game.current.isDoublesQuestionOpen).toBe(false);
+    expect(game.current.checkoutPercentages.player1).toEqual({ hit: 1, darts: 1 });
+  });
+
+  it("asks again when a corrected visit's new score doesn't say, and keeps the old count until it's answered", async () => {
+    const game = await onEighty();
+    enter(game, 60);
+    missed(game, 2);
+    enter(game, 45);
+
+    act(() => game.current.toggleEdit("player1", 2));
+    enter(game, 40);
+    // From 80, scoring 40: T20, S20 off D10… or S20, S20, miss.
+    expect(game.current.isDoublesQuestionOpen).toBe(true);
+    expect(game.current.legHistory.player1.at(-1)?.roundScore).toBe(60);
+    act(() => game.current.cancelDoublesQuestion());
+    expect(game.current.editTarget).toEqual({ player: "player1", row: 2 });
+
+    enter(game, 40);
+    missed(game, 1);
+
+    expect(game.current.editTarget).toBeNull();
+    expect(game.current.legHistory.player1.at(-1)).toMatchObject({ roundScore: 40, dartsAtDouble: 1 });
+    expect(game.current.stats.player1.dartsAtDouble).toBe(1);
+  });
+
+  it("doesn't ask again when a correction's new score says", async () => {
+    const game = await onEighty();
+    enter(game, 60);
+    missed(game, 2);
+    enter(game, 45);
+
+    // The 180 was a 140: nothing at a double from 301, and the 60 from 120 can still have had two.
+    act(() => game.current.toggleEdit("player1", 0));
+    enter(game, 140);
+
+    expect(game.current.isDoublesQuestionOpen).toBe(false);
+    expect(game.current.legHistory.player1.map((visit) => visit.dartsAtDouble)).toEqual([0, 0, 0]);
   });
 });
 

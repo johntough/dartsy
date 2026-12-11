@@ -5,7 +5,7 @@ import ScoreHistory from "@/components/score-history";
 import type { LegHistory } from "@/hooks/use-game";
 
 const visits = (...scores: number[]) =>
-  scores.map((roundScore, i) => ({ roundScore, roundIndex: i + 1, winningScore: false, userSubject: "s" }));
+  scores.map((roundScore, i) => ({ roundScore, roundIndex: i + 1, winningScore: false, userSubject: "s", dartsAtDouble: 0 }));
 
 const history: LegHistory = { player1: visits(100, 0), player2: visits(45) };
 

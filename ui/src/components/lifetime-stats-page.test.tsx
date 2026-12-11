@@ -18,6 +18,8 @@ const NONE: LifetimeStats = {
   firstNineScore: 0,
   firstNineDartsThrown: 0,
   firstNineAverage: 0,
+  dartsAtDouble: 0,
+  doublesHit: 0,
 };
 
 const row = (label: string) => screen.getByText(label).parentElement;
@@ -31,6 +33,13 @@ describe("LifetimeStatsPage", () => {
     expect(row("Best Leg (501 games only)")).toHaveTextContent("-");
     expect(row("Lifetime Average")).toHaveTextContent("-");
     expect(row("First 9 Average")).toHaveTextContent("-");
+    expect(row("Checkout %")).toHaveTextContent("-");
+  });
+
+  it("shows the checkout % to one place, with the doubles hit and darts at a double", () => {
+    render(<LifetimeStatsPage stats={{ ...NONE, doublesHit: 2, dartsAtDouble: 6 }} onBack={vi.fn()} />);
+
+    expect(row("Checkout %")).toHaveTextContent("33.3% (2/6)");
   });
 
   it("shows the first 9 average to two places", () => {

@@ -1,10 +1,10 @@
-
 "use client";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import type { LifetimeStats } from "@/hooks/use-game";
 import { ArrowLeft, BarChart3 } from "lucide-react";
+import { formatCheckoutPercentage } from "@/lib/doubles";
 
 interface LifetimeStatsPageProps {
   stats: LifetimeStats;
@@ -47,6 +47,7 @@ export default function LifetimeStatsPage({ stats, onBack }: LifetimeStatsPagePr
                 <StatRow label="Best Leg (501 games only)" value={stats.bestLeg === 0 ? '-' : stats.bestLeg} />
                 <StatRow label="Lifetime Average" value={stats.lifetimeAverage === 0 ? '-' : stats.lifetimeAverage.toFixed(2)} />
                 <StatRow label="First 9 Average" value={stats.firstNineDartsThrown === 0 ? '-' : stats.firstNineAverage.toFixed(2)} />
+                <StatRow label="Checkout %" value={formatCheckoutPercentage(stats.doublesHit, stats.dartsAtDouble)} />
               </dl>
               <dl>
                 <StatRow label="100+ Scores" value={stats.oneHundredPlusScores} />
