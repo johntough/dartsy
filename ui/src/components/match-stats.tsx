@@ -9,6 +9,7 @@ import { Separator } from "./ui/separator";
 import { cn } from "@/lib/utils";
 import { ALL_COUNTRIES } from "@/lib/countries";
 import { formatCheckoutPercentage } from "@/lib/doubles";
+import type { CheckoutCount } from "@/lib/match-history";
 
 interface MatchStatsProps {
   stats: { player1: PlayerStats; player2: PlayerStats };
@@ -20,8 +21,8 @@ interface MatchStatsProps {
   matchAverages: GameAverages;
   firstNineAverages: GameAverages;
   /**
-   * Each player's doubles hit and darts at a double, for a "Checkout %" row. Without it, no row: the match history
-   * doesn't keep them.
+   * Each player's doubles hit and darts at a double, for a "Checkout %" row. Without it, no row: as for a match in the
+   * history from before checkout %.
    */
   checkoutPercentages?: { player1: CheckoutCount; player2: CheckoutCount };
   legsWon: { player1: number; player2: number };
@@ -32,7 +33,6 @@ interface MatchStatsProps {
   title?: string;
 }
 
-type CheckoutCount = { hit: number; darts: number };
 
 const percentage = ({ hit, darts }: CheckoutCount) => (darts > 0 ? hit / darts : -1);
 
