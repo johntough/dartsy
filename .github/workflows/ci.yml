@@ -58,7 +58,7 @@ jobs:
           # match-engine's contract test imports match-completion-service's schema, so it reruns when that changes.
           # infra's stacks take routes and IAM attributes from the services' code and its tests build both services,
           # so it reruns when either changes. ui's contract tests run match-engine's code (schemas, rules, handler and its
-          # test fakes) against the UI's requests and readers.
+          # test fakes) against the UI's requests and readers, with match-completion-service's history item in between.
           # Every service's mutation comment job uses .github/actions/mutation-comment.
           while read -r name paths; do
             if [ "$changed" = ALL ] || echo "$changed" | grep -qE "^($paths|\.github/workflows/ci\.yml$)"; then
@@ -70,7 +70,7 @@ jobs:
           infra infra/|match-completion-service/|match-engine/
           match-completion-service match-completion-service/|\.github/actions/mutation-comment/
           match-engine match-engine/|match-completion-service/|\.github/actions/mutation-comment/
-          ui ui/|match-engine/src/|match-engine/test/(events|fakes)\.ts$|\.github/actions/mutation-comment/
+          ui ui/|match-engine/src/|match-engine/test/(events|fakes)\.ts$|match-completion-service/src/|\.github/actions/mutation-comment/
           MAP
 
   match-completion-service-check:
@@ -403,10 +403,14 @@ jobs:
           cache-dependency-path: |
             ui/package-lock.json
             match-engine/package-lock.json
-      # The contract tests (src/lib/*.contract.test.ts) run match-engine's code, whose own imports (zod, the AWS SDK)
-      # resolve from match-engine/node_modules. The typecheck covers those tests too.
+            match-completion-service/package-lock.json
+      # The contract tests (src/lib/*.contract.test.ts) run match-engine's code, and match-completion-service's history
+      # item, whose own imports (zod, the AWS SDK, Powertools) resolve from each service's node_modules. The typecheck
+      # covers those tests too.
       - run: npm ci --no-audit --no-fund
         working-directory: match-engine
+      - run: npm ci --no-audit --no-fund
+        working-directory: match-completion-service
       - run: npm ci --no-audit --no-fund
       # next.config.ts sets typescript.ignoreBuildErrors, so the build doesn't typecheck: this step is the only one that does.
       - run: npm run typecheck

@@ -14,7 +14,7 @@ import { applyVisit } from "@/lib/visit";
  * match-engine's real responses, read with the UI's readers. The responses come from match-engine's own handler and
  * services, over its in-memory test repositories, driven by the UI's own request bodies: so a field the server renames
  * or stops sending fails here, as does one the UI starts expecting that the server never sends. This imports
- * match-engine's code, so run `npm ci` in match-engine too (CI does).
+ * match-engine's and match-completion-service's code, so run `npm ci` in both of those too (CI does).
  */
 
 // handler.ts reads its configuration when it's loaded, so set it first; its real AWS clients are never called.
