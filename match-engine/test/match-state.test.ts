@@ -33,6 +33,7 @@ describe('MatchStateSchema', () => {
       'roundIndex',
       'roundScore',
       'winningScore',
+      'dartsAtDouble',
     ]);
   });
 
@@ -77,7 +78,7 @@ describe('MatchStateSchema', () => {
     expect(parsed.initiatorUserMatchState.highestCheckout).toBe(0);
     expect(parsed.initiatorUserMatchState.location).toBeNull();
     expect(parsed.initiatorUserMatchState.scores).toEqual([
-      { userSubject: null, roundIndex: 0, roundScore: 60, winningScore: false },
+      { userSubject: null, roundIndex: 0, roundScore: 60, winningScore: false, dartsAtDouble: 0 },
     ]);
     expect(parsed.challengedUserMatchState.scores).toEqual([]);
   });

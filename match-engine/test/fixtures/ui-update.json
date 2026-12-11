@@ -21,7 +21,9 @@
     "totalMatchDartsThrown": 3,
     "firstNineScore": 100,
     "firstNineDartsThrown": 3,
-    "scores": [{ "roundScore": 100, "roundIndex": 1, "winningScore": false, "userSubject": "alice" }]
+    "dartsAtDouble": 0,
+    "doublesHit": 0,
+    "scores": [{ "roundScore": 100, "roundIndex": 1, "winningScore": false, "userSubject": "alice", "dartsAtDouble": 0 }]
   },
   "challengedUserMatchState": {
     "subject": "user2_subject",
@@ -37,6 +39,8 @@
     "totalMatchDartsThrown": 0,
     "firstNineScore": 0,
     "firstNineDartsThrown": 0,
+    "dartsAtDouble": 0,
+    "doublesHit": 0,
     "scores": []
   }
 }

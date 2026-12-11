@@ -24,6 +24,8 @@ function completed(change: (json: Record<string, any>) => void = () => {}): Matc
     totalMatchDartsThrown: 48,
     firstNineScore: 800,
     firstNineDartsThrown: 27, // three legs, nine darts each
+    dartsAtDouble: 8,
+    doublesHit: 2,
   });
   Object.assign(json.challengedUserMatchState, {
     legsWon: 1,
@@ -34,6 +36,8 @@ function completed(change: (json: Record<string, any>) => void = () => {}): Matc
     totalMatchDartsThrown: 51,
     firstNineScore: 600,
     firstNineDartsThrown: 27,
+    dartsAtDouble: 5,
+    doublesHit: 1,
   });
   change(json);
   return MatchStateSchema.parse(json);
@@ -57,8 +61,8 @@ describe('implausibility', () => {
     const bestOfOne = completed((json) => {
       json.totalLegs = 1;
       // One leg played and one in case it's in progress: 18 first 9 darts at most.
-      Object.assign(json.initiatorUserMatchState, { legsWon: 1, totalMatchScore: 501 + 499, firstNineDartsThrown: 18 });
-      Object.assign(json.challengedUserMatchState, { legsWon: 0, highestCheckout: 0, bestLeg: 0 });
+      Object.assign(json.initiatorUserMatchState, { legsWon: 1, doublesHit: 1, totalMatchScore: 501 + 499, firstNineDartsThrown: 18 });
+      Object.assign(json.challengedUserMatchState, { legsWon: 0, doublesHit: 0, highestCheckout: 0, bestLeg: 0 });
       Object.assign(json.challengedUserMatchState, { totalMatchScore: 499, firstNineScore: 400, firstNineDartsThrown: 18 });
     });
     expect(implausibility(bestOfOne)).toBeUndefined();
@@ -90,7 +94,31 @@ describe('implausibility', () => {
     expect(implausibility(before)).toBeUndefined();
   });
 
+  it('accepts the checkout % limits: a double hit with every dart at a double, and every dart at a double', () => {
+    const everyDartHit = alice((p) => Object.assign(p, { dartsAtDouble: 2, doublesHit: 2 }));
+    const everyDart = alice((p) => (p.dartsAtDouble = 48));
+    const visitLimits = alice((p) => (p.scores = [{ roundScore: 0, dartsAtDouble: 3 }, { roundScore: 20, dartsAtDouble: 0 }]));
+    for (const change of [everyDartHit, everyDart, visitLimits]) {
+      expect(implausibility(completed(change))).toBeUndefined();
+    }
+  });
+
+  it('accepts a match from before the checkout %, which has no totals and legs won without doubles hit', () => {
+    const before = completed(alice((p) => {
+      delete p.dartsAtDouble;
+      delete p.doublesHit;
+    }));
+    expect(implausibility(before)).toBeUndefined();
+  });
+
   it.each<[string, (json: Record<string, any>) => void, string]>([
+    ['negative darts at a double', alice((p) => (p.dartsAtDouble = -1)), 'dartsAtDouble is negative'],
+    ['negative doubles hit', alice((p) => (p.doublesHit = -1)), 'doublesHit is negative'],
+    ['more doubles hit than legs won', alice((p) => Object.assign(p, { doublesHit: 3, dartsAtDouble: 10 })), '3 doubles hit, but 2 legs won'],
+    ['more doubles hit than darts at a double', alice((p) => (p.dartsAtDouble = 1)), '2 doubles hit with 1 darts at a double'],
+    ['more darts at a double than darts', alice((p) => (p.dartsAtDouble = 49)), '49 darts at a double, but 48 darts in all'],
+    ['a visit with 4 darts at a double', alice((p) => (p.scores = [{ roundScore: 0, dartsAtDouble: 4 }])), 'a visit with 4 darts at a double'],
+    ['a visit with -1 darts at a double', alice((p) => (p.scores = [{ roundScore: 0, dartsAtDouble: -1 }])), 'a visit with -1 darts at a double'],
     ['a negative first 9 score', alice((p) => (p.firstNineScore = -1)), 'firstNineScore is negative'],
     ['negative first 9 darts', alice((p) => (p.firstNineDartsThrown = -1)), 'firstNineDartsThrown is negative'],
     [
@@ -138,7 +166,7 @@ describe('implausibility', () => {
 
 /** Bob, with no legs won (and a total that fits), and the given highest checkout and best leg. */
 function playerWithNoLegs(json: Record<string, any>, highestCheckout: number, bestLeg: number): void {
-  Object.assign(json.challengedUserMatchState, { legsWon: 0, highestCheckout, bestLeg, totalMatchScore: 699 });
+  Object.assign(json.challengedUserMatchState, { legsWon: 0, doublesHit: 0, highestCheckout, bestLeg, totalMatchScore: 699 });
 }
 
 /** Sets both players' legs won and keeps their totals plausible for that. */
@@ -147,7 +175,7 @@ function playersLegs(json: Record<string, any>, initiatorLegs: number, challenge
     [json.initiatorUserMatchState, initiatorLegs],
     [json.challengedUserMatchState, challengedLegs],
   ]) {
-    Object.assign(player, { legsWon: legs, totalMatchScore: legs * 501 + 300 });
+    Object.assign(player, { legsWon: legs, doublesHit: legs, totalMatchScore: legs * 501 + 300 });
   }
 }
 
@@ -155,9 +183,9 @@ function playersLegs(json: Record<string, any>, initiatorLegs: number, challenge
  * A best of 3 from 501 that Alice won 2-1, with every leg recorded (spec: game-history, D9). Alice threw first in legs
  * 1 and 3, Bob in leg 2. The totals are exactly what the legs add up to.
  */
-const LEG_1 = { starter: 'initiator', winner: 'initiator', checkoutDarts: 2, initiator: [100, 140, 60, 81, 120], challenged: [60, 45, 100, 85] };
-const LEG_2 = { starter: 'challenged', winner: 'challenged', checkoutDarts: 3, initiator: [60, 60, 60, 60], challenged: [100, 100, 100, 121, 80] };
-const LEG_3 = { starter: 'initiator', winner: 'initiator', checkoutDarts: 1, initiator: [180, 140, 100, 41, 40], challenged: [45, 45, 45, 45] };
+const LEG_1 = { starter: 'initiator', winner: 'initiator', checkoutDarts: 2, initiator: [100, 140, 60, 81, 120], challenged: [60, 45, 100, 85], dartsAtDouble: { initiator: 3, challenged: 1 } };
+const LEG_2 = { starter: 'challenged', winner: 'challenged', checkoutDarts: 3, initiator: [60, 60, 60, 60], challenged: [100, 100, 100, 121, 80], dartsAtDouble: { initiator: 0, challenged: 4 } };
+const LEG_3 = { starter: 'initiator', winner: 'initiator', checkoutDarts: 1, initiator: [180, 140, 100, 41, 40], challenged: [45, 45, 45, 45], dartsAtDouble: { initiator: 1, challenged: 0 } };
 
 const visits = (scores: number[], subject: string, won = false) =>
   scores.map((roundScore, i) => ({ userSubject: subject, roundIndex: i + 1, roundScore, winningScore: won && i === scores.length - 1 }));
@@ -179,6 +207,8 @@ function withLegs(change: (json: Record<string, any>) => void = () => {}): Match
     oneHundredCount: 3,
     totalMatchScore: 501 + 240 + 501,
     totalMatchDartsThrown: 14 + 12 + 13,
+    dartsAtDouble: 3 + 0 + 1,
+    doublesHit: 2,
     scores: visits(LEG_3.initiator, 'user1_subject', true),
   });
   Object.assign(json.challengedUserMatchState, {
@@ -188,6 +218,8 @@ function withLegs(change: (json: Record<string, any>) => void = () => {}): Match
     oneHundredCount: 5,
     totalMatchScore: 290 + 501 + 180,
     totalMatchDartsThrown: 12 + 15 + 12,
+    dartsAtDouble: 1 + 4 + 0,
+    doublesHit: 1,
     scores: visits(LEG_3.challenged, 'user2_subject'),
   });
   change(json);
@@ -203,6 +235,8 @@ function inProgressWithLegs(change: (json: Record<string, any>) => void = () => 
       legsWon: 1,
       totalMatchScore: 501 + 240 + 180,
       totalMatchDartsThrown: 14 + 12 + 3,
+      dartsAtDouble: 3 + 0,
+      doublesHit: 1,
       scores: visits([180], 'user1_subject'),
     });
     Object.assign(json.challengedUserMatchState, {
@@ -283,13 +317,20 @@ describe('implausibility: the legs recorded', () => {
     ['a winner who threw twice in a row', leg(2, (l) => (l.starter = 'initiator')), '5 visits by the winner and 4 by the loser, initiator first'],
     [
       'legs won that the legs recorded disagree with',
-      leg(3, (l) => Object.assign(l, { winner: 'challenged', starter: 'challenged', initiator: LEG_3.challenged, challenged: LEG_3.initiator })),
+      leg(3, (l) => Object.assign(l, { winner: 'challenged', starter: 'challenged', initiator: LEG_3.challenged, challenged: LEG_3.initiator, dartsAtDouble: { initiator: 0, challenged: 1 } })),
       'initiator won 1 of the legs recorded, but has 2 legs won',
     ],
     ['a total the legs disagree with', alice((p) => (p.totalMatchScore += 1)), 'initiator scored 1242 in the legs recorded, but has a total of 1243'],
     ['darts the legs disagree with', alice((p) => (p.totalMatchDartsThrown += 1)), 'initiator threw 39 darts in the legs recorded, but has 40'],
     ["the opponent's total", (json) => (json.challengedUserMatchState.totalMatchScore -= 1), 'challenged scored 971'],
     ["the opponent's darts", (json) => (json.challengedUserMatchState.totalMatchDartsThrown += 3), 'challenged threw 39 darts'],
+    ['a winner with no dart at a double', leg(1, (l) => (l.dartsAtDouble.initiator = 0)), 'leg 1: initiator threw 0 darts at a double in 14 darts'],
+    ['a loser with a negative count', leg(2, (l) => (l.dartsAtDouble.initiator = -1)), 'leg 2: initiator threw -1 darts at a double in 12 darts'],
+    ['a winner with more darts at a double than darts', leg(1, (l) => (l.dartsAtDouble.initiator = 15)), 'leg 1: initiator threw 15 darts at a double in 14 darts'],
+    ['a loser with more darts at a double than darts', leg(2, (l) => (l.dartsAtDouble.initiator = 13)), 'leg 2: initiator threw 13 darts at a double in 12 darts'],
+    ['doubles hit the legs disagree with', alice((p) => (p.doublesHit = 1)), 'initiator won 2 of the legs recorded, but has 1 doubles hit'],
+    ['darts at a double the legs disagree with', alice((p) => (p.dartsAtDouble += 1)), 'initiator threw 4 darts at a double in the legs recorded, but has 5'],
+    ["the opponent's darts at a double", (json) => (json.challengedUserMatchState.dartsAtDouble -= 1), 'challenged threw 5 darts at a double'],
   ])('rejects %s', (_, change, reason) => {
     expect(implausibility(withLegs(change))).toContain(reason);
   });
@@ -297,6 +338,29 @@ describe('implausibility: the legs recorded', () => {
   it('adds the leg in progress to the legs recorded', () => {
     expect(implausibility(inProgressWithLegs(alice((p) => (p.totalMatchScore -= 180))))).toContain('initiator scored 921');
     expect(implausibility(inProgressWithLegs(alice((p) => (p.totalMatchDartsThrown -= 3))))).toContain('initiator threw 29');
+    const atADouble = alice((p) => (p.scores[0].dartsAtDouble = 2));
+    expect(implausibility(inProgressWithLegs(atADouble))).toContain('initiator threw 5 darts at a double in the legs recorded, but has 3');
+    expect(implausibility(inProgressWithLegs((json) => {
+      atADouble(json);
+      json.initiatorUserMatchState.dartsAtDouble = 5;
+    }))).toBeUndefined();
+  });
+
+  it('accepts every dart of a leg at a double, for the winner and the loser', () => {
+    const everyDart = withLegs((json) => {
+      json.legs[0].dartsAtDouble = { initiator: 14, challenged: 12 };
+      json.initiatorUserMatchState.dartsAtDouble = 14 + 0 + 1;
+      json.challengedUserMatchState.dartsAtDouble = 12 + 4 + 0;
+    });
+    expect(implausibility(everyDart)).toBeUndefined();
+  });
+
+  it("doesn't add up darts at a double when a leg was recorded without them (in progress when the checkout % began)", () => {
+    const olderLegWithout = withLegs((json) => {
+      delete json.legs[0].dartsAtDouble;
+      Object.assign(json.initiatorUserMatchState, { dartsAtDouble: 2, doublesHit: 1 });
+    });
+    expect(implausibility(olderLegWithout)).toBeUndefined();
   });
 });
 
