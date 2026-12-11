@@ -30,6 +30,10 @@ test("plays a match to the end, with the keypad in view throughout", async ({ pa
   await winner.getByRole("button", { name: "View Match Stats" }).click();
 
   await expect(page.getByText("Match Statistics")).toBeVisible();
+  // Alice: 180, a bust and the 121 checkout, all in her first three visits (301 in 9 darts). Bob: 60 and 60 in 6.
+  const firstNine = page.getByText("First 9 Average", { exact: true }).locator("..");
+  await expect(firstNine).toContainText("100.33");
+  await expect(firstNine).toContainText("60.00");
   await page.getByRole("button", { name: "Back to Home" }).click();
   await expect(page.getByRole("button", { name: "Start New Game" })).toBeVisible();
 });

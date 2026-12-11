@@ -23,6 +23,7 @@ export default function Home() {
   const {
     scores,
     matchAverages,
+    firstNineAverages,
     legAverages,
     currentPlayer,
     inputValue,
@@ -162,6 +163,7 @@ export default function Home() {
                 player2Name={player2Name}
                 player1Location={gameConfig.player1Location}
                 matchAverages={matchAverages}
+                firstNineAverages={firstNineAverages}
                 legsWon={gameConfig.legsWon}
                 onBack={matchWinner ? handleNewMatch : toggleStatsScreen}
                 matchWinner={matchWinner}

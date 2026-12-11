@@ -15,6 +15,7 @@ interface MatchStatsProps {
   player2Name: string;
   player1Location: string;
   matchAverages: GameAverages;
+  firstNineAverages: GameAverages;
   legsWon: { player1: number; player2: number };
   onBack: () => void;
   matchWinner: "player1" | "player2" | null;
@@ -69,6 +70,7 @@ export default function MatchStats({
   player2Name,
   player1Location,
   matchAverages,
+  firstNineAverages,
   legsWon,
   onBack,
   matchWinner,
@@ -92,6 +94,7 @@ export default function MatchStats({
 
   const legsWonHighlights = compare(legsWon.player1, legsWon.player2);
   const avgHighlights = compare(matchAverages.player1, matchAverages.player2);
+  const firstNineHighlights = compare(firstNineAverages.player1, firstNineAverages.player2);
   const s180sHighlights = compare(p1.oneHundredAndEightyCount, p2.oneHundredAndEightyCount);
   const s140sHighlights = compare(p1.oneHundredAndFortyCount, p2.oneHundredAndFortyCount);
   const s100sHighlights = compare(p1.oneHundredCount, p2.oneHundredCount);
@@ -123,6 +126,13 @@ export default function MatchStats({
             valueP2={legsWon.player2}
             highlightP1={legsWonHighlights.p1}
             highlightP2={legsWonHighlights.p2}
+          />
+          <StatRow
+            label="First 9 Average"
+            valueP1={firstNineAverages.player1.toFixed(2)}
+            valueP2={firstNineAverages.player2.toFixed(2)}
+            highlightP1={firstNineHighlights.p1}
+            highlightP2={firstNineHighlights.p2}
           />
           <StatRow
             label="Match Average"

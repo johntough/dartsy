@@ -52,6 +52,8 @@ export type PlayerStats = {
     oneHundredCount: number;
     totalMatchScore: number;
     totalMatchDartsThrown: number;
+    firstNineScore: number;
+    firstNineDartsThrown: number;
 };
 
 export type GameAverages = { player1: number; player2: number };
@@ -74,6 +76,8 @@ const INITIAL_PLAYER_STATS: PlayerStats = {
   oneHundredCount: 0,
   totalMatchScore: 0,
   totalMatchDartsThrown: 0,
+  firstNineScore: 0,
+  firstNineDartsThrown: 0,
 };
 
 const INITIAL_STATS: { player1: PlayerStats, player2: PlayerStats } = {
@@ -99,7 +103,10 @@ const INITIAL_LIFETIME_STATS: LifetimeStats = {
     highestCheckout: 0,
     bestLeg: 0,
     numberOfDartsThrown: 0,
-    totalScore: 0
+    totalScore: 0,
+    firstNineScore: 0,
+    firstNineDartsThrown: 0,
+    firstNineAverage: 0
 };
 
 
@@ -391,7 +398,9 @@ export function useGame() {
         oneHundredAndFortyCount: state.oneHundredAndFortyCount,
         oneHundredCount: state.oneHundredCount,
         totalMatchScore: state.totalMatchScore,
-        totalMatchDartsThrown: state.totalMatchDartsThrown
+        totalMatchDartsThrown: state.totalMatchDartsThrown,
+        firstNineScore: state.firstNineScore,
+        firstNineDartsThrown: state.firstNineDartsThrown
     });
     return {
         player1: mapStateToStats(matchData.initiatorUserMatchState),
@@ -724,6 +733,11 @@ export function useGame() {
     player2: threeDartAverage(stats.player2.totalMatchScore, stats.player2.totalMatchDartsThrown),
   }), [stats]);
 
+  const firstNineAverages = useMemo(() => ({
+    player1: threeDartAverage(stats.player1.firstNineScore, stats.player1.firstNineDartsThrown),
+    player2: threeDartAverage(stats.player2.firstNineScore, stats.player2.firstNineDartsThrown),
+  }), [stats]);
+
   // Every visit of the leg counted as three darts, the checkout included: the darts of a checkout visit aren't kept per
   // leg, only in the match total.
   const legAverages = useMemo(() => {
@@ -739,6 +753,7 @@ export function useGame() {
   return {
     scores,
     matchAverages,
+    firstNineAverages,
     legAverages,
     currentPlayer,
     inputValue,

@@ -67,16 +67,26 @@ describe("match-engine's responses, read by the UI", () => {
       gamesPlayed: 0,
       winPercentage: 0,
       lifetimeAverage: 0,
+      firstNineAverage: 0,
     });
 
     // As match-completion-service writes them, field names and all (the server's own list).
     const user = (await users.findById("sub-alice"))!;
-    const stats = { ...EMPTY_LIFETIME_STATS, gamesPlayed: 4, gamesWon: 3, numberOfDartsThrown: 90, totalScore: 1503 };
+    const stats = {
+      ...EMPTY_LIFETIME_STATS,
+      gamesPlayed: 4,
+      gamesWon: 3,
+      numberOfDartsThrown: 90,
+      totalScore: 1503,
+      firstNineScore: 600,
+      firstNineDartsThrown: 27,
+    };
     users.users.set("sub-alice", { ...user, lifetimeStats: stats });
 
     const read = readLifetimeStats(await call("GET", "/user/me/lifetimeStats"));
     expect(read).toMatchObject({ ...stats, winPercentage: 75 });
     expect(read.lifetimeAverage).toBeCloseTo(50.1);
+    expect(read.firstNineAverage).toBeCloseTo(66.67);
   });
 
   it("GET /match/restore/{matchId}: a saved match comes back as the UI saved it", async () => {

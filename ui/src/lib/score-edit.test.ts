@@ -18,6 +18,8 @@ function player(scores: number[], change: Partial<UserMatchState> = {}): UserMat
     legsWon: 0,
     totalMatchScore: scores.reduce((a, b) => a + b, 0),
     totalMatchDartsThrown: scores.length * 3,
+    firstNineScore: scores.slice(0, 3).reduce((a, b) => a + b, 0),
+    firstNineDartsThrown: Math.min(scores.length, 3) * 3,
     scores: visits(...scores),
     ...change,
   };
@@ -96,8 +98,21 @@ describe("editVisit", () => {
     expect(result.match.initiatorUserMatchState).toEqual({
       ...start.initiatorUserMatchState,
       totalMatchScore: 101,
+      firstNineScore: 101,
       scores: visits(60, 41),
     });
+  });
+
+  it("adjusts the first 9 score for a leg's first three visits only, leaving its darts alone", () => {
+    const start = match(player([60, 45, 100, 26]));
+
+    const third = editVisit(start, "player1", 2, 140);
+    if (!third.ok) throw new Error("refused");
+    expect(third.match.initiatorUserMatchState).toMatchObject({ firstNineScore: 245, firstNineDartsThrown: 9 });
+
+    const fourth = editVisit(start, "player1", 3, 60);
+    if (!fourth.ok) throw new Error("refused");
+    expect(fourth.match.initiatorUserMatchState).toMatchObject({ firstNineScore: 205, firstNineDartsThrown: 9 });
   });
 
   it("refuses to correct a visit that isn't there", () => {

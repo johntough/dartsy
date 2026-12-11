@@ -23,7 +23,7 @@ export class FakeMatchEngine {
   /** Whether GET /user/me finds the user (a first sign-in isn't registered until PUT /user/me). */
   registered = true;
   matches = new Map<string, MatchData>();
-  lifetimeStats: Omit<LifetimeStats, "winPercentage" | "lifetimeAverage"> = {
+  lifetimeStats: Omit<LifetimeStats, "winPercentage" | "lifetimeAverage" | "firstNineAverage"> = {
     gamesPlayed: 0,
     gamesWon: 0,
     oneHundredPlusScores: 0,
@@ -33,6 +33,8 @@ export class FakeMatchEngine {
     bestLeg: 0,
     numberOfDartsThrown: 0,
     totalScore: 0,
+    firstNineScore: 0,
+    firstNineDartsThrown: 0,
   };
   nextMatchId = "m1";
   /** Every request received, in order. */

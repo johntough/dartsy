@@ -41,14 +41,17 @@ const LifetimeStatsSchema = z.object({
   oneHundredEightyScores: z.number(),
   numberOfDartsThrown: z.number(),
   totalScore: z.number(),
+  firstNineScore: z.number(),
+  firstNineDartsThrown: z.number(),
 });
 
-/** GET /user/me/lifetimeStats, with the win percentage and three-dart average worked out. Throws if it isn't stats. */
+/** GET /user/me/lifetimeStats, with the win percentage and three-dart and first 9 averages worked out. Throws if it isn't stats. */
 export function readLifetimeStats(json: unknown): LifetimeStats {
   const stats = LifetimeStatsSchema.parse(json);
   return {
     ...stats,
     winPercentage: stats.gamesPlayed > 0 ? (stats.gamesWon / stats.gamesPlayed) * 100 : 0,
     lifetimeAverage: threeDartAverage(stats.totalScore, stats.numberOfDartsThrown),
+    firstNineAverage: threeDartAverage(stats.firstNineScore, stats.firstNineDartsThrown),
   };
 }

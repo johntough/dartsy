@@ -71,6 +71,8 @@ function newPlayer(subject: string, name: string, location: string): UserMatchSt
     legsWon: 0,
     totalMatchScore: 0,
     totalMatchDartsThrown: 0,
+    firstNineScore: 0,
+    firstNineDartsThrown: 0,
     scores: [],
   };
 }

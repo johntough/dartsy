@@ -23,6 +23,9 @@ export interface UserMatchState {
   legsWon: number;
   totalMatchScore: number;
   totalMatchDartsThrown: number;
+  /** Scored, and darts thrown, in the first three visits of every leg: the first 9 average. */
+  firstNineScore: number;
+  firstNineDartsThrown: number;
   scores: RoundScore[];
 }
 
@@ -60,7 +63,7 @@ export type PlayerProfile = {
   location: string; // country code
 };
 
-/** GET /user/me/lifetimeStats, plus the two figures the UI works out from it. */
+/** GET /user/me/lifetimeStats, plus the three figures the UI works out from it. */
 export type LifetimeStats = {
   gamesPlayed: number;
   gamesWon: number;
@@ -73,4 +76,7 @@ export type LifetimeStats = {
   bestLeg: number;
   numberOfDartsThrown: number;
   totalScore: number;
+  firstNineScore: number;
+  firstNineDartsThrown: number;
+  firstNineAverage: number;
 };
