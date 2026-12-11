@@ -6,8 +6,8 @@
 
 Show a **First 9 Average** next to the existing three-dart average:
 
-- **Match stats** (`MatchStats`): a "First 9 Average" row above "Match Average", for both players, bots included, with the higher one highlighted as the other rows do.
-- **Lifetime stats** (`LifetimeStatsPage`): a "First 9 Average" row above "3-Dart Average", for the signed-in player. It shows "-" until there is data.
+- **Match stats** (`MatchStats`): a "First 9 Average" row under "Match Average", for both players, bots included, with the higher one highlighted as the other rows do.
+- **Lifetime stats** (`LifetimeStatsPage`): a "First 9 Average" row under "Lifetime Average", for the signed-in player. It shows "-" until there is data.
 
 The overall average is unchanged and still counts every dart.
 
@@ -25,6 +25,7 @@ The overall average is unchanged and still counts every dart.
 | D8 | **New plausibility rules in match-engine** (`match-rules.ts`), since lifetime stats come from these totals: both fields non-negative; `firstNineDartsThrown ≤ totalMatchDartsThrown`; `firstNineScore ≤ totalMatchScore`; `firstNineScore ≤ 60 × firstNineDartsThrown`; `firstNineDartsThrown ≤ 9 × (legs played + 1)`. Only upper bounds: a match stored before the totals existed carries 0s and must still pass. | `match-requests.contract.test.ts` plays simulated matches through these rules, so a rule that rejects a real game fails there. |
 | D9 | **Rollout: backend first** (match-engine and match-completion-service), then the UI. | match-engine's and match-completion's schemas drop unknown keys, so a UI released first would have its new fields dropped, and the UI's strict response schema would then reject `GET /match/restore`. With the backend first, older UIs simply send no fields, read as 0. |
 | D10 | **In-progress matches stored in the browser at release get 0s** (`match-storage.ts` schema: default 0 for the two fields) rather than failing to load. | Their first 9 average covers only legs played after the update. `MatchSchema` is shared with the restore response; match-engine always sends the fields, which `match-responses.contract.test.ts` covers. |
+| D11 | **The lifetime "3-Dart Average" is renamed "Lifetime Average".** | Pairs with "First 9 Average" as "Match Average" does on match stats: both name what they cover, and both are three-dart averages. |
 
 ## Changes
 

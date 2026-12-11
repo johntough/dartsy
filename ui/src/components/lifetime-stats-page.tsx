@@ -45,8 +45,8 @@ export default function LifetimeStatsPage({ stats, onBack }: LifetimeStatsPagePr
                     : stats.winPercentage.toFixed(1)}%)`} />
                 <StatRow label="Highest Checkout" value={stats.highestCheckout === 0 ? '-' : stats.highestCheckout} />
                 <StatRow label="Best Leg (501 games only)" value={stats.bestLeg === 0 ? '-' : stats.bestLeg} />
+                <StatRow label="Lifetime Average" value={stats.lifetimeAverage === 0 ? '-' : stats.lifetimeAverage.toFixed(2)} />
                 <StatRow label="First 9 Average" value={stats.firstNineDartsThrown === 0 ? '-' : stats.firstNineAverage.toFixed(2)} />
-                <StatRow label="3-Dart Average" value={stats.lifetimeAverage === 0 ? '-' : stats.lifetimeAverage.toFixed(2)} />
               </dl>
               <dl>
                 <StatRow label="100+ Scores" value={stats.oneHundredPlusScores} />

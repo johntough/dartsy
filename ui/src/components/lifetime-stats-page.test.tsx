@@ -29,7 +29,7 @@ describe("LifetimeStatsPage", () => {
     expect(row("Games Won")).toHaveTextContent("0 (0%)");
     expect(row("Highest Checkout")).toHaveTextContent("-");
     expect(row("Best Leg (501 games only)")).toHaveTextContent("-");
-    expect(row("3-Dart Average")).toHaveTextContent("-");
+    expect(row("Lifetime Average")).toHaveTextContent("-");
     expect(row("First 9 Average")).toHaveTextContent("-");
   });
 

@@ -128,18 +128,18 @@ export default function MatchStats({
             highlightP2={legsWonHighlights.p2}
           />
           <StatRow
-            label="First 9 Average"
-            valueP1={firstNineAverages.player1.toFixed(2)}
-            valueP2={firstNineAverages.player2.toFixed(2)}
-            highlightP1={firstNineHighlights.p1}
-            highlightP2={firstNineHighlights.p2}
-          />
-          <StatRow
             label="Match Average"
             valueP1={matchAverages.player1.toFixed(2)}
             valueP2={matchAverages.player2.toFixed(2)}
             highlightP1={avgHighlights.p1}
             highlightP2={avgHighlights.p2}
+          />
+          <StatRow
+            label="First 9 Average"
+            valueP1={firstNineAverages.player1.toFixed(2)}
+            valueP2={firstNineAverages.player2.toFixed(2)}
+            highlightP1={firstNineHighlights.p1}
+            highlightP2={firstNineHighlights.p2}
           />
           <StatRow
             label="180s Hit"
