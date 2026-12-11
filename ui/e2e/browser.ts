@@ -141,15 +141,25 @@ export async function openHome(page: Page): Promise<void> {
   await expect(page.getByRole("button", { name: "Start New Game" })).toBeVisible();
 }
 
-/** Sets up a match from the home screen: best of 1 leg unless `legs` says otherwise. */
+/**
+ * Sets up a match from the home screen: best of 1 leg unless `legs` says otherwise. `player2`, for a local match, is
+ * typed on the keyboard and Enter goes on to the next step; without it player 2 keeps the default name.
+ */
 export async function startMatch(
   page: Page,
   opponent: "Play Against Bot" | "Local 2 Player Game",
-  { startingScore = "301", legs = 1 } = {},
+  { startingScore = "301", legs = 1, player2 }: { startingScore?: string; legs?: number; player2?: string } = {},
 ) {
   await page.getByRole("button", { name: "Start New Game" }).click();
   await page.getByRole("button", { name: opponent }).click();
-  await page.getByRole("button", { name: "Next" }).click();
+  if (player2 === undefined) {
+    await page.getByRole("button", { name: "Next" }).click();
+  } else {
+    const name = page.getByRole("textbox", { name: "Player 2" });
+    await name.clear();
+    await name.pressSequentially(player2);
+    await name.press("Enter");
+  }
   await page.getByRole("tab", { name: startingScore }).click();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("slider").focus();

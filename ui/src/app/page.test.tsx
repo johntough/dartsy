@@ -141,16 +141,14 @@ describe("the app", () => {
     expect(screen.getByRole("button", { name: "Start New Game" })).toBeInTheDocument();
   });
 
-  it("edits the profile with the on-screen keyboard and the country list, and saves it", async () => {
+  it("edits the profile with the device's keyboard and the country list, and saves it trimmed", async () => {
     await signedInHome();
 
     await click(/Edit profile$/);
-    await userEvent.click(screen.getByLabelText("Player Name"));
-    await click("Backspace");
-    await click("Backspace");
-    await click("x");
-    await click("Done");
-    expect(screen.getByLabelText("Player Name")).toHaveValue("Alix");
+    const name = screen.getByLabelText("Player Name");
+    expect(name).not.toHaveAttribute("inputmode");
+    await userEvent.type(name, "{Backspace}{Backspace}x ");
+    expect(name).toHaveValue("Alix ");
     await userEvent.click(screen.getByRole("combobox", { name: "Location" }));
     await userEvent.click(await screen.findByRole("option", { name: "🇮🇪 Ireland" }));
     await click("Save Profile");
@@ -166,9 +164,10 @@ describe("the app", () => {
 
     await click("Clear player name");
     expect(screen.getByLabelText("Player Name")).toHaveValue("");
-    await userEvent.click(screen.getByLabelText("Player Name"));
-    await click("Close Keyboard");
-    expect(screen.queryByRole("button", { name: "Space" })).toBeNull();
+    expect(screen.getByLabelText("Player Name")).toHaveFocus();
+    // Nothing to save until the name has something other than spaces in it; Enter doesn't save it either.
+    await userEvent.type(screen.getByLabelText("Player Name"), "  {Enter}");
+    expect(screen.getByRole("button", { name: "Save Profile" })).toBeDisabled();
     await click("Back");
 
     expect(api.requests.some((r) => r.path === "/user/me/profile")).toBe(false);
