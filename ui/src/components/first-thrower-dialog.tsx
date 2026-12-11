@@ -5,6 +5,7 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
+  AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
@@ -19,18 +20,19 @@ interface FirstThrowerDialogProps {
   onClose: () => void;
 }
 
-/** Confirms a change of who throws first, before the match begins. */
+/** Confirms a change of who throws first, before the match begins. Styled like the match menu's confirmations. */
 export default function FirstThrowerDialog({ open, playerName, onConfirm, onClose }: FirstThrowerDialogProps) {
   return (
     <AlertDialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
-      {/* The title says it all: no description. */}
-      <AlertDialogContent aria-describedby={undefined}>
+      <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle className="text-center text-2xl">{playerName} to throw first</AlertDialogTitle>
+          <AlertDialogTitle>Game on!</AlertDialogTitle>
+          <AlertDialogDescription>{playerName} to throw first</AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel className="h-12 text-lg">Cancel</AlertDialogCancel>
-          <AlertDialogAction className="h-12 text-lg" onClick={onConfirm}>
+        <AlertDialogFooter className="gap-2">
+          <AlertDialogCancel className="h-12">Cancel</AlertDialogCancel>
+          {/* Green, like the keypad's Enter, a shade darker: white on green-600 is too faint at this text size. */}
+          <AlertDialogAction className="h-12 bg-green-700 text-white hover:bg-green-800" onClick={onConfirm}>
             Confirm
           </AlertDialogAction>
         </AlertDialogFooter>

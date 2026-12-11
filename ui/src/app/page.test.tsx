@@ -113,12 +113,12 @@ describe("the app", () => {
     expect(screen.queryByRole("button", { name: "Make Alice throw first" })).toBeNull();
 
     await click("Make Player 2 throw first");
-    let dialog = await screen.findByRole("alertdialog", { name: "Player 2 to throw first" });
+    let dialog = await screen.findByRole("alertdialog", { name: "Game on!", description: "Player 2 to throw first" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(panel("Player 2")).not.toHaveAttribute("aria-current");
 
     await click("Make Player 2 throw first");
-    dialog = await screen.findByRole("alertdialog", { name: "Player 2 to throw first" });
+    dialog = await screen.findByRole("alertdialog", { name: "Game on!", description: "Player 2 to throw first" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(panel("Alice")).not.toHaveAttribute("aria-current");

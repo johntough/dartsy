@@ -4,7 +4,7 @@
 
 ## Goal
 
-When a match has just started, either player can be made to throw first: tap that player's panel (name and score) on the scoreboard. A dialog reads "**[name] to throw first**", with **Cancel** and **Confirm**. On Confirm, that player's panel is highlighted and shows the target icon. Against a bot, choosing the bot makes it throw first, a second later.
+When a match has just started, either player can be made to throw first: tap that player's panel (name and score) on the scoreboard. A dialog titled "**Game on!**" reads "**[name] to throw first**", with **Cancel** and a green **Confirm**, styled like the match menu's End game confirmation. On Confirm, that player's panel is highlighted and shows the target icon. Against a bot, choosing the bot makes it throw first, a second later.
 
 Once the first visit is thrown (or a leg won), it can't be changed: throwing first alternates each leg, as before.
 
