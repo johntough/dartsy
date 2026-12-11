@@ -1,8 +1,15 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "@/app/page";
-import { amplifyAuthModule, api, historyMatch, resetFakes, session } from "@/test/fakes";
+import {
+  amplifyAuthModule,
+  api,
+  historyMatch,
+  resetFakes,
+  roundTheBoardHistoryGame,
+  session,
+} from "@/test/fakes";
 
 vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
 vi.mock("aws-amplify/auth", async () => (await import("@/test/fakes")).amplifyAuthModule);
@@ -22,12 +29,12 @@ const click = (name: string | RegExp) => userEvent.click(screen.getByRole("butto
 
 async function signedInHome() {
   render(<Home />);
-  await screen.findByText("Start New Game");
+  await screen.findByText("Play N01");
 }
 
 /** Sets up a best-of-1 match from the home screen. */
 async function startMatch(opponent: "Play Against Bot" | "Local 2 Player Game", startingScore = "301") {
-  await click("Start New Game");
+  await click("Play N01");
   await click(opponent);
   await click("Next");
   await userEvent.click(screen.getByRole("tab", { name: startingScore }));
@@ -82,16 +89,16 @@ describe("the app", () => {
     expect(screen.getByText("Match Statistics")).toBeInTheDocument();
     expect(screen.getByText("Best Leg (Darts)").parentElement).toHaveTextContent("9");
     await click("Back to Home");
-    expect(screen.getByRole("button", { name: "Start New Game" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Play N01" })).toBeInTheDocument();
   });
 
   it("goes back home when setting up a match is cancelled", async () => {
     await signedInHome();
-    await click("Start New Game");
+    await click("Play N01");
 
     await click("Cancel");
 
-    expect(screen.getByRole("button", { name: "Start New Game" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Play N01" })).toBeInTheDocument();
     expect(api.requests.some((r) => r.path.endsWith("configure"))).toBe(false);
   });
 
@@ -181,7 +188,7 @@ describe("the app", () => {
     await click("Menu");
     await click("End Game");
     await click("End game");
-    expect(screen.getByRole("button", { name: "Start New Game" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Play N01" })).toBeInTheDocument();
   });
 
   it("edits the profile with the device's keyboard and the country list, and saves it trimmed", async () => {
@@ -228,13 +235,14 @@ describe("the app", () => {
     expect(row("Highest Checkout")).toHaveTextContent("121");
     expect(row("Lifetime Average")).toHaveTextContent("50.00");
     await click("Back");
-    expect(screen.getByRole("button", { name: "Start New Game" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Play N01" })).toBeInTheDocument();
   });
 
-  it("shows the game history from the header, and opens a match", async () => {
+  it("shows the game history from the header's History, and opens a match", async () => {
     api.history = [historyMatch("m1", "2026-12-10T18:30:00.000Z")];
     await signedInHome();
 
+    await click("History");
     await click("Game History");
 
     expect(await screen.findByRole("list", { name: "Completed matches" })).toBeInTheDocument();
@@ -242,7 +250,24 @@ describe("the app", () => {
     expect(await screen.findByRole("heading", { name: "Leg 3" })).toBeInTheDocument();
     await click("Back to History");
     await click("Back");
-    expect(screen.getByRole("button", { name: "Start New Game" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "History" })).toBeInTheDocument();
+    await click("Back");
+    expect(screen.getByRole("button", { name: "Play N01" })).toBeInTheDocument();
+  });
+
+  it("shows the Round the Board history from the header's History, and opens a game", async () => {
+    api.roundTheBoardHistory = [roundTheBoardHistoryGame("g1", "2026-12-10T18:30:00.000Z")];
+    await signedInHome();
+
+    await click("History");
+    await click("Round The Board History");
+
+    await userEvent.click(await screen.findByRole("button", { name: /81 darts/ }));
+    expect(await screen.findByRole("table", { name: "Darts and success rate at each double" })).toBeInTheDocument();
+    await click("Back to History");
+    await click("Back");
+    await click("Back");
+    expect(screen.getByRole("button", { name: "Play N01" })).toBeInTheDocument();
   });
 
   it("logs out", async () => {
@@ -252,5 +277,142 @@ describe("the app", () => {
 
     expect(await screen.findByText("Please log in to start playing.")).toBeInTheDocument();
     expect(amplifyAuthModule.signOut).toHaveBeenCalled();
+  });
+});
+
+describe("Round the Board", () => {
+  /** Opens Round the Board from the home screen. */
+  async function openRoundTheBoard(name = "Round The Board") {
+    await signedInHome();
+    await click(name);
+    await screen.findByRole("img", { name: /^Dartboard/ });
+  }
+
+  const target = () => screen.getByText(/^Double \d+$/).textContent;
+  const stat = (name: string) => screen.getByText(name).nextElementSibling?.textContent;
+
+  it("offers Play N01 and Round The Board on the home screen", async () => {
+    await signedInHome();
+
+    expect(screen.getByRole("button", { name: "Play N01" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Round The Board" })).toBeInTheDocument();
+  });
+
+  it("shows the game so far from the menu, up to the double being thrown at, and goes back to it", async () => {
+    await openRoundTheBoard();
+    await click("Miss");
+    await click("Miss");
+    await click("Hit");
+    await click("Hit");
+    await click("Miss");
+
+    await click("Menu");
+    await click("Game History");
+
+    expect(screen.getByText(/success rate$/, { selector: "p" })).toHaveTextContent("5 darts so far, 40.0% success rate");
+    const rows = within(screen.getByRole("table", { name: "Darts and success rate at each double" })).getAllByRole("row");
+    expect(rows.slice(1).map((row) => row.textContent)).toEqual(["D1333.3%", "D21100.0%", "D31Throwing"]);
+    await click("Back to Game");
+
+    expect(target()).toBe("Double 3");
+    expect(stat("At this double:")).toBe("1");
+  });
+
+  it("goes round the board: misses, a hit, an undo, then every double to the result, saved", async () => {
+    await openRoundTheBoard();
+    expect(target()).toBe("Double 1");
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+
+    await click("Miss");
+    await click("Miss");
+    await click("Hit");
+    expect(target()).toBe("Double 2");
+    expect(screen.getByRole("img", { name: "Dartboard: aiming at double 2" })).toBeInTheDocument();
+    expect(stat("Darts:")).toBe("3");
+    expect(stat("Hit:")).toBe("1/20");
+
+    await click("Undo");
+    expect(target()).toBe("Double 1");
+    expect(stat("At this double:")).toBe("2");
+    await click("Hit");
+
+    for (let double = 2; double <= 20; double++) await click("Hit");
+
+    expect(await screen.findByText("Round complete!")).toBeInTheDocument();
+    expect(screen.getByText(/^Finished in/)).toHaveTextContent("Finished in 22 darts");
+    expect(screen.getByText("90.9%")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Play Again" })).toBeEnabled());
+    expect(api.roundTheBoardGames).toEqual([
+      { gameId: expect.any(String), dartsPerDouble: [3, ...Array(19).fill(1)] },
+    ]);
+
+    await click("Home");
+    expect(screen.getByRole("button", { name: "Round The Board" })).toBeInTheDocument();
+  });
+
+  it("can't miss a 100th time at a double: that dart has to be the hit", async () => {
+    await openRoundTheBoard();
+
+    for (let dart = 0; dart < 99; dart++) await click("Miss");
+
+    expect(screen.getByRole("button", { name: "Miss" })).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("the next dart has to be the hit");
+    await click("Hit");
+    expect(target()).toBe("Double 2");
+    expect(screen.getByRole("button", { name: "Miss" })).toBeEnabled();
+  });
+
+  it("keeps a game that couldn't be saved: Retry, or Home and resume it later", async () => {
+    api.fail("POST", /roundTheBoard/, 500);
+    await openRoundTheBoard();
+    for (let double = 1; double <= 20; double++) await click("Hit");
+
+    expect(await screen.findByText(/Couldn't save this game/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Play Again" })).toBeDisabled();
+    await click("Home");
+    await click("Resume Round The Board");
+
+    await click("Retry");
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Play Again" })).toBeEnabled());
+    expect(api.roundTheBoardGames).toHaveLength(1);
+    await click("Play Again");
+    expect(target()).toBe("Double 1");
+  });
+
+  it("resumes a game in progress after leaving the page", async () => {
+    await openRoundTheBoard();
+    await click("Hit");
+    await click("Miss");
+    cleanup();
+
+    await openRoundTheBoard("Resume Round The Board");
+
+    expect(target()).toBe("Double 2");
+    expect(stat("At this double:")).toBe("1");
+  });
+
+  it("ends the game from the menu, asking first, without saving it", async () => {
+    await openRoundTheBoard();
+    await click("Hit");
+
+    await click("Menu");
+    await click("End Game");
+    const dialog = await screen.findByRole("alertdialog", { name: "End the game?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "End game" }));
+
+    expect(screen.getByRole("button", { name: "Round The Board" })).toBeInTheDocument();
+    expect(api.roundTheBoardGames).toEqual([]);
+  });
+
+  it("logs out from the menu, asking first", async () => {
+    await openRoundTheBoard();
+
+    await click("Menu");
+    await click("Logout");
+    const dialog = await screen.findByRole("alertdialog", { name: "Log out?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Log out" }));
+
+    expect(await screen.findByText("Please log in to start playing.")).toBeInTheDocument();
   });
 });

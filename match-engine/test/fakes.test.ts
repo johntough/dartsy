@@ -1,6 +1,12 @@
-import { FakeMatchHistoryRepository, FakeMatchRepository, FakeUserRepository } from './fakes';
+import {
+  FakeMatchHistoryRepository,
+  FakeMatchRepository,
+  FakeRoundTheBoardHistoryRepository,
+  FakeUserRepository,
+} from './fakes';
 import { matchHistoryRepositoryContract } from './match-history-repository-contract';
 import { matchRepositoryContract } from './match-repository-contract';
+import { roundTheBoardHistoryRepositoryContract } from './round-the-board-history-repository-contract';
 import { userRepositoryContract } from './user-repository-contract';
 
 // The fakes the unit tests use must behave like the DynamoDB repositories, which run the same contracts in their
@@ -10,6 +16,11 @@ matchRepositoryContract('in-memory fake', async () => new FakeMatchRepository())
 
 matchHistoryRepositoryContract('in-memory fake', async () => {
   const repository = new FakeMatchHistoryRepository();
+  return { repository, seed: (item) => repository.seed(item) };
+});
+
+roundTheBoardHistoryRepositoryContract('in-memory fake', async () => {
+  const repository = new FakeRoundTheBoardHistoryRepository();
   return { repository, seed: (item) => repository.seed(item) };
 });
 

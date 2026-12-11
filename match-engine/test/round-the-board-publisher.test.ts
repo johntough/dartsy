@@ -1,0 +1,73 @@
+import { readFileSync } from 'node:fs';
+import { SendMessageCommand } from '@aws-sdk/client-sqs';
+import { describe, expect, it } from 'vitest';
+// The consumer's own schema: this is the shared message contract, checked from the producer's side.
+import {
+  BEST_GAME_ID as CONSUMER_BEST_GAME_ID,
+  RoundTheBoardMessageSchema as ConsumerSchema,
+} from '../../match-completion-service/src/round-the-board';
+import { BEST_GAME_ID } from '../src/round-the-board-history';
+import { type RoundTheBoardMessage, RoundTheBoardService } from '../src/round-the-board';
+import { SqsRoundTheBoardPublisher } from '../src/round-the-board-publisher';
+
+const QUEUE_URL = 'http://elasticmq:9324/000000000000/round-the-board-complete.fifo';
+
+/** The message match-completion-service's tests are written against. */
+const CONSUMER_FIXTURE: RoundTheBoardMessage = JSON.parse(
+  readFileSync(
+    new URL('../../match-completion-service/test/fixtures/round-the-board-message.json', import.meta.url),
+    'utf8',
+  ),
+);
+
+class FakeSqs {
+  readonly sent: SendMessageCommand[] = [];
+  failWith: Error | undefined;
+
+  async send(command: SendMessageCommand): Promise<object> {
+    if (this.failWith) {
+      throw this.failWith;
+    }
+    this.sent.push(command);
+    return {};
+  }
+}
+
+describe('SqsRoundTheBoardPublisher', () => {
+  it("sends the game to the FIFO queue, grouped by player, with the gameId as deduplication ID", async () => {
+    const sqs = new FakeSqs();
+
+    await new SqsRoundTheBoardPublisher(sqs as never, QUEUE_URL).publishRoundTheBoardComplete(CONSUMER_FIXTURE);
+
+    expect(sqs.sent).toHaveLength(1);
+    const input = sqs.sent[0]!.input;
+    expect(input.QueueUrl).toBe(QUEUE_URL);
+    expect(input.MessageGroupId).toBe('player-sub');
+    expect(input.MessageDeduplicationId).toBe('3f2b8c1e-6a4d-4e2b-9c7a-1d5e8f0a2b3c');
+    expect(JSON.parse(input.MessageBody!)).toEqual(CONSUMER_FIXTURE);
+  });
+
+  it('throws when SQS is unavailable, so the request fails and the UI sends the game again', async () => {
+    const sqs = new FakeSqs();
+    sqs.failWith = new Error('queue unavailable');
+
+    await expect(
+      new SqsRoundTheBoardPublisher(sqs as never, QUEUE_URL).publishRoundTheBoardComplete(CONSUMER_FIXTURE),
+    ).rejects.toThrow('queue unavailable');
+  });
+
+  it("contract: what the service publishes reads, with match-completion-service's schema, as the consumer's fixture", async () => {
+    const sqs = new FakeSqs();
+    const { idpSubject, ...request } = CONSUMER_FIXTURE;
+
+    await new RoundTheBoardService(new SqsRoundTheBoardPublisher(sqs as never, QUEUE_URL)).complete(idpSubject, request);
+
+    expect(ConsumerSchema.parse(JSON.parse(sqs.sent[0]!.input.MessageBody!))).toEqual(CONSUMER_FIXTURE);
+  });
+});
+
+describe('the personal best item', () => {
+  it('is read by the key match-completion-service writes it under', () => {
+    expect(BEST_GAME_ID).toBe(CONSUMER_BEST_GAME_ID);
+  });
+});

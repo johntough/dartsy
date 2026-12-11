@@ -8,13 +8,18 @@ import {
   MATCH_COMPLETION_FUNCTION_NAME,
   MATCH_COMPLETION_QUEUE_NAME,
   MATCH_HISTORY_TABLE_NAME,
+  ROUND_THE_BOARD_FUNCTION_NAME,
+  ROUND_THE_BOARD_HISTORY_TABLE_NAME,
+  ROUND_THE_BOARD_QUEUE_NAME,
   USERS_TABLE_NAME,
 } from './names.ts';
 import { serviceCode } from './service-code.ts';
 
 /**
  * The match-completion Lambda: applies completed matches from the queue to users' lifetime stats, and keeps each one
- * in the player's match history.
+ * in the player's match history. Also the round-the-board-completion Lambda (spec: round-the-board, D9), built from the
+ * same service with its own entry point, role and queue: it keeps each finished Round the Board game in the player's
+ * history. That one was created by CDK, not imported, but is built the same way, so the two read alike.
  *
  * First built by hand with the AWS CLI and adopted with `cdk import`, so every property here matches what was
  * created. Some choices follow from that:
@@ -25,6 +30,7 @@ import { serviceCode } from './service-code.ts';
  */
 export class MatchCompletionStack extends Stack {
   readonly function: Function;
+  readonly roundTheBoardFunction: Function;
 
   constructor(scope: Construct, id: string, props: StackProps) {
     super(scope, id, props);
@@ -128,5 +134,90 @@ export class MatchCompletionStack extends Stack {
       reportBatchItemFailures: true,
     });
     trigger.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    this.roundTheBoardFunction = this.roundTheBoardCompletion();
+  }
+
+  /** The round-the-board-completion Lambda, its log group, its role (it can only write the Round the Board history) and its trigger. */
+  private roundTheBoardCompletion(): Function {
+    const tableArn = this.formatArn({
+      service: 'dynamodb',
+      resource: 'table',
+      resourceName: ROUND_THE_BOARD_HISTORY_TABLE_NAME,
+    });
+    const queueArn = this.formatArn({
+      service: 'sqs',
+      resource: ROUND_THE_BOARD_QUEUE_NAME,
+      arnFormat: ArnFormat.NO_RESOURCE_NAME,
+    });
+
+    const logGroupName = `/aws/lambda/${ROUND_THE_BOARD_FUNCTION_NAME}`;
+    const logGroup = new LogGroup(this, 'RoundTheBoardLogGroup', {
+      logGroupName,
+      retention: RetentionDays.ONE_MONTH,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    const role = new Role(this, 'RoundTheBoardRole', {
+      roleName: `${ROUND_THE_BOARD_FUNCTION_NAME}-role`,
+      assumedBy: new ServicePrincipal('lambda.amazonaws.com'),
+      inlinePolicies: {
+        'round-the-board-completion': new PolicyDocument({
+          statements: [
+            new PolicyStatement({
+              sid: 'ConsumeRoundTheBoardQueue',
+              actions: ['sqs:ReceiveMessage', 'sqs:DeleteMessage', 'sqs:GetQueueAttributes'],
+              resources: [queueArn],
+            }),
+            // One conditional put per finished game (attribute_not_exists, so a repeat changes nothing), and a
+            // conditional update of the player's personal best item (only ever lower). No reads.
+            new PolicyStatement({
+              sid: 'WriteRoundTheBoardHistory',
+              actions: ['dynamodb:PutItem', 'dynamodb:UpdateItem'],
+              resources: [tableArn],
+            }),
+            new PolicyStatement({
+              sid: 'WriteOwnLogs',
+              actions: ['logs:CreateLogStream', 'logs:PutLogEvents'],
+              resources: [
+                this.formatArn({
+                  service: 'logs',
+                  resource: 'log-group',
+                  resourceName: `${logGroupName}:*`,
+                  arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+                }),
+              ],
+            }),
+          ],
+        }),
+      },
+    });
+    role.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    const fn = new Function(this, 'RoundTheBoardFunction', {
+      functionName: ROUND_THE_BOARD_FUNCTION_NAME,
+      runtime: Runtime.NODEJS_26_X,
+      architecture: Architecture.ARM_64,
+      handler: 'round-the-board-handler.handler',
+      code: serviceCode('match-completion-service', 'round-the-board-handler'),
+      memorySize: 256,
+      timeout: Duration.seconds(10),
+      environment: {
+        DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: ROUND_THE_BOARD_HISTORY_TABLE_NAME,
+        NODE_OPTIONS: '--enable-source-maps',
+      },
+      role,
+      logGroup,
+    });
+    fn.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    const trigger = new EventSourceMapping(this, 'RoundTheBoardQueueTrigger', {
+      target: fn,
+      eventSourceArn: queueArn,
+      batchSize: 10,
+      reportBatchItemFailures: true,
+    });
+    trigger.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    return fn;
   }
 }

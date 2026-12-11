@@ -6,5 +6,9 @@ export const usersTableName = process.env.DYNAMODB_USERS_TABLE ?? 'users';
 /** Every completed match, kept for its player (spec: game-history). */
 export const matchHistoryTableName = process.env.DYNAMODB_MATCH_HISTORY_TABLE ?? 'match-history';
 
+/** Every finished Round the Board game, kept for its player (spec: round-the-board). */
+export const roundTheBoardHistoryTableName =
+  process.env.DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE ?? 'round-the-board-history';
+
 /** JSON logs with the Lambda request ID. Level from POWERTOOLS_LOG_LEVEL (default INFO). */
 export const logger = new Logger({ serviceName: 'match-completion-service' });

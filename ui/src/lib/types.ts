@@ -139,3 +139,21 @@ export interface MatchHistoryPage {
 export interface MatchHistoryDetail extends MatchHistoryEntry {
   legs: Leg[];
 }
+
+/** A finished Round the Board game in the signed-in player's history: GET /practice/roundTheBoard/history. */
+export interface RoundTheBoardHistoryEntry {
+  gameId: string;
+  /** ISO-8601. */
+  completedAt: string;
+  totalDarts: number;
+  /** Darts thrown at each double, double 1 first. */
+  dartsPerDouble: number[];
+}
+
+/** A page of the Round the Board history, newest first. nextCursor fetches the next page; null on the last. */
+export interface RoundTheBoardHistoryPage {
+  games: RoundTheBoardHistoryEntry[];
+  nextCursor: string | null;
+  /** The player's personal best over all their games, not just this page's: fewest darts. Null with no games. */
+  bestTotalDarts: number | null;
+}

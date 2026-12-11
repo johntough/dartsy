@@ -20,8 +20,10 @@ COPY --from=build /build/dist/sqs-poller.mjs /build/dist/sqs-poller.mjs.map /app
 ENV NODE_OPTIONS=--enable-source-maps
 ENTRYPOINT ["node", "/app/sqs-poller.mjs"]
 
-# The function. Last, so it's the default target: this is the image pushed to ECR.
+# The functions. Last, so it's the default target. Holds both handlers: docker-compose.yaml runs the Round the Board
+# one by overriding the command with round-the-board-handler.handler.
 FROM ${BASE_IMAGE} AS lambda
 COPY --from=build /build/dist/handler.mjs /build/dist/handler.mjs.map ${LAMBDA_TASK_ROOT}/
+COPY --from=build /build/dist/round-the-board-handler.mjs /build/dist/round-the-board-handler.mjs.map ${LAMBDA_TASK_ROOT}/
 ENV NODE_OPTIONS=--enable-source-maps
 CMD ["handler.handler"]

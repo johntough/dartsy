@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newMatch } from "@/lib/match-requests";
-import { readLifetimeStats, readMatch, readProfile } from "@/lib/match-responses";
+import { readLifetimeStats, readMatch, readProfile, readRoundTheBoardHistoryPage } from "@/lib/match-responses";
 
 /*
  * Reading match-engine's responses. match-responses.contract.test.ts reads the real handler's responses; this runs
@@ -76,5 +76,32 @@ describe("readLifetimeStats", () => {
     const missing: Partial<typeof stats> = { ...stats };
     delete missing.gamesWon;
     expect(() => readLifetimeStats(missing)).toThrow();
+  });
+});
+
+describe("readRoundTheBoardHistoryPage", () => {
+  const game = { gameId: "g1", completedAt: "2026-12-11T12:00:00.000Z", totalDarts: 81, dartsPerDouble: Array(20).fill(4) };
+
+  it("reads a page of games, dropping fields the UI doesn't use", () => {
+    expect(
+      readRoundTheBoardHistoryPage({ games: [{ ...game, version: 1 }], nextCursor: "next", bestTotalDarts: 64 }),
+    ).toEqual({ games: [game], nextCursor: "next", bestTotalDarts: 64 });
+    expect(readRoundTheBoardHistoryPage({ games: [], nextCursor: null, bestTotalDarts: null })).toEqual({
+      games: [],
+      nextCursor: null,
+      bestTotalDarts: null,
+    });
+  });
+
+  it.each<[string, unknown]>([
+    ["no cursor", { games: [game], bestTotalDarts: 81 }],
+    ["no games", { nextCursor: null, bestTotalDarts: 81 }],
+    ["no personal best", { games: [game], nextCursor: null }],
+    ["19 doubles", { games: [{ ...game, dartsPerDouble: Array(19).fill(4) }], nextCursor: null, bestTotalDarts: 81 }],
+    ["no total", { games: [{ ...game, totalDarts: undefined }], nextCursor: null, bestTotalDarts: 81 }],
+    ["an empty game ID", { games: [{ ...game, gameId: "" }], nextCursor: null, bestTotalDarts: 81 }],
+    ["an empty completion time", { games: [{ ...game, completedAt: "" }], nextCursor: null, bestTotalDarts: 81 }],
+  ])("refuses a page with %s", (_, json) => {
+    expect(() => readRoundTheBoardHistoryPage(json)).toThrow();
   });
 });

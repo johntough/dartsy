@@ -1,0 +1,44 @@
+{
+  "version": "2.0",
+  "routeKey": "POST /practice/roundTheBoard",
+  "rawPath": "/practice/roundTheBoard",
+  "rawQueryString": "",
+  "headers": {
+    "authorization": "Bearer replace-with-an-access-token",
+    "content-type": "application/json"
+  },
+  "requestContext": {
+    "accountId": "000000000000",
+    "apiId": "local",
+    "domainName": "localhost",
+    "domainPrefix": "localhost",
+    "http": {
+      "method": "POST",
+      "path": "/practice/roundTheBoard",
+      "protocol": "HTTP/1.1",
+      "sourceIp": "127.0.0.1",
+      "userAgent": "curl"
+    },
+    "requestId": "sample-request",
+    "routeKey": "POST /practice/roundTheBoard",
+    "stage": "$default",
+    "time": "05/Dec/2026:12:00:00 +0000",
+    "timeEpoch": 1796472000000,
+    "authorizer": {
+      "principalId": "",
+      "integrationLatency": 0,
+      "jwt": {
+        "claims": {
+          "sub": "alice",
+          "token_use": "access",
+          "client_id": "local-client"
+        },
+        "scopes": [
+          "openid"
+        ]
+      }
+    }
+  },
+  "isBase64Encoded": false,
+  "body": "{\"gameId\":\"3f2b8c1e-6a4d-4e2b-9c7a-1d5e8f0a2b3c\",\"dartsPerDouble\":[3,1,5,2,4,6,1,2,8,3,2,7,1,4,3,9,2,5,3,10]}"
+}

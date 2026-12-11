@@ -1,0 +1,23 @@
+{
+  "Records": [
+    {
+      "messageId": "00000000-0000-0000-0000-000000000001",
+      "receiptHandle": "manual-invoke",
+      "body": "{\"idpSubject\":\"player-sub\",\"gameId\":\"3f2b8c1e-6a4d-4e2b-9c7a-1d5e8f0a2b3c\",\"dartsPerDouble\":[3,1,5,2,4,6,1,2,8,3,2,7,1,4,3,9,2,5,3,10]}",
+      "attributes": {
+        "ApproximateReceiveCount": "1",
+        "SentTimestamp": "1796472000000",
+        "SenderId": "local",
+        "ApproximateFirstReceiveTimestamp": "0",
+        "MessageGroupId": "player-sub",
+        "MessageDeduplicationId": "3f2b8c1e-6a4d-4e2b-9c7a-1d5e8f0a2b3c",
+        "SequenceNumber": "1"
+      },
+      "messageAttributes": {},
+      "md5OfBody": "",
+      "eventSource": "aws:sqs",
+      "eventSourceARN": "arn:aws:sqs:eu-west-2:000000000000:round-the-board-complete.fifo",
+      "awsRegion": "eu-west-2"
+    }
+  ]
+}

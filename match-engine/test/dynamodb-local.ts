@@ -13,6 +13,8 @@ export interface DynamoDbLocal {
   createTable(prefix: string, key: string): Promise<string>;
   /** A match history table, with its index, as dynamodb/init.sh creates it. */
   createMatchHistoryTable(): Promise<string>;
+  /** A Round the Board history table, with its index, as dynamodb/init.sh creates it. */
+  createRoundTheBoardHistoryTable(): Promise<string>;
 }
 
 export function useDynamoDbLocal(): DynamoDbLocal {
@@ -73,6 +75,36 @@ export function useDynamoDbLocal(): DynamoDbLocal {
               { AttributeName: 'completedAt', KeyType: 'RANGE' },
             ],
             Projection: { ProjectionType: 'INCLUDE', NonKeyAttributes: ['summary'] },
+          },
+        ],
+        BillingMode: 'PAY_PER_REQUEST',
+      }),
+    );
+    return tableName;
+  };
+
+  local.createRoundTheBoardHistoryTable = async () => {
+    const tableName = `round-the-board-history-${crypto.randomUUID()}`;
+    await local.client.send(
+      new CreateTableCommand({
+        TableName: tableName,
+        AttributeDefinitions: [
+          { AttributeName: 'idpSubject', AttributeType: 'S' },
+          { AttributeName: 'gameId', AttributeType: 'S' },
+          { AttributeName: 'completedAt', AttributeType: 'S' },
+        ],
+        KeySchema: [
+          { AttributeName: 'idpSubject', KeyType: 'HASH' },
+          { AttributeName: 'gameId', KeyType: 'RANGE' },
+        ],
+        LocalSecondaryIndexes: [
+          {
+            IndexName: 'byCompletedAt',
+            KeySchema: [
+              { AttributeName: 'idpSubject', KeyType: 'HASH' },
+              { AttributeName: 'completedAt', KeyType: 'RANGE' },
+            ],
+            Projection: { ProjectionType: 'ALL' },
           },
         ],
         BillingMode: 'PAY_PER_REQUEST',

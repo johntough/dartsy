@@ -11,7 +11,7 @@ import { FakeMatchEngine, MATCH_ENGINE_URL } from "@/test/fake-match-engine";
  * this fake only has to answer the way it does, and fail when a test asks it to.
  */
 
-export { ALICE, FakeMatchEngine, MATCH_ENGINE_URL, historyMatch } from "@/test/fake-match-engine";
+export { ALICE, FakeMatchEngine, MATCH_ENGINE_URL, historyMatch, roundTheBoardHistoryGame } from "@/test/fake-match-engine";
 
 export const api = new FakeMatchEngine();
 

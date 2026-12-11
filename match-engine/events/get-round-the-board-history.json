@@ -1,0 +1,42 @@
+{
+  "version": "2.0",
+  "routeKey": "GET /practice/roundTheBoard/history",
+  "rawPath": "/practice/roundTheBoard/history",
+  "rawQueryString": "",
+  "headers": {
+    "authorization": "Bearer replace-with-an-access-token"
+  },
+  "requestContext": {
+    "accountId": "000000000000",
+    "apiId": "local",
+    "domainName": "localhost",
+    "domainPrefix": "localhost",
+    "http": {
+      "method": "GET",
+      "path": "/practice/roundTheBoard/history",
+      "protocol": "HTTP/1.1",
+      "sourceIp": "127.0.0.1",
+      "userAgent": "curl"
+    },
+    "requestId": "sample-request",
+    "routeKey": "GET /practice/roundTheBoard/history",
+    "stage": "$default",
+    "time": "05/Dec/2026:12:00:00 +0000",
+    "timeEpoch": 1796472000000,
+    "authorizer": {
+      "principalId": "",
+      "integrationLatency": 0,
+      "jwt": {
+        "claims": {
+          "sub": "alice",
+          "token_use": "access",
+          "client_id": "local-client"
+        },
+        "scopes": [
+          "openid"
+        ]
+      }
+    }
+  },
+  "isBase64Encoded": false
+}

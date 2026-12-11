@@ -5,6 +5,7 @@ import type {
   MatchData,
   MatchHistoryDetail,
   PlayerProfile,
+  RoundTheBoardHistoryEntry,
 } from "@/lib/types";
 
 /*
@@ -47,6 +48,10 @@ export class FakeMatchEngine {
   history: MatchHistoryDetail[] = [];
   /** Matches in a page of the history; the real one has 20. */
   historyPageSize = 20;
+  /** The finished Round the Board games sent to POST /practice/roundTheBoard, in order. */
+  roundTheBoardGames: { gameId: string; dartsPerDouble: number[] }[] = [];
+  /** The player's finished Round the Board games, newest first, as GET /practice/roundTheBoard/history pages them. */
+  roundTheBoardHistory: RoundTheBoardHistoryEntry[] = [];
   /** Every request received, in order. */
   requests: Request[] = [];
   private faults: Fault[] = [];
@@ -112,6 +117,29 @@ export class FakeMatchEngine {
     if (method === "GET" && historyMatch) {
       const match = this.history.find((entry) => entry.matchId === decodeURIComponent(historyMatch[1]));
       return match ? json(match) : json({ message: "Not found" }, 404);
+    }
+    if (route === "POST /practice/roundTheBoard") {
+      const game = body as { gameId: string; dartsPerDouble: number[] };
+      this.roundTheBoardGames.push(game);
+      // Straight into the history, as match-completion-service would put it a moment later.
+      const totalDarts = game.dartsPerDouble.reduce((total, darts) => total + darts, 0);
+      this.roundTheBoardHistory.unshift({ ...game, completedAt: new Date().toISOString(), totalDarts });
+      return new Response(null, { status: 202 });
+    }
+    const roundTheBoardPage = path.match(/^\/practice\/roundTheBoard\/history(?:\?cursor=(\d+))?$/);
+    if (method === "GET" && roundTheBoardPage) {
+      // As for the match history: the cursor here is just where the next page starts.
+      const start = Number(roundTheBoardPage[1] ?? 0);
+      const end = start + this.historyPageSize;
+      return json({
+        games: this.roundTheBoardHistory.slice(start, end),
+        nextCursor: end < this.roundTheBoardHistory.length ? String(end) : null,
+        // As match-completion keeps it: the fewest darts of every game, not just this page's.
+        bestTotalDarts:
+          this.roundTheBoardHistory.length === 0
+            ? null
+            : Math.min(...this.roundTheBoardHistory.map((game) => game.totalDarts)),
+      });
     }
     if (route === "POST /match/local/configure") {
       // Stored as soon as it's created, as match-engine stores it: a refresh before the first save restores it.
@@ -185,4 +213,13 @@ export function historyMatch(
     ],
     ...change,
   };
+}
+
+/** A finished Round the Board game as GET /practice/roundTheBoard/history returns it: by default 81 darts. */
+export function roundTheBoardHistoryGame(
+  gameId: string,
+  completedAt: string,
+  dartsPerDouble: number[] = [3, 1, 5, 2, 4, 6, 1, 2, 8, 3, 2, 7, 1, 4, 3, 9, 2, 5, 3, 10],
+): RoundTheBoardHistoryEntry {
+  return { gameId, completedAt, totalDarts: dartsPerDouble.reduce((total, darts) => total + darts, 0), dartsPerDouble };
 }

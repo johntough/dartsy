@@ -455,9 +455,6 @@ export function useGame() {
       }
   };
   
-  const [isGameHistoryVisible, setIsGameHistoryVisible] = useState(false);
-  // The history screen loads its own matches each time it opens.
-  const toggleGameHistory = () => setIsGameHistoryVisible(prev => !prev);
 
   const toggleLifetimeStats = async () => {
     if (!isLifetimeStatsVisible) {
@@ -803,7 +800,5 @@ export function useGame() {
     isLifetimeStatsVisible,
     lifetimeStats,
     toggleLifetimeStats,
-    isGameHistoryVisible,
-    toggleGameHistory,
   };
 }

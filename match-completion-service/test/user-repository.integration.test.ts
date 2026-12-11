@@ -14,6 +14,8 @@ import {
   type UserRepository,
   VersionConflictError,
 } from '../src/match-completion';
+import { createRoundTheBoardHandler } from '../src/round-the-board-handler';
+import { DynamoDbRoundTheBoardRepository } from '../src/round-the-board-repository';
 import { DynamoDbUserRepository } from '../src/user-repository';
 import { userRepositoryContract } from './support/user-repository-contract';
 
@@ -59,6 +61,37 @@ async function createMatchHistoryTable(): Promise<string> {
             { AttributeName: 'completedAt', KeyType: 'RANGE' },
           ],
           Projection: { ProjectionType: 'INCLUDE', NonKeyAttributes: ['summary'] },
+        },
+      ],
+      BillingMode: 'PAY_PER_REQUEST',
+    }),
+  );
+  return tableName;
+}
+
+/** A new empty Round the Board history table, with its index, as dynamodb/init.sh creates it. */
+async function createRoundTheBoardTable(): Promise<string> {
+  const tableName = `round-the-board-history-${crypto.randomUUID()}`;
+  await client.send(
+    new CreateTableCommand({
+      TableName: tableName,
+      AttributeDefinitions: [
+        { AttributeName: 'idpSubject', AttributeType: 'S' },
+        { AttributeName: 'gameId', AttributeType: 'S' },
+        { AttributeName: 'completedAt', AttributeType: 'S' },
+      ],
+      KeySchema: [
+        { AttributeName: 'idpSubject', KeyType: 'HASH' },
+        { AttributeName: 'gameId', KeyType: 'RANGE' },
+      ],
+      LocalSecondaryIndexes: [
+        {
+          IndexName: 'byCompletedAt',
+          KeySchema: [
+            { AttributeName: 'idpSubject', KeyType: 'HASH' },
+            { AttributeName: 'completedAt', KeyType: 'RANGE' },
+          ],
+          Projection: { ProjectionType: 'ALL' },
         },
       ],
       BillingMode: 'PAY_PER_REQUEST',
@@ -429,5 +462,111 @@ describe('DynamoDbMatchHistoryRepository', () => {
     const repository = new DynamoDbMatchHistoryRepository(client, 'no-such-table');
 
     await expect(repository.save(item('2026-12-10T18:30:00.000Z'))).rejects.toThrow();
+  });
+});
+
+describe('Round the Board with DynamoDB', () => {
+  const MESSAGE = readFileSync(new URL('./fixtures/round-the-board-message.json', import.meta.url), 'utf8');
+  const SENT = '2026-12-10T18:30:00.000Z';
+  const roundContext = { awsRequestId: 'test-request', functionName: 'round-the-board-completion' } as Context;
+
+  function roundEvent(body: string, messageId: string, sent: string): SQSEvent {
+    return {
+      Records: [
+        {
+          messageId,
+          receiptHandle: `receipt-${messageId}`,
+          body,
+          attributes: {
+            ApproximateReceiveCount: '1',
+            SentTimestamp: String(Date.parse(sent)),
+            SenderId: 'local',
+            ApproximateFirstReceiveTimestamp: '0',
+            MessageGroupId: 'player-sub',
+            MessageDeduplicationId: messageId,
+            SequenceNumber: '1',
+          },
+          messageAttributes: {},
+          md5OfBody: '',
+          eventSource: 'aws:sqs',
+          eventSourceARN: 'arn:aws:sqs:eu-west-2:000000000000:round-the-board-complete.fifo',
+          awsRegion: 'eu-west-2',
+        },
+      ],
+    };
+  }
+
+  it("keeps the game in the player's history, once, however often it arrives, listed by completedAt", async () => {
+    const tableName = await createRoundTheBoardTable();
+    const handler = createRoundTheBoardHandler(new DynamoDbRoundTheBoardRepository(client, tableName));
+    const later = JSON.stringify({ ...JSON.parse(MESSAGE), gameId: '5a1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e' });
+
+    await handler(roundEvent(MESSAGE, 'message-1', SENT), roundContext);
+    await handler(roundEvent(later, 'message-2', '2026-12-10T19:00:00.000Z'), roundContext);
+    const repeat = await handler(roundEvent(MESSAGE, 'message-3', '2026-12-10T19:30:00.000Z'), roundContext);
+
+    expect(repeat.batchItemFailures).toEqual([]);
+    const { Items = [] } = await client.send(
+      new QueryCommand({
+        TableName: tableName,
+        IndexName: 'byCompletedAt',
+        KeyConditionExpression: 'idpSubject = :subject',
+        ExpressionAttributeValues: { ':subject': 'player-sub' },
+        ScanIndexForward: false,
+      }),
+    );
+    expect(Items).toEqual([
+      expect.objectContaining({ gameId: '5a1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e', completedAt: '2026-12-10T19:00:00.000Z' }),
+      {
+        idpSubject: 'player-sub',
+        gameId: '3f2b8c1e-6a4d-4e2b-9c7a-1d5e8f0a2b3c',
+        completedAt: SENT,
+        totalDarts: 81,
+        dartsPerDouble: JSON.parse(MESSAGE).dartsPerDouble,
+        version: 1,
+      },
+    ]);
+  });
+
+  it("keeps the player's personal best beside their games, only ever lower, and out of the index", async () => {
+    const tableName = await createRoundTheBoardTable();
+    const repository = new DynamoDbRoundTheBoardRepository(client, tableName);
+    const best = async () =>
+      (
+        await client.send(
+          new GetCommand({ TableName: tableName, Key: { idpSubject: 'player-sub', gameId: '#best' }, ConsistentRead: true }),
+        )
+      ).Item;
+
+    expect(await repository.recordBest('player-sub', 81)).toBe(true);
+    expect(await repository.recordBest('player-sub', 90)).toBe(false);
+    expect(await repository.recordBest('player-sub', 81)).toBe(false);
+    expect(await best()).toEqual({ idpSubject: 'player-sub', gameId: '#best', bestTotalDarts: 81 });
+    expect(await repository.recordBest('player-sub', 64)).toBe(true);
+    expect(await best()).toEqual({ idpSubject: 'player-sub', gameId: '#best', bestTotalDarts: 64 });
+
+    // The handler, through to the same item, and the history list (the index) still has only games.
+    const handler = createRoundTheBoardHandler(repository);
+    await handler(roundEvent(MESSAGE, 'message-1', SENT), roundContext);
+    expect((await best())?.bestTotalDarts).toBe(64);
+    const { Items = [] } = await client.send(
+      new QueryCommand({
+        TableName: tableName,
+        IndexName: 'byCompletedAt',
+        KeyConditionExpression: 'idpSubject = :subject',
+        ExpressionAttributeValues: { ':subject': 'player-sub' },
+      }),
+    );
+    expect(Items.map((item) => item.gameId)).toEqual(['3f2b8c1e-6a4d-4e2b-9c7a-1d5e8f0a2b3c']);
+  });
+
+  it('the repository fails on any other error, such as a missing table', async () => {
+    const repository = new DynamoDbRoundTheBoardRepository(client, 'no-such-table');
+    const message = JSON.parse(MESSAGE);
+
+    await expect(
+      repository.save({ ...message, completedAt: SENT, totalDarts: 81, version: 1 }),
+    ).rejects.toThrow();
+    await expect(repository.recordBest('player-sub', 81)).rejects.toThrow();
   });
 });

@@ -17,9 +17,20 @@ import MatchWinnerDialog from "@/components/match-winner-dialog";
 import ProfilePage from "@/components/profile-page";
 import LifetimeStatsPage from "@/components/lifetime-stats-page";
 import GameHistoryPage from "@/components/game-history-page";
+import HistoryMenu from "@/components/history-menu";
+import RoundTheBoardHistoryPage from "@/components/round-the-board-history-page";
+import RoundTheBoardGame from "@/components/round-the-board-game";
+import RoundTheBoardResult from "@/components/round-the-board-result";
+import { useRoundTheBoard } from "@/hooks/use-round-the-board";
+import { isFinished } from "@/lib/round-the-board";
+
+/** The header's History: its choice of histories, or one of them. Each loads its games afresh when it opens. */
+type HistoryScreen = "menu" | "game" | "roundTheBoard" | null;
 
 export default function Home() {
   const [isSettingUp, setIsSettingUp] = useState(false);
+  const [historyScreen, setHistoryScreen] = useState<HistoryScreen>(null);
+  const showHistory = () => setHistoryScreen("menu");
 
   const {
     scores,
@@ -66,8 +77,6 @@ export default function Home() {
     isLifetimeStatsVisible,
     lifetimeStats,
     toggleLifetimeStats,
-    isGameHistoryVisible,
-    toggleGameHistory,
     isBotMatch,
     isBotTurn,
     canChooseFirstThrower,
@@ -76,6 +85,8 @@ export default function Home() {
 
   // Here rather than in the header, which isn't shown during a match.
   useSignedInUser(setIsLoggedIn, setProfile);
+
+  const roundTheBoard = useRoundTheBoard(isLoggedIn ? profile.idpSubject : "");
 
   const handleStartSetup = () => {
     setIsSettingUp(true);
@@ -112,7 +123,7 @@ export default function Home() {
           onLogout={handleLogout}
           onToggleProfile={toggleProfilePage}
           onToggleLifetimeStats={toggleLifetimeStats}
-          onToggleGameHistory={toggleGameHistory}
+          onShowHistory={showHistory}
         />
         <main className="flex flex-grow flex-col items-center justify-center text-center p-4">
           <div className="space-y-4">
@@ -155,8 +166,49 @@ export default function Home() {
     );
   }
 
-  if (isGameHistoryVisible) {
-    return <GameHistoryPage playerLocation={profile.location} onBack={toggleGameHistory} />;
+  if (historyScreen === "menu") {
+    return (
+      <HistoryMenu
+        onRoundTheBoardHistory={() => setHistoryScreen("roundTheBoard")}
+        onGameHistory={() => setHistoryScreen("game")}
+        onBack={() => setHistoryScreen(null)}
+      />
+    );
+  }
+
+  if (historyScreen === "game") {
+    return <GameHistoryPage playerLocation={profile.location} onBack={showHistory} />;
+  }
+
+  if (historyScreen === "roundTheBoard") {
+    return <RoundTheBoardHistoryPage onBack={showHistory} />;
+  }
+
+  // Only opened from the home screen, so never while a match is on.
+  if (roundTheBoard.isActive && roundTheBoard.game) {
+    const game = roundTheBoard.game;
+    return (
+      <div className="flex min-h-[100dvh] w-full flex-col items-center bg-secondary">
+        {isFinished(game) ? (
+          <RoundTheBoardResult
+            game={game}
+            saveState={roundTheBoard.saveState}
+            onRetry={roundTheBoard.retrySave}
+            onPlayAgain={roundTheBoard.playAgain}
+            onHome={roundTheBoard.leave}
+          />
+        ) : (
+          <RoundTheBoardGame
+            game={game}
+            onMiss={roundTheBoard.miss}
+            onHit={roundTheBoard.hit}
+            onUndo={roundTheBoard.undo}
+            onEndGame={roundTheBoard.endGame}
+            onLogout={handleLogout}
+          />
+        )}
+      </div>
+    );
   }
 
   if (isGameStarted && gameConfig) {
@@ -256,7 +308,7 @@ export default function Home() {
         onLogout={handleLogout}
         onToggleProfile={toggleProfilePage}
         onToggleLifetimeStats={toggleLifetimeStats}
-        onToggleGameHistory={toggleGameHistory}
+        onShowHistory={showHistory}
       />
       <main className="flex flex-grow flex-col items-center justify-center text-center p-4">
             <div className="space-y-4">
@@ -269,9 +321,14 @@ export default function Home() {
               <p className="text-xl text-muted-foreground max-w-md mx-auto">
                 The ultimate darts scoring app.
               </p>
-              <Button size="lg" onClick={handleStartSetup} disabled={!isLoggedIn} className="h-14 px-8 text-lg">
-                Start New Game
-              </Button>
+              <div className="flex flex-col items-center justify-center gap-3 sm:flex-row">
+                <Button size="lg" onClick={handleStartSetup} disabled={!isLoggedIn} className="h-14 w-64 px-8 text-lg">
+                  Play N01
+                </Button>
+                <Button size="lg" onClick={roundTheBoard.open} disabled={!isLoggedIn} className="h-14 w-64 px-8 text-lg">
+                  {roundTheBoard.canResume ? "Resume Round The Board" : "Round The Board"}
+                </Button>
+              </div>
             </div>
       </main>
     </div>

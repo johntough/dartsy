@@ -7,6 +7,7 @@ export default defineConfig({
       POWERTOOLS_LOG_LEVEL: 'SILENT',
       // handler.ts builds its real clients at import; they're never called in tests, but its config must load.
       MATCH_COMPLETION_QUEUE_URL: 'http://localhost:9324/000000000000/match-completion-queue.fifo',
+      ROUND_THE_BOARD_QUEUE_URL: 'http://localhost:9324/000000000000/round-the-board-complete.fifo',
       COGNITO_DOMAIN: 'auth.example.test',
       AWS_REGION: 'eu-west-2',
     },

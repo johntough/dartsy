@@ -11,6 +11,9 @@ import {
   MATCH_ENGINE_FUNCTION_NAME,
   MATCH_HISTORY_INDEX_NAME,
   MATCH_HISTORY_TABLE_NAME,
+  ROUND_THE_BOARD_HISTORY_INDEX_NAME,
+  ROUND_THE_BOARD_HISTORY_TABLE_NAME,
+  ROUND_THE_BOARD_QUEUE_NAME,
   USERS_TABLE_NAME,
 } from './names.ts';
 import { serviceCode } from './service-code.ts';
@@ -45,6 +48,11 @@ export class MatchEngineStack extends Stack {
     const queueArn = this.formatArn({
       service: 'sqs',
       resource: MATCH_COMPLETION_QUEUE_NAME,
+      arnFormat: ArnFormat.NO_RESOURCE_NAME,
+    });
+    const roundTheBoardQueueArn = this.formatArn({
+      service: 'sqs',
+      resource: ROUND_THE_BOARD_QUEUE_NAME,
       arnFormat: ArnFormat.NO_RESOURCE_NAME,
     });
 
@@ -107,6 +115,25 @@ export class MatchEngineStack extends Stack {
               actions: ['sqs:SendMessage'],
               resources: [queueArn],
             }),
+            // GET /practice/roundTheBoard/history: the index only, which projects every attribute. Read only:
+            // match-completion writes the history. The code keys every request on the caller's own idpSubject.
+            new PolicyStatement({
+              sid: 'ReadRoundTheBoardHistory',
+              actions: ['dynamodb:Query'],
+              resources: [tableArn(`${ROUND_THE_BOARD_HISTORY_TABLE_NAME}/index/${ROUND_THE_BOARD_HISTORY_INDEX_NAME}`)],
+            }),
+            // The same list's personal best: one GetItem of the caller's '#best' item in the table.
+            new PolicyStatement({
+              sid: 'ReadRoundTheBoardBest',
+              actions: ['dynamodb:GetItem'],
+              resources: [tableArn(ROUND_THE_BOARD_HISTORY_TABLE_NAME)],
+            }),
+            // POST /practice/roundTheBoard (spec: round-the-board).
+            new PolicyStatement({
+              sid: 'PublishRoundTheBoardGames',
+              actions: ['sqs:SendMessage'],
+              resources: [roundTheBoardQueueArn],
+            }),
             new PolicyStatement({
               sid: 'WriteOwnLogs',
               actions: ['logs:CreateLogStream', 'logs:PutLogEvents'],
@@ -138,8 +165,10 @@ export class MatchEngineStack extends Stack {
         DYNAMODB_USERS_TABLE: USERS_TABLE_NAME,
         DYNAMODB_MATCHES_TABLE: MATCHES_TABLE_NAME,
         DYNAMODB_MATCH_HISTORY_TABLE: MATCH_HISTORY_TABLE_NAME,
+        DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: ROUND_THE_BOARD_HISTORY_TABLE_NAME,
         // The JS SDK needs the queue's URL, not its name.
         MATCH_COMPLETION_QUEUE_URL: `https://sqs.${this.region}.amazonaws.com/${this.account}/${MATCH_COMPLETION_QUEUE_NAME}`,
+        ROUND_THE_BOARD_QUEUE_URL: `https://sqs.${this.region}.amazonaws.com/${this.account}/${ROUND_THE_BOARD_QUEUE_NAME}`,
         COGNITO_DOMAIN: props.cognitoDomain,
         NODE_OPTIONS: '--enable-source-maps',
       },

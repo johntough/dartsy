@@ -6,6 +6,7 @@ import type {
   MatchHistoryDetail,
   MatchHistoryPage,
   PlayerProfile,
+  RoundTheBoardHistoryPage,
 } from "@/lib/types";
 import { threeDartAverage } from "@/lib/visit";
 
@@ -110,4 +111,22 @@ export function readMatchHistoryPage(json: unknown): MatchHistoryPage {
 /** GET /user/me/matches/{matchId}: a match from the history, with its legs. Throws if it isn't one. */
 export function readMatchHistoryDetail(json: unknown): MatchHistoryDetail {
   return MatchHistoryDetailSchema.parse(json);
+}
+
+const RoundTheBoardHistoryEntrySchema = z.object({
+  gameId: z.string().min(1),
+  completedAt: z.string().min(1),
+  totalDarts: z.number(),
+  dartsPerDouble: z.array(z.number()).length(20),
+});
+
+/** GET /practice/roundTheBoard/history: a page of Round the Board games, newest first. Throws if it isn't one. */
+export function readRoundTheBoardHistoryPage(json: unknown): RoundTheBoardHistoryPage {
+  return z
+    .object({
+      games: z.array(RoundTheBoardHistoryEntrySchema),
+      nextCursor: z.string().nullable(),
+      bestTotalDarts: z.number().nullable(),
+    })
+    .parse(json);
 }

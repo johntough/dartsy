@@ -81,3 +81,37 @@ test("a profile change is saved, and is there after a refresh", async ({ page })
 
   await expect(page.getByRole("combobox", { name: "Location" })).toHaveText(/Ireland/);
 });
+
+test("a finished Round the Board game is saved, and shown in the player's history as their personal best", async ({ page }) => {
+  await openHome(page);
+  await page.getByRole("button", { name: "Round The Board" }).click();
+  const hit = page.getByRole("button", { name: "Hit", exact: true });
+  for (let double = 1; double < 20; double++) await hit.click();
+
+  const save = page.waitForResponse(
+    (response) => response.url() === `${STACK.matchEngine}/practice/roundTheBoard` && response.request().method() === "POST",
+  );
+  await hit.click();
+
+  expect((await save).status()).toBe(202);
+  await expect(page.getByRole("button", { name: "Play Again" })).toBeEnabled();
+  await expect(page.getByText("100.0%")).toBeVisible();
+
+  // Through the queue and match-completion's Lambda into the table, then listed by match-engine: it arrives a moment
+  // after the save, so open the history until it's there.
+  await page.getByRole("button", { name: "Home" }).click();
+  await expect(async () => {
+    await page.getByRole("button", { name: "History", exact: true }).click();
+    await page.getByRole("button", { name: "Round The Board History" }).click();
+    try {
+      // 20 darts can't be beaten, so it's the personal best: kept by the Lambda, read by match-engine, shown in green.
+      await expect(page.getByRole("button", { name: /personal best 20 darts/ }).first()).toBeVisible({ timeout: 2_000 });
+    } finally {
+      // Back to the home screen whether or not it was there, ready for another go.
+      if (await page.getByRole("button", { name: "Back", exact: true }).isVisible()) {
+        await page.getByRole("button", { name: "Back", exact: true }).click();
+        await page.getByRole("button", { name: "Back", exact: true }).click();
+      }
+    }
+  }).toPass({ timeout: 30_000 });
+});
