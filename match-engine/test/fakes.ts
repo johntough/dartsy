@@ -1,4 +1,12 @@
 import { readFileSync } from 'node:fs';
+import {
+  type HistoryKey,
+  type MatchHistoryDetail,
+  type MatchHistoryEntry,
+  type MatchHistoryRepository,
+  toDetail,
+  toEntry,
+} from '../src/match-history';
 import type { MatchCompletionPublisher, MatchRepository } from '../src/match-service';
 import { type MatchState, MatchStateSchema, type ProfileUpdate, legsPlayed } from '../src/match-state';
 import type { NewUser, StoredUser, UserRepository } from '../src/user-repository';
@@ -139,5 +147,80 @@ export class FakeUserInfoClient implements UserInfoClient {
       throw new Error('userInfo unavailable');
     }
     return this.info;
+  }
+}
+
+/**
+ * A match history item as match-completion-service stores it (spec: game-history, D5), with optional changes: Alice's
+ * 2-1 win over Bob in a best of 3 from 501, completed at `completedAt`.
+ */
+export function historyItem(
+  matchId: string,
+  completedAt: string,
+  change: (item: Record<string, any>) => void = () => {},
+  idpSubject = 'alice',
+): Record<string, any> {
+  const player = (name: string, location: string, legsWon: number) => ({
+    name,
+    location,
+    legsWon,
+    highestCheckout: 120,
+    bestLeg: 15,
+    oneHundredAndEightyCount: 1,
+    oneHundredAndFortyCount: 2,
+    oneHundredCount: 3,
+    totalMatchScore: 1242,
+    totalMatchDartsThrown: 39,
+    firstNineScore: 600,
+    firstNineDartsThrown: 27,
+  });
+  const item = {
+    idpSubject,
+    matchId,
+    completedAt,
+    summary: {
+      initialStartingScore: 501,
+      totalLegs: 3,
+      won: true,
+      opponentIsBot: false,
+      player: player('Alice', 'GB', 2),
+      opponent: player('Bob', 'none', 1),
+    },
+    legs: [{ starter: 'initiator', winner: 'initiator', checkoutDarts: 2, initiator: [501], challenged: [] }],
+    version: 1,
+  };
+  change(item);
+  return item;
+}
+
+/**
+ * An in-memory match history table with the same reads as DynamoDbMatchHistoryRepository
+ * (match-history-repository-contract.ts runs the same tests against both). Holds items as stored; the list reads only
+ * what the index projects (keys and summary), as the real one does.
+ */
+export class FakeMatchHistoryRepository implements MatchHistoryRepository {
+  readonly items: Record<string, any>[] = [];
+
+  /** Stores an item as match-completion-service would. */
+  async seed(item: Record<string, any>): Promise<void> {
+    this.items.push(structuredClone(item));
+  }
+
+  async list(idpSubject: string, after: HistoryKey | undefined, limit: number): Promise<MatchHistoryEntry[]> {
+    const newestFirst = this.items
+      .filter((item) => item.idpSubject === idpSubject)
+      .sort((a, b) => b.completedAt.localeCompare(a.completedAt));
+    const start =
+      after === undefined
+        ? 0
+        : newestFirst.findIndex((item) => item.completedAt === after.completedAt && item.matchId === after.matchId) + 1;
+    return newestFirst
+      .slice(start, start + limit)
+      .map(({ idpSubject: _, matchId, completedAt, summary }) => toEntry({ idpSubject, matchId, completedAt, summary }));
+  }
+
+  async find(idpSubject: string, matchId: string): Promise<MatchHistoryDetail | undefined> {
+    const item = this.items.find((stored) => stored.idpSubject === idpSubject && stored.matchId === matchId);
+    return item === undefined ? undefined : toDetail(structuredClone(item));
   }
 }

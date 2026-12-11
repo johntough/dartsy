@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createHandler } from '../src/handler';
 import type { HttpResponse } from '../src/http';
+import { MatchHistoryService } from '../src/match-history';
+import { DynamoDbMatchHistoryRepository } from '../src/match-history-repository';
 import { DynamoDbMatchRepository } from '../src/match-repository';
 import { MatchService } from '../src/match-service';
 import { DynamoDbUserRepository, EMPTY_LIFETIME_STATS } from '../src/user-repository';
@@ -28,6 +30,9 @@ beforeEach(async () => {
   handler = createHandler({
     matchService: new MatchService(matches, publisher),
     userService: new UserService(users, new FakeUserInfoClient({ email: 'alice@example.com', name: 'Alice' })),
+    matchHistoryService: new MatchHistoryService(
+      new DynamoDbMatchHistoryRepository(dynamo.client, await dynamo.createMatchHistoryTable()),
+    ),
   });
 });
 

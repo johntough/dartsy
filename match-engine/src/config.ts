@@ -14,6 +14,8 @@ export interface Config {
   usersTableName: string;
   /** In-progress and recently finished matches, with a TTL on expiresAt. */
   matchesTableName: string;
+  /** Completed matches, one item per player and match: written by match-completion-service, read here. */
+  matchHistoryTableName: string;
   /** The match-completion FIFO queue's URL. The JS SDK needs a URL, not a name (D9). */
   matchCompletionQueueUrl: string;
   /**
@@ -28,6 +30,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     usersTableName: env.DYNAMODB_USERS_TABLE || 'users',
     matchesTableName: env.DYNAMODB_MATCHES_TABLE || 'matches',
+    matchHistoryTableName: env.DYNAMODB_MATCH_HISTORY_TABLE || 'match-history',
     matchCompletionQueueUrl: required(env, 'MATCH_COMPLETION_QUEUE_URL'),
     userInfoUrl: env.COGNITO_USER_INFO_URL || userInfoUrl(required(env, 'COGNITO_DOMAIN')),
   };

@@ -48,6 +48,7 @@ export class MatchService {
         request.challengedUserName,
         request.challengedUserLocation,
       ),
+      legs: [],
     };
 
     // A new random ID, so there's no stored copy for the save rule to protect.

@@ -11,11 +11,22 @@ describe('loadConfig', () => {
     expect(loadConfig(required)).toEqual({
       usersTableName: 'users',
       matchesTableName: 'matches',
+      matchHistoryTableName: 'match-history',
       matchCompletionQueueUrl: 'https://sqs.example/queue.fifo',
       userInfoUrl: 'https://auth.example.test/oauth2/userInfo',
     });
-    expect(loadConfig({ ...required, DYNAMODB_USERS_TABLE: 'dartsy-users', DYNAMODB_MATCHES_TABLE: 'dartsy-matches' }))
-      .toMatchObject({ usersTableName: 'dartsy-users', matchesTableName: 'dartsy-matches' });
+    expect(
+      loadConfig({
+        ...required,
+        DYNAMODB_USERS_TABLE: 'dartsy-users',
+        DYNAMODB_MATCHES_TABLE: 'dartsy-matches',
+        DYNAMODB_MATCH_HISTORY_TABLE: 'dartsy-match-history',
+      }),
+    ).toMatchObject({
+      usersTableName: 'dartsy-users',
+      matchesTableName: 'dartsy-matches',
+      matchHistoryTableName: 'dartsy-match-history',
+    });
   });
 
   it('takes the userInfo URL as given, for the full-stack browser tests', () => {

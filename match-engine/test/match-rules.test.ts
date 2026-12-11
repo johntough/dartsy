@@ -151,6 +151,155 @@ function playersLegs(json: Record<string, any>, initiatorLegs: number, challenge
   }
 }
 
+/*
+ * A best of 3 from 501 that Alice won 2-1, with every leg recorded (spec: game-history, D9). Alice threw first in legs
+ * 1 and 3, Bob in leg 2. The totals are exactly what the legs add up to.
+ */
+const LEG_1 = { starter: 'initiator', winner: 'initiator', checkoutDarts: 2, initiator: [100, 140, 60, 81, 120], challenged: [60, 45, 100, 85] };
+const LEG_2 = { starter: 'challenged', winner: 'challenged', checkoutDarts: 3, initiator: [60, 60, 60, 60], challenged: [100, 100, 100, 121, 80] };
+const LEG_3 = { starter: 'initiator', winner: 'initiator', checkoutDarts: 1, initiator: [180, 140, 100, 41, 40], challenged: [45, 45, 45, 45] };
+
+const visits = (scores: number[], subject: string, won = false) =>
+  scores.map((roundScore, i) => ({ userSubject: subject, roundIndex: i + 1, roundScore, winningScore: won && i === scores.length - 1 }));
+
+/**
+ * The match as the UI saves it when Alice wins leg 3: the leg is in legs, and still in both players' scores (the server
+ * clears them after checking).
+ */
+function withLegs(change: (json: Record<string, any>) => void = () => {}): MatchState {
+  const json = fixtureJson('stored-match.json');
+  json.matchStatus = 'COMPLETED';
+  json.legs = structuredClone([LEG_1, LEG_2, LEG_3]);
+  Object.assign(json.initiatorUserMatchState, {
+    legsWon: 2,
+    highestCheckout: 120,
+    bestLeg: 13,
+    oneHundredAndEightyCount: 1,
+    oneHundredAndFortyCount: 2,
+    oneHundredCount: 3,
+    totalMatchScore: 501 + 240 + 501,
+    totalMatchDartsThrown: 14 + 12 + 13,
+    scores: visits(LEG_3.initiator, 'user1_subject', true),
+  });
+  Object.assign(json.challengedUserMatchState, {
+    legsWon: 1,
+    highestCheckout: 80,
+    bestLeg: 15,
+    oneHundredCount: 5,
+    totalMatchScore: 290 + 501 + 180,
+    totalMatchDartsThrown: 12 + 15 + 12,
+    scores: visits(LEG_3.challenged, 'user2_subject'),
+  });
+  change(json);
+  return MatchStateSchema.parse(json);
+}
+
+/** The same match after two legs (1-1), with Alice's first visit of leg 3 thrown: the scores are the leg in progress. */
+function inProgressWithLegs(change: (json: Record<string, any>) => void = () => {}): MatchState {
+  return withLegs((json) => {
+    json.matchStatus = 'IN_PROGRESS';
+    json.legs = json.legs.slice(0, 2);
+    Object.assign(json.initiatorUserMatchState, {
+      legsWon: 1,
+      totalMatchScore: 501 + 240 + 180,
+      totalMatchDartsThrown: 14 + 12 + 3,
+      scores: visits([180], 'user1_subject'),
+    });
+    Object.assign(json.challengedUserMatchState, {
+      totalMatchScore: 290 + 501,
+      totalMatchDartsThrown: 12 + 15,
+      scores: [],
+    });
+    change(json);
+  });
+}
+
+/** Changes leg `n` (from 1) of the match's JSON. */
+const leg = (n: number, change: (leg: Record<string, any>) => void) => (json: Record<string, any>) =>
+  change(json.legs[n - 1]);
+
+describe('implausibility: the legs recorded', () => {
+  it('accepts a real match with every leg recorded, completed or in progress', () => {
+    expect(implausibility(withLegs())).toBeUndefined();
+    expect(implausibility(inProgressWithLegs())).toBeUndefined();
+  });
+
+  it('counts the leg just won once, whichever player won it', () => {
+    // Bob won leg 2: the match as saved at that moment, his checkout still in the scores.
+    const bobJustWon = inProgressWithLegs((json) => {
+      Object.assign(json.initiatorUserMatchState, {
+        totalMatchScore: 501 + 240,
+        totalMatchDartsThrown: 14 + 12,
+        scores: visits(LEG_2.initiator, 'user1_subject'),
+      });
+      json.challengedUserMatchState.scores = visits(LEG_2.challenged, 'user2_subject', true);
+    });
+    expect(implausibility(bobJustWon)).toBeUndefined();
+  });
+
+  it('accepts a match with fewer legs recorded than played, without adding them up (in progress when they began)', () => {
+    const olderLegsMissing = withLegs((json) => {
+      json.legs = json.legs.slice(1);
+      json.initiatorUserMatchState.totalMatchScore += 1;
+    });
+    expect(implausibility(olderLegsMissing)).toBeUndefined();
+  });
+
+  it('accepts no legs recorded, from a UI before the match history', () => {
+    expect(implausibility(withLegs((json) => delete json.legs))).toBeUndefined();
+  });
+
+  it('accepts the limits: checkouts of 2 and 170, with 1 and 3 darts, the loser left on 2, and visits of 0 and 180', () => {
+    const twoWithOneDart = withLegs((json) => {
+      json.legs[0] = { starter: 'challenged', winner: 'initiator', checkoutDarts: 1, initiator: [180, 151, 168, 2], challenged: [180, 180, 139, 0] };
+      json.initiatorUserMatchState.totalMatchDartsThrown = 10 + 12 + 13;
+      json.challengedUserMatchState.totalMatchScore = 499 + 501 + 180;
+    });
+    const oneSeventyWithThreeDarts = withLegs((json) => {
+      json.legs[0] = { starter: 'initiator', winner: 'initiator', checkoutDarts: 3, initiator: [100, 140, 91, 170], challenged: [60, 45, 100] };
+      json.initiatorUserMatchState.totalMatchDartsThrown = 12 + 12 + 13;
+      Object.assign(json.challengedUserMatchState, { totalMatchScore: 205 + 501 + 180, totalMatchDartsThrown: 9 + 15 + 12 });
+    });
+    expect(implausibility(twoWithOneDart)).toBeUndefined();
+    expect(implausibility(oneSeventyWithThreeDarts)).toBeUndefined();
+  });
+
+  it.each<[string, (json: Record<string, any>) => void, string]>([
+    ['more legs than played', (json) => json.legs.push(LEG_3), '4 legs recorded, but 3 played'],
+    ['a checkout with no darts', leg(1, (l) => (l.checkoutDarts = 0)), 'leg 1: a checkout with 0 darts'],
+    ['a checkout with four darts', leg(1, (l) => (l.checkoutDarts = 4)), 'leg 1: a checkout with 4 darts'],
+    ['a negative visit', leg(2, (l) => (l.initiator[0] = -1)), 'leg 2: a visit of -1'],
+    ['a visit over 180', leg(2, (l) => (l.challenged[0] = 181)), 'leg 2: a visit of 181'],
+    ['a winner short of the start', leg(1, (l) => (l.initiator[0] = 99)), 'the winner scored 500 of 501'],
+    ['a winner past the start', leg(1, (l) => (l.initiator[0] = 101)), 'the winner scored 502 of 501'],
+    ['a winner with no visits', leg(1, (l) => Object.assign(l, { initiator: [], challenged: [] })), 'the winner scored 0 of 501'],
+    ['a checkout of 1', leg(1, (l) => (l.initiator = [180, 180, 140, 1])), 'a checkout of 1'],
+    ['a checkout over 170', leg(1, (l) => (l.initiator = [180, 150, 171])), 'a checkout of 171'],
+    ['a loser left on 1', leg(1, (l) => (l.challenged = [180, 180, 140, 0])), 'the loser scored 500 of 501'],
+    ['a loser who checked out too', leg(1, (l) => (l.challenged = [180, 180, 141, 0])), 'the loser scored 501 of 501'],
+    ['a loser who threw last (winner started)', leg(1, (l) => l.challenged.push(0)), '5 visits by the winner and 5 by the loser'],
+    ['a loser a visit short (winner started)', leg(1, (l) => l.challenged.pop()), '5 visits by the winner and 3 by the loser'],
+    ['a loser a visit short (loser started)', leg(2, (l) => l.initiator.pop()), '5 visits by the winner and 3 by the loser'],
+    ['a winner who threw twice in a row', leg(2, (l) => (l.starter = 'initiator')), '5 visits by the winner and 4 by the loser, initiator first'],
+    [
+      'legs won that the legs recorded disagree with',
+      leg(3, (l) => Object.assign(l, { winner: 'challenged', starter: 'challenged', initiator: LEG_3.challenged, challenged: LEG_3.initiator })),
+      'initiator won 1 of the legs recorded, but has 2 legs won',
+    ],
+    ['a total the legs disagree with', alice((p) => (p.totalMatchScore += 1)), 'initiator scored 1242 in the legs recorded, but has a total of 1243'],
+    ['darts the legs disagree with', alice((p) => (p.totalMatchDartsThrown += 1)), 'initiator threw 39 darts in the legs recorded, but has 40'],
+    ["the opponent's total", (json) => (json.challengedUserMatchState.totalMatchScore -= 1), 'challenged scored 971'],
+    ["the opponent's darts", (json) => (json.challengedUserMatchState.totalMatchDartsThrown += 3), 'challenged threw 39 darts'],
+  ])('rejects %s', (_, change, reason) => {
+    expect(implausibility(withLegs(change))).toContain(reason);
+  });
+
+  it('adds the leg in progress to the legs recorded', () => {
+    expect(implausibility(inProgressWithLegs(alice((p) => (p.totalMatchScore -= 180))))).toContain('initiator scored 921');
+    expect(implausibility(inProgressWithLegs(alice((p) => (p.totalMatchDartsThrown -= 3))))).toContain('initiator threw 29');
+  });
+});
+
 describe('requirePlausible', () => {
   it('is a 400 naming the reason', () => {
     const error = (() => {

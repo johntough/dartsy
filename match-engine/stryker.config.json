@@ -25,6 +25,7 @@
   "tsconfigFile": "no-tsconfig-for-stryker.json",
   "mutate": [
     "src/match-access.ts",
+    "src/match-history.ts",
     "src/match-rules.ts",
     "src/match-service.ts",
     "src/match-state.ts",

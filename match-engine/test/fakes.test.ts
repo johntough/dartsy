@@ -1,4 +1,5 @@
-import { FakeMatchRepository, FakeUserRepository } from './fakes';
+import { FakeMatchHistoryRepository, FakeMatchRepository, FakeUserRepository } from './fakes';
+import { matchHistoryRepositoryContract } from './match-history-repository-contract';
 import { matchRepositoryContract } from './match-repository-contract';
 import { userRepositoryContract } from './user-repository-contract';
 
@@ -6,6 +7,11 @@ import { userRepositoryContract } from './user-repository-contract';
 // integration tests.
 
 matchRepositoryContract('in-memory fake', async () => new FakeMatchRepository());
+
+matchHistoryRepositoryContract('in-memory fake', async () => {
+  const repository = new FakeMatchHistoryRepository();
+  return { repository, seed: (item) => repository.seed(item) };
+});
 
 userRepositoryContract('in-memory fake', async () => {
   const repository = new FakeUserRepository();

@@ -26,6 +26,7 @@ describe('MatchStateSchema', () => {
       'currentTurnPlayerSubject',
       'initiatorUserMatchState',
       'challengedUserMatchState',
+      'legs',
     ]);
     expect(Object.keys(parsed.initiatorUserMatchState.scores[0]!)).toEqual([
       'userSubject',
@@ -33,6 +34,33 @@ describe('MatchStateSchema', () => {
       'roundScore',
       'winningScore',
     ]);
+  });
+
+  it('reads missing or null legs (a UI from before the match history) as none', () => {
+    const missing = fixtureJson('ui-update.json');
+    delete missing.legs;
+    const nulled = fixtureJson('ui-update.json');
+    nulled.legs = null;
+
+    expect(MatchStateSchema.parse(missing).legs).toEqual([]);
+    expect(MatchStateSchema.parse(nulled).legs).toEqual([]);
+  });
+
+  it('reads legs as sent, in order, and rejects one that is not a leg', () => {
+    const leg = { starter: 'challenged', winner: 'initiator', checkoutDarts: 2, initiator: [501], challenged: [0] };
+    const json = fixtureJson('ui-update.json');
+    json.legs = [leg, { ...leg, starter: 'initiator' }];
+
+    expect(MatchStateSchema.parse(json).legs).toEqual([leg, { ...leg, starter: 'initiator' }]);
+    for (const bad of [
+      { ...leg, winner: 'bob' },
+      { ...leg, checkoutDarts: 1.5 },
+      { ...leg, initiator: ['60'] },
+      { ...leg, challenged: undefined },
+    ]) {
+      json.legs = [bad];
+      expect(MatchStateSchema.safeParse(json).success, JSON.stringify(bad)).toBe(false);
+    }
   });
 
   it('reads missing and null numbers and booleans as 0 and false, and missing strings as null', () => {
