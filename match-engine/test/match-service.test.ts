@@ -43,6 +43,7 @@ describe('configure', () => {
       totalLegs: 3,
       currentLegStarterPlayerSubject: 'user1_subject',
       currentTurnPlayerSubject: 'user1_subject',
+      legs: [],
     });
     expect(saved.initiatorUserMatchState).toEqual({
       subject: 'alice',

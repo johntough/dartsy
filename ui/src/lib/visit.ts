@@ -1,6 +1,6 @@
 import { dartsToFinish } from "@/lib/bot/strategy";
 import { bestLegAfter, legsPlayed, throwsInCurrentLeg } from "@/lib/match-storage";
-import type { MatchData, UserMatchState } from "@/lib/types";
+import type { Leg, LegSide, MatchData, UserMatchState } from "@/lib/types";
 
 export type VisitPlayer = "player1" | "player2";
 
@@ -19,6 +19,7 @@ const SUBJECT: Record<VisitPlayer, string> = { player1: "user1_subject", player2
 const other = (player: VisitPlayer): VisitPlayer => (player === "player1" ? "player2" : "player1");
 export const stateKey = (player: VisitPlayer) =>
   player === "player1" ? ("initiatorUserMatchState" as const) : ("challengedUserMatchState" as const);
+const legSide = (player: VisitPlayer): LegSide => (player === "player1" ? "initiator" : "challenged");
 
 /** The visits of a leg the first 9 average counts: its first three (nine darts). */
 export const FIRST_NINE_VISITS = 3;
@@ -34,8 +35,9 @@ export function bucket(score: number): "oneHundredAndEightyCount" | "oneHundredA
 /**
  * The match after `player` throws a visit: darts, totals (and first 9 totals, in the leg's first three visits),
  * 100+/140+/180 counts, the visit in the leg's history and
- * whose turn it is. A checkout also wins the leg (legs won, best leg, highest checkout) and passes the next leg's
- * throw to the other player. It doesn't complete the match or clear the leg: the caller does that.
+ * whose turn it is. A checkout also wins the leg (legs won, best leg, highest checkout), records the finished leg in
+ * `legs` for the match history, and passes the next leg's throw to the other player. It doesn't complete the match or
+ * clear the leg: the caller does that.
  */
 export function applyVisit(match: MatchData, player: VisitPlayer, outcome: VisitOutcome): MatchData {
   const key = stateKey(player);
@@ -61,8 +63,17 @@ export function applyVisit(match: MatchData, player: VisitPlayer, outcome: Visit
     after.bestLeg = bestLegAfter(before.bestLeg, before.scores.length * 3 + outcome.darts);
     after.highestCheckout = Math.max(before.highestCheckout, outcome.score);
     after.scores = [...before.scores, { roundScore: outcome.score, roundIndex, winningScore: true, userSubject: SUBJECT[player] }];
-    const nextStarter = match.currentLegStarterPlayerSubject === SUBJECT.player1 ? SUBJECT.player2 : SUBJECT.player1;
-    return { ...match, [key]: after, currentLegStarterPlayerSubject: nextStarter, currentTurnPlayerSubject: nextStarter };
+    const played = { ...match, [key]: after };
+    const starter: VisitPlayer = match.currentLegStarterPlayerSubject === SUBJECT.player1 ? "player1" : "player2";
+    const leg: Leg = {
+      starter: legSide(starter),
+      winner: legSide(player),
+      checkoutDarts: outcome.darts,
+      initiator: played.initiatorUserMatchState.scores.map((visit) => visit.roundScore),
+      challenged: played.challengedUserMatchState.scores.map((visit) => visit.roundScore),
+    };
+    const nextStarter = SUBJECT[other(starter)];
+    return { ...played, legs: [...match.legs, leg], currentLegStarterPlayerSubject: nextStarter, currentTurnPlayerSubject: nextStarter };
   }
 
   after.scores = [...before.scores, { roundScore: scored, roundIndex, winningScore: false, userSubject: before.subject }];

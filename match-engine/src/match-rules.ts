@@ -1,5 +1,5 @@
 import { badRequest } from './http';
-import { type MatchState, type UserMatchState, legsPlayed } from './match-state';
+import { type Leg, type LegSide, type MatchState, type UserMatchState, legsPlayed } from './match-state';
 
 /*
  * Whether a score update describes a match that could have been played. The UI sends each player's totals, and a
@@ -14,6 +14,10 @@ import { type MatchState, type UserMatchState, legsPlayed } from './match-state'
 
 /** The most one dart scores (treble 20). */
 const MAX_PER_DART = 60;
+/** The most one visit scores (three treble 20s). */
+const MAX_VISIT = 3 * MAX_PER_DART;
+/** Darts in a visit. */
+const DARTS_PER_VISIT = 3;
 /** The highest checkout (treble 20, treble 20, bull). */
 export const MAX_CHECKOUT = 170;
 
@@ -53,6 +57,11 @@ export function implausibility(match: MatchState): string | undefined {
     if (reason !== undefined) {
       return `${label}: ${reason}`;
     }
+  }
+
+  const legsReason = legsImplausibility(match);
+  if (legsReason !== undefined) {
+    return legsReason;
   }
 
   if (match.matchStatus === 'COMPLETED') {
@@ -132,6 +141,98 @@ function firstNineImplausibility(match: MatchState, player: UserMatchState): str
     return `${score} scored with ${darts} first 9 darts`;
   }
   return undefined;
+}
+
+const SIDES = [
+  ['initiator', 'initiatorUserMatchState'],
+  ['challenged', 'challengedUserMatchState'],
+] as const;
+
+/**
+ * The finished legs the UI records for the match history (spec: game-history, D9). Each must be a leg that could have
+ * been played. Once every leg played is recorded, they must also add up to the players' totals: a match in progress
+ * when the legs were first recorded (or saved by an older UI) records fewer, and only each leg is checked.
+ */
+function legsImplausibility(match: MatchState): string | undefined {
+  const played = legsPlayed(match);
+  if (match.legs.length > played) {
+    return `${match.legs.length} legs recorded, but ${played} played`;
+  }
+  for (const [index, leg] of match.legs.entries()) {
+    const reason = legImplausibility(match.initialStartingScore, leg);
+    if (reason !== undefined) {
+      return `leg ${index + 1}: ${reason}`;
+    }
+  }
+  // With no leg played there's nothing recorded to compare: matches from before the legs, and the tests' made-up
+  // totals, are left to the rules above.
+  if (match.legs.length === 0 || match.legs.length < played) {
+    return undefined;
+  }
+
+  // The leg just won is in both legs and scores until the server clears scores: count it once.
+  const legJustWon = SIDES.some(([, key]) => match[key].scores.at(-1)?.winningScore === true);
+  for (const [side, key] of SIDES) {
+    const player = match[key];
+    const current = legJustWon ? [] : player.scores.map((score) => score.roundScore);
+    const won = match.legs.filter((leg) => leg.winner === side).length;
+    if (won !== player.legsWon) {
+      return `${side} won ${won} of the legs recorded, but has ${player.legsWon} legs won`;
+    }
+    const scored = sum(match.legs.map((leg) => sum(leg[side])).concat(current));
+    if (scored !== player.totalMatchScore) {
+      return `${side} scored ${scored} in the legs recorded, but has a total of ${player.totalMatchScore}`;
+    }
+    const darts = sum(match.legs.map((leg) => legDarts(leg, side))) + current.length * DARTS_PER_VISIT;
+    if (darts !== player.totalMatchDartsThrown) {
+      return `${side} threw ${darts} darts in the legs recorded, but has ${player.totalMatchDartsThrown}`;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Why a finished leg couldn't have been played from `start`: the winner's visits add up to it and end in a checkout,
+ * the loser's leave at least 2, and the players took turns from the starter.
+ */
+function legImplausibility(start: number, leg: Leg): string | undefined {
+  if (leg.checkoutDarts < 1 || leg.checkoutDarts > DARTS_PER_VISIT) {
+    return `a checkout with ${leg.checkoutDarts} darts`;
+  }
+  const visit = [...leg.initiator, ...leg.challenged].find((score) => score < 0 || score > MAX_VISIT);
+  if (visit !== undefined) {
+    return `a visit of ${visit}`;
+  }
+  const loser: LegSide = leg.winner === 'initiator' ? 'challenged' : 'initiator';
+  const winnerVisits = leg[leg.winner];
+  if (sum(winnerVisits) !== start) {
+    return `the winner scored ${sum(winnerVisits)} of ${start}`;
+  }
+  // The last visit took the winner from what it scored to 0, so it's the checkout. Its sum being the start means there
+  // is one, and that every visit before it left at least 2 (the checkout itself is at least 2).
+  const checkout = winnerVisits.at(-1)!;
+  if (checkout < 2 || checkout > MAX_CHECKOUT) {
+    return `a checkout of ${checkout}`;
+  }
+  if (sum(leg[loser]) > start - 2) {
+    return `the loser scored ${sum(leg[loser])} of ${start}`;
+  }
+  // Turns alternate from the starter, and the leg ends on the winner's visit.
+  const expectedLoserVisits = winnerVisits.length - (leg.starter === leg.winner ? 1 : 0);
+  if (leg[loser].length !== expectedLoserVisits) {
+    return `${winnerVisits.length} visits by the winner and ${leg[loser].length} by the loser, ${leg.starter} first`;
+  }
+  return undefined;
+}
+
+/** Darts `side` threw in a finished leg: three a visit, except the winner's checkout. */
+function legDarts(leg: Leg, side: LegSide): number {
+  const darts = leg[side].length * DARTS_PER_VISIT;
+  return leg.winner === side ? darts - DARTS_PER_VISIT + leg.checkoutDarts : darts;
+}
+
+function sum(values: number[]): number {
+  return values.reduce((total, value) => total + value, 0);
 }
 
 /** Throws 400 if the match couldn't have been played. */

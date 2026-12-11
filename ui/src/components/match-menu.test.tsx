@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import MatchMenu from "@/components/match-menu";
@@ -7,7 +7,6 @@ function renderMenu() {
   const handlers = {
     onToggleAverage: vi.fn(),
     onShowMatchStats: vi.fn(),
-    onShowLifetimeStats: vi.fn(),
     onResetGame: vi.fn(),
     onLogout: vi.fn(),
   };
@@ -18,17 +17,28 @@ function renderMenu() {
 const openMenu = () => userEvent.click(screen.getByRole("button", { name: "Menu" }));
 
 describe("MatchMenu", () => {
-  it.each([
-    ["Match Stats", "onShowMatchStats"],
-    ["Lifetime Stats", "onShowLifetimeStats"],
-  ] as const)("opens %s and closes the menu", async (item, handler) => {
+  it("opens Match Stats and closes the menu", async () => {
     const handlers = renderMenu();
     await openMenu();
 
-    await userEvent.click(screen.getByRole("button", { name: item }));
+    await userEvent.click(screen.getByRole("button", { name: "Match Stats" }));
 
-    expect(handlers[handler]).toHaveBeenCalledOnce();
+    expect(handlers.onShowMatchStats).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog", { name: "Match menu" })).toBeNull();
+  });
+
+  it("offers only the match's own actions: no lifetime stats or game history mid-match", async () => {
+    renderMenu();
+    await openMenu();
+
+    const menu = within(screen.getByRole("dialog", { name: "Match menu" }));
+    expect(menu.getAllByRole("button").map((item) => item.textContent?.trim())).toEqual([
+      "Match Stats",
+      "End Game",
+      "Logout",
+      "Close",
+    ]);
+    expect(menu.getByRole("switch", { name: "Show averages" })).toBeInTheDocument();
   });
 
   it("switches the averages on", async () => {

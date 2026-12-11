@@ -29,6 +29,21 @@ export interface UserMatchState {
   scores: RoundScore[];
 }
 
+/** One of the two players of a match: the signed-in player who started it, or their opponent. */
+export type LegSide = "initiator" | "challenged";
+
+/**
+ * A finished leg, recorded when it's won (spec: game-history): who threw first, who won, the darts the checkout used,
+ * and each player's visit scores in order (a bust is 0). Kept in the match history once the match is complete.
+ */
+export interface Leg {
+  starter: LegSide;
+  winner: LegSide;
+  checkoutDarts: number;
+  initiator: number[];
+  challenged: number[];
+}
+
 export interface MatchData {
   matchId: string;
   matchStatus: MatchStatus;
@@ -39,6 +54,8 @@ export interface MatchData {
   currentTurnPlayerSubject: string;
   initiatorUserMatchState: UserMatchState;
   challengedUserMatchState: UserMatchState;
+  /** The legs finished so far, oldest first. */
+  legs: Leg[];
 }
 
 export interface MatchConfigRequest {
@@ -80,3 +97,45 @@ export type LifetimeStats = {
   firstNineDartsThrown: number;
   firstNineAverage: number;
 };
+
+/** One player's totals for a match in the history. */
+export interface HistoryPlayer {
+  name: string | null;
+  location: string | null;
+  legsWon: number;
+  highestCheckout: number;
+  /** Fewest darts to win a leg in the match; 0 if the player won none. */
+  bestLeg: number;
+  oneHundredAndEightyCount: number;
+  oneHundredAndFortyCount: number;
+  oneHundredCount: number;
+  totalMatchScore: number;
+  totalMatchDartsThrown: number;
+  firstNineScore: number;
+  firstNineDartsThrown: number;
+}
+
+/** A completed match in the signed-in player's history: GET /user/me/matches. */
+export interface MatchHistoryEntry {
+  matchId: string;
+  /** ISO-8601. */
+  completedAt: string;
+  initialStartingScore: number;
+  totalLegs: number;
+  won: boolean;
+  opponentIsBot: boolean;
+  /** The signed-in player, who started the match. */
+  player: HistoryPlayer;
+  opponent: HistoryPlayer;
+}
+
+/** A page of the history, newest first. nextCursor fetches the next page; null on the last. */
+export interface MatchHistoryPage {
+  matches: MatchHistoryEntry[];
+  nextCursor: string | null;
+}
+
+/** A match from the history with its legs: GET /user/me/matches/{matchId}. No legs for a match from before them. */
+export interface MatchHistoryDetail extends MatchHistoryEntry {
+  legs: Leg[];
+}

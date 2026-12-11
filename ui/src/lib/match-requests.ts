@@ -50,6 +50,7 @@ export function newMatch(matchId: string, profile: RequestProfile, config: Reque
     currentTurnPlayerSubject: "user1_subject",
     initiatorUserMatchState: newPlayer(profile.idpSubject, profile.name, profile.location),
     challengedUserMatchState: newPlayer(config.player2Subject, config.player2Name, "none"),
+    legs: [],
   };
 }
 

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '../src/config';
 import { createHandler } from '../src/handler';
 import { type UserRepository, persistMatchStats } from '../src/match-completion';
+import { type MatchHistoryRepository, persistMatchHistory } from '../src/match-history';
 import type { MatchState } from '../src/match-state';
 
 vi.mock('../src/match-completion', async (importOriginal) => ({
@@ -11,14 +12,26 @@ vi.mock('../src/match-completion', async (importOriginal) => ({
   persistMatchStats: vi.fn(),
 }));
 
+vi.mock('../src/match-history', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/match-history')>()),
+  persistMatchHistory: vi.fn(),
+}));
+
 const persist = vi.mocked(persistMatchStats);
+const keep = vi.mocked(persistMatchHistory);
 
 /** Shaped like the JSON match-engine publishes, including fields this function ignores ("location", "scores"). */
 const PRODUCER_MESSAGE = readFileSync(new URL('./fixtures/producer-message.json', import.meta.url), 'utf8');
 
-const repository = {} as UserRepository; // persistMatchStats is mocked, so it's never used
-const handler = createHandler(repository);
+// Both persist functions are mocked, so neither repository is ever used.
+const repository = {} as UserRepository;
+const historyRepository = {} as MatchHistoryRepository;
+const NOW = new Date('2026-12-11T09:00:00.000Z');
+const handler = createHandler(repository, historyRepository, () => NOW);
 const context = { awsRequestId: 'test-request', functionName: 'match-completion' } as Context;
+
+/** When match-engine sent the test messages: 2026-12-10T18:30:00.000Z. */
+const SENT = String(Date.parse('2026-12-10T18:30:00.000Z'));
 
 function record(body: string, messageId: string): SQSRecord {
   return {
@@ -27,7 +40,7 @@ function record(body: string, messageId: string): SQSRecord {
     body,
     attributes: {
       ApproximateReceiveCount: '1',
-      SentTimestamp: '0',
+      SentTimestamp: SENT,
       SenderId: 'local',
       ApproximateFirstReceiveTimestamp: '0',
       MessageGroupId: 'match-completion',
@@ -60,6 +73,8 @@ describe('handler', () => {
   beforeEach(() => {
     persist.mockReset();
     persist.mockResolvedValue(undefined);
+    keep.mockReset();
+    keep.mockResolvedValue(undefined);
   });
 
   it('parses the producer message, ignoring fields it does not use', async () => {
@@ -74,8 +89,11 @@ describe('handler', () => {
       matchStatus: 'COMPLETED',
       gameMode: 'REMOTE',
       initialStartingScore: 501,
+      totalLegs: 3,
       initiatorUserMatchState: {
         subject: 'initiator-sub',
+        name: 'Initiator',
+        location: 'Leeds',
         highestCheckout: 120,
         bestLeg: 15,
         oneHundredAndEightyCount: 1,
@@ -89,6 +107,8 @@ describe('handler', () => {
       },
       challengedUserMatchState: {
         subject: 'challenged-sub',
+        name: 'Challenged',
+        location: 'York',
         highestCheckout: 80,
         bestLeg: 18,
         oneHundredAndEightyCount: 0,
@@ -100,7 +120,59 @@ describe('handler', () => {
         firstNineScore: 702,
         firstNineDartsThrown: 27,
       },
+      legs: JSON.parse(PRODUCER_MESSAGE).legs,
     });
+  });
+
+  it('keeps the match in the history, with when it was sent, before the stats', async () => {
+    const order: string[] = [];
+    keep.mockImplementation(async () => void order.push('history'));
+    persist.mockImplementation(async () => void order.push('stats'));
+
+    await handler(event(PRODUCER_MESSAGE), context);
+
+    expect(keep).toHaveBeenCalledOnce();
+    const [matchState, completed, usedRepository] = keep.mock.calls[0]!;
+    expect(matchState).toEqual(persist.mock.calls[0]![0]);
+    expect(completed).toBe('2026-12-10T18:30:00.000Z');
+    expect(usedRepository).toBe(historyRepository);
+    expect(order).toEqual(['history', 'stats']);
+  });
+
+  it('dates a message with no sent time now, by the real clock unless given one', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-12T08:00:00.000Z') });
+    const unsent = event(PRODUCER_MESSAGE);
+    unsent.Records[0]!.attributes.SentTimestamp = '0';
+
+    await createHandler(repository, historyRepository)(unsent, context);
+    await handler(unsent, context);
+    vi.useRealTimers();
+
+    expect(keep.mock.calls.map(([, completed]) => completed)).toEqual([
+      '2026-12-12T08:00:00.000Z',
+      '2026-12-11T09:00:00.000Z',
+    ]);
+  });
+
+  it('a history failure fails the record, without applying the stats, so it is retried', async () => {
+    keep.mockRejectedValue(new Error('dynamodb unavailable'));
+
+    const response = await handler(event(PRODUCER_MESSAGE), context);
+
+    expect(failedIds(response)).toEqual(['message-1']);
+    expect(persist).not.toHaveBeenCalled();
+  });
+
+  it('reads legs as sent, and none from a UI before the match history', async () => {
+    await handler(event(message((json) => delete json.legs), message((json) => (json.legs = null))), context);
+
+    expect(persist.mock.calls.map(([matchState]) => matchState.legs)).toEqual([[], []]);
+  });
+
+  it('reads a missing name or location as null', async () => {
+    await handler(event(message((json) => delete json.initiatorUserMatchState.name)), context);
+
+    expect(persist.mock.calls[0]![0].initiatorUserMatchState.name).toBeNull();
   });
 
   it('reads missing and null numbers as 0', async () => {
@@ -151,6 +223,7 @@ describe('handler', () => {
     ['a non-integer number', message((json) => (json.initiatorUserMatchState.legsWon = 1.5))],
     ['a missing player', message((json) => delete json.challengedUserMatchState)],
     ['a missing initiator subject', message((json) => delete json.initiatorUserMatchState.subject)],
+    ['a leg that is not a leg', message((json) => (json.legs[0].winner = 'nobody'))],
   ])('reports %s as a batch item failure without throwing', async (_, body) => {
     const response = await handler(event(body), context);
 

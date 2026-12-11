@@ -9,4 +9,6 @@ curl -s -XPOST localhost:8083/2015-03-31/functions/function/invocations -d @matc
 
 The caller is `alice` (the `sub` claim). Only `register-me.json` uses the bearer token, to call Cognito's userInfo
 endpoint; put a real access token there to try it. `update-match-state.json` and `restore-match.json` need a match `m1`
-that `alice` started: configure one first and replace `m1` with the ID it returns.
+that `alice` started: configure one first and replace `m1` with the ID it returns. `get-match-history-detail.json`
+names `match-123`, the match in match-completion-service's sample event: invoke that first. For the next page of
+`get-match-history.json`, add `"queryStringParameters": { "cursor": "..." }` with the `nextCursor` it returned.

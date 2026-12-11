@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "@/app/page";
-import { amplifyAuthModule, api, resetFakes, session } from "@/test/fakes";
+import { amplifyAuthModule, api, historyMatch, resetFakes, session } from "@/test/fakes";
 
 vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
 vi.mock("aws-amplify/auth", async () => (await import("@/test/fakes")).amplifyAuthModule);
@@ -153,6 +153,13 @@ describe("the app", () => {
     // The bot's turn takes a second; allow for a slow CI runner.
     await waitFor(() => expect(screen.queryByText("Throwing…")).toBeNull(), { timeout: 4000 });
     expect(screen.getByRole("button", { name: "1" })).toBeEnabled();
+
+    // The match stats show the bot as one, and the player's flag, as the scoreboard does.
+    await click("Menu");
+    await click("Match Stats");
+    expect(screen.getByText("Match Statistics")).toBeInTheDocument();
+    expect(screen.getByLabelText("Bot")).toBeInTheDocument();
+    expect(screen.getByText("🇬🇧")).toBeInTheDocument();
   });
 
   it("opens the match stats and averages from the match menu, and ends the match", async () => {
@@ -168,6 +175,7 @@ describe("the app", () => {
     await click("Menu");
     await click("Match Stats");
     expect(screen.getByText("Match Statistics")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Bot")).toBeNull();
     await click("Back to Game");
 
     await click("Menu");
@@ -219,6 +227,20 @@ describe("the app", () => {
     expect(row("Games Won")).toHaveTextContent("1 (33.3%)");
     expect(row("Highest Checkout")).toHaveTextContent("121");
     expect(row("Lifetime Average")).toHaveTextContent("50.00");
+    await click("Back");
+    expect(screen.getByRole("button", { name: "Start New Game" })).toBeInTheDocument();
+  });
+
+  it("shows the game history from the header, and opens a match", async () => {
+    api.history = [historyMatch("m1", "2026-12-10T18:30:00.000Z")];
+    await signedInHome();
+
+    await click("Game History");
+
+    expect(await screen.findByRole("list", { name: "Completed matches" })).toBeInTheDocument();
+    await click(/vs Bob/);
+    expect(await screen.findByRole("heading", { name: "Leg 3" })).toBeInTheDocument();
+    await click("Back to History");
     await click("Back");
     expect(screen.getByRole("button", { name: "Start New Game" })).toBeInTheDocument();
   });

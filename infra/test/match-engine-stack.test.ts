@@ -36,6 +36,7 @@ describe('MatchEngineStack', () => {
         Variables: {
           DYNAMODB_USERS_TABLE: 'dartsy-users',
           DYNAMODB_MATCHES_TABLE: 'dartsy-matches',
+          DYNAMODB_MATCH_HISTORY_TABLE: 'dartsy-match-history',
           MATCH_COMPLETION_QUEUE_URL: 'https://sqs.eu-west-2.amazonaws.com/111111111111/dartsy-match-completion.fifo',
           COGNITO_DOMAIN: 'example.auth.eu-west-2.amazoncognito.com',
           NODE_OPTIONS: '--enable-source-maps',
@@ -132,7 +133,7 @@ describe('MatchEngineStack', () => {
     expect(role.Properties.ManagedPolicyArns).toBeUndefined();
   });
 
-  it('grants reads and registration on users, edits of name and location only, matches, the queue, and its own logs', () => {
+  it('grants reads and registration on users, edits of name and location only, matches, reads of match history, the queue, and its own logs', () => {
     const [policy] = only('AWS::IAM::Role').Properties.Policies;
     const users = 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-users';
     expect(policy.PolicyName).toBe('match-engine');
@@ -155,6 +156,15 @@ describe('MatchEngineStack', () => {
         Effect: 'Allow',
         Action: ['dynamodb:GetItem', 'dynamodb:PutItem'],
         Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-matches',
+      },
+      {
+        Sid: 'ReadMatchHistory',
+        Effect: 'Allow',
+        Action: ['dynamodb:GetItem', 'dynamodb:Query'],
+        Resource: [
+          'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-match-history',
+          'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-match-history/index/byCompletedAt',
+        ],
       },
       {
         Sid: 'PublishCompletedMatches',

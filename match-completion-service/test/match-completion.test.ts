@@ -16,6 +16,8 @@ function statsWith(overrides: Partial<LifetimeStats>): LifetimeStats {
 
 function match(gameMode: GameMode, startingScore: number, initiatorLegs: number, challengedLegs: number): MatchState {
   const noStats = {
+    name: 'Challenged',
+    location: null,
     highestCheckout: 0,
     bestLeg: 0,
     oneHundredCount: 0,
@@ -31,8 +33,11 @@ function match(gameMode: GameMode, startingScore: number, initiatorLegs: number,
     matchStatus: 'COMPLETED',
     gameMode,
     initialStartingScore: startingScore,
+    totalLegs: 3,
     initiatorUserMatchState: {
       subject: 'initiator-sub',
+      name: 'Initiator',
+      location: 'GB',
       legsWon: initiatorLegs,
       highestCheckout: 100,
       bestLeg: 15,
@@ -45,6 +50,7 @@ function match(gameMode: GameMode, startingScore: number, initiatorLegs: number,
       firstNineDartsThrown: 27,
     },
     challengedUserMatchState: { ...noStats, subject: 'challenged-sub', legsWon: challengedLegs },
+    legs: [],
   };
 }
 
@@ -232,6 +238,8 @@ describe('persistMatchStats', () => {
     const matchState = match('REMOTE', 501, 1, 2);
     matchState.challengedUserMatchState = {
       subject: 'challenged-sub',
+      name: 'Challenged',
+      location: 'York',
       legsWon: 2,
       highestCheckout: 64,
       bestLeg: 21,

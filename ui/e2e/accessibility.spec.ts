@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
+import { historyMatch } from "../src/test/fake-match-engine";
 import { enter, expect, openHome, test } from "./fixtures";
 
 /*
@@ -72,4 +73,20 @@ test("the home, setup, game, match stats, lifetime stats and profile screens", a
 
   await page.getByRole("button", { name: "Edit profile" }).click();
   await expectNoViolations(page, "profile");
+});
+
+test("the game history screens", async ({ page, api }) => {
+  api.history = [
+    historyMatch("m2", "2026-12-10T18:30:00.000Z"),
+    historyMatch("m1", "2026-12-09T18:30:00.000Z", { won: false }),
+  ];
+  await openHome(page);
+
+  await page.getByRole("button", { name: "Game History" }).click();
+  await expect(page.getByText("vs Bob").first()).toBeVisible();
+  await expectNoViolations(page, "game history");
+
+  await page.getByRole("button", { name: /Won 2–1/ }).click();
+  await expect(page.getByRole("heading", { name: "Leg 3" })).toBeVisible();
+  await expectNoViolations(page, "a match from the history");
 });

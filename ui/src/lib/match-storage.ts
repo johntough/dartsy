@@ -55,6 +55,16 @@ const UserMatchStateSchema = z.object({
   scores: z.array(RoundScoreSchema),
 });
 
+const LegSideSchema = z.enum(["initiator", "challenged"]);
+
+const LegSchema = z.object({
+  starter: LegSideSchema,
+  winner: LegSideSchema,
+  checkoutDarts: z.number(),
+  initiator: z.array(z.number()),
+  challenged: z.array(z.number()),
+});
+
 /** A match as the UI holds it: in local storage, and as match-engine's restore returns it (match-responses.ts). */
 export const MatchSchema = z.object({
   matchId: z.string().min(1),
@@ -66,6 +76,8 @@ export const MatchSchema = z.object({
   currentTurnPlayerSubject: text,
   initiatorUserMatchState: UserMatchStateSchema,
   challengedUserMatchState: UserMatchStateSchema,
+  // None for a match stored before the match history (its earlier legs aren't kept). match-engine always sends them.
+  legs: z.array(LegSchema).default([]),
 });
 
 const StoredMatchSchema = z.object({

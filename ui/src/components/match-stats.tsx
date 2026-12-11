@@ -4,7 +4,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import type { PlayerStats, GameAverages } from "@/hooks/use-game";
-import { ArrowLeft, Home, User } from "lucide-react";
+import { ArrowLeft, Bot, Home, User } from "lucide-react";
 import { Separator } from "./ui/separator";
 import { cn } from "@/lib/utils";
 import { ALL_COUNTRIES } from "@/lib/countries";
@@ -14,11 +14,16 @@ interface MatchStatsProps {
   player1Name: string;
   player2Name: string;
   player1Location: string;
+  /** A bot is shown as one, as on the scoreboard. */
+  player2IsBot?: boolean;
   matchAverages: GameAverages;
   firstNineAverages: GameAverages;
   legsWon: { player1: number; player2: number };
-  onBack: () => void;
+  /** Without it, no back button: the screen showing the stats has its own. */
+  onBack?: () => void;
   matchWinner: "player1" | "player2" | null;
+  /** The card's title. */
+  title?: string;
 }
 
 const getFlag = (locationCode: string) => {
@@ -69,11 +74,13 @@ export default function MatchStats({
   player1Name,
   player2Name,
   player1Location,
+  player2IsBot = false,
   matchAverages,
   firstNineAverages,
   legsWon,
   onBack,
   matchWinner,
+  title = "Match Statistics",
 }: MatchStatsProps) {
   const p1 = stats.player1;
   const p2 = stats.player2;
@@ -105,7 +112,7 @@ export default function MatchStats({
   return (
     <Card className="w-[calc(100%-1rem)] max-w-4xl shadow-lg">
       <CardHeader className="p-4 text-center sm:p-6">
-        <CardTitle className="text-2xl sm:text-3xl">Match Statistics</CardTitle>
+        <CardTitle className="text-2xl sm:text-3xl">{title}</CardTitle>
       </CardHeader>
       <CardContent className="px-3 pb-6 sm:px-6">
         <div className="grid grid-cols-2 items-center gap-4 mb-4 sm:mb-6">
@@ -114,7 +121,11 @@ export default function MatchStats({
              {player1Flag ? <span className="text-2xl sm:text-4xl">{player1Flag}</span> : <User className="h-6 w-6 shrink-0 text-primary sm:h-8 sm:w-8" />}
           </div>
           <div className="flex min-w-0 items-center justify-start gap-2 sm:gap-3">
-            <User className="h-6 w-6 shrink-0 text-primary sm:h-8 sm:w-8" />
+            {player2IsBot ? (
+              <Bot className="h-6 w-6 shrink-0 text-primary sm:h-8 sm:w-8" aria-label="Bot" />
+            ) : (
+              <User className="h-6 w-6 shrink-0 text-primary sm:h-8 sm:w-8" />
+            )}
             <h3 className="truncate text-lg font-semibold sm:text-2xl">{player2Name}</h3>
           </div>
         </div>
@@ -178,21 +189,25 @@ export default function MatchStats({
           />
         </dl>
 
-        <Separator className="my-6 sm:my-8" />
+        {onBack && (
+          <>
+            <Separator className="my-6 sm:my-8" />
 
-        <div className="flex justify-center">
-           {matchWinner ? (
-             <Button onClick={onBack} className="h-14 px-8 text-lg">
-              <Home className="mr-2 h-5 w-5" />
-              Back to Home
-            </Button>
-           ) : (
-            <Button onClick={onBack} className="h-14 px-8 text-lg">
-                <ArrowLeft className="mr-2 h-5 w-5" />
-                Back to Game
-            </Button>
-           )}
-        </div>
+            <div className="flex justify-center">
+               {matchWinner ? (
+                 <Button onClick={onBack} className="h-14 px-8 text-lg">
+                  <Home className="mr-2 h-5 w-5" />
+                  Back to Home
+                </Button>
+               ) : (
+                <Button onClick={onBack} className="h-14 px-8 text-lg">
+                    <ArrowLeft className="mr-2 h-5 w-5" />
+                    Back to Game
+                </Button>
+               )}
+            </div>
+          </>
+        )}
       </CardContent>
     </Card>
   );

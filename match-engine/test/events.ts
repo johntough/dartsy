@@ -11,6 +11,8 @@ export interface EventOptions {
   body?: unknown;
   /** Send body as-is (a string), base64-encoded. */
   base64?: boolean;
+  /** Query string parameters, as API Gateway passes them (decoded). */
+  query?: Record<string, string>;
 }
 
 /**
@@ -32,7 +34,8 @@ export function apiEvent(method: string, path: string, options: EventOptions = {
     version: '2.0',
     routeKey,
     rawPath: path,
-    rawQueryString: '',
+    rawQueryString: options.query === undefined ? '' : new URLSearchParams(options.query).toString(),
+    ...(options.query !== undefined && { queryStringParameters: options.query }),
     headers: {
       ...(token !== null && { authorization: `Bearer ${token}` }),
       ...(rawBody !== undefined && { 'content-type': 'application/json' }),

@@ -16,6 +16,7 @@ import type { GameConfig, PlayerProfile } from "@/hooks/use-game";
 import MatchWinnerDialog from "@/components/match-winner-dialog";
 import ProfilePage from "@/components/profile-page";
 import LifetimeStatsPage from "@/components/lifetime-stats-page";
+import GameHistoryPage from "@/components/game-history-page";
 
 export default function Home() {
   const [isSettingUp, setIsSettingUp] = useState(false);
@@ -65,6 +66,8 @@ export default function Home() {
     isLifetimeStatsVisible,
     lifetimeStats,
     toggleLifetimeStats,
+    isGameHistoryVisible,
+    toggleGameHistory,
     isBotMatch,
     isBotTurn,
     canChooseFirstThrower,
@@ -109,6 +112,7 @@ export default function Home() {
           onLogout={handleLogout}
           onToggleProfile={toggleProfilePage}
           onToggleLifetimeStats={toggleLifetimeStats}
+          onToggleGameHistory={toggleGameHistory}
         />
         <main className="flex flex-grow flex-col items-center justify-center text-center p-4">
           <div className="space-y-4">
@@ -151,6 +155,10 @@ export default function Home() {
     );
   }
 
+  if (isGameHistoryVisible) {
+    return <GameHistoryPage playerLocation={profile.location} onBack={toggleGameHistory} />;
+  }
+
   if (isGameStarted && gameConfig) {
     let screenToRender: React.ReactNode;
 
@@ -162,6 +170,7 @@ export default function Home() {
                 player1Name={player1Name}
                 player2Name={player2Name}
                 player1Location={gameConfig.player1Location}
+                player2IsBot={isBotMatch}
                 matchAverages={matchAverages}
                 firstNineAverages={firstNineAverages}
                 legsWon={gameConfig.legsWon}
@@ -202,7 +211,6 @@ export default function Home() {
                     showAverage={showAverage}
                     onToggleAverage={toggleShowAverage}
                     onShowMatchStats={toggleStatsScreen}
-                    onShowLifetimeStats={toggleLifetimeStats}
                     onResetGame={handleNewMatch}
                     onLogout={handleLogout}
                   />
@@ -248,6 +256,7 @@ export default function Home() {
         onLogout={handleLogout}
         onToggleProfile={toggleProfilePage}
         onToggleLifetimeStats={toggleLifetimeStats}
+        onToggleGameHistory={toggleGameHistory}
       />
       <main className="flex flex-grow flex-col items-center justify-center text-center p-4">
             <div className="space-y-4">
@@ -258,7 +267,7 @@ export default function Home() {
               />
               <h1 className="text-4xl font-bold">Welcome to Dartsy</h1>
               <p className="text-xl text-muted-foreground max-w-md mx-auto">
-                The ultimate darts scoring app. Start a new game to play a friend or a bot.
+                The ultimate darts scoring app.
               </p>
               <Button size="lg" onClick={handleStartSetup} disabled={!isLoggedIn} className="h-14 px-8 text-lg">
                 Start New Game

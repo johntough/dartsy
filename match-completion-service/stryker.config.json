@@ -3,8 +3,9 @@
   "_comment": [
     "Mutation tests for match-completion-service: npm run test:mutation. The logic that decides a player's lifetime",
     "stats (match-completion.ts), how match-engine's message is read (match-state.ts), the DynamoDB request that saves",
-    "them (user-requests.ts), and the local SQS poller's delete rules (local/batch-outcome.ts). Left out: handler.ts",
-    "(glue around Powertools' batch processor) and user-repository.ts's I/O, which the integration tests cover.",
+    "them (user-requests.ts), the match history item and its put (match-history.ts), and the local SQS poller's",
+    "delete rules (local/batch-outcome.ts). Left out: handler.ts",
+    "(glue around Powertools' batch processor) and the repositories' I/O, which the integration tests cover.",
     "String and object literals aren't mutated (here: log messages and error text), nor logger calls",
     "(stryker-ignore-logging.mjs).",
     "A mutant that can't change behaviour is disabled where it occurs, with the reason. break is 100: add a test, or",
@@ -28,6 +29,7 @@
   "mutate": [
     "local/batch-outcome.ts",
     "src/match-completion.ts",
+    "src/match-history.ts",
     "src/match-state.ts",
     "src/user-requests.ts"
   ],

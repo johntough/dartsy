@@ -36,6 +36,7 @@ function match(p1: UserMatchState, p2: UserMatchState = player([])): MatchData {
     currentTurnPlayerSubject: "user2_subject",
     initiatorUserMatchState: p1,
     challengedUserMatchState: p2,
+    legs: [],
   };
 }
 

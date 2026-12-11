@@ -2,17 +2,20 @@ import type { Context } from 'aws-lambda';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createHandler } from '../src/handler';
 import type { HttpResponse } from '../src/http';
+import { MatchHistoryService } from '../src/match-history';
 import { MatchService } from '../src/match-service';
 import { EMPTY_LIFETIME_STATS } from '../src/user-repository';
 import { UserService } from '../src/user-service';
 import { type EventOptions, apiEvent } from './events';
 import {
+  FakeMatchHistoryRepository,
   FakeMatchRepository,
   FakePublisher,
   FakeUserInfoClient,
   FakeUserRepository,
   fixtureJson,
   fixtureText,
+  historyItem,
   playLegs,
   storedMatch,
 } from './fakes';
@@ -26,6 +29,7 @@ let matches: FakeMatchRepository;
 let publisher: FakePublisher;
 let users: FakeUserRepository;
 let userInfo: FakeUserInfoClient;
+let history: FakeMatchHistoryRepository;
 let handler: ReturnType<typeof createHandler>;
 
 beforeEach(() => {
@@ -33,9 +37,11 @@ beforeEach(() => {
   publisher = new FakePublisher();
   users = new FakeUserRepository();
   userInfo = new FakeUserInfoClient({ email: 'alice@example.com', name: 'Alice' });
+  history = new FakeMatchHistoryRepository();
   handler = createHandler({
     matchService: new MatchService(matches, publisher, () => 'new-match-id'),
     userService: new UserService(users, userInfo),
+    matchHistoryService: new MatchHistoryService(history),
   });
 });
 
@@ -340,5 +346,68 @@ describe('GET /user/me/lifetimeStats', () => {
     expect(response.statusCode).toBe(200);
     expect(bodyOf(response)).toEqual(stats);
     expect(bodyOf(await call('GET', '/user/me/lifetimeStats', { subject: 'bob' }))).toEqual(EMPTY_LIFETIME_STATS);
+  });
+});
+
+describe('GET /user/me/matches', () => {
+  it("returns the caller's matches, newest first, as JSON, with no cursor when that's all of them", async () => {
+    await history.seed(historyItem('m1', '2026-12-01T10:00:00.000Z'));
+    await history.seed(historyItem('m2', '2026-12-02T10:00:00.000Z'));
+    await history.seed(historyItem('m3', '2026-12-03T10:00:00.000Z', () => {}, 'bob'));
+
+    const response = await call('GET', '/user/me/matches');
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers!['content-type']).toBe('application/json');
+    const body = bodyOf(response);
+    expect(body.matches.map((match: { matchId: string }) => match.matchId)).toEqual(['m2', 'm1']);
+    expect(body.matches[0]).toEqual({
+      matchId: 'm2',
+      completedAt: '2026-12-02T10:00:00.000Z',
+      ...historyItem('m2', '2026-12-02T10:00:00.000Z').summary,
+    });
+    expect(body.nextCursor).toBeNull();
+  });
+
+  it('pages through with the cursor it hands out', async () => {
+    for (let i = 10; i < 35; i++) {
+      await history.seed(historyItem(`m${i}`, `2026-12-01T10:${i}:00.000Z`));
+    }
+
+    const first = bodyOf(await call('GET', '/user/me/matches'));
+    const second = bodyOf(await call('GET', '/user/me/matches', { query: { cursor: first.nextCursor } }));
+
+    expect(first.matches).toHaveLength(20);
+    expect(first.matches[0].matchId).toBe('m34');
+    expect(second.matches.map((match: { matchId: string }) => match.matchId)).toEqual(['m14', 'm13', 'm12', 'm11', 'm10']);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it('is a 400 for a cursor it never handed out', async () => {
+    expect((await call('GET', '/user/me/matches', { query: { cursor: 'not-a-cursor' } })).statusCode).toBe(400);
+  });
+
+  it('is empty for a player with no completed matches', async () => {
+    expect(bodyOf(await call('GET', '/user/me/matches'))).toEqual({ matches: [], nextCursor: null });
+  });
+});
+
+describe('GET /user/me/matches/{matchId}', () => {
+  it("returns one of the caller's matches with its legs", async () => {
+    const item = historyItem('m1', '2026-12-01T10:00:00.000Z');
+    await history.seed(item);
+
+    const response = await call('GET', '/user/me/matches/m1');
+
+    expect(response.statusCode).toBe(200);
+    expect(bodyOf(response)).toEqual({ matchId: 'm1', completedAt: item.completedAt, ...item.summary, legs: item.legs });
+  });
+
+  it("is a 404 for an unknown match, and for someone else's", async () => {
+    await history.seed(historyItem('m1', '2026-12-01T10:00:00.000Z', () => {}, 'bob'));
+
+    expect((await call('GET', '/user/me/matches/missing')).statusCode).toBe(404);
+    expect((await call('GET', '/user/me/matches/m1')).statusCode).toBe(404);
+    expect((await call('GET', '/user/me/matches/m1', { subject: 'bob' })).statusCode).toBe(200);
   });
 });

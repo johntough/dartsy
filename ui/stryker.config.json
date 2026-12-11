@@ -2,8 +2,9 @@
   "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
   "_comment": [
     "Mutation tests for the UI's core logic: npm run test:mutation. Only the files that decide the score, what's stored",
-    "and what's saved: visits and corrections, the stored match and its saves, reading match-engine's responses, the",
-    "request bodies, and the checkout rules (bot/strategy.ts, which the scoring rules use). Not the rest of the bot,",
+    "and what's saved: visits and corrections, the stored match and its saves, reading match-engine's responses (and",
+    "what the game history shows of them), the request bodies, and the checkout rules (bot/strategy.ts, which the",
+    "scoring rules use). Not the rest of the bot,",
     "whose tests are statistical, nor hooks and components, whose decisions are in these files.",
     "String and object literals aren't mutated (log messages, toast text), nor console calls",
     "(stryker-ignore-logging.mjs).",
@@ -31,6 +32,7 @@
     "src/lib/match-store.ts",
     "src/lib/match-responses.ts",
     "src/lib/match-requests.ts",
+    "src/lib/match-history.ts",
     "src/lib/bot/strategy.ts"
   ],
   "mutator": {

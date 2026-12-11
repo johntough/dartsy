@@ -53,6 +53,7 @@ describe("newMatch", () => {
       currentTurnPlayerSubject: "user1_subject",
       initiatorUserMatchState: { subject: "sub-alice", name: "Alice", location: "GB", ...empty },
       challengedUserMatchState: { subject: "bot:4", name: "Bob", location: "none", ...empty },
+      legs: [],
     });
   });
 });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BarChart3, LineChart, LogOut, Menu, RotateCcw } from "lucide-react";
+import { LineChart, LogOut, Menu, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -21,7 +21,6 @@ interface MatchMenuProps {
   showAverage: boolean;
   onToggleAverage: () => void;
   onShowMatchStats: () => void;
-  onShowLifetimeStats: () => void;
   onResetGame: () => void;
   onLogout: () => void;
 }
@@ -42,14 +41,14 @@ const CONFIRM_TEXT = {
 } as const;
 
 /**
- * During a match the header is hidden: this button opens its actions in a panel instead. Resetting the game and
+ * During a match the header is hidden: this button opens the match's own actions in a panel instead. Lifetime stats
+ * and the game history aren't among them: they're for between matches, from the header. Resetting the game and
  * logging out both end the match, so they ask first; one mistap on a phone shouldn't lose it.
  */
 export default function MatchMenu({
   showAverage,
   onToggleAverage,
   onShowMatchStats,
-  onShowLifetimeStats,
   onResetGame,
   onLogout,
 }: MatchMenuProps) {
@@ -80,16 +79,12 @@ export default function MatchMenu({
         <SheetContent side="right" className="flex w-72 flex-col gap-2 p-4 pt-12 sm:max-w-xs">
           <SheetHeader className="sr-only">
             <SheetTitle>Match menu</SheetTitle>
-            <SheetDescription>Stats, settings and leaving the match.</SheetDescription>
+            <SheetDescription>Match stats, settings and leaving the match.</SheetDescription>
           </SheetHeader>
 
           <Button variant="ghost" className={item} onClick={choose(onShowMatchStats)}>
             <LineChart />
             Match Stats
-          </Button>
-          <Button variant="ghost" className={item} onClick={choose(onShowLifetimeStats)}>
-            <BarChart3 />
-            Lifetime Stats
           </Button>
           <div className="flex h-14 items-center justify-between px-4">
             <Label htmlFor="average-toggle" className="text-lg font-medium">

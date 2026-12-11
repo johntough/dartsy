@@ -11,6 +11,7 @@ import { implausibility } from "../../../match-engine/src/match-rules";
 import { skillFor, throwVisit } from "@/lib/bot";
 import { mulberry32 } from "@/lib/bot/rng";
 import { configureRequest, newMatch, profileUpdate } from "@/lib/match-requests";
+import { legsPlayed } from "@/lib/match-storage";
 import { editVisit } from "@/lib/score-edit";
 import type { MatchData } from "@/lib/types";
 import { applyVisit, hasWonMatch, stateKey, type VisitOutcome, type VisitPlayer } from "@/lib/visit";
@@ -91,6 +92,9 @@ describe("request bodies, read with match-engine's schemas", () => {
       totalMatchScore: 501,
       totalMatchDartsThrown: 9,
     });
+    expect(parsed.legs).toEqual([
+      { starter: "initiator", winner: "initiator", checkoutDarts: 3, initiator: [180, 180, 141], challenged: [60, 60] },
+    ]);
   });
 
   it("PUT /user/me/profile", () => {
@@ -171,6 +175,9 @@ describe("match-engine's plausibility rules (match-engine/src/match-rules.ts)", 
         const darts = state.initiatorUserMatchState.totalMatchDartsThrown;
         expect(reason, `match ${seed}, after ${darts} darts`).toBeUndefined();
       }
+      // Every leg was recorded, so the rules added the legs up against the totals at every leg end.
+      const final = result.states.at(-1)!;
+      expect(final.legs, `match ${seed}`).toHaveLength(legsPlayed(final));
       completed++;
       corrections += result.corrections;
     }

@@ -9,6 +9,8 @@ import {
   MATCHES_TABLE_NAME,
   MATCH_COMPLETION_QUEUE_NAME,
   MATCH_ENGINE_FUNCTION_NAME,
+  MATCH_HISTORY_INDEX_NAME,
+  MATCH_HISTORY_TABLE_NAME,
   USERS_TABLE_NAME,
 } from './names.ts';
 import { serviceCode } from './service-code.ts';
@@ -90,6 +92,16 @@ export class MatchEngineStack extends Stack {
               actions: ['dynamodb:GetItem', 'dynamodb:PutItem'],
               resources: [tableArn(MATCHES_TABLE_NAME)],
             }),
+            // GET /user/me/matches (the index) and /user/me/matches/{matchId} (the table). Read only: match-completion
+            // writes the history. The code keys every request on the caller's own idpSubject.
+            new PolicyStatement({
+              sid: 'ReadMatchHistory',
+              actions: ['dynamodb:GetItem', 'dynamodb:Query'],
+              resources: [
+                tableArn(MATCH_HISTORY_TABLE_NAME),
+                tableArn(`${MATCH_HISTORY_TABLE_NAME}/index/${MATCH_HISTORY_INDEX_NAME}`),
+              ],
+            }),
             new PolicyStatement({
               sid: 'PublishCompletedMatches',
               actions: ['sqs:SendMessage'],
@@ -125,6 +137,7 @@ export class MatchEngineStack extends Stack {
       environment: {
         DYNAMODB_USERS_TABLE: USERS_TABLE_NAME,
         DYNAMODB_MATCHES_TABLE: MATCHES_TABLE_NAME,
+        DYNAMODB_MATCH_HISTORY_TABLE: MATCH_HISTORY_TABLE_NAME,
         // The JS SDK needs the queue's URL, not its name.
         MATCH_COMPLETION_QUEUE_URL: `https://sqs.${this.region}.amazonaws.com/${this.account}/${MATCH_COMPLETION_QUEUE_NAME}`,
         COGNITO_DOMAIN: props.cognitoDomain,

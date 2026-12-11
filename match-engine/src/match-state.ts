@@ -14,13 +14,13 @@ import { z } from 'zod';
  */
 
 /** A Java int: missing or null becomes 0; anything else must be an integer. */
-const javaInt = z.preprocess((value) => value ?? 0, z.number().int());
+export const javaInt = z.preprocess((value) => value ?? 0, z.number().int());
 
 /** A Java boolean: missing or null becomes false. */
-const javaBoolean = z.preprocess((value) => value ?? false, z.boolean());
+export const javaBoolean = z.preprocess((value) => value ?? false, z.boolean());
 
 /** A Java String: missing becomes null. */
-const javaString = z.preprocess((value) => value ?? null, z.string().nullable());
+export const javaString = z.preprocess((value) => value ?? null, z.string().nullable());
 
 /** Only local matches remain (D2): the field stays so the stored JSON and the SQS message keep their shape. */
 export const GameModeSchema = z.enum(['LOCAL']);
@@ -55,6 +55,22 @@ export const UserMatchStateSchema = z.object({
   scores: z.preprocess((value) => value ?? [], z.array(ScoreEntrySchema)),
 });
 
+/** Which player of the match: the one who started it (the signed-in user) or their opponent. */
+export const LegSideSchema = z.enum(['initiator', 'challenged']);
+
+/**
+ * A finished leg, as the UI records it when the leg is won (spec: game-history, D3): who threw first, who won, the darts
+ * the checkout used, and each player's visit scores in order (a bust is 0). Strict, unlike the Java-era fields: only
+ * UIs that know the shape send it, and match-rules.ts checks that the leg could have been played.
+ */
+export const LegSchema = z.object({
+  starter: LegSideSchema,
+  winner: LegSideSchema,
+  checkoutDarts: z.number().int(),
+  initiator: z.array(z.number().int()),
+  challenged: z.array(z.number().int()),
+});
+
 /**
  * A match, as the UI sends it on every throw, as it's stored, and as restore and the SQS message return it.
  *
@@ -72,6 +88,8 @@ export const MatchStateSchema = z.object({
   currentTurnPlayerSubject: javaString,
   initiatorUserMatchState: UserMatchStateSchema,
   challengedUserMatchState: UserMatchStateSchema,
+  // The legs finished so far, oldest first, for the match history. A UI from before it sends none, read as empty.
+  legs: z.preprocess((value) => value ?? [], z.array(LegSchema)),
 });
 
 /** POST /match/local/configure. initiatorUserSubject is read but never used: the initiator is always the caller. */
@@ -104,6 +122,8 @@ export function legsPlayed(match: MatchState): number {
 export type GameMode = z.infer<typeof GameModeSchema>;
 export type MatchStatus = z.infer<typeof MatchStatusSchema>;
 export type ScoreEntry = z.infer<typeof ScoreEntrySchema>;
+export type LegSide = z.infer<typeof LegSideSchema>;
+export type Leg = z.infer<typeof LegSchema>;
 export type UserMatchState = z.infer<typeof UserMatchStateSchema>;
 export type MatchState = z.infer<typeof MatchStateSchema>;
 export type MatchConfigRequest = z.infer<typeof MatchConfigRequestSchema>;

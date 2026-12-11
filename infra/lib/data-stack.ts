@@ -1,10 +1,12 @@
 import { Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
-import { AttributeType, Billing, TableV2 } from 'aws-cdk-lib/aws-dynamodb';
+import { AttributeType, Billing, ProjectionType, TableV2 } from 'aws-cdk-lib/aws-dynamodb';
 import { Queue, QueueEncryption } from 'aws-cdk-lib/aws-sqs';
 import type { Construct } from 'constructs';
 import {
   MATCHES_TABLE_NAME,
   MATCH_COMPLETION_DLQ_NAME,
+  MATCH_HISTORY_INDEX_NAME,
+  MATCH_HISTORY_TABLE_NAME,
   MATCH_COMPLETION_QUEUE_NAME,
   USERS_TABLE_NAME,
 } from './names.ts';
@@ -34,6 +36,8 @@ export class DataStack extends Stack {
   readonly usersTable: TableV2;
   /** In-progress match state. match-engine only; items expire through TTL. */
   readonly matchesTable: TableV2;
+  /** Every completed match, kept for its player. Written by match-completion, read by match-engine (spec: game-history). */
+  readonly matchHistoryTable: TableV2;
   /** Completed matches, from match-engine to match-completion. */
   readonly matchCompletionQueue: Queue;
   /** Completed matches that match-completion failed to process three times. */
@@ -60,6 +64,28 @@ export class DataStack extends Stack {
       // Epoch seconds, set by match-engine on every save (24 h while in progress, 1 h once finished).
       timeToLiveAttribute: 'expiresAt',
       // Short-lived state: no point-in-time recovery. Still protected, as deleting it ends every match in progress.
+      deletionProtection: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    this.matchHistoryTable = new TableV2(this, 'MatchHistoryTable', {
+      tableName: MATCH_HISTORY_TABLE_NAME,
+      // A user's matches. matchId as the sort key makes a repeated write of the same match land on the same item.
+      partitionKey: { name: 'idpSubject', type: AttributeType.STRING },
+      sortKey: { name: 'matchId', type: AttributeType.STRING },
+      // The list, newest first. Projects the summary map but not the legs, so a page of the list stays small. A local
+      // index can't be changed or added later: a new field for the list goes inside summary, which is projected whole.
+      localSecondaryIndexes: [
+        {
+          indexName: MATCH_HISTORY_INDEX_NAME,
+          sortKey: { name: 'completedAt', type: AttributeType.STRING },
+          projectionType: ProjectionType.INCLUDE,
+          nonKeyAttributes: ['summary'],
+        },
+      ],
+      billing,
+      // Like lifetime stats, the history can't be rebuilt from anywhere else.
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       deletionProtection: true,
       removalPolicy: RemovalPolicy.RETAIN,
     });

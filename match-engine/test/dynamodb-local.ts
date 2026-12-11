@@ -11,6 +11,8 @@ import { afterAll, beforeAll } from 'vitest';
 export interface DynamoDbLocal {
   client: DynamoDBDocumentClient;
   createTable(prefix: string, key: string): Promise<string>;
+  /** A match history table, with its index, as dynamodb/init.sh creates it. */
+  createMatchHistoryTable(): Promise<string>;
 }
 
 export function useDynamoDbLocal(): DynamoDbLocal {
@@ -43,6 +45,36 @@ export function useDynamoDbLocal(): DynamoDbLocal {
         TableName: tableName,
         AttributeDefinitions: [{ AttributeName: key, AttributeType: 'S' }],
         KeySchema: [{ AttributeName: key, KeyType: 'HASH' }],
+        BillingMode: 'PAY_PER_REQUEST',
+      }),
+    );
+    return tableName;
+  };
+
+  local.createMatchHistoryTable = async () => {
+    const tableName = `match-history-${crypto.randomUUID()}`;
+    await local.client.send(
+      new CreateTableCommand({
+        TableName: tableName,
+        AttributeDefinitions: [
+          { AttributeName: 'idpSubject', AttributeType: 'S' },
+          { AttributeName: 'matchId', AttributeType: 'S' },
+          { AttributeName: 'completedAt', AttributeType: 'S' },
+        ],
+        KeySchema: [
+          { AttributeName: 'idpSubject', KeyType: 'HASH' },
+          { AttributeName: 'matchId', KeyType: 'RANGE' },
+        ],
+        LocalSecondaryIndexes: [
+          {
+            IndexName: 'byCompletedAt',
+            KeySchema: [
+              { AttributeName: 'idpSubject', KeyType: 'HASH' },
+              { AttributeName: 'completedAt', KeyType: 'RANGE' },
+            ],
+            Projection: { ProjectionType: 'INCLUDE', NonKeyAttributes: ['summary'] },
+          },
+        ],
         BillingMode: 'PAY_PER_REQUEST',
       }),
     );

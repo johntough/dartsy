@@ -1,5 +1,11 @@
 import { newMatch } from "@/lib/match-requests";
-import type { LifetimeStats, MatchConfigRequest, MatchData, PlayerProfile } from "@/lib/types";
+import type {
+  LifetimeStats,
+  MatchConfigRequest,
+  MatchData,
+  MatchHistoryDetail,
+  PlayerProfile,
+} from "@/lib/types";
 
 /*
  * A fake match-engine, answering the UI's requests from memory: for the hook and component tests (through
@@ -37,6 +43,10 @@ export class FakeMatchEngine {
     firstNineDartsThrown: 0,
   };
   nextMatchId = "m1";
+  /** The signed-in player's completed matches, newest first, as GET /user/me/matches pages them. */
+  history: MatchHistoryDetail[] = [];
+  /** Matches in a page of the history; the real one has 20. */
+  historyPageSize = 20;
   /** Every request received, in order. */
   requests: Request[] = [];
   private faults: Fault[] = [];
@@ -87,6 +97,22 @@ export class FakeMatchEngine {
       return json(this.user);
     }
     if (route === "GET /user/me/lifetimeStats") return json(this.lifetimeStats);
+    const historyPage = path.match(/^\/user\/me\/matches(?:\?cursor=(\d+))?$/);
+    if (method === "GET" && historyPage) {
+      // The cursor here is just where the next page starts; the real one is opaque.
+      const start = Number(historyPage[1] ?? 0);
+      const end = start + this.historyPageSize;
+      return json({
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the list leaves the legs out
+        matches: this.history.slice(start, end).map(({ legs, ...entry }) => entry),
+        nextCursor: end < this.history.length ? String(end) : null,
+      });
+    }
+    const historyMatch = path.match(/^\/user\/me\/matches\/([^/?]+)$/);
+    if (method === "GET" && historyMatch) {
+      const match = this.history.find((entry) => entry.matchId === decodeURIComponent(historyMatch[1]));
+      return match ? json(match) : json({ message: "Not found" }, 404);
+    }
     if (route === "POST /match/local/configure") {
       // Stored as soon as it's created, as match-engine stores it: a refresh before the first save restores it.
       const request = body as MatchConfigRequest;
@@ -117,4 +143,46 @@ export class FakeMatchEngine {
     }
     return json({ message: `No route for ${route}` }, 500);
   }
+}
+
+/**
+ * A completed match as GET /user/me/matches/{matchId} returns it: Alice beat Bob 2-1 in a best of 3 from 501, every
+ * leg recorded. Leg 1: Alice threw first and checked out 120 with 2 darts, Bob left on 211. Leg 2: Bob threw first and
+ * won, Alice left on 261. Leg 3: Alice threw first and checked out 40 with 1 dart, Bob left on 321.
+ */
+export function historyMatch(
+  matchId: string,
+  completedAt: string,
+  change: Partial<MatchHistoryDetail> = {},
+): MatchHistoryDetail {
+  const player = (name: string, location: string, legsWon: number, totalMatchScore: number, totalMatchDartsThrown: number) => ({
+    name,
+    location,
+    legsWon,
+    highestCheckout: legsWon > 1 ? 120 : 80,
+    bestLeg: legsWon > 1 ? 13 : 15,
+    oneHundredAndEightyCount: legsWon > 1 ? 1 : 0,
+    oneHundredAndFortyCount: 2,
+    oneHundredCount: 3,
+    totalMatchScore,
+    totalMatchDartsThrown,
+    firstNineScore: legsWon > 1 ? 800 : 600,
+    firstNineDartsThrown: 27,
+  });
+  return {
+    matchId,
+    completedAt,
+    initialStartingScore: 501,
+    totalLegs: 3,
+    won: true,
+    opponentIsBot: false,
+    player: player("Alice", "GB", 2, 1242, 39),
+    opponent: player("Bob", "none", 1, 971, 39),
+    legs: [
+      { starter: "initiator", winner: "initiator", checkoutDarts: 2, initiator: [100, 140, 60, 81, 120], challenged: [60, 45, 100, 85] },
+      { starter: "challenged", winner: "challenged", checkoutDarts: 3, initiator: [60, 60, 60, 60], challenged: [100, 100, 100, 121, 80] },
+      { starter: "initiator", winner: "initiator", checkoutDarts: 1, initiator: [180, 140, 100, 41, 40], challenged: [45, 0, 45, 90] },
+    ],
+    ...change,
+  };
 }

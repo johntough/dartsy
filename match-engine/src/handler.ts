@@ -6,6 +6,8 @@ import { CognitoUserInfoClient } from './cognito-user-info';
 import { loadConfig, logger } from './config';
 import { type HttpResponse, HttpError, badRequest, empty, errorResponse, json, notFound, text } from './http';
 import { SqsMatchCompletionPublisher } from './match-completion-publisher';
+import { MatchHistoryService } from './match-history';
+import { DynamoDbMatchHistoryRepository } from './match-history-repository';
 import { DynamoDbMatchRepository } from './match-repository';
 import { MatchService } from './match-service';
 import { MatchConfigRequestSchema, MatchStateSchema, ProfileUpdateSchema } from './match-state';
@@ -26,6 +28,7 @@ export type Event = APIGatewayProxyEventV2WithJWTAuthorizer;
 export interface Services {
   matchService: MatchService;
   userService: UserService;
+  matchHistoryService: MatchHistoryService;
 }
 
 interface Request {
@@ -50,6 +53,8 @@ const routes: Record<RouteKey, Handle> = {
   'PUT /user/me': registerMe,
   'PUT /user/me/profile': updateProfile,
   'GET /user/me/lifetimeStats': getLifetimeStats,
+  'GET /user/me/matches': listMatchHistory,
+  'GET /user/me/matches/{matchId}': getMatchHistory,
 };
 
 async function configureMatch({ event, caller }: Request, { matchService }: Services): Promise<HttpResponse> {
@@ -98,6 +103,19 @@ async function updateProfile({ event, caller }: Request, { userService }: Servic
 async function getLifetimeStats({ caller }: Request, { userService }: Services): Promise<HttpResponse> {
   logger.info('GET user/me/lifetimeStats called');
   return json(200, await userService.getLifetimeStats(caller.subject));
+}
+
+/** A page of the caller's completed matches, newest first. ?cursor= is the previous page's nextCursor. */
+async function listMatchHistory({ event, caller }: Request, { matchHistoryService }: Services): Promise<HttpResponse> {
+  logger.info('GET user/me/matches called');
+  return json(200, await matchHistoryService.list(caller.subject, event.queryStringParameters?.cursor));
+}
+
+/** One of the caller's completed matches, with every leg. */
+async function getMatchHistory({ caller, params }: Request, { matchHistoryService }: Services): Promise<HttpResponse> {
+  const matchId = params.matchId!;
+  logger.info(`GET user/me/matches/${matchId} called`, { matchId });
+  return json(200, await matchHistoryService.find(caller.subject, matchId));
 }
 
 /** Creates a handler over the given services. Tests pass services built on fakes; Lambda uses the ones below. */
@@ -183,5 +201,8 @@ export const handler = createHandler({
   userService: new UserService(
     new DynamoDbUserRepository(documentClient, config.usersTableName),
     new CognitoUserInfoClient(config.userInfoUrl),
+  ),
+  matchHistoryService: new MatchHistoryService(
+    new DynamoDbMatchHistoryRepository(documentClient, config.matchHistoryTableName),
   ),
 });

@@ -205,6 +205,6 @@ export function applyMatchStats(
 }
 
 /** More legs wins; a draw counts as a challenger win (as before). */
-function isInitiatorWinner(matchState: MatchState): boolean {
+export function isInitiatorWinner(matchState: MatchState): boolean {
   return matchState.initiatorUserMatchState.legsWon > matchState.challengedUserMatchState.legsWon;
 }
