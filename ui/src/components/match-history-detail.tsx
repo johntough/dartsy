@@ -6,7 +6,6 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import MatchStats from "@/components/match-stats";
 import type { PlayerStats } from "@/hooks/use-game";
 import {
-  formatCompletedAt,
   legRounds,
   loserLeft,
   matchAverage,
@@ -19,6 +18,8 @@ import { threeDartAverage } from "@/lib/visit";
 
 interface MatchHistoryDetailProps {
   match: Detail;
+  /** The signed-in player's location now: their flag for a match started before they set one. */
+  playerLocation: string | null;
   onBack: () => void;
 }
 
@@ -39,7 +40,7 @@ const toStats = (player: HistoryPlayer): PlayerStats => ({
  * A completed match from the history: the result, the match stats both players got, and every leg visit by visit,
  * the player on the left and the opponent on the right, as on the scoreboard.
  */
-export default function MatchHistoryDetail({ match, onBack }: MatchHistoryDetailProps) {
+export default function MatchHistoryDetail({ match, playerLocation, onBack }: MatchHistoryDetailProps) {
   const me = playerName(match.player, "You");
   const opponent = playerName(match.opponent, "Opponent");
   const names: Record<LegSide, string> = { initiator: me, challenged: opponent };
@@ -49,30 +50,24 @@ export default function MatchHistoryDetail({ match, onBack }: MatchHistoryDetail
 
   return (
     <main className="flex min-h-[100dvh] w-full flex-col items-center gap-4 bg-secondary p-2 sm:gap-6 sm:p-4">
-      <div className="flex w-[calc(100%-1rem)] max-w-4xl flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <Button variant="outline" onClick={onBack} className="h-12 self-start px-4 text-base">
+      <div className="w-[calc(100%-1rem)] max-w-4xl">
+        <Button onClick={onBack} className="h-14 px-8 text-lg">
           <ArrowLeft className="mr-2 h-5 w-5" />
           Back to History
         </Button>
-        <div className="text-left sm:text-right">
-          <h1 className="text-2xl font-bold sm:text-3xl">
-            <span className={match.won ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}>
-              {resultText(match)}
-            </span>{" "}
-            vs {opponent}
-          </h1>
-          <p className="text-muted-foreground">
-            {formatCompletedAt(match.completedAt)} · {match.initialStartingScore} · Best of {match.totalLegs}
-          </p>
-        </div>
       </div>
+      {/* The result is in the match stats below; a screen reader still gets it as the page's heading. */}
+      <h1 className="sr-only">
+        {resultText(match)} vs {opponent}
+      </h1>
 
       <MatchStats
         title="Match Stats"
         stats={{ player1: toStats(match.player), player2: toStats(match.opponent) }}
         player1Name={me}
         player2Name={opponent}
-        player1Location={match.player.location ?? "none"}
+        player1Location={match.player.location ?? playerLocation ?? "none"}
+        player2IsBot={match.opponentIsBot}
         matchAverages={{ player1: matchAverage(match.player), player2: matchAverage(match.opponent) }}
         firstNineAverages={{
           player1: threeDartAverage(match.player.firstNineScore, match.player.firstNineDartsThrown),

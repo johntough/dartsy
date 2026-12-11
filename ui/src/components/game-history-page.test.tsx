@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import GameHistoryPage from "@/components/game-history-page";
@@ -13,9 +13,9 @@ beforeEach(() => {
 
 const at = (day: number) => `2026-12-${String(day).padStart(2, "0")}T18:30:00.000Z`;
 
-function renderPage() {
+function renderPage(playerLocation: string | null = "GB") {
   const onBack = vi.fn();
-  render(<GameHistoryPage onBack={onBack} />);
+  render(<GameHistoryPage playerLocation={playerLocation} onBack={onBack} />);
   return { onBack };
 }
 
@@ -36,13 +36,13 @@ describe("GameHistoryPage", () => {
     renderPage();
 
     await waitFor(() => expect(rows()).toHaveLength(2));
-    expect(rows()[0]).toHaveTextContent(/10 Dec 2026/);
-    expect(rows()[0]).toHaveTextContent("vs Bob");
-    expect(rows()[0]).toHaveTextContent("Won 2–1");
-    expect(rows()[0]).toHaveTextContent("501 · Best of 3 · Avg 95.54");
-    expect(rows()[1]).toHaveTextContent("vs Bot (Level 3)");
-    expect(rows()[1]).toHaveTextContent("Lost 0–2");
-    expect(rows()[1]).toHaveTextContent("Avg 60.00");
+    // The day and the format on top; the names either side of the legs won, each with their average below.
+    expect(rows()[0]).toHaveTextContent(/^Thu, 10 Dec, 2026 - Best of 3/);
+    expect(rows()[0]).toHaveTextContent("Alice21Bob95.54 Avg74.69 Avg");
+    expect(rows()[1]).toHaveTextContent("Alice02Bot (Level 3)60.00 Avg");
+    // A screen reader hears the result, as the match's own heading gives it, and each average.
+    expect(rows()[0]).toHaveAccessibleName(/Won 2–1 vs Bob\..*Alice averaged 95\.54\. Bob averaged 74\.69\./);
+    expect(rows()[1]).toHaveAccessibleName(/Lost 0–2 vs Bot \(Level 3\)\./);
   });
 
   it("says so when there are no matches yet", async () => {
@@ -118,10 +118,12 @@ describe("GameHistoryPage", () => {
         .slice(1)
         .map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
 
-    it("opens with the result, the match stats and every leg, visit by visit", async () => {
+    it("opens with the match stats and every leg, visit by visit", async () => {
       await openFirst();
 
-      expect(screen.getByText(/10 Dec 2026.* · 501 · Best of 3/)).toBeInTheDocument();
+      // No summary above the stats, which already show it: the result is the page's heading, for screen readers only.
+      expect(screen.queryByText(/Best of 3/)).toBeNull();
+      expect(screen.getByRole("heading", { level: 1, name: "Won 2–1 vs Bob" })).toHaveClass("sr-only");
       expect(screen.getByText("Match Stats")).toBeInTheDocument();
       expect(screen.getByText("Match Average").parentElement).toHaveTextContent("95.54");
       expect(screen.getAllByRole("table")).toHaveLength(3);
@@ -178,6 +180,39 @@ describe("GameHistoryPage", () => {
       await userEvent.click(rows()[1]);
       expect(await screen.findByText("Leg-by-leg scores weren't recorded for this match.")).toBeInTheDocument();
       expect(screen.queryAllByRole("table")).toHaveLength(0);
+    });
+
+    it("shows the player's flag, and a person for an opponent who isn't a bot", async () => {
+      await openFirst();
+
+      expect(screen.getByText("🇬🇧")).toBeInTheDocument();
+      expect(screen.queryByLabelText("Bot")).toBeNull();
+    });
+
+    it("shows a bot as one", async () => {
+      api.history = [historyMatch("m3", at(11), { opponentIsBot: true })];
+      renderPage();
+      await waitFor(() => expect(rows()).toHaveLength(1));
+
+      await userEvent.click(rows()[0]);
+
+      expect(await screen.findByLabelText("Bot")).toBeInTheDocument();
+    });
+
+    it("shows the player's flag now for a match that didn't record one, and none if they haven't set one", async () => {
+      const match = historyMatch("m3", at(11));
+      api.history = [{ ...match, player: { ...match.player, location: null } }];
+      renderPage("US");
+      await waitFor(() => expect(rows()).toHaveLength(1));
+      await userEvent.click(rows()[0]);
+      expect(await screen.findByText("🇺🇸")).toBeInTheDocument();
+      cleanup();
+
+      renderPage(null);
+      await waitFor(() => expect(rows()).toHaveLength(1));
+      await userEvent.click(rows()[0]);
+      await screen.findByText("Match Stats");
+      expect(screen.queryByText(/🇺🇸|🇬🇧/)).toBeNull();
     });
   });
 });

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchMatchHistoryDetail,
   fetchMatchHistoryPage,
-  formatCompletedAt,
+  formatCompletedDate,
   legRounds,
   loserLeft,
   matchAverage,
@@ -53,8 +53,8 @@ describe("fetchMatchHistoryDetail", () => {
 });
 
 describe("showing a match", () => {
-  it("gives the date and time it finished", () => {
-    expect(formatCompletedAt("2026-12-10T12:30:00.000Z")).toMatch(/^Thu, 10 Dec 2026, \d\d:30$/);
+  it("gives the day it finished, without the time", () => {
+    expect(formatCompletedDate("2026-12-11T12:30:00.000Z")).toBe("Fri, 11 Dec, 2026");
   });
 
   it("gives the result from the player's side, with the legs", () => {

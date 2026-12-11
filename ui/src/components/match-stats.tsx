@@ -4,7 +4,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import type { PlayerStats, GameAverages } from "@/hooks/use-game";
-import { ArrowLeft, Home, User } from "lucide-react";
+import { ArrowLeft, Bot, Home, User } from "lucide-react";
 import { Separator } from "./ui/separator";
 import { cn } from "@/lib/utils";
 import { ALL_COUNTRIES } from "@/lib/countries";
@@ -14,6 +14,8 @@ interface MatchStatsProps {
   player1Name: string;
   player2Name: string;
   player1Location: string;
+  /** A bot is shown as one, as on the scoreboard. */
+  player2IsBot?: boolean;
   matchAverages: GameAverages;
   firstNineAverages: GameAverages;
   legsWon: { player1: number; player2: number };
@@ -72,6 +74,7 @@ export default function MatchStats({
   player1Name,
   player2Name,
   player1Location,
+  player2IsBot = false,
   matchAverages,
   firstNineAverages,
   legsWon,
@@ -118,7 +121,11 @@ export default function MatchStats({
              {player1Flag ? <span className="text-2xl sm:text-4xl">{player1Flag}</span> : <User className="h-6 w-6 shrink-0 text-primary sm:h-8 sm:w-8" />}
           </div>
           <div className="flex min-w-0 items-center justify-start gap-2 sm:gap-3">
-            <User className="h-6 w-6 shrink-0 text-primary sm:h-8 sm:w-8" />
+            {player2IsBot ? (
+              <Bot className="h-6 w-6 shrink-0 text-primary sm:h-8 sm:w-8" aria-label="Bot" />
+            ) : (
+              <User className="h-6 w-6 shrink-0 text-primary sm:h-8 sm:w-8" />
+            )}
             <h3 className="truncate text-lg font-semibold sm:text-2xl">{player2Name}</h3>
           </div>
         </div>

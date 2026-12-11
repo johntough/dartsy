@@ -156,7 +156,7 @@ export default function Home() {
   }
 
   if (isGameHistoryVisible) {
-    return <GameHistoryPage onBack={toggleGameHistory} />;
+    return <GameHistoryPage playerLocation={profile.location} onBack={toggleGameHistory} />;
   }
 
   if (isGameStarted && gameConfig) {
@@ -170,6 +170,7 @@ export default function Home() {
                 player1Name={player1Name}
                 player2Name={player2Name}
                 player1Location={gameConfig.player1Location}
+                player2IsBot={isBotMatch}
                 matchAverages={matchAverages}
                 firstNineAverages={firstNineAverages}
                 legsWon={gameConfig.legsWon}
@@ -266,7 +267,7 @@ export default function Home() {
               />
               <h1 className="text-4xl font-bold">Welcome to Dartsy</h1>
               <p className="text-xl text-muted-foreground max-w-md mx-auto">
-                The ultimate darts scoring app. Start a new game to play a friend or a bot.
+                The ultimate darts scoring app.
               </p>
               <Button size="lg" onClick={handleStartSetup} disabled={!isLoggedIn} className="h-14 px-8 text-lg">
                 Start New Game

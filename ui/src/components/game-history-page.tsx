@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowLeft, ChevronRight, History, Loader2 } from "lucide-react";
+import { ArrowLeft, History, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import MatchHistoryDetail from "@/components/match-history-detail";
 import {
   fetchMatchHistoryDetail,
   fetchMatchHistoryPage,
-  formatCompletedAt,
+  formatCompletedDate,
   matchAverage,
   playerName,
   resultText,
@@ -17,6 +17,8 @@ import type { MatchHistoryDetail as Detail, MatchHistoryEntry } from "@/lib/type
 import { cn } from "@/lib/utils";
 
 interface GameHistoryPageProps {
+  /** The signed-in player's location now, for a match that didn't record one (null until they set it). */
+  playerLocation: string | null;
   onBack: () => void;
 }
 
@@ -26,7 +28,7 @@ type ListState = { kind: "loading" } | { kind: "error" } | { kind: "ready"; matc
  * The signed-in player's completed matches, newest first, 20 at a time. Selecting one shows it leg by leg; going back
  * returns to the list as it was, without loading it again.
  */
-export default function GameHistoryPage({ onBack }: GameHistoryPageProps) {
+export default function GameHistoryPage({ playerLocation, onBack }: GameHistoryPageProps) {
   const [list, setList] = useState<ListState>({ kind: "loading" });
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [moreFailed, setMoreFailed] = useState(false);
@@ -82,7 +84,7 @@ export default function GameHistoryPage({ onBack }: GameHistoryPageProps) {
   };
 
   if (selected !== null && typeof selected.detail === "object") {
-    return <MatchHistoryDetail match={selected.detail} onBack={() => setSelected(null)} />;
+    return <MatchHistoryDetail match={selected.detail} playerLocation={playerLocation} onBack={() => setSelected(null)} />;
   }
 
   return (
@@ -93,7 +95,6 @@ export default function GameHistoryPage({ onBack }: GameHistoryPageProps) {
             <History className="h-8 w-8 text-primary sm:h-10 sm:w-10" />
             Game History
           </CardTitle>
-          <CardDescription className="mt-2 text-base sm:text-lg">Your completed matches, most recent first.</CardDescription>
         </CardHeader>
         <CardContent className="px-2 sm:px-6">
           {list.kind === "loading" && <Loading label="Loading your matches" />}
@@ -167,36 +168,50 @@ interface MatchRowProps {
 
 /** One match: when, against whom, the result and the player's average. Tapping it opens the match. */
 function MatchRow({ match, isOpening, openFailed, onOpen }: MatchRowProps) {
-  const opponent = playerName(match.opponent, "Opponent");
-  const average = matchAverage(match.player);
+  const sides = [
+    { player: match.player, name: playerName(match.player, "You"), won: match.won },
+    { player: match.opponent, name: playerName(match.opponent, "Opponent"), won: !match.won },
+  ];
   return (
     <button
       type="button"
       onClick={onOpen}
       disabled={isOpening}
-      className="flex w-full items-center gap-3 px-2 py-3 text-left hover:bg-muted/50 focus-visible:bg-muted/50 sm:px-4"
+      className="relative w-full px-2 py-3 text-center hover:bg-muted/50 focus-visible:bg-muted/50 sm:px-4"
     >
-      <div className="min-w-0 flex-1">
-        <p className="text-sm text-muted-foreground">{formatCompletedAt(match.completedAt)}</p>
-        <p className="truncate text-lg font-semibold">vs {opponent}</p>
-        <p className="text-sm text-muted-foreground">
-          {match.initialStartingScore} · Best of {match.totalLegs}
-          {average > 0 && ` · Avg ${average.toFixed(2)}`}
-        </p>
-        {openFailed && <p className="text-sm text-destructive">This match couldn&apos;t be loaded. Tap to try again.</p>}
-      </div>
-      <span
-        className={cn(
-          "shrink-0 rounded-md px-3 py-1 text-base font-bold sm:text-lg",
-          match.won ? "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300" : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300",
-        )}
-      >
-        {resultText(match)}
+      <p className="text-sm text-muted-foreground">
+        {formatCompletedDate(match.completedAt)} - Best of {match.totalLegs}
+      </p>
+      {/* What a screen reader says: the result and the opponent, as the detail screen's heading. */}
+      <span className="sr-only">
+        {resultText(match)} vs {sides[1]!.name}.
       </span>
-      {isOpening ? (
-        <Loader2 className="h-5 w-5 shrink-0 animate-spin text-muted-foreground" aria-label="Opening" />
-      ) : (
-        <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+      <div className="mt-1 grid grid-cols-[1fr_auto_1fr] items-center gap-x-3 gap-y-1" aria-hidden>
+        <p className="break-words text-lg font-semibold">{sides[0]!.name}</p>
+        <div className="flex gap-1.5">
+          {sides.map((side, i) => (
+            <span
+              key={i}
+              className={cn(
+                "flex h-8 w-8 items-center justify-center rounded-md text-base font-bold text-white",
+                side.won ? "bg-green-700" : "bg-red-700",
+              )}
+            >
+              {side.player.legsWon}
+            </span>
+          ))}
+        </div>
+        <p className="break-words text-lg font-semibold">{sides[1]!.name}</p>
+        <p className="text-sm text-muted-foreground">{matchAverage(sides[0]!.player).toFixed(2)} Avg</p>
+        <span />
+        <p className="text-sm text-muted-foreground">{matchAverage(sides[1]!.player).toFixed(2)} Avg</p>
+      </div>
+      <span className="sr-only">
+        {sides.map((side) => `${side.name} averaged ${matchAverage(side.player).toFixed(2)}.`).join(" ")}
+      </span>
+      {openFailed && <p className="mt-1 text-sm text-destructive">This match couldn&apos;t be loaded. Tap to try again.</p>}
+      {isOpening && (
+        <Loader2 className="absolute right-2 top-3 h-5 w-5 animate-spin text-muted-foreground" aria-label="Opening" />
       )}
     </button>
   );

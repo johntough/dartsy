@@ -153,6 +153,13 @@ describe("the app", () => {
     // The bot's turn takes a second; allow for a slow CI runner.
     await waitFor(() => expect(screen.queryByText("Throwing…")).toBeNull(), { timeout: 4000 });
     expect(screen.getByRole("button", { name: "1" })).toBeEnabled();
+
+    // The match stats show the bot as one, and the player's flag, as the scoreboard does.
+    await click("Menu");
+    await click("Match Stats");
+    expect(screen.getByText("Match Statistics")).toBeInTheDocument();
+    expect(screen.getByLabelText("Bot")).toBeInTheDocument();
+    expect(screen.getByText("🇬🇧")).toBeInTheDocument();
   });
 
   it("opens the match stats and averages from the match menu, and ends the match", async () => {
@@ -168,6 +175,7 @@ describe("the app", () => {
     await click("Menu");
     await click("Match Stats");
     expect(screen.getByText("Match Statistics")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Bot")).toBeNull();
     await click("Back to Game");
 
     await click("Menu");
@@ -229,7 +237,7 @@ describe("the app", () => {
 
     await click("Game History");
 
-    expect(await screen.findByText("Your completed matches, most recent first.")).toBeInTheDocument();
+    expect(await screen.findByRole("list", { name: "Completed matches" })).toBeInTheDocument();
     await click(/vs Bob/);
     expect(await screen.findByRole("heading", { name: "Leg 3" })).toBeInTheDocument();
     await click("Back to History");

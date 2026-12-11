@@ -7,16 +7,23 @@ import { expect, openHome, test } from "./fixtures";
  */
 
 test("opens a past match from the header and shows it leg by leg", async ({ page, api }) => {
-  api.history = [historyMatch("m2", "2026-12-10T18:30:00.000Z"), historyMatch("m1", "2026-12-09T18:30:00.000Z")];
+  api.history = [
+    historyMatch("m2", "2026-12-10T18:30:00.000Z", { opponentIsBot: true }),
+    historyMatch("m1", "2026-12-09T18:30:00.000Z"),
+  ];
   await openHome(page);
 
   await page.getByRole("button", { name: "Game History" }).click();
   const matches = page.getByRole("list", { name: "Completed matches" }).getByRole("button");
   await expect(matches).toHaveCount(2);
-  await expect(matches.first()).toContainText("Won 2–1");
+  await expect(matches.first()).toContainText("Alice21Bob");
+  await page.getByRole("list", { name: "Completed matches" }).screenshot({ path: test.info().outputPath("list.png") });
 
   await matches.first().click();
-  await expect(page.getByRole("heading", { name: /Won 2–1 vs Bob/ })).toBeVisible();
+  await expect(page.getByText("Match Stats", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Bot")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("detail.png") });
+  await expect(page.getByText("Match Stats", { exact: true })).toBeVisible();
   const leg1 = page.getByRole("table", { name: /^Leg 1:/ });
   // The darts beside the checkout, and what the loser had left, sit outside the table: still on screen on a phone.
   for (const badge of [leg1.getByLabel("checked out with 2 darts"), leg1.getByLabel("211 left")]) {

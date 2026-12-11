@@ -23,18 +23,12 @@ export async function fetchMatchHistoryDetail(matchId: string): Promise<MatchHis
   return readMatchHistoryDetail(await response.json());
 }
 
-const COMPLETED_AT = new Intl.DateTimeFormat("en-GB", {
-  weekday: "short",
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
+const COMPLETED_DATE = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 
-/** When the match finished, in the browser's time zone, e.g. "Thu, 10 Dec 2026, 18:30". */
-export function formatCompletedAt(completedAt: string): string {
-  return COMPLETED_AT.format(new Date(completedAt));
+/** The day the match finished, in the browser's time zone, without the time: e.g. "Fri, 11 Dec, 2026". */
+export function formatCompletedDate(completedAt: string): string {
+  const part = Object.fromEntries(COMPLETED_DATE.formatToParts(new Date(completedAt)).map((p) => [p.type, p.value]));
+  return `${part.weekday}, ${part.day} ${part.month}, ${part.year}`;
 }
 
 /** The result from the player's side, e.g. "Won 2–1" or "Lost 0–2". */

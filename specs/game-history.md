@@ -6,7 +6,7 @@
 
 A signed-in player can look back at every match they finish from the release onwards:
 
-- **List:** a "Game History" button in the header, next to "Lifetime Stats", opens a list of the player's matches, newest first. Each row shows the date and time, the opponent, the result with the legs score ("Won 3–1"), and the player's match average. The list loads 20 at a time, with a "Load more" button.
+- **List:** a "Game History" button in the header, next to "Lifetime Stats", opens a list of the player's matches, newest first. Each row, laid out like a fixture list (reference screenshot 17993.png), has the day and format on top ("Fri, 11 Dec, 2026 - Best of 5", no time), then the player's name, the legs won by each (the winner's green, the loser's red) and the opponent's name on one line, with each player's match average below their name. A screen reader hears the result as "Won 3–1 vs Bob", then each average. The list loads 20 at a time, with a "Load more" button.
 - **Detail:** tapping a row shows that match: the match stats both players got (the existing `MatchStats` component), then every leg, visit by visit, as in the reference screenshot: the player's scores on the left and the opponent's on the right. The winning checkout is highlighted green with the number of darts it took next to it. The loser's score left is shown in red next to their last visit.
 
 ## Current state (why there's nothing to show today)
@@ -81,7 +81,7 @@ DynamoDB use goes up by less than it might seem. Prices are approximate on-deman
 | UI | `src/lib/match-history.ts` (new) | Fetch functions through `authFetch`, and what the screens show (date, result, average, rounds, what the loser had left). The strict response schemas are in `match-responses.ts`. Mutation-tested. |
 | UI | `src/components/header.tsx` | "Game History" button (`History` icon, icon-only on phones), next to "Lifetime Stats". |
 | UI | `src/components/game-history-page.tsx` (new) | The list: loading, empty ("No matches yet"), error and retry, "Load more". Selecting a row opens the detail, and a "Back" button returns to the list without reloading it. |
-| UI | `src/components/match-history-detail.tsx` (new) | Summary header, `MatchStats`, one read-only table per leg, titled "Leg N" (who threw first and who won aren't shown: the table makes them plain). Message for missing legs (D11). |
+| UI | `src/components/match-history-detail.tsx` (new) | A blue "Back to History" button, then `MatchStats` (no summary line above it: the stats already show the result; it is the page's heading for screen readers only), with the player's flag (the one recorded with the match, else their profile's now) and a bot shown as one, one read-only table per leg, titled "Leg N" (who threw first and who won aren't shown: the table makes them plain). Message for missing legs (D11). |
 | UI | `src/components/match-stats.tsx` | Optional `onBack` and `title`, so the detail screen can reuse it. |
 | UI | `src/hooks/use-game.ts`, `src/app/page.tsx` | `isGameHistoryVisible` / `toggleGameHistory`, as for lifetime stats. `page.tsx` stops passing `onShowLifetimeStats` to `MatchMenu` (D15). |
 | UI | `src/components/match-menu.tsx`, `match-menu.test.tsx` | Remove the "Lifetime Stats" item, the `onShowLifetimeStats` prop and the `BarChart3` import (D15). |
