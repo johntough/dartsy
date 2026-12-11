@@ -1,10 +1,11 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Bot, Crown, Target, User } from "lucide-react";
 import type { GameAverages, Player } from "@/hooks/use-game";
 import { ALL_COUNTRIES } from "@/lib/countries";
 import { cn } from "@/lib/utils";
+import FirstThrowerDialog from "./first-thrower-dialog";
 
 interface ScoreboardProps {
   player1Name: string;
@@ -23,6 +24,11 @@ interface ScoreboardProps {
   player2IsBot?: boolean;
   /** Player 2 (the bot) is throwing now: its panel flashes gently. */
   player2IsThrowing?: boolean;
+  /**
+   * Given until the match begins: tapping the player not throwing first asks to make them throw first, and this is
+   * called once that's confirmed.
+   */
+  onChooseFirstThrower?: (player: Player) => void;
 }
 
 const getFlag = (locationCode: string) => {
@@ -46,8 +52,15 @@ export default function Scoreboard({
   showAverage,
   player2IsBot = false,
   player2IsThrowing = false,
+  onChooseFirstThrower,
 }: ScoreboardProps) {
   const player1Flag = getFlag(player1Location);
+  // Kept after the dialog closes, so its title doesn't change while it fades out.
+  const [proposal, setProposal] = useState<{ player: Player; open: boolean } | null>(null);
+  const names = { player1: player1Name, player2: player2Name };
+  // Only the player not throwing first can be chosen: the other already is.
+  const proposeIfChoosable = (player: Player) =>
+    onChooseFirstThrower && legStarter !== player ? () => setProposal({ player, open: true }) : undefined;
 
   return (
     <div className="flex flex-col gap-2">
@@ -72,6 +85,7 @@ export default function Scoreboard({
           isWinner={winner === "player1"}
           isLegStarter={legStarter === "player1"}
           showAverage={showAverage}
+          onSelect={proposeIfChoosable("player1")}
         />
         <PlayerPanel
           name={player2Name}
@@ -84,8 +98,15 @@ export default function Scoreboard({
           isLegStarter={legStarter === "player2"}
           showAverage={showAverage}
           isThrowing={player2IsThrowing}
+          onSelect={proposeIfChoosable("player2")}
         />
       </div>
+      <FirstThrowerDialog
+        open={proposal?.open ?? false}
+        playerName={proposal ? names[proposal.player] : ""}
+        onConfirm={() => proposal && onChooseFirstThrower?.(proposal.player)}
+        onClose={() => setProposal(prev => prev && { ...prev, open: false })}
+      />
     </div>
   );
 }
@@ -112,6 +133,8 @@ interface PlayerPanelProps {
   isLegStarter: boolean;
   showAverage: boolean;
   isThrowing?: boolean;
+  /** Tapping the panel makes this player throw first (asking first). */
+  onSelect?: () => void;
 }
 
 function PlayerPanel({
@@ -125,25 +148,35 @@ function PlayerPanel({
   isLegStarter,
   showAverage,
   isThrowing = false,
+  onSelect,
 }: PlayerPanelProps) {
   const highlighted = isCurrent && !isWinner;
-
   return (
     <div
       className={cn(
         // The highlight switches instantly: a colour fade left the previous thrower's panel half-lit while the bot's
         // turn began, which looked like a flash back to them.
-        "flex min-w-0 flex-col items-center rounded-lg px-2 py-2",
+        "relative flex min-w-0 flex-col items-center rounded-lg px-2 py-2",
         highlighted ? "bg-primary text-primary-foreground shadow-md" : "bg-card text-card-foreground",
         isWinner && "bg-yellow-400 text-yellow-950",
         isThrowing && "animate-throwing motion-reduce:animate-none",
+        onSelect && "has-[button:hover]:ring-2 has-[button:hover]:ring-primary/50 has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-ring",
       )}
       aria-current={highlighted ? "true" : undefined}
     >
+      {onSelect && (
+        // Over the whole panel, so tapping anywhere on it chooses this player.
+        <button
+          type="button"
+          onClick={onSelect}
+          aria-label={`Make ${name} throw first`}
+          className="absolute inset-0 z-10 rounded-lg focus-visible:outline-none"
+        />
+      )}
       <div className="flex w-full min-w-0 items-center justify-center gap-1.5 text-base font-semibold sm:text-lg">
         {icon}
         <span className="truncate">{name}</span>
-        {isLegStarter && !isWinner && <Target className="h-4 w-4 shrink-0" aria-label="Threw first this leg" />}
+        {isLegStarter && !isWinner && <Target className="h-4 w-4 shrink-0" aria-label="Throws first this leg" />}
         {isWinner && <Crown className="h-4 w-4 shrink-0" aria-label="Leg winner" />}
       </div>
       <p

@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { botLevelOf, botName, botSubject } from "@/lib/bot";
 import type { MatchData, UserMatchState } from "@/lib/types";
-import { applyVisit, checkoutDartCounts, hasWonMatch, judgeEntry, threeDartAverage } from "@/lib/visit";
+import {
+  applyVisit,
+  checkoutDartCounts,
+  hasMatchBegun,
+  hasWonMatch,
+  judgeEntry,
+  threeDartAverage,
+  withFirstThrower,
+} from "@/lib/visit";
 
 function player(subject: string, change: Partial<UserMatchState> = {}): UserMatchState {
   return {
@@ -139,6 +147,28 @@ describe("applyVisit", () => {
     const copy = structuredClone(before);
     applyVisit(before, "player1", { kind: "checkout", score: 501, darts: 3 });
     expect(before).toEqual(copy);
+  });
+});
+
+describe("choosing who throws first", () => {
+  it("hasn't begun until a visit is thrown, by either player, or a leg is won", () => {
+    expect(hasMatchBegun(match())).toBe(false);
+    expect(hasMatchBegun(match({ initiatorUserMatchState: player("me", { scores: [visit(60, 1)] }) }))).toBe(true);
+    expect(hasMatchBegun(match({ challengedUserMatchState: player("bot:5", { scores: [visit(60, 1, "bot:5")] }) }))).toBe(true);
+    // A won leg's visits are cleared for the next leg.
+    expect(hasMatchBegun(match({ initiatorUserMatchState: player("me", { legsWon: 1 }) }))).toBe(true);
+    expect(hasMatchBegun(match({ challengedUserMatchState: player("bot:5", { legsWon: 1 }) }))).toBe(true);
+  });
+
+  it("makes either player throw first, and the leg's starter, before the match begins", () => {
+    const second = withFirstThrower(match(), "player2");
+    expect(second).toEqual(match({ currentLegStarterPlayerSubject: "user2_subject", currentTurnPlayerSubject: "user2_subject" }));
+    expect(withFirstThrower(second, "player1")).toEqual(match());
+  });
+
+  it("changes nothing once the match has begun", () => {
+    const begun = applyVisit(match(), "player1", { kind: "score", score: 60 });
+    expect(withFirstThrower(begun, "player2")).toBe(begun);
   });
 });
 

@@ -106,6 +106,41 @@ describe("the app", () => {
     expect(screen.getByText("161")).toBeInTheDocument();
   });
 
+  it("chooses who throws first before the first visit, asking first", async () => {
+    await signedInHome();
+    await startMatch("Local 2 Player Game");
+    const panel = (name: string) => screen.getByRole("button", { name: `Make ${name} throw first` }).parentElement;
+    expect(screen.queryByRole("button", { name: "Make Alice throw first" })).toBeNull();
+
+    await click("Make Player 2 throw first");
+    let dialog = await screen.findByRole("alertdialog", { name: "Player 2 to throw first" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(panel("Player 2")).not.toHaveAttribute("aria-current");
+
+    await click("Make Player 2 throw first");
+    dialog = await screen.findByRole("alertdialog", { name: "Player 2 to throw first" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(panel("Alice")).not.toHaveAttribute("aria-current");
+    const player2Panel = screen.getByLabelText("Throws first this leg").closest("[aria-current]");
+    expect(player2Panel).toHaveTextContent("Player 2");
+
+    await enter(60);
+    expect(screen.queryByRole("button", { name: /throw first$/ })).toBeNull();
+  });
+
+  it("lets the bot throw first", { timeout: 10_000 }, async () => {
+    await signedInHome();
+    await startMatch("Play Against Bot", "501");
+
+    await click(/^Make Bot .* throw first$/);
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Confirm" }));
+
+    expect(screen.getByText("Throwing…")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Throwing…")).toBeNull(), { timeout: 4000 });
+    expect(screen.queryByRole("button", { name: /throw first$/ })).toBeNull();
+  });
+
   it("plays against a bot, which throws its own visits", { timeout: 10_000 }, async () => {
     await signedInHome();
     await startMatch("Play Against Bot", "501");

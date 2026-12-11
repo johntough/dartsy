@@ -66,6 +66,8 @@ export default function Home() {
     toggleLifetimeStats,
     isBotMatch,
     isBotTurn,
+    canChooseFirstThrower,
+    chooseFirstThrower,
   } = useGame();
 
   // Here rather than in the header, which isn't shown during a match.
@@ -192,6 +194,7 @@ export default function Home() {
                 toggleEdit={toggleEdit}
                 isBotMatch={isBotMatch}
                 isBotTurn={isBotTurn}
+                onChooseFirstThrower={canChooseFirstThrower ? chooseFirstThrower : undefined}
                 menu={
                   <MatchMenu
                     showAverage={showAverage}

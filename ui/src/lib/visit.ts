@@ -1,5 +1,5 @@
 import { dartsToFinish } from "@/lib/bot/strategy";
-import { bestLegAfter } from "@/lib/match-storage";
+import { bestLegAfter, legsPlayed, throwsInCurrentLeg } from "@/lib/match-storage";
 import type { MatchData, UserMatchState } from "@/lib/types";
 
 export type VisitPlayer = "player1" | "player2";
@@ -58,6 +58,17 @@ export function applyVisit(match: MatchData, player: VisitPlayer, outcome: Visit
 
   after.scores = [...before.scores, { roundScore: scored, roundIndex, winningScore: false, userSubject: before.subject }];
   return { ...match, [key]: after, currentTurnPlayerSubject: SUBJECT[other(player)] };
+}
+
+/** Whether a dart has been thrown in the match: once it has, who throws first is settled (it alternates each leg). */
+export function hasMatchBegun(match: MatchData): boolean {
+  return legsPlayed(match) > 0 || throwsInCurrentLeg(match) > 0;
+}
+
+/** The match with `player` throwing first, while it hasn't begun; once it has, the match as it is. */
+export function withFirstThrower(match: MatchData, player: VisitPlayer): MatchData {
+  if (hasMatchBegun(match)) return match;
+  return { ...match, currentLegStarterPlayerSubject: SUBJECT[player], currentTurnPlayerSubject: SUBJECT[player] };
 }
 
 /** Whether the match is won now that `player` has won a leg. */

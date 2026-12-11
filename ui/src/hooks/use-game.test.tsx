@@ -216,6 +216,33 @@ describe("entering scores", () => {
   });
 });
 
+describe("choosing who throws first", () => {
+  it("lets either player throw first until the first visit, then not", async () => {
+    const game = await signIn();
+    await start(game);
+    expect(game.current).toMatchObject({ canChooseFirstThrower: true, currentPlayer: "player1", legStarter: "player1" });
+
+    act(() => game.current.handleNumberPress("6"));
+    act(() => game.current.chooseFirstThrower("player2"));
+    expect(game.current).toMatchObject({ currentPlayer: "player2", legStarter: "player2", inputValue: "" });
+    expect(stored()?.match.currentLegStarterPlayerSubject).toBe("user2_subject");
+
+    enter(game, 60);
+    expect(game.current.canChooseFirstThrower).toBe(false);
+    act(() => game.current.chooseFirstThrower("player1"));
+    expect(game.current).toMatchObject({ currentPlayer: "player1", legStarter: "player2" });
+  });
+
+  it("passes the first throw of the next leg to the other player as usual", async () => {
+    const game = await signIn();
+    await start(game);
+    act(() => game.current.chooseFirstThrower("player2"));
+    await winLeg(game, "player2");
+
+    expect(game.current).toMatchObject({ legStarter: "player1", currentPlayer: "player1", canChooseFirstThrower: false });
+  });
+});
+
 describe("winning legs and the match", () => {
   it("wins a leg: saves it to the server, and starts the next leg with the other player throwing first", async () => {
     const game = await signIn();
@@ -516,6 +543,21 @@ describe("against a bot", () => {
     expect(game.current.editTarget).toBeNull();
     act(() => game.current.toggleEdit("player1", 0));
     expect(game.current.editTarget).toEqual({ player: "player1", row: 0 });
+  });
+
+  it("throws first when chosen to, and can't be changed back once it's throwing", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const game = await signIn();
+    await start(game, BOT);
+
+    act(() => game.current.chooseFirstThrower("player2"));
+    expect(game.current).toMatchObject({ isBotTurn: true, canChooseFirstThrower: false });
+    act(() => game.current.chooseFirstThrower("player1"));
+    expect(game.current.currentPlayer).toBe("player2");
+
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(game.current.legHistory.player2).toHaveLength(1);
+    expect(game.current).toMatchObject({ currentPlayer: "player1", canChooseFirstThrower: false });
   });
 
   it("stops the bot's turn when the match is left", async () => {
