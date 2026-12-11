@@ -19,6 +19,8 @@
     "legsWon": 0,
     "totalMatchScore": 100,
     "totalMatchDartsThrown": 3,
+    "firstNineScore": 100,
+    "firstNineDartsThrown": 3,
     "scores": [{ "roundScore": 100, "roundIndex": 1, "winningScore": false, "userSubject": "alice" }]
   },
   "challengedUserMatchState": {
@@ -33,6 +35,8 @@
     "legsWon": 0,
     "totalMatchScore": 0,
     "totalMatchDartsThrown": 0,
+    "firstNineScore": 0,
+    "firstNineDartsThrown": 0,
     "scores": []
   }
 }

@@ -30,6 +30,8 @@ const FULL_STATS = {
   oneHundredEightyScores: 3,
   numberOfDartsThrown: 600,
   totalScore: 15000,
+  firstNineScore: 4200,
+  firstNineDartsThrown: 270,
 };
 
 describe('DynamoDbUserRepository', () => {

@@ -22,6 +22,8 @@ function completed(change: (json: Record<string, any>) => void = () => {}): Matc
     oneHundredCount: 3,
     totalMatchScore: 1350, // 2 × 501, and 348 in the leg Alice lost
     totalMatchDartsThrown: 48,
+    firstNineScore: 800,
+    firstNineDartsThrown: 27, // three legs, nine darts each
   });
   Object.assign(json.challengedUserMatchState, {
     legsWon: 1,
@@ -30,6 +32,8 @@ function completed(change: (json: Record<string, any>) => void = () => {}): Matc
     oneHundredCount: 2,
     totalMatchScore: 1200, // 501, and 699 across the two legs Bob lost
     totalMatchDartsThrown: 51,
+    firstNineScore: 600,
+    firstNineDartsThrown: 27,
   });
   change(json);
   return MatchStateSchema.parse(json);
@@ -52,9 +56,10 @@ describe('implausibility', () => {
   it('accepts a best of 1, and a total at the most the legs played allow', () => {
     const bestOfOne = completed((json) => {
       json.totalLegs = 1;
-      Object.assign(json.initiatorUserMatchState, { legsWon: 1, totalMatchScore: 501 + 499 });
+      // One leg played and one in case it's in progress: 18 first 9 darts at most.
+      Object.assign(json.initiatorUserMatchState, { legsWon: 1, totalMatchScore: 501 + 499, firstNineDartsThrown: 18 });
       Object.assign(json.challengedUserMatchState, { legsWon: 0, highestCheckout: 0, bestLeg: 0 });
-      json.challengedUserMatchState.totalMatchScore = 499;
+      Object.assign(json.challengedUserMatchState, { totalMatchScore: 499, firstNineScore: 400, firstNineDartsThrown: 18 });
     });
     expect(implausibility(bestOfOne)).toBeUndefined();
     // 2 × 501, then 499 in each of the other two legs (the one lost, and the one in progress).
@@ -66,7 +71,40 @@ describe('implausibility', () => {
     expect(implausibility(limits)).toBeUndefined();
   });
 
+  it('accepts the first 9 limits: all its darts, 9 a leg, all the score, and 60 a dart', () => {
+    const allDarts = alice((p) => Object.assign(p, { totalMatchDartsThrown: 30, firstNineDartsThrown: 30 }));
+    // 3 legs played and one more in case it's in progress.
+    const nineALeg = alice((p) => (p.firstNineDartsThrown = 36));
+    const allTheScore = alice((p) => (p.firstNineScore = 1350));
+    const sixtyADart = alice((p) => Object.assign(p, { firstNineDartsThrown: 9, firstNineScore: 540 }));
+    for (const change of [allDarts, nineALeg, allTheScore, sixtyADart]) {
+      expect(implausibility(completed(change))).toBeUndefined();
+    }
+  });
+
+  it('accepts a match from before the first 9 totals, which has none', () => {
+    const before = completed(alice((p) => {
+      delete p.firstNineScore;
+      delete p.firstNineDartsThrown;
+    }));
+    expect(implausibility(before)).toBeUndefined();
+  });
+
   it.each<[string, (json: Record<string, any>) => void, string]>([
+    ['a negative first 9 score', alice((p) => (p.firstNineScore = -1)), 'firstNineScore is negative'],
+    ['negative first 9 darts', alice((p) => (p.firstNineDartsThrown = -1)), 'firstNineDartsThrown is negative'],
+    [
+      'more first 9 darts than darts',
+      alice((p) => Object.assign(p, { totalMatchDartsThrown: 30, firstNineDartsThrown: 31 })),
+      '31 first 9 darts, but 30 darts in all',
+    ],
+    ['more than 9 first 9 darts a leg', alice((p) => (p.firstNineDartsThrown = 37)), '37 first 9 darts in 4 legs'],
+    ['a first 9 score over the total', alice((p) => (p.firstNineScore = 1351)), '1351 scored in the first 9, but 1350'],
+    [
+      'a first 9 score over 60 a dart',
+      alice((p) => Object.assign(p, { firstNineDartsThrown: 9, firstNineScore: 541 })),
+      '541 scored with 9 first 9 darts',
+    ],
     ['a negative count', alice((p) => (p.oneHundredAndEightyCount = -1)), 'oneHundredAndEightyCount is negative'],
     ['a negative total', alice((p) => (p.totalMatchScore = -501)), 'totalMatchScore is negative'],
     ['more legs than win the match', alice((p) => (p.legsWon = 3)), '3 legs won, but 2 wins a best of 3'],

@@ -47,6 +47,10 @@ export const UserMatchStateSchema = z.object({
   legsWon: javaInt,
   totalMatchScore: javaInt,
   totalMatchDartsThrown: javaInt,
+  // Running totals over the first three visits of every leg, for the first 9 average. A UI from before them sends
+  // neither, read as 0.
+  firstNineScore: javaInt,
+  firstNineDartsThrown: javaInt,
   // The Java field started as an empty list; a missing or null list is read as empty rather than kept as null.
   scores: z.preprocess((value) => value ?? [], z.array(ScoreEntrySchema)),
 });
