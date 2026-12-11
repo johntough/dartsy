@@ -104,6 +104,8 @@ describe('handler', () => {
         totalMatchDartsThrown: 45,
         firstNineScore: 810,
         firstNineDartsThrown: 27,
+        dartsAtDouble: 6,
+        doublesHit: 2,
       },
       challengedUserMatchState: {
         subject: 'challenged-sub',
@@ -119,6 +121,8 @@ describe('handler', () => {
         totalMatchDartsThrown: 48,
         firstNineScore: 702,
         firstNineDartsThrown: 27,
+        dartsAtDouble: 4,
+        doublesHit: 1,
       },
       legs: JSON.parse(PRODUCER_MESSAGE).legs,
     });
@@ -183,6 +187,9 @@ describe('handler', () => {
       // Sent by UIs from before the first 9 average.
       delete json.initiatorUserMatchState.firstNineScore;
       json.initiatorUserMatchState.firstNineDartsThrown = null;
+      // And from before the checkout %.
+      delete json.initiatorUserMatchState.dartsAtDouble;
+      json.initiatorUserMatchState.doublesHit = null;
     });
 
     const response = await handler(event(body), context);
@@ -194,6 +201,8 @@ describe('handler', () => {
     expect(matchState.initialStartingScore).toBe(0);
     expect(matchState.initiatorUserMatchState.firstNineScore).toBe(0);
     expect(matchState.initiatorUserMatchState.firstNineDartsThrown).toBe(0);
+    expect(matchState.initiatorUserMatchState.dartsAtDouble).toBe(0);
+    expect(matchState.initiatorUserMatchState.doublesHit).toBe(0);
   });
 
   it('accepts a missing matchId and matchStatus, as Jackson did', async () => {
