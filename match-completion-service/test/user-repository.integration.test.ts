@@ -1,10 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { CreateTableCommand, DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { Context, SQSEvent } from 'aws-lambda';
 import { GenericContainer, type StartedTestContainer } from 'testcontainers';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createHandler } from '../src/handler';
+import { toHistoryItem } from '../src/match-history';
+import { DynamoDbMatchHistoryRepository } from '../src/match-history-repository';
+import { MatchStateSchema } from '../src/match-state';
 import {
   EMPTY_LIFETIME_STATS,
   type LifetimeStats,
@@ -31,6 +34,49 @@ async function createUsersTable(): Promise<string> {
     }),
   );
   return tableName;
+}
+
+/** A new empty match history table, with its index, as dynamodb/init.sh creates it. */
+async function createMatchHistoryTable(): Promise<string> {
+  const tableName = `match-history-${crypto.randomUUID()}`;
+  await client.send(
+    new CreateTableCommand({
+      TableName: tableName,
+      AttributeDefinitions: [
+        { AttributeName: 'idpSubject', AttributeType: 'S' },
+        { AttributeName: 'matchId', AttributeType: 'S' },
+        { AttributeName: 'completedAt', AttributeType: 'S' },
+      ],
+      KeySchema: [
+        { AttributeName: 'idpSubject', KeyType: 'HASH' },
+        { AttributeName: 'matchId', KeyType: 'RANGE' },
+      ],
+      LocalSecondaryIndexes: [
+        {
+          IndexName: 'byCompletedAt',
+          KeySchema: [
+            { AttributeName: 'idpSubject', KeyType: 'HASH' },
+            { AttributeName: 'completedAt', KeyType: 'RANGE' },
+          ],
+          Projection: { ProjectionType: 'INCLUDE', NonKeyAttributes: ['summary'] },
+        },
+      ],
+      BillingMode: 'PAY_PER_REQUEST',
+    }),
+  );
+  return tableName;
+}
+
+async function historyItems(tableName: string, subject: string): Promise<Record<string, unknown>[]> {
+  const { Items = [] } = await client.send(
+    new QueryCommand({
+      TableName: tableName,
+      KeyConditionExpression: 'idpSubject = :subject',
+      ExpressionAttributeValues: { ':subject': subject },
+      ConsistentRead: true,
+    }),
+  );
+  return Items;
 }
 
 /** Shaped like the item match-engine creates on first sign-in (PUT /user/me). */
@@ -210,13 +256,18 @@ describe('handler with DynamoDB', () => {
   /** The REMOTE match the producer contract fixture describes: initiator-sub wins 2-1 against challenged-sub. */
   const PRODUCER_MESSAGE = readFileSync(new URL('./fixtures/producer-message.json', import.meta.url), 'utf8');
   const context = { awsRequestId: 'test-request', functionName: 'match-completion' } as Context;
+  const SENT = String(Date.parse('2026-12-10T18:30:00.000Z'));
 
   let tableName: string;
   let repository: DynamoDbUserRepository;
+  let historyTableName: string;
+  let history: DynamoDbMatchHistoryRepository;
 
   beforeEach(async () => {
     tableName = await createUsersTable();
     repository = new DynamoDbUserRepository(client, tableName);
+    historyTableName = await createMatchHistoryTable();
+    history = new DynamoDbMatchHistoryRepository(client, historyTableName);
     await putRegisteredUser(tableName, 'initiator-sub');
     await putRegisteredUser(tableName, 'challenged-sub');
   });
@@ -229,7 +280,7 @@ describe('handler with DynamoDB', () => {
         body,
         attributes: {
           ApproximateReceiveCount: '1',
-          SentTimestamp: '0',
+          SentTimestamp: SENT,
           SenderId: 'local',
           ApproximateFirstReceiveTimestamp: '0',
           MessageGroupId: 'match-completion',
@@ -253,7 +304,7 @@ describe('handler with DynamoDB', () => {
     response.batchItemFailures.map((failure) => failure.itemIdentifier);
 
   it('a REMOTE match message updates both players and leaves their other attributes alone', async () => {
-    const response = await createHandler(repository)(event(PRODUCER_MESSAGE), context);
+    const response = await createHandler(repository, history)(event(PRODUCER_MESSAGE), context);
 
     expect(failedIds(response)).toEqual([]);
     expect(await rawItem(tableName, 'initiator-sub')).toEqual({
@@ -298,7 +349,7 @@ describe('handler with DynamoDB', () => {
   });
 
   it('a redelivered message is not counted twice', async () => {
-    const handler = createHandler(repository);
+    const handler = createHandler(repository, history);
 
     await handler(event(PRODUCER_MESSAGE), context);
     const response = await handler(event(PRODUCER_MESSAGE), context);
@@ -322,7 +373,7 @@ describe('handler with DynamoDB', () => {
         return repository.saveLifetimeStats(subject, stats, readVersion, matchId);
       },
     };
-    const handler = createHandler(flaky);
+    const handler = createHandler(flaky, history);
 
     expect(failedIds(await handler(event(PRODUCER_MESSAGE), context))).toEqual(['message-1']);
     expect(await rawItem(tableName, 'initiator-sub')).toMatchObject({ lifetimeStats: { gamesPlayed: 1 } });
@@ -335,7 +386,7 @@ describe('handler with DynamoDB', () => {
   });
 
   it('a FIFO batch applies the records before a bad one and leaves the rest for retry', async () => {
-    const response = await createHandler(repository)(
+    const response = await createHandler(repository, history)(
       event(withMatchId('match-1'), 'not json', withMatchId('match-3')),
       context,
     );
@@ -345,5 +396,38 @@ describe('handler with DynamoDB', () => {
       lastAppliedMatchId: 'match-1',
       lifetimeStats: { gamesPlayed: 1 },
     });
+  });
+
+  it("keeps the match in the initiator's history, once, however often it arrives", async () => {
+    const handler = createHandler(repository, history);
+
+    await handler(event(PRODUCER_MESSAGE), context);
+    const response = await handler(event(PRODUCER_MESSAGE), context);
+
+    expect(failedIds(response)).toEqual([]);
+    const expected = toHistoryItem(MatchStateSchema.parse(JSON.parse(PRODUCER_MESSAGE)), '2026-12-10T18:30:00.000Z');
+    expect(await historyItems(historyTableName, 'initiator-sub')).toEqual([expected]);
+    expect(await historyItems(historyTableName, 'challenged-sub')).toEqual([]);
+  });
+});
+
+describe('DynamoDbMatchHistoryRepository', () => {
+  const PRODUCER_MESSAGE = readFileSync(new URL('./fixtures/producer-message.json', import.meta.url), 'utf8');
+  const item = (completedAt: string) => toHistoryItem(MatchStateSchema.parse(JSON.parse(PRODUCER_MESSAGE)), completedAt)!;
+
+  it('stores an item, and leaves it as it was when the same match is saved again', async () => {
+    const tableName = await createMatchHistoryTable();
+    const repository = new DynamoDbMatchHistoryRepository(client, tableName);
+
+    expect(await repository.save(item('2026-12-10T18:30:00.000Z'))).toBe(true);
+    expect(await repository.save(item('2026-12-10T18:40:00.000Z'))).toBe(false);
+
+    expect(await historyItems(tableName, 'initiator-sub')).toEqual([item('2026-12-10T18:30:00.000Z')]);
+  });
+
+  it('fails on any other error, such as a missing table', async () => {
+    const repository = new DynamoDbMatchHistoryRepository(client, 'no-such-table');
+
+    await expect(repository.save(item('2026-12-10T18:30:00.000Z'))).rejects.toThrow();
   });
 });
