@@ -1,4 +1,4 @@
-// Bundles the Lambda handler and the local SQS poller into single ESM files under dist/.
+// Bundles the two Lambda handlers (match completion, and Round the Board) and the local SQS poller into single ESM files under dist/.
 // The AWS SDK is bundled too (not taken from the Lambda runtime), so its version is the one in package-lock.json.
 import { build } from 'esbuild';
 
@@ -19,6 +19,7 @@ const shared = {
 };
 
 await build({ ...shared, entryPoints: ['src/handler.ts'], outfile: 'dist/handler.mjs' });
+await build({ ...shared, entryPoints: ['src/round-the-board-handler.ts'], outfile: 'dist/round-the-board-handler.mjs' });
 
 if (process.argv.includes('--poller')) {
   await build({ ...shared, entryPoints: ['local/sqs-poller.ts'], outfile: 'dist/sqs-poller.mjs' });
