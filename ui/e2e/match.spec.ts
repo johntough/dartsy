@@ -7,7 +7,8 @@ import { enter, expect, openHome, startMatch, test, winLegAsPlayer1 } from "./fi
 
 test("plays a match to the end, with the keypad in view throughout", async ({ page, api }) => {
   await openHome(page);
-  await startMatch(page, "Local 2 Player Game");
+  await startMatch(page, "Local 2 Player Game", { player2: "Bob" });
+  await expect(page.getByText("Bob", { exact: true })).toBeVisible();
 
   const keypad = [page.getByRole("button", { name: "1", exact: true }), page.getByRole("button", { name: "Enter score" })];
   for (const key of keypad) await expect(key).toBeInViewport({ ratio: 1 });

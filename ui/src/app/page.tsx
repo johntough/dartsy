@@ -12,7 +12,7 @@ import CheckoutDartsDialog from "@/components/checkout-darts-dialog";
 import { Button } from "@/components/ui/button";
 import { LogIn } from "lucide-react";
 import MatchStats from "@/components/match-stats";
-import type { GameConfig } from "@/hooks/use-game";
+import type { GameConfig, PlayerProfile } from "@/hooks/use-game";
 import MatchWinnerDialog from "@/components/match-winner-dialog";
 import ProfilePage from "@/components/profile-page";
 import LifetimeStatsPage from "@/components/lifetime-stats-page";
@@ -91,8 +91,8 @@ export default function Home() {
     setIsSettingUp(false);
   }
   
-  const handleProfileSave = () => {
-    handleSaveProfile(profile);
+  const handleProfileSave = (saved: PlayerProfile) => {
+    handleSaveProfile(saved);
     toggleProfilePage();
   };
 

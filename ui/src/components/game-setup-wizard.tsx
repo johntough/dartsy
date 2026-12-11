@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -10,7 +10,7 @@ import type { GameConfig, PlayerProfile } from "@/hooks/use-game";
 import { Slider } from "./ui/slider";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import OnScreenKeyboard from "@/components/on-screen-keyboard";
+import { NAME_INPUT_PROPS } from "@/lib/name-input";
 import { BOT_LEVELS, botName, botSubject } from "@/lib/bot";
 import { cn } from "@/lib/utils";
 
@@ -31,31 +31,20 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
   const [step, setStep] = useState(1);
   const [opponent, setOpponent] = useState<Opponent | null>(null);
   const [botLevel, setBotLevel] = useState(DEFAULT_BOT_LEVEL);
-  const [player1Name, setPlayer1Name] = useState(playerProfile.name || "Player 1");
+  const [player1Name] = useState(playerProfile.name || "Player 1");
   const [player2Name, setPlayer2Name] = useState("Player 2");
   const [initialScore, setInitialScore] = useState("501");
   const [legs, setLegs] = useState(5);
   const [isStarting, setIsStarting] = useState(false);
 
-  const [activeInput, setActiveInput] = useState<'player1Name' | 'player2Name' | null>(null);
-  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
-  const player1Ref = useRef<HTMLInputElement>(null);
   const player2Ref = useRef<HTMLInputElement>(null);
-
-  // The keyboard takes the bottom of the screen: keep the field being typed into visible above it.
-  useEffect(() => {
-    if (isKeyboardVisible) {
-      (activeInput === 'player2Name' ? player2Ref : player1Ref).current?.scrollIntoView({ block: "nearest" });
-    }
-  }, [isKeyboardVisible, activeInput]);
+  const trimmedPlayer2Name = player2Name.trim();
 
   const handleNext = () => {
-    setIsKeyboardVisible(false);
     setStep(prev => Math.min(prev + 1, MAX_STEPS));
   };
 
   const handleBack = () => {
-    setIsKeyboardVisible(false);
     if (step === 1) {
       onCancel();
       return;
@@ -68,7 +57,7 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
     try {
       await onSetupComplete({
         player1Name,
-        player2Name: opponent === "bot" ? botName(botLevel) : player2Name,
+        player2Name: opponent === "bot" ? botName(botLevel) : trimmedPlayer2Name,
         player2Subject: opponent === "bot" ? botSubject(botLevel) : "user2_subject",
         initialScore: parseInt(initialScore, 10),
         legs: legs,
@@ -78,34 +67,9 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
     }
   };
 
-  const handleInputFocus = (inputName: 'player1Name' | 'player2Name') => {
-    setActiveInput(inputName);
-    setIsKeyboardVisible(true);
-  };
-
-  const handleKeyboardInput = (key: string) => {
-    if (activeInput === 'player1Name') {
-      setPlayer1Name(prev => prev + key);
-    } else if (activeInput === 'player2Name') {
-      setPlayer2Name(prev => prev + key);
-    }
-  };
-
-  const handleKeyboardBackspace = () => {
-    if (activeInput === 'player1Name') {
-      setPlayer1Name(prev => prev.slice(0, -1));
-    } else if (activeInput === 'player2Name') {
-      setPlayer2Name(prev => prev.slice(0, -1));
-    }
-  };
-
-  const handleKeyboardEnter = () => {
-    if (activeInput === 'player1Name') {
-      player2Ref.current?.focus();
-    } else if (activeInput === 'player2Name') {
-      setIsKeyboardVisible(false);
-      setActiveInput(null);
-    }
+  const clearPlayer2Name = () => {
+    setPlayer2Name('');
+    player2Ref.current?.focus();
   };
 
   const chooseOpponent = (choice: Opponent) => {
@@ -175,11 +139,9 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
               <Label htmlFor="player1Name" className="text-lg">Player 1</Label>
               <div className="relative">
                 <Input
-                  ref={player1Ref}
                   id="player1Name"
                   value={player1Name}
                   disabled
-                  inputMode="none"
                   className="pr-10 h-14 text-2xl"
                 />
               </div>
@@ -191,9 +153,12 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
                   ref={player2Ref}
                   id="player2Name"
                   value={player2Name}
-                  onChange={() => {}}
-                  onFocus={() => handleInputFocus('player2Name')}
-                  inputMode="none"
+                  onChange={(e) => setPlayer2Name(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !isNextDisabled) handleNext();
+                  }}
+                  {...NAME_INPUT_PROPS}
+                  enterKeyHint="next"
                   className="pr-10 h-14 text-2xl"
                 />
                 {player2Name && (
@@ -201,7 +166,7 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
                     variant="ghost"
                     size="icon"
                     className="absolute right-1 top-1/2 -translate-y-1/2 h-10 w-10"
-                    onClick={() => setPlayer2Name('')}
+                    onClick={clearPlayer2Name}
                     aria-label="Clear player 2 name"
                   >
                     <X className="h-6 w-6" />
@@ -272,11 +237,11 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
   }
 
   const needsNames = opponent === "local";
-  const isStartGameDisabled = step < MAX_STEPS || !player1Name || (needsNames && !player2Name) || isStarting;
-  const isNextDisabled = (step === 1 && opponent === null) || (step === 2 && needsNames && !player2Name);
+  const isStartGameDisabled = step < MAX_STEPS || !player1Name || (needsNames && !trimmedPlayer2Name) || isStarting;
+  const isNextDisabled = (step === 1 && opponent === null) || (step === 2 && needsNames && !trimmedPlayer2Name);
 
   return (
-    // One screen high: the steps scroll, the keyboard (when open) and the buttons stay at the bottom.
+    // One screen high: the steps scroll, the buttons stay at the bottom.
     <div className="flex h-[100dvh] w-full flex-col items-center justify-center bg-secondary p-2 sm:p-4">
       <Card className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden shadow-2xl">
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -295,14 +260,6 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
         </div>
 
         <div className="shrink-0 bg-background">
-            {isKeyboardVisible && (
-              <OnScreenKeyboard
-                onKeyPress={handleKeyboardInput}
-                onBackspace={handleKeyboardBackspace}
-                onEnter={handleKeyboardEnter}
-                onClose={() => setIsKeyboardVisible(false)}
-              />
-            )}
             <CardFooter className="flex justify-between border-t p-4 sm:p-6">
               <Button variant="outline" onClick={handleBack} disabled={isStarting} className="h-14 px-8 text-lg">
                 {step === 1 ? "Cancel" : "Back"}

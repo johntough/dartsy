@@ -41,26 +41,26 @@ describe("GameSetupWizard", () => {
     });
   });
 
-  it("sets up a local match, with player 2's name typed on the on-screen keyboard", async () => {
+  it("sets up a local match, with player 2's name typed on the device's keyboard", async () => {
     const { onSetupComplete } = renderWizard();
 
     await click("Local 2 Player Game");
     expect(step()).toBe("Step 2 of 4: Enter Player Names");
     expect(screen.getByLabelText("Player 1")).toHaveValue("Alice");
 
+    const player2 = screen.getByLabelText("Player 2");
+    // A plain text field: the browser shows the native keyboard on touch devices, none on a desktop.
+    expect(player2).not.toHaveAttribute("inputmode");
+    expect(player2).toHaveAttribute("maxlength", "24");
     await click("Clear player 2 name");
+    expect(player2).toHaveFocus();
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
-    await userEvent.click(screen.getByLabelText("Player 2"));
-    await click("Shift");
-    for (const key of ["B", "o", "b", "x"]) await click(key);
-    await click("Backspace");
-    await click("Space");
-    await click("Caps");
-    for (const key of ["J", "R"]) await click(key);
-    expect(screen.getByLabelText("Player 2")).toHaveValue("Bob JR");
-    await click("Enter");
-    expect(screen.queryByRole("button", { name: "Close Keyboard" })).toBeNull();
-    await click("Next");
+    await userEvent.type(player2, "   ");
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    await userEvent.clear(player2);
+    await userEvent.type(player2, " Bobx{Backspace} JR ");
+    expect(player2).toHaveValue(" Bob JR ");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
     await click("Next");
 
     // Best of 1 to 31, odd numbers only.
@@ -79,14 +79,17 @@ describe("GameSetupWizard", () => {
     });
   });
 
-  it("closes the keyboard when asked", async () => {
+  it("goes to the next step when Enter is pressed in player 2's name, unless it is empty", async () => {
     renderWizard();
     await click("Local 2 Player Game");
-    await userEvent.click(screen.getByLabelText("Player 2"));
+    const player2 = screen.getByLabelText("Player 2");
 
-    await click("Close Keyboard");
+    await userEvent.clear(player2);
+    await userEvent.type(player2, "{Enter}");
+    expect(step()).toBe("Step 2 of 4: Enter Player Names");
 
-    expect(screen.queryByRole("button", { name: "Space" })).toBeNull();
+    await userEvent.type(player2, "Bob{Enter}");
+    expect(step()).toMatch(/^Step 3 of 4/);
   });
 
   it("goes back a step, and cancels from the first", async () => {
