@@ -34,6 +34,8 @@ interface GameBoardProps {
   /** Player 2 is a bot; it's throwing now. */
   isBotMatch?: boolean;
   isBotTurn?: boolean;
+  /** Given until the match begins: makes a player throw first (see Scoreboard). */
+  onChooseFirstThrower?: (player: Player) => void;
 }
 
 /**
@@ -64,6 +66,7 @@ export default function GameBoard({
   menu,
   isBotMatch = false,
   isBotTurn = false,
+  onChooseFirstThrower,
 }: GameBoardProps) {
   const isDisabled = !!winner || !!matchWinner || isBotTurn;
 
@@ -85,6 +88,7 @@ export default function GameBoard({
           showAverage={showAverage}
           player2IsBot={isBotMatch}
           player2IsThrowing={isBotTurn}
+          onChooseFirstThrower={onChooseFirstThrower}
         />
         <div className="min-h-0 flex-1">
           <ScoreHistory

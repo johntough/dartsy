@@ -23,7 +23,15 @@ import { configureRequest, newMatch, profileUpdate } from "@/lib/match-requests"
 import { readLifetimeStats, readMatch } from "@/lib/match-responses";
 import { editVisit } from "@/lib/score-edit";
 import { createMatchStore } from "@/lib/match-store";
-import { applyVisit, hasWonMatch, judgeEntry, threeDartAverage, type VisitOutcome } from "@/lib/visit";
+import {
+    applyVisit,
+    hasMatchBegun,
+    hasWonMatch,
+    judgeEntry,
+    threeDartAverage,
+    withFirstThrower,
+    type VisitOutcome,
+} from "@/lib/visit";
 import { botLevelOf, skillFor, throwVisit } from "@/lib/bot";
 import { signInWithRedirect, signOut } from "aws-amplify/auth";
 import { Hub } from "aws-amplify/utils";
@@ -362,6 +370,17 @@ export function useGame() {
   const botLevel = botLevelOf(matchData?.challengedUserMatchState.subject);
   const isBotMatch = botLevel !== undefined;
   const isBotTurn = isBotMatch && matchData?.matchStatus === "IN_PROGRESS" && currentPlayer === "player2" && !winner && !matchWinner;
+
+  // Who throws first can be changed until the first dart (then it alternates each leg). Not on the bot's turn: once it
+  // is to throw first, it throws a second later.
+  const canChooseFirstThrower = matchData !== null && !hasMatchBegun(matchData) && !isBotTurn;
+
+  const chooseFirstThrower = (player: Player) => {
+    if (!canChooseFirstThrower) return;
+    setMatchData(prev => prev && withFirstThrower(prev, player));
+    // A score typed but not entered was the other player's.
+    setInputValue("");
+  };
 
   const stats = useMemo(() => {
     if (!matchData) return INITIAL_STATS;
@@ -753,6 +772,8 @@ export function useGame() {
     handleDelete: () => setInputValue(prev => prev.slice(0, -1)),
     isBotMatch,
     isBotTurn,
+    canChooseFirstThrower,
+    chooseFirstThrower,
     handleSubmit,
     editTarget,
     toggleEdit,
