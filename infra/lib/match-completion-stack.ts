@@ -4,11 +4,17 @@ import { Architecture, EventSourceMapping, Function, Runtime } from 'aws-cdk-lib
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { Construct } from 'constructs';
 import { USER_ATTRIBUTES } from '../../match-completion-service/src/user-attributes.ts';
-import { MATCH_COMPLETION_FUNCTION_NAME, MATCH_COMPLETION_QUEUE_NAME, USERS_TABLE_NAME } from './names.ts';
+import {
+  MATCH_COMPLETION_FUNCTION_NAME,
+  MATCH_COMPLETION_QUEUE_NAME,
+  MATCH_HISTORY_TABLE_NAME,
+  USERS_TABLE_NAME,
+} from './names.ts';
 import { serviceCode } from './service-code.ts';
 
 /**
- * The match-completion Lambda: applies completed matches from the queue to users' lifetime stats.
+ * The match-completion Lambda: applies completed matches from the queue to users' lifetime stats, and keeps each one
+ * in the player's match history.
  *
  * First built by hand with the AWS CLI and adopted with `cdk import`, so every property here matches what was
  * created. Some choices follow from that:
@@ -24,6 +30,11 @@ export class MatchCompletionStack extends Stack {
     super(scope, id, props);
 
     const usersTableArn = this.formatArn({ service: 'dynamodb', resource: 'table', resourceName: USERS_TABLE_NAME });
+    const matchHistoryTableArn = this.formatArn({
+      service: 'dynamodb',
+      resource: 'table',
+      resourceName: MATCH_HISTORY_TABLE_NAME,
+    });
     const queueArn = this.formatArn({
       service: 'sqs',
       resource: MATCH_COMPLETION_QUEUE_NAME,
@@ -66,6 +77,12 @@ export class MatchCompletionStack extends Stack {
                 StringEqualsIfExists: { 'dynamodb:ReturnValues': ['NONE', 'UPDATED_OLD', 'UPDATED_NEW'] },
               },
             }),
+            // One conditional put per completed match (attribute_not_exists, so a repeat changes nothing). No reads.
+            new PolicyStatement({
+              sid: 'WriteMatchHistory',
+              actions: ['dynamodb:PutItem'],
+              resources: [matchHistoryTableArn],
+            }),
             new PolicyStatement({
               sid: 'WriteOwnLogs',
               actions: ['logs:CreateLogStream', 'logs:PutLogEvents'],
@@ -95,6 +112,7 @@ export class MatchCompletionStack extends Stack {
       timeout: Duration.seconds(10),
       environment: {
         DYNAMODB_USERS_TABLE: USERS_TABLE_NAME,
+        DYNAMODB_MATCH_HISTORY_TABLE: MATCH_HISTORY_TABLE_NAME,
         NODE_OPTIONS: '--enable-source-maps',
       },
       role,

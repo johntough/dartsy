@@ -39,6 +39,24 @@ create_table() {
 create_table users idpSubject
 create_table matches matchId
 
+# Match history: one item per completed match, per player, and a local index listing them by completedAt. Mirrors
+# infra/lib/data-stack.ts.
+if ddb describe-table --table-name match-history >/dev/null 2>&1; then
+  echo "Table match-history already exists"
+else
+  ddb create-table \
+    --table-name match-history \
+    --attribute-definitions \
+      AttributeName=idpSubject,AttributeType=S \
+      AttributeName=matchId,AttributeType=S \
+      AttributeName=completedAt,AttributeType=S \
+    --key-schema AttributeName=idpSubject,KeyType=HASH AttributeName=matchId,KeyType=RANGE \
+    --local-secondary-indexes \
+      'IndexName=byCompletedAt,KeySchema=[{AttributeName=idpSubject,KeyType=HASH},{AttributeName=completedAt,KeyType=RANGE}],Projection={ProjectionType=INCLUDE,NonKeyAttributes=[summary]}' \
+    --billing-mode PAY_PER_REQUEST >/dev/null
+  echo "Created table match-history (idpSubject, matchId; index byCompletedAt)"
+fi
+
 if ddb describe-time-to-live --table-name matches | grep -q '"TimeToLiveStatus": "ENABLED"'; then
   echo "TTL already enabled on matches"
 else

@@ -5,6 +5,13 @@
  */
 export const USERS_TABLE_NAME = 'dartsy-users';
 export const MATCHES_TABLE_NAME = 'dartsy-matches';
+/** Created by CDK (not imported), unlike the resources above. */
+export const MATCH_HISTORY_TABLE_NAME = 'dartsy-match-history';
+/**
+ * The match history table's local secondary index: a user's matches by completedAt. match-engine queries it by this
+ * name (match-engine/src/match-history-repository.ts); kept in step by hand, as the infra tests check.
+ */
+export const MATCH_HISTORY_INDEX_NAME = 'byCompletedAt';
 export const MATCH_COMPLETION_QUEUE_NAME = 'dartsy-match-completion.fifo';
 export const MATCH_COMPLETION_DLQ_NAME = 'dartsy-match-completion-dlq.fifo';
 export const MATCH_COMPLETION_FUNCTION_NAME = 'dartsy-match-completion';

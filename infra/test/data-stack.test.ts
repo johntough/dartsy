@@ -15,8 +15,8 @@ const table = (name: string) => {
 };
 
 describe('DataStack', () => {
-  it('has exactly the two tables', () => {
-    expect(Object.keys(tables)).toHaveLength(2);
+  it('has exactly the three tables', () => {
+    expect(Object.keys(tables)).toHaveLength(3);
   });
 
   // Same keys as dynamodb/init.sh and the Lambdas' repositories.
@@ -32,7 +32,7 @@ describe('DataStack', () => {
     expect(t.Properties.Replicas[0].DeletionProtectionEnabled).toBe(true);
   });
 
-  it.each(['dartsy-users', 'dartsy-matches'])('%s has a throughput ceiling of 10 request units a second', (name) => {
+  it.each(['dartsy-users', 'dartsy-matches', 'dartsy-match-history'])('%s has a throughput ceiling of 10 request units a second', (name) => {
     const t = table(name);
     expect(t.Properties.WriteOnDemandThroughputSettings).toEqual({ MaxWriteRequestUnits: 10 });
     expect(t.Properties.Replicas[0].ReadOnDemandThroughputSettings).toEqual({ MaxReadRequestUnits: 10 });
@@ -45,11 +45,44 @@ describe('DataStack', () => {
     });
   });
 
-  it('keeps point-in-time recovery on users only', () => {
+  it('keeps point-in-time recovery on users and match history, not on short-lived matches', () => {
     const pitr = (name: string) =>
       table(name).Properties.Replicas[0].PointInTimeRecoverySpecification?.PointInTimeRecoveryEnabled ?? false;
     expect(pitr('dartsy-users')).toBe(true);
+    expect(pitr('dartsy-match-history')).toBe(true);
     expect(pitr('dartsy-matches')).toBe(false);
+  });
+
+  describe('match history', () => {
+    const history = () => table('dartsy-match-history');
+
+    // Same keys as dynamodb/init.sh and both Lambdas' history repositories.
+    it('is keyed on idpSubject and matchId, on demand, and can never be deleted by a deploy', () => {
+      const t = history();
+      expect(t.Properties.KeySchema).toEqual([
+        { AttributeName: 'idpSubject', KeyType: 'HASH' },
+        { AttributeName: 'matchId', KeyType: 'RANGE' },
+      ]);
+      expect(t.Properties.BillingMode).toBe('PAY_PER_REQUEST');
+      expect(t.DeletionPolicy).toBe('Retain');
+      expect(t.UpdateReplacePolicy).toBe('Retain');
+      expect(t.Properties.Replicas[0].DeletionProtectionEnabled).toBe(true);
+      expect(t.Properties.TimeToLiveSpecification).toBeUndefined();
+    });
+
+    // match-engine queries the index by this name (src/match-history-repository.ts).
+    it('lists a user\'s matches by completedAt, projecting the summary but not the legs', () => {
+      expect(history().Properties.LocalSecondaryIndexes).toEqual([
+        {
+          IndexName: 'byCompletedAt',
+          KeySchema: [
+            { AttributeName: 'idpSubject', KeyType: 'HASH' },
+            { AttributeName: 'completedAt', KeyType: 'RANGE' },
+          ],
+          Projection: { ProjectionType: 'INCLUDE', NonKeyAttributes: ['summary'] },
+        },
+      ]);
+    });
   });
 
   describe('match-completion queues', () => {

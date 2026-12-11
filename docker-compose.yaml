@@ -16,6 +16,7 @@ services:
       AWS_ENDPOINT_URL_SQS: http://elasticmq:9324
       DYNAMODB_USERS_TABLE: users
       DYNAMODB_MATCHES_TABLE: matches
+      DYNAMODB_MATCH_HISTORY_TABLE: match-history
       MATCH_COMPLETION_QUEUE_URL: http://elasticmq:9324/000000000000/match-completion-queue.fifo
       COGNITO_DOMAIN: ${COGNITO_DOMAIN:?set COGNITO_DOMAIN in .env}
       # Same timeout as the function in AWS; the RIE enforces it.
@@ -63,6 +64,7 @@ services:
     environment:
       AWS_ENDPOINT_URL_DYNAMODB: http://dynamodb-local:8000
       DYNAMODB_USERS_TABLE: users
+      DYNAMODB_MATCH_HISTORY_TABLE: match-history
       # Same timeout as the function in AWS; the RIE enforces it.
       AWS_LAMBDA_FUNCTION_TIMEOUT: "10"
       AWS_REGION: eu-west-2

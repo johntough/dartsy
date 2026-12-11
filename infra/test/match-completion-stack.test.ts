@@ -15,7 +15,7 @@ const only = (type: string) => {
 };
 
 describe('MatchCompletionStack', () => {
-  it('runs the function as configured by hand: Node 26 on arm64, 256 MB, 10 s, users table from env', () => {
+  it('runs the function as configured by hand: Node 26 on arm64, 256 MB, 10 s, tables from env', () => {
     template.hasResourceProperties('AWS::Lambda::Function', {
       FunctionName: 'dartsy-match-completion',
       Runtime: 'nodejs26.x',
@@ -23,7 +23,13 @@ describe('MatchCompletionStack', () => {
       Handler: 'handler.handler',
       MemorySize: 256,
       Timeout: 10,
-      Environment: { Variables: { DYNAMODB_USERS_TABLE: 'dartsy-users', NODE_OPTIONS: '--enable-source-maps' } },
+      Environment: {
+        Variables: {
+          DYNAMODB_USERS_TABLE: 'dartsy-users',
+          DYNAMODB_MATCH_HISTORY_TABLE: 'dartsy-match-history',
+          NODE_OPTIONS: '--enable-source-maps',
+        },
+      },
     });
   });
 
@@ -54,7 +60,7 @@ describe('MatchCompletionStack', () => {
     expect(only('AWS::IAM::Role').Properties.ManagedPolicyArns).toBeUndefined();
   });
 
-  it('grants only the queue, the lifetime-stats attributes of the users table, and its own logs', () => {
+  it('grants only the queue, the lifetime-stats attributes of the users table, puts to match history, and its own logs', () => {
     const [policy] = only('AWS::IAM::Role').Properties.Policies;
     expect(policy.PolicyName).toBe('match-completion');
     expect(policy.PolicyDocument.Statement).toEqual([
@@ -77,6 +83,12 @@ describe('MatchCompletionStack', () => {
           Null: { 'dynamodb:Attributes': 'false' },
           StringEqualsIfExists: { 'dynamodb:ReturnValues': ['NONE', 'UPDATED_OLD', 'UPDATED_NEW'] },
         },
+      },
+      {
+        Sid: 'WriteMatchHistory',
+        Effect: 'Allow',
+        Action: 'dynamodb:PutItem',
+        Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-match-history',
       },
       {
         Sid: 'WriteOwnLogs',
