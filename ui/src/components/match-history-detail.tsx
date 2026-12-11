@@ -166,9 +166,6 @@ function LegCard({ leg, number, startingScore, names }: LegCardProps) {
     <Card className="w-[calc(100%-1rem)] max-w-4xl shadow-lg">
       <CardHeader className="p-4 pb-2 text-center">
         <h2 className="text-xl font-semibold leading-none tracking-tight sm:text-2xl">Leg {number}</h2>
-        <p className="text-sm text-muted-foreground">
-          {names[leg.starter]} threw first · {names[leg.winner]} won
-        </p>
       </CardHeader>
       <CardContent className="px-12 pb-4 sm:px-20">
         <table className="w-full table-fixed text-center tabular-nums">

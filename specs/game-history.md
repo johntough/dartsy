@@ -81,7 +81,7 @@ DynamoDB use goes up by less than it might seem. Prices are approximate on-deman
 | UI | `src/lib/match-history.ts` (new) | Fetch functions through `authFetch`, and what the screens show (date, result, average, rounds, what the loser had left). The strict response schemas are in `match-responses.ts`. Mutation-tested. |
 | UI | `src/components/header.tsx` | "Game History" button (`History` icon, icon-only on phones), next to "Lifetime Stats". |
 | UI | `src/components/game-history-page.tsx` (new) | The list: loading, empty ("No matches yet"), error and retry, "Load more". Selecting a row opens the detail, and a "Back" button returns to the list without reloading it. |
-| UI | `src/components/match-history-detail.tsx` (new) | Summary header, `MatchStats`, one read-only `ScoreHistory` per leg ("Leg N", and who threw first). Message for missing legs (D11). |
+| UI | `src/components/match-history-detail.tsx` (new) | Summary header, `MatchStats`, one read-only table per leg, titled "Leg N" (who threw first and who won aren't shown: the table makes them plain). Message for missing legs (D11). |
 | UI | `src/components/match-stats.tsx` | Optional `onBack` and `title`, so the detail screen can reuse it. |
 | UI | `src/hooks/use-game.ts`, `src/app/page.tsx` | `isGameHistoryVisible` / `toggleGameHistory`, as for lifetime stats. `page.tsx` stops passing `onShowLifetimeStats` to `MatchMenu` (D15). |
 | UI | `src/components/match-menu.tsx`, `match-menu.test.tsx` | Remove the "Lifetime Stats" item, the `onShowLifetimeStats` prop and the `BarChart3` import (D15). |

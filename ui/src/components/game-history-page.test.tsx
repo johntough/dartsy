@@ -135,8 +135,7 @@ describe("GameHistoryPage", () => {
       ]);
       expect(within(leg(1)).getByLabelText("checked out with 2 darts")).toHaveTextContent("2");
       expect(within(leg(1)).getByLabelText("211 left")).toBeInTheDocument();
-      expect(screen.getAllByText("Alice threw first · Alice won")).toHaveLength(2);
-      expect(screen.getByText("Bob threw first · Bob won")).toBeInTheDocument();
+      expect(screen.queryByText(/threw first/)).toBeNull();
       // A bust shows as "-"; a one-dart checkout says "dart".
       expect(cells(leg(3))[1]).toEqual(["140", "6", "-"]);
       expect(within(leg(3)).getByLabelText("checked out with 1 dart")).toBeInTheDocument();
