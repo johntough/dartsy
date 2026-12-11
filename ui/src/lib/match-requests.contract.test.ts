@@ -16,7 +16,7 @@ import { legsPlayed } from "@/lib/match-storage";
 import { DOUBLES, MAX_DARTS_PER_DOUBLE, hit, miss, newGame, roundTheBoardRequest } from "@/lib/round-the-board";
 import { editVisit } from "@/lib/score-edit";
 import type { MatchData } from "@/lib/types";
-import { applyVisit, hasWonMatch, stateKey, type VisitOutcome, type VisitPlayer } from "@/lib/visit";
+import { applyVisit, checkoutDartCounts, hasWonMatch, stateKey, type VisitOutcome, type VisitPlayer } from "@/lib/visit";
 
 /*
  * match-engine parses leniently: an unknown key is dropped and a missing number, boolean or string reads as 0, false
@@ -131,9 +131,10 @@ describe("request bodies, read with match-engine's schemas", () => {
 
 /**
  * A whole match as the UI plays it: two bots of random levels, a random starting score and length from the setup
- * screen's options, and now and then a marker's correction of an earlier visit. Returns every state the UI could save.
+ * screen's options, and now and then a marker's correction of an earlier visit (sometimes to the score that was left,
+ * making it the leg's checkout). Returns every state the UI could save.
  */
-function simulateMatch(seed: number): { states: MatchData[]; corrections: number } {
+function simulateMatch(seed: number): { states: MatchData[]; corrections: number; checkoutCorrections: number } {
   const rng = mulberry32(seed);
   const pick = <T,>(options: readonly T[]): T => options[Math.floor(rng() * options.length)]!;
   const start = pick([301, 501, 801, 1001]);
@@ -141,6 +142,23 @@ function simulateMatch(seed: number): { states: MatchData[]; corrections: number
   let match = newMatch("m1", profile, { ...config, initialScore: start, legs: pick([1, 3, 5, 7]) });
   const states: MatchData[] = [];
   let corrections = 0;
+  let checkoutCorrections = 0;
+  const result = () => ({ states, corrections, checkoutCorrections });
+
+  /** As use-game's finalizeWinner, then startNewLeg, once `winner`'s checkout is applied. Returns whether the match is won. */
+  const legWon = (won: MatchData, winner: VisitPlayer): boolean => {
+    if (hasWonMatch(won, winner)) {
+      states.push({ ...won, matchStatus: "COMPLETED" });
+      return true;
+    }
+    states.push(won);
+    match = {
+      ...won,
+      initiatorUserMatchState: { ...won.initiatorUserMatchState, scores: [] },
+      challengedUserMatchState: { ...won.challengedUserMatchState, scores: [] },
+    };
+    return false;
+  };
 
   for (let visits = 0; visits < 5000; visits++) {
     const player: VisitPlayer = match.currentTurnPlayerSubject === "user1_subject" ? "player1" : "player2";
@@ -154,24 +172,25 @@ function simulateMatch(seed: number): { states: MatchData[]; corrections: number
     match = applyVisit(match, player, outcome);
 
     if (outcome.kind === "checkout") {
-      // As use-game's finalizeWinner, then startNewLeg.
-      if (hasWonMatch(match, player)) {
-        states.push({ ...match, matchStatus: "COMPLETED" });
-        return { states, corrections };
-      }
-      states.push(match);
-      match = {
-        ...match,
-        initiatorUserMatchState: { ...match.initiatorUserMatchState, scores: [] },
-        challengedUserMatchState: { ...match.challengedUserMatchState, scores: [] },
-      };
+      if (legWon(match, player)) return result();
       continue;
     }
 
     const corrected = pick(["player1", "player2"] as const);
-    const rows = match[stateKey(corrected)].scores.length;
-    if (rows > 0 && rng() < 0.1) {
-      const edit = editVisit(match, corrected, Math.floor(rng() * rows), Math.floor(rng() * 181));
+    const visitsSoFar = match[stateKey(corrected)].scores;
+    if (visitsSoFar.length > 0 && rng() < 0.1) {
+      const row = Math.floor(rng() * visitsSoFar.length);
+      // Half the time, the score that was left before the visit: a checkout, if it can be finished in one visit.
+      const leftBefore = start - visitsSoFar.slice(0, row).reduce((sum, visit) => sum + visit.roundScore, 0);
+      const score = rng() < 0.5 && leftBefore <= 180 ? leftBefore : Math.floor(rng() * 181);
+      const edit = editVisit(match, corrected, row, score);
+      if (edit.ok && "checkout" in edit) {
+        // As use-game's handleCheckoutDartsSelected, with the darts chosen in the dialog.
+        checkoutCorrections++;
+        const darts = pick(checkoutDartCounts(edit.checkout));
+        if (legWon(applyVisit(edit.match, corrected, { kind: "checkout", score: edit.checkout, darts }), corrected)) return result();
+        continue;
+      }
       if (edit.ok) {
         match = edit.match;
         corrections++;
@@ -183,9 +202,10 @@ function simulateMatch(seed: number): { states: MatchData[]; corrections: number
 }
 
 describe("match-engine's plausibility rules (match-engine/src/match-rules.ts)", () => {
-  it("accept every state of 300 simulated matches, corrections included", () => {
+  it("accept every state of 300 simulated matches, corrections (to checkouts too) included", () => {
     let completed = 0;
     let corrections = 0;
+    let checkoutCorrections = 0;
     for (let seed = 1; seed <= 300; seed++) {
       const result = simulateMatch(seed);
       for (const state of result.states) {
@@ -198,9 +218,11 @@ describe("match-engine's plausibility rules (match-engine/src/match-rules.ts)", 
       expect(final.legs, `match ${seed}`).toHaveLength(legsPlayed(final));
       completed++;
       corrections += result.corrections;
+      checkoutCorrections += result.checkoutCorrections;
     }
     // The simulation really covered what it's meant to.
     expect(completed).toBe(300);
     expect(corrections).toBeGreaterThan(100);
+    expect(checkoutCorrections).toBeGreaterThan(20);
   });
 });

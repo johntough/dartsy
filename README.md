@@ -172,8 +172,9 @@ Unit tests (`src/**/*.test.ts`):
 - **`visit.test.ts`**: applying a visit (score, bust, checkout) to a match, leg and match wins, and per-leg stats.
   Also what a typed score means (a bust, a checkout, or no checkout from a bogey number), the dart counts a
   checkout could have taken, and averages.
-- **`score-edit.test.ts`**: correcting an earlier visit, and refusing a correction that's out of range or would leave
-  the leg impossible (on 0 or 1, or a later visit busting).
+- **`score-edit.test.ts`**: correcting an earlier visit, correcting one to the score that was left (it becomes the
+  leg's checkout, and every later visit of both players is discarded), and refusing a correction that's out of range or
+  would leave the leg impossible (on 0 or 1, or a later visit busting).
 - **`match-storage.test.ts`**: the match kept in local storage, which matches it restores, whether a save to the
   server is still owed, what's stored after a save, and which copy a refresh continues from.
 - **`match-store.test.ts`**: local storage itself, and the copy in memory that stands in when storage throws, so the
@@ -189,7 +190,7 @@ Unit tests (`src/**/*.test.ts`):
 - **`match-requests.contract.test.ts`**: a **contract test** for the API. The UI's request bodies, built by its own
   code (`match-requests.ts`, `visit.ts`), are read with match-engine's schemas, and every field must arrive:
   match-engine parses leniently, so a renamed field would otherwise quietly save as 0. It also plays 300 simulated
-  matches (bots of every level, every starting score, marker corrections) and checks every saved state passes
+  matches (bots of every level, every starting score, marker corrections, corrections to a checkout) and checks every saved state passes
   match-engine's plausibility rules, so a rule can't reject a real game.
 - **`match-responses.contract.test.ts`**: the other direction. match-engine's real handler, over its in-memory test
   fakes, answers the UI's requests, and the responses are read with the UI's readers (`match-responses.ts`): the

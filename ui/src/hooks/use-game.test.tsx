@@ -484,23 +484,78 @@ describe("correcting a visit", () => {
     expect(game.current.editTarget).toBeNull();
   });
 
+  // 501: 120, 180, 141 leaves 60. A bigger first visit would have the third, entered as a score, reach 0 or 1.
   it.each([
-    [141, "That would finish the leg after 9 darts."],
-    [140, "That would leave 1 after 9 darts, which isn't possible."],
+    [180, "That would finish the leg after 9 darts."],
+    [179, "That would leave 1 after 9 darts, which isn't possible."],
   ])("refuses a correction to %i: %s", async (score, description) => {
     const game = await signIn();
     await start(game, { initialScore: 501 });
-    for (const visit of [180, 180, 81]) {
+    for (const visit of [120, 180, 141]) {
       enter(game, visit);
       enter(game, 0);
     }
 
-    act(() => game.current.toggleEdit("player1", 2));
+    act(() => game.current.toggleEdit("player1", 0));
     enter(game, score);
 
     expect(toasts.at(-1)).toMatchObject({ title: "Can't change that score", description });
-    expect(game.current.editTarget).toEqual({ player: "player1", row: 2 });
+    expect(game.current.isCheckoutPending).toBe(false);
+    expect(game.current.editTarget).toEqual({ player: "player1", row: 0 });
     expect(game.current.scores.player1).toBe(60);
+  });
+});
+
+describe("correcting a visit to the checkout", () => {
+  /** 301: Alice 180 (121 left), Bob 60, Alice's 121 checkout entered as 100 (21 left), then Bob 45. */
+  async function missedCheckout(): Promise<Game> {
+    const game = await signIn();
+    await start(game);
+    enter(game, 180);
+    enter(game, 60);
+    enter(game, 100);
+    enter(game, 45);
+    return game;
+  }
+
+  it("asks for the darts, then wins the leg with it, discarding the opponent's visit after it", async () => {
+    const game = await missedCheckout();
+
+    act(() => game.current.toggleEdit("player1", 1));
+    enter(game, 121);
+    expect(game.current).toMatchObject({ isCheckoutPending: true, checkoutScore: 121 });
+    // 121 can't be finished in fewer than 3 darts (the dialog offers only 3).
+    await act(async () => game.current.handleCheckoutDartsSelected(3));
+
+    expect(game.current.editTarget).toBeNull();
+    expect(game.current.gameConfig?.legsWon).toEqual({ player1: 1, player2: 0 });
+    // The next leg has started, Bob to throw first.
+    expect(game.current).toMatchObject({ scores: { player1: 301, player2: 301 }, currentPlayer: "player2" });
+    expect(game.current.stats.player1).toMatchObject({
+      bestLeg: 6,
+      highestCheckout: 121,
+      totalMatchScore: 301,
+      totalMatchDartsThrown: 6,
+      firstNineScore: 301,
+      firstNineDartsThrown: 6,
+      oneHundredAndEightyCount: 1,
+      oneHundredCount: 1,
+    });
+    expect(game.current.stats.player2).toMatchObject({ totalMatchScore: 60, totalMatchDartsThrown: 3, firstNineScore: 60, firstNineDartsThrown: 3 });
+    await waitFor(() => expect(api.matches.get("m1")?.legs).toEqual([
+      { starter: "initiator", winner: "initiator", checkoutDarts: 3, initiator: [180, 121], challenged: [60] },
+    ]));
+  });
+
+  it("leaves the leg as it was, still correcting, when the darts aren't chosen", async () => {
+    const game = await missedCheckout();
+
+    act(() => game.current.toggleEdit("player1", 1));
+    enter(game, 121);
+    act(() => game.current.cancelCheckout());
+
+    expect(game.current).toMatchObject({ isCheckoutPending: false, scores: { player1: 21, player2: 196 }, currentPlayer: "player1" });
+    expect(game.current.editTarget).toEqual({ player: "player1", row: 1 });
   });
 });
 

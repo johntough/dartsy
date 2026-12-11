@@ -215,7 +215,11 @@ export function useGame() {
   const [isMatchWinnerDialogOpen, setIsMatchWinnerDialogOpen] = useState(false);
 
   const [isCheckoutPending, setIsCheckoutPending] = useState(false);
-  const [pendingCheckout, setPendingCheckout] = useState<{player: Player; score: number} | null>(null);
+  /**
+   * A checkout waiting for the darts used. `match` is the match to apply it to when it isn't the one on screen: a visit
+   * corrected to the checkout applies to the leg as it was before that visit.
+   */
+  const [pendingCheckout, setPendingCheckout] = useState<{player: Player; score: number; match?: MatchData} | null>(null);
   
   const [showAverage, setShowAverage] = useState(false);
 
@@ -597,7 +601,9 @@ export function useGame() {
 
   const handleCheckoutDartsSelected = (darts: number) => {
     if (pendingCheckout && matchData) {
-      playVisit(matchData, pendingCheckout.player, { kind: "checkout", score: pendingCheckout.score, darts });
+      playVisit(pendingCheckout.match ?? matchData, pendingCheckout.player, { kind: "checkout", score: pendingCheckout.score, darts });
+      // A corrected visit has become the checkout: nothing left to correct.
+      if (pendingCheckout.match) setEditTarget(null);
     }
     setIsCheckoutPending(false);
     setPendingCheckout(null);
@@ -704,7 +710,7 @@ export function useGame() {
   };
 
   const applyEdit = (newScore: number) => {
-    if (!matchData || !editTarget) return;
+    if (!matchData || !editTarget || isCheckoutPending) return;
     const result = editVisit(matchData, editTarget.player, editTarget.row, newScore);
     setInputValue("");
     if (!result.ok) {
@@ -717,6 +723,12 @@ export function useGame() {
             : "Scores are 0 to 180.",
         variant: "destructive",
       });
+      return;
+    }
+    if ("checkout" in result) {
+      // Applied once the darts used are known (the checkout dialog); until then the leg stays as it is, still correcting.
+      setPendingCheckout({ player: editTarget.player, score: result.checkout, match: result.match });
+      setIsCheckoutPending(true);
       return;
     }
     setMatchData(result.match);
