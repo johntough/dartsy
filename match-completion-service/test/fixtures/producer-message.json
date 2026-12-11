@@ -18,6 +18,8 @@
     "legsWon": 2,
     "totalMatchScore": 1503,
     "totalMatchDartsThrown": 45,
+    "firstNineScore": 810,
+    "firstNineDartsThrown": 27,
     "scores": [{ "userSubject": "initiator-sub", "roundIndex": 0, "roundScore": 60, "winningScore": false }]
   },
   "challengedUserMatchState": {
@@ -32,6 +34,8 @@
     "legsWon": 1,
     "totalMatchScore": 1300,
     "totalMatchDartsThrown": 48,
+    "firstNineScore": 702,
+    "firstNineDartsThrown": 27,
     "scores": []
   }
 }

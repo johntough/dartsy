@@ -92,7 +92,7 @@ function readStats(stored: Record<string, unknown>): LifetimeStats {
   return stats;
 }
 
-/** Exactly the nine stats fields; nothing else is written. */
+/** Exactly the stats fields; nothing else is written. */
 function pickStats(stats: LifetimeStats): LifetimeStats {
   return Object.fromEntries(STAT_FIELDS.map((field) => [field, stats[field]])) as unknown as LifetimeStats;
 }

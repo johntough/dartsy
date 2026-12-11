@@ -93,6 +93,8 @@ const FULL_STATS: LifetimeStats = {
   oneHundredEightyScores: 3,
   numberOfDartsThrown: 600,
   totalScore: 15000,
+  firstNineScore: 4200,
+  firstNineDartsThrown: 270,
 };
 
 userRepositoryContract('DynamoDB', async () => {
@@ -141,7 +143,7 @@ describe('DynamoDbUserRepository', () => {
     });
   });
 
-  it('writes exactly the nine stats fields', async () => {
+  it('writes exactly the stats fields', async () => {
     await putRegisteredUser(tableName, 'player-1');
     const withExtra = { ...FULL_STATS, notAStat: 42 } as LifetimeStats;
 
@@ -272,6 +274,8 @@ describe('handler with DynamoDB', () => {
         oneHundredEightyScores: 1,
         numberOfDartsThrown: 45,
         totalScore: 1503,
+        firstNineScore: 810,
+        firstNineDartsThrown: 27,
       },
     });
     expect(await rawItem(tableName, 'challenged-sub')).toMatchObject({
@@ -287,6 +291,8 @@ describe('handler with DynamoDB', () => {
         oneHundredEightyScores: 0,
         numberOfDartsThrown: 48,
         totalScore: 1300,
+        firstNineScore: 702,
+        firstNineDartsThrown: 27,
       },
     });
   });
