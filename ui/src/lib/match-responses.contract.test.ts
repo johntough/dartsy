@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { configureRequest, newMatch, profileUpdate } from "@/lib/match-requests";
-import { readLifetimeStats, readMatch, readProfile } from "@/lib/match-responses";
+import {
+  readLifetimeStats,
+  readMatch,
+  readMatchHistoryDetail,
+  readMatchHistoryPage,
+  readProfile,
+} from "@/lib/match-responses";
 import { normaliseRestored } from "@/lib/match-storage";
 import { applyVisit } from "@/lib/visit";
 
@@ -18,24 +24,32 @@ process.env.AWS_REGION ??= "eu-west-2";
 process.env.POWERTOOLS_LOG_LEVEL ??= "SILENT";
 const { createHandler } = await import("../../../match-engine/src/handler");
 const { MatchService } = await import("../../../match-engine/src/match-service");
+const { MatchHistoryService } = await import("../../../match-engine/src/match-history");
 const { UserService } = await import("../../../match-engine/src/user-service");
 const { EMPTY_LIFETIME_STATS } = await import("../../../match-engine/src/user-repository");
 const { apiEvent } = await import("../../../match-engine/test/events");
-const { FakeMatchRepository, FakePublisher, FakeUserInfoClient, FakeUserRepository } = await import(
-  "../../../match-engine/test/fakes"
-);
+const { FakeMatchHistoryRepository, FakeMatchRepository, FakePublisher, FakeUserInfoClient, FakeUserRepository } =
+  await import("../../../match-engine/test/fakes");
+// What match-completion-service makes of the completed match match-engine publishes: the item it stores in the history.
+const { MatchStateSchema: CompletedMatchSchema } = await import("../../../match-completion-service/src/match-state");
+const { toHistoryItem } = await import("../../../match-completion-service/src/match-history");
 
 const profile = { idpSubject: "sub-alice", name: "Alice", location: "GB" };
 const config = { initialScore: 501, legs: 3, player2Name: "Bob", player2Subject: "user2_subject" };
 
 let users: InstanceType<typeof FakeUserRepository>;
+let publisher: InstanceType<typeof FakePublisher>;
+let history: InstanceType<typeof FakeMatchHistoryRepository>;
 let handler: ReturnType<typeof createHandler>;
 
 beforeEach(() => {
   users = new FakeUserRepository();
+  publisher = new FakePublisher();
+  history = new FakeMatchHistoryRepository();
   handler = createHandler({
-    matchService: new MatchService(new FakeMatchRepository(), new FakePublisher(), () => "m1"),
+    matchService: new MatchService(new FakeMatchRepository(), publisher, () => "m1"),
     userService: new UserService(users, new FakeUserInfoClient({ email: "alice@example.com", name: "Alice" })),
+    matchHistoryService: new MatchHistoryService(history),
   });
 });
 
@@ -100,6 +114,44 @@ describe("match-engine's responses, read by the UI", () => {
     const restored = normaliseRestored(readMatch(await call("GET", "/match/restore/m1")));
 
     expect(restored).toEqual(match);
+  });
+
+  it("GET /user/me/matches and /user/me/matches/{matchId}: a match the UI played, as match-completion keeps it", async () => {
+    await call("PUT", "/user/me");
+    const botMatch = { ...config, legs: 1, player2Subject: "bot:3", player2Name: "Bot (Level 3)" };
+    await call("POST", "/match/local/configure", configureRequest(profile, botMatch));
+    let match = newMatch("m1", profile, botMatch);
+    match = applyVisit(match, "player1", { kind: "score", score: 180 });
+    match = applyVisit(match, "player2", { kind: "bust" });
+    match = applyVisit(match, "player1", { kind: "score", score: 180 });
+    match = applyVisit(match, "player2", { kind: "score", score: 45 });
+    match = applyVisit(match, "player1", { kind: "checkout", score: 141, darts: 3 });
+    await call("PUT", "/match/local/m1/updateState", { ...match, matchStatus: "COMPLETED" });
+
+    // The message match-engine published, through match-completion's own schema and item.
+    const message = JSON.parse(JSON.stringify(publisher.published[0]));
+    await history.seed(toHistoryItem(CompletedMatchSchema.parse(message), "2026-12-10T18:30:00.000Z")!);
+
+    const page = readMatchHistoryPage(await call("GET", "/user/me/matches"));
+    expect(page.nextCursor).toBeNull();
+    expect(page.matches).toEqual([
+      expect.objectContaining({
+        matchId: "m1",
+        completedAt: "2026-12-10T18:30:00.000Z",
+        initialStartingScore: 501,
+        totalLegs: 1,
+        won: true,
+        opponentIsBot: true,
+      }),
+    ]);
+    expect(page.matches[0].player).toMatchObject({ name: "Alice", legsWon: 1, totalMatchScore: 501, totalMatchDartsThrown: 9 });
+    expect(page.matches[0].opponent).toMatchObject({ name: "Bot (Level 3)", legsWon: 0, totalMatchScore: 45 });
+
+    const detail = readMatchHistoryDetail(await call("GET", "/user/me/matches/m1"));
+    expect(detail).toEqual({ ...page.matches[0], legs: match.legs });
+    expect(detail.legs).toEqual([
+      { starter: "initiator", winner: "initiator", checkoutDarts: 3, initiator: [180, 180, 141], challenged: [0, 45] },
+    ]);
   });
 
   it("would catch a field the server stops sending", async () => {

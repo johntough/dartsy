@@ -9,7 +9,7 @@ import {
   readStoredMatch,
   storedMatchEntry,
 } from "@/lib/match-storage";
-import type { MatchData, RoundScore, UserMatchState } from "@/lib/types";
+import type { Leg, MatchData, RoundScore, UserMatchState } from "@/lib/types";
 
 function player(subject: string, change: Partial<UserMatchState> = {}): UserMatchState {
   return {
@@ -42,6 +42,7 @@ function match(initiator: Partial<UserMatchState> = {}, challenged: Partial<User
     currentTurnPlayerSubject: "user1_subject",
     initiatorUserMatchState: player("alice", initiator),
     challengedUserMatchState: player("user2_subject", challenged),
+    legs: [],
   };
 }
 
@@ -82,6 +83,15 @@ describe("readStoredMatch", () => {
       firstNineScore: 0,
       firstNineDartsThrown: 0,
     });
+  });
+
+  it("reads a match stored before the match history as having no legs, and keeps the legs of one after", () => {
+    const leg: Leg = { starter: "initiator", winner: "challenged", checkoutDarts: 2, initiator: [100], challenged: [501] };
+    const old = JSON.parse(raw(storedMatchEntry(match(), "alice", 0)));
+    delete old.match.legs;
+
+    expect(readStoredMatch(raw(old), "alice")?.match.legs).toEqual([]);
+    expect(readStoredMatch(raw(storedMatchEntry({ ...match(), legs: [leg] }, "alice", 0)), "alice")?.match.legs).toEqual([leg]);
   });
 
   it("keeps a null best leg, as JSON stores the UI's 'none yet'", () => {

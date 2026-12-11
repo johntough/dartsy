@@ -16,6 +16,7 @@ import type { GameConfig, PlayerProfile } from "@/hooks/use-game";
 import MatchWinnerDialog from "@/components/match-winner-dialog";
 import ProfilePage from "@/components/profile-page";
 import LifetimeStatsPage from "@/components/lifetime-stats-page";
+import GameHistoryPage from "@/components/game-history-page";
 
 export default function Home() {
   const [isSettingUp, setIsSettingUp] = useState(false);
@@ -65,6 +66,8 @@ export default function Home() {
     isLifetimeStatsVisible,
     lifetimeStats,
     toggleLifetimeStats,
+    isGameHistoryVisible,
+    toggleGameHistory,
     isBotMatch,
     isBotTurn,
     canChooseFirstThrower,
@@ -109,6 +112,7 @@ export default function Home() {
           onLogout={handleLogout}
           onToggleProfile={toggleProfilePage}
           onToggleLifetimeStats={toggleLifetimeStats}
+          onToggleGameHistory={toggleGameHistory}
         />
         <main className="flex flex-grow flex-col items-center justify-center text-center p-4">
           <div className="space-y-4">
@@ -149,6 +153,10 @@ export default function Home() {
         onBack={toggleLifetimeStats}
       />
     );
+  }
+
+  if (isGameHistoryVisible) {
+    return <GameHistoryPage onBack={toggleGameHistory} />;
   }
 
   if (isGameStarted && gameConfig) {
@@ -202,7 +210,6 @@ export default function Home() {
                     showAverage={showAverage}
                     onToggleAverage={toggleShowAverage}
                     onShowMatchStats={toggleStatsScreen}
-                    onShowLifetimeStats={toggleLifetimeStats}
                     onResetGame={handleNewMatch}
                     onLogout={handleLogout}
                   />
@@ -248,6 +255,7 @@ export default function Home() {
         onLogout={handleLogout}
         onToggleProfile={toggleProfilePage}
         onToggleLifetimeStats={toggleLifetimeStats}
+        onToggleGameHistory={toggleGameHistory}
       />
       <main className="flex flex-grow flex-col items-center justify-center text-center p-4">
             <div className="space-y-4">

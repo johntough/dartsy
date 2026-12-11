@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "@/app/page";
-import { amplifyAuthModule, api, resetFakes, session } from "@/test/fakes";
+import { amplifyAuthModule, api, historyMatch, resetFakes, session } from "@/test/fakes";
 
 vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
 vi.mock("aws-amplify/auth", async () => (await import("@/test/fakes")).amplifyAuthModule);
@@ -219,6 +219,20 @@ describe("the app", () => {
     expect(row("Games Won")).toHaveTextContent("1 (33.3%)");
     expect(row("Highest Checkout")).toHaveTextContent("121");
     expect(row("Lifetime Average")).toHaveTextContent("50.00");
+    await click("Back");
+    expect(screen.getByRole("button", { name: "Start New Game" })).toBeInTheDocument();
+  });
+
+  it("shows the game history from the header, and opens a match", async () => {
+    api.history = [historyMatch("m1", "2026-12-10T18:30:00.000Z")];
+    await signedInHome();
+
+    await click("Game History");
+
+    expect(await screen.findByText("Your completed matches, most recent first.")).toBeInTheDocument();
+    await click(/vs Bob/);
+    expect(await screen.findByRole("heading", { name: "Leg 3" })).toBeInTheDocument();
+    await click("Back to History");
     await click("Back");
     expect(screen.getByRole("button", { name: "Start New Game" })).toBeInTheDocument();
   });

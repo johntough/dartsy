@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { BarChart3, LogIn, LogOut, User } from "lucide-react";
+import { BarChart3, History, LogIn, LogOut, User } from "lucide-react";
 import type { PlayerProfile } from "@/hooks/use-game";
 
 interface HeaderProps {
@@ -11,6 +11,7 @@ interface HeaderProps {
   onLogout: () => void;
   onToggleProfile: () => void;
   onToggleLifetimeStats: () => void;
+  onToggleGameHistory: () => void;
 }
 
 /** The bar shown outside a match (during one, its actions are in the match menu). Icon-only buttons on phones. */
@@ -21,6 +22,7 @@ export default function Header({
   onLogout,
   onToggleProfile,
   onToggleLifetimeStats,
+  onToggleGameHistory,
 }: HeaderProps) {
   const action = "h-11 px-3 text-base sm:h-14 sm:px-6 sm:text-lg [&_svg]:size-5";
   const label = "sr-only sm:not-sr-only";
@@ -43,6 +45,12 @@ export default function Header({
           <Button variant="outline" onClick={onToggleLifetimeStats} className={action}>
             <BarChart3 />
             <span className={label}>Lifetime Stats</span>
+          </Button>
+        )}
+        {isLoggedIn && (
+          <Button variant="outline" onClick={onToggleGameHistory} className={action}>
+            <History />
+            <span className={label}>Game History</span>
           </Button>
         )}
         {isLoggedIn ? (

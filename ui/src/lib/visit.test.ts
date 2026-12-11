@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { botLevelOf, botName, botSubject } from "@/lib/bot";
-import type { MatchData, UserMatchState } from "@/lib/types";
+import type { Leg, MatchData, UserMatchState } from "@/lib/types";
 import {
   applyVisit,
   checkoutDartCounts,
@@ -41,6 +41,7 @@ const match = (change: Partial<MatchData> = {}): MatchData => ({
   currentTurnPlayerSubject: "user1_subject",
   initiatorUserMatchState: player("me"),
   challengedUserMatchState: player("bot:5"),
+  legs: [],
   ...change,
 });
 
@@ -192,6 +193,44 @@ describe("applyVisit", () => {
     const copy = structuredClone(before);
     applyVisit(before, "player1", { kind: "checkout", score: 501, darts: 3 });
     expect(before).toEqual(copy);
+  });
+
+  describe("recording the leg for the match history", () => {
+    const leg1: Leg = { starter: "challenged", winner: "challenged", checkoutDarts: 1, initiator: [60], challenged: [501] };
+
+    it("records the finished leg on a checkout, after the legs before it: starter, winner, darts and every visit", () => {
+      let during = match({ legs: [leg1] });
+      during = applyVisit(during, "player1", { kind: "score", score: 180 });
+      during = applyVisit(during, "player2", { kind: "bust" });
+      during = applyVisit(during, "player1", { kind: "score", score: 180 });
+      during = applyVisit(during, "player2", { kind: "score", score: 85 });
+      expect(during.legs).toEqual([leg1]);
+
+      const after = applyVisit(during, "player1", { kind: "checkout", score: 141, darts: 2 });
+
+      expect(after.legs).toEqual([
+        leg1,
+        { starter: "initiator", winner: "initiator", checkoutDarts: 2, initiator: [180, 180, 141], challenged: [0, 85] },
+      ]);
+    });
+
+    it("records who threw first, and who won, from either side", () => {
+      const before = match({
+        currentLegStarterPlayerSubject: "user2_subject",
+        currentTurnPlayerSubject: "user1_subject",
+        challengedUserMatchState: player("bot:5", { scores: [visit(100, 1, "bot:5")] }),
+      });
+
+      const bobStarted = applyVisit(before, "player1", { kind: "checkout", score: 501, darts: 3 });
+      const bobWon = applyVisit(match({ currentLegStarterPlayerSubject: "user1_subject" }), "player2", {
+        kind: "checkout",
+        score: 501,
+        darts: 1,
+      });
+
+      expect(bobStarted.legs).toEqual([{ starter: "challenged", winner: "initiator", checkoutDarts: 3, initiator: [501], challenged: [100] }]);
+      expect(bobWon.legs).toEqual([{ starter: "initiator", winner: "challenged", checkoutDarts: 1, initiator: [], challenged: [501] }]);
+    });
   });
 });
 

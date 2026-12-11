@@ -1,0 +1,184 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import GameHistoryPage from "@/components/game-history-page";
+import { api, historyMatch, resetFakes } from "@/test/fakes";
+
+vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
+
+beforeEach(() => {
+  resetFakes();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+});
+
+const at = (day: number) => `2026-12-${String(day).padStart(2, "0")}T18:30:00.000Z`;
+
+function renderPage() {
+  const onBack = vi.fn();
+  render(<GameHistoryPage onBack={onBack} />);
+  return { onBack };
+}
+
+const rows = () => within(screen.getByRole("list", { name: "Completed matches" })).getAllByRole("button");
+
+describe("GameHistoryPage", () => {
+  it("lists the matches newest first: when, against whom, the result and the average", async () => {
+    api.history = [
+      historyMatch("m2", at(10)),
+      historyMatch("m1", at(9), {
+        won: false,
+        opponentIsBot: true,
+        player: { ...historyMatch("m1", at(9)).player, legsWon: 0, totalMatchScore: 600, totalMatchDartsThrown: 30 },
+        opponent: { ...historyMatch("m1", at(9)).opponent, name: "Bot (Level 3)", legsWon: 2 },
+      }),
+    ];
+
+    renderPage();
+
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    expect(rows()[0]).toHaveTextContent(/10 Dec 2026/);
+    expect(rows()[0]).toHaveTextContent("vs Bob");
+    expect(rows()[0]).toHaveTextContent("Won 2–1");
+    expect(rows()[0]).toHaveTextContent("501 · Best of 3 · Avg 95.54");
+    expect(rows()[1]).toHaveTextContent("vs Bot (Level 3)");
+    expect(rows()[1]).toHaveTextContent("Lost 0–2");
+    expect(rows()[1]).toHaveTextContent("Avg 60.00");
+  });
+
+  it("says so when there are no matches yet", async () => {
+    renderPage();
+
+    expect(await screen.findByText(/No matches yet/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Load more/ })).toBeNull();
+  });
+
+  it("loads more, 20 at a time, until there are no more", async () => {
+    api.history = Array.from({ length: 23 }, (_, i) => historyMatch(`m${i}`, at(28 - i)));
+
+    renderPage();
+
+    await waitFor(() => expect(rows()).toHaveLength(20));
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+
+    await waitFor(() => expect(rows()).toHaveLength(23));
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+    expect(api.requests.map((r) => r.path)).toEqual(["/user/me/matches", "/user/me/matches?cursor=20"]);
+  });
+
+  it("keeps what it has when more can't be loaded, and can try again", async () => {
+    api.history = Array.from({ length: 21 }, (_, i) => historyMatch(`m${i}`, at(28 - i)));
+    renderPage();
+    await waitFor(() => expect(rows()).toHaveLength(20));
+
+    api.fail("GET", /cursor/, 500);
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+
+    expect(await screen.findByText(/More matches couldn't be loaded/)).toBeInTheDocument();
+    expect(rows()).toHaveLength(20);
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(rows()).toHaveLength(21));
+  });
+
+  it("says when the history can't be loaded, and tries again", async () => {
+    api.history = [historyMatch("m1", at(9))];
+    api.fail("GET", /^\/user\/me\/matches$/, 500);
+
+    renderPage();
+
+    expect(await screen.findByText(/couldn't be loaded/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(rows()).toHaveLength(1));
+  });
+
+  it("goes back", async () => {
+    const { onBack } = renderPage();
+    await screen.findByText(/No matches yet/);
+
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+
+    expect(onBack).toHaveBeenCalledOnce();
+  });
+
+  describe("a match", () => {
+    beforeEach(() => {
+      api.history = [historyMatch("m2", at(10)), historyMatch("m1", at(9))];
+    });
+
+    async function openFirst() {
+      renderPage();
+      await waitFor(() => expect(rows()).toHaveLength(2));
+      await userEvent.click(rows()[0]);
+      await screen.findByRole("heading", { name: /Won 2–1 vs Bob/ });
+    }
+
+    const leg = (n: number) => screen.getByRole("table", { name: new RegExp(`^Leg ${n}:`) });
+    const cells = (table: HTMLElement) =>
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
+
+    it("opens with the result, the match stats and every leg, visit by visit", async () => {
+      await openFirst();
+
+      expect(screen.getByText(/10 Dec 2026.* · 501 · Best of 3/)).toBeInTheDocument();
+      expect(screen.getByText("Match Stats")).toBeInTheDocument();
+      expect(screen.getByText("Match Average").parentElement).toHaveTextContent("95.54");
+      expect(screen.getAllByRole("table")).toHaveLength(3);
+      // Alice's visits | darts | Bob's: the checkout carries its darts, the loser's last visit what they had left.
+      expect(cells(leg(1))).toEqual([
+        ["100", "3", "60"],
+        ["140", "6", "45"],
+        ["60", "9", "100"],
+        ["81", "12", "85211"],
+        ["1202", "15", ""],
+      ]);
+      expect(within(leg(1)).getByLabelText("checked out with 2 darts")).toHaveTextContent("2");
+      expect(within(leg(1)).getByLabelText("211 left")).toBeInTheDocument();
+      expect(screen.getAllByText("Alice threw first · Alice won")).toHaveLength(2);
+      expect(screen.getByText("Bob threw first · Bob won")).toBeInTheDocument();
+      // A bust shows as "-"; a one-dart checkout says "dart".
+      expect(cells(leg(3))[1]).toEqual(["140", "6", "-"]);
+      expect(within(leg(3)).getByLabelText("checked out with 1 dart")).toBeInTheDocument();
+      expect(within(leg(2)).getByLabelText("261 left")).toBeInTheDocument();
+    });
+
+    it("goes back to the list as it was, without loading it again", async () => {
+      await openFirst();
+
+      await userEvent.click(screen.getByRole("button", { name: "Back to History" }));
+
+      expect(rows()).toHaveLength(2);
+      expect(api.requests.map((r) => r.path)).toEqual(["/user/me/matches", "/user/me/matches/m2"]);
+    });
+
+    it("says when the match can't be opened, and opens it on a second try", async () => {
+      renderPage();
+      await waitFor(() => expect(rows()).toHaveLength(2));
+      api.fail("GET", /\/m2$/, 500);
+
+      await userEvent.click(rows()[0]);
+
+      expect(await screen.findByText(/This match couldn't be loaded/)).toBeInTheDocument();
+      await userEvent.click(rows()[0]);
+      expect(await screen.findByRole("heading", { name: /Won 2–1 vs Bob/ })).toBeInTheDocument();
+    });
+
+    it("says which legs weren't recorded, for a match in progress when the history began", async () => {
+      const match = historyMatch("m3", at(11));
+      api.history = [{ ...match, legs: match.legs.slice(1) }, { ...match, matchId: "m4", legs: [] }];
+      renderPage();
+      await waitFor(() => expect(rows()).toHaveLength(2));
+
+      await userEvent.click(rows()[0]);
+      expect(await screen.findByText("Leg-by-leg scores weren't recorded for the first leg of this match.")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Leg 2" })).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Leg 1" })).toBeNull();
+
+      await userEvent.click(screen.getByRole("button", { name: "Back to History" }));
+      await userEvent.click(rows()[1]);
+      expect(await screen.findByText("Leg-by-leg scores weren't recorded for this match.")).toBeInTheDocument();
+      expect(screen.queryAllByRole("table")).toHaveLength(0);
+    });
+  });
+});

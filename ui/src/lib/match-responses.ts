@@ -1,6 +1,12 @@
 import { z } from "@/lib/zod";
 import { MatchSchema } from "@/lib/match-storage";
-import type { LifetimeStats, MatchData, PlayerProfile } from "@/lib/types";
+import type {
+  LifetimeStats,
+  MatchData,
+  MatchHistoryDetail,
+  MatchHistoryPage,
+  PlayerProfile,
+} from "@/lib/types";
 import { threeDartAverage } from "@/lib/visit";
 
 /*
@@ -54,4 +60,54 @@ export function readLifetimeStats(json: unknown): LifetimeStats {
     lifetimeAverage: threeDartAverage(stats.totalScore, stats.numberOfDartsThrown),
     firstNineAverage: threeDartAverage(stats.firstNineScore, stats.firstNineDartsThrown),
   };
+}
+
+const HistoryPlayerSchema = z.object({
+  name: z.string().nullable(),
+  location: z.string().nullable(),
+  legsWon: z.number(),
+  highestCheckout: z.number(),
+  bestLeg: z.number(),
+  oneHundredAndEightyCount: z.number(),
+  oneHundredAndFortyCount: z.number(),
+  oneHundredCount: z.number(),
+  totalMatchScore: z.number(),
+  totalMatchDartsThrown: z.number(),
+  firstNineScore: z.number(),
+  firstNineDartsThrown: z.number(),
+});
+
+const MatchHistoryEntrySchema = z.object({
+  matchId: z.string().min(1),
+  completedAt: z.string().min(1),
+  initialStartingScore: z.number(),
+  totalLegs: z.number(),
+  won: z.boolean(),
+  opponentIsBot: z.boolean(),
+  player: HistoryPlayerSchema,
+  opponent: HistoryPlayerSchema,
+});
+
+const LegSideSchema = z.enum(["initiator", "challenged"]);
+
+const MatchHistoryDetailSchema = MatchHistoryEntrySchema.extend({
+  legs: z.array(
+    z.object({
+      starter: LegSideSchema,
+      winner: LegSideSchema,
+      checkoutDarts: z.number(),
+      initiator: z.array(z.number()),
+      challenged: z.array(z.number()),
+    }),
+  ),
+});
+
+/** GET /user/me/matches: a page of the history, newest first. Throws if it isn't one. */
+export function readMatchHistoryPage(json: unknown): MatchHistoryPage {
+  return z.object({ matches: z.array(MatchHistoryEntrySchema), nextCursor: z.string().nullable() }).parse(json);
+}
+
+/** GET /user/me/matches/{matchId}: a match from the history, with its legs. Throws if it isn't one. */
+export function readMatchHistoryDetail(json: unknown): MatchHistoryDetail {
+  return MatchHistoryDetailSchema.parse(json);
 }

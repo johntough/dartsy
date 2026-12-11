@@ -27,6 +27,10 @@ test("plays a match to the end, with the keypad in view throughout", async ({ pa
   const winner = page.getByRole("alertdialog", { name: "Match won by Alice!" });
   await expect(winner).toBeVisible();
   await expect.poll(() => api.matches.get("m1")?.matchStatus).toBe("COMPLETED");
+  // The leg, as the match history keeps it.
+  expect(api.matches.get("m1")?.legs).toEqual([
+    { starter: "initiator", winner: "initiator", checkoutDarts: 3, initiator: [180, 0, 121], challenged: [60, 60] },
+  ]);
   await winner.getByRole("button", { name: "View Match Stats" }).click();
 
   await expect(page.getByText("Match Statistics")).toBeVisible();
