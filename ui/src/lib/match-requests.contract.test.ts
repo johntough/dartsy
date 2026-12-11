@@ -14,6 +14,7 @@ import { mulberry32 } from "@/lib/bot/rng";
 import { configureRequest, newMatch, profileUpdate } from "@/lib/match-requests";
 import { legsPlayed } from "@/lib/match-storage";
 import { DOUBLES, MAX_DARTS_PER_DOUBLE, hit, miss, newGame, roundTheBoardRequest } from "@/lib/round-the-board";
+import { type DoublesRange, botDartsAtDouble, dartsAtDoubleRange, type DoublesVisit } from "@/lib/doubles";
 import { editVisit } from "@/lib/score-edit";
 import type { MatchData } from "@/lib/types";
 import { applyVisit, checkoutDartCounts, hasWonMatch, stateKey, type VisitOutcome, type VisitPlayer } from "@/lib/visit";
@@ -61,9 +62,9 @@ describe("request bodies, read with match-engine's schemas", () => {
 
   it("PUT /match/local/{matchId}/updateState: a match in progress, with visits in the leg", () => {
     let match = newMatch("m1", profile, config);
-    match = applyVisit(match, "player1", { kind: "score", score: 180 });
-    match = applyVisit(match, "player2", { kind: "score", score: 100 });
-    match = applyVisit(match, "player1", { kind: "bust" });
+    match = applyVisit(match, "player1", { kind: "score", score: 180, dartsAtDouble: 0 });
+    match = applyVisit(match, "player2", { kind: "score", score: 100, dartsAtDouble: 0 });
+    match = applyVisit(match, "player1", { kind: "bust", dartsAtDouble: 0 });
 
     const parsed = sendThrough(MatchStateSchema, match);
 
@@ -74,11 +75,11 @@ describe("request bodies, read with match-engine's schemas", () => {
 
   it("PUT /match/local/{matchId}/updateState: a completed match, with the stats match-completion counts", () => {
     let match = newMatch("m1", profile, { ...config, legs: 1 });
-    match = applyVisit(match, "player1", { kind: "score", score: 180 });
-    match = applyVisit(match, "player2", { kind: "score", score: 60 });
-    match = applyVisit(match, "player1", { kind: "score", score: 180 });
-    match = applyVisit(match, "player2", { kind: "score", score: 60 });
-    match = applyVisit(match, "player1", { kind: "checkout", score: 141, darts: 3 });
+    match = applyVisit(match, "player1", { kind: "score", score: 180, dartsAtDouble: 0 });
+    match = applyVisit(match, "player2", { kind: "score", score: 60, dartsAtDouble: 0 });
+    match = applyVisit(match, "player1", { kind: "score", score: 180, dartsAtDouble: 0 });
+    match = applyVisit(match, "player2", { kind: "score", score: 60, dartsAtDouble: 0 });
+    match = applyVisit(match, "player1", { kind: "checkout", score: 141, darts: 3, dartsAtDouble: 1 });
     expect(hasWonMatch(match, "player1")).toBe(true);
     match = { ...match, matchStatus: "COMPLETED" };
 
@@ -93,9 +94,18 @@ describe("request bodies, read with match-engine's schemas", () => {
       oneHundredAndFortyCount: 1,
       totalMatchScore: 501,
       totalMatchDartsThrown: 9,
+      dartsAtDouble: 1,
+      doublesHit: 1,
     });
     expect(parsed.legs).toEqual([
-      { starter: "initiator", winner: "initiator", checkoutDarts: 3, initiator: [180, 180, 141], challenged: [60, 60] },
+      {
+        starter: "initiator",
+        winner: "initiator",
+        checkoutDarts: 3,
+        initiator: [180, 180, 141],
+        challenged: [60, 60],
+        dartsAtDouble: { initiator: 1, challenged: 0 },
+      },
     ]);
   });
 
@@ -144,6 +154,8 @@ function simulateMatch(seed: number): { states: MatchData[]; corrections: number
   let corrections = 0;
   let checkoutCorrections = 0;
   const result = () => ({ states, corrections, checkoutCorrections });
+  /** A marker's answer to "how many darts at a double?": any count the maths allows. */
+  const answer = (range: DoublesRange) => range.min + Math.floor(rng() * (range.max - range.min + 1));
 
   /** As use-game's finalizeWinner, then startNewLeg, once `winner`'s checkout is applied. Returns whether the match is won. */
   const legWon = (won: MatchData, winner: VisitPlayer): boolean => {
@@ -164,11 +176,15 @@ function simulateMatch(seed: number): { states: MatchData[]; corrections: number
     const player: VisitPlayer = match.currentTurnPlayerSubject === "user1_subject" ? "player1" : "player2";
     const left = start - match[stateKey(player)].scores.reduce((sum, visit) => sum + visit.roundScore, 0);
     const visit = throwVisit(left, skillFor(levels[player]), rng);
-    // As use-game's playBotVisit turns a bot's visit into an outcome.
+    // Darts at a double as a bot counts them (use-game's playBotVisit), or as a marker would answer: any count the
+    // maths allows for the visit.
+    const doublesVisit: DoublesVisit =
+      visit.kind === "checkout" ? { kind: "checkout", darts: visit.darts.length } : visit.kind === "bust" ? visit : { kind: "score", score: visit.score };
+    const dartsAtDouble = rng() < 0.5 ? botDartsAtDouble(left, visit.darts) : answer(dartsAtDoubleRange(left, doublesVisit));
     const outcome: VisitOutcome =
-      visit.kind === "checkout" ? { kind: "checkout", score: visit.score, darts: visit.darts.length }
-      : visit.kind === "bust" ? { kind: "bust" }
-      : { kind: "score", score: visit.score };
+      visit.kind === "checkout" ? { kind: "checkout", score: visit.score, darts: visit.darts.length, dartsAtDouble }
+      : visit.kind === "bust" ? { kind: "bust", dartsAtDouble }
+      : { kind: "score", score: visit.score, dartsAtDouble };
     match = applyVisit(match, player, outcome);
 
     if (outcome.kind === "checkout") {
@@ -185,10 +201,19 @@ function simulateMatch(seed: number): { states: MatchData[]; corrections: number
       const score = rng() < 0.5 && leftBefore <= 180 ? leftBefore : Math.floor(rng() * 181);
       const edit = editVisit(match, corrected, row, score);
       if (edit.ok && "checkout" in edit) {
-        // As use-game's handleCheckoutDartsSelected, with the darts chosen in the dialog.
+        // As use-game's handleCheckoutDartsSelected, with the darts and the darts missed chosen in the dialogs.
         checkoutCorrections++;
         const darts = pick(checkoutDartCounts(edit.checkout));
-        if (legWon(applyVisit(edit.match, corrected, { kind: "checkout", score: edit.checkout, darts }), corrected)) return result();
+        const dartsAtDouble = answer(dartsAtDoubleRange(edit.checkout, { kind: "checkout", darts }));
+        const won = applyVisit(edit.match, corrected, { kind: "checkout", score: edit.checkout, darts, dartsAtDouble });
+        if (legWon(won, corrected)) return result();
+        continue;
+      }
+      if (edit.ok && edit.dartsAtDouble.min !== edit.dartsAtDouble.max) {
+        const answered = editVisit(match, corrected, row, score, answer(edit.dartsAtDouble));
+        if (answered.ok) match = answered.match;
+        corrections++;
+        states.push(match);
         continue;
       }
       if (edit.ok) {
@@ -224,5 +249,6 @@ describe("match-engine's plausibility rules (match-engine/src/match-rules.ts)", 
     expect(completed).toBe(300);
     expect(corrections).toBeGreaterThan(100);
     expect(checkoutCorrections).toBeGreaterThan(20);
-  });
+    // Seconds rather than milliseconds under coverage: every visit's darts at a double are worked out dart by dart.
+  }, 30_000);
 });

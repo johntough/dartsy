@@ -74,6 +74,8 @@ function newPlayer(subject: string, name: string, location: string): UserMatchSt
     totalMatchDartsThrown: 0,
     firstNineScore: 0,
     firstNineDartsThrown: 0,
+    dartsAtDouble: 0,
+    doublesHit: 0,
     scores: [],
   };
 }

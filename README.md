@@ -155,7 +155,7 @@ npm run typecheck
 npm run lint -- --max-warnings 0
 npm test                  # every test, a few seconds
 npm run test:coverage     # the same, with coverage of src/
-npm run test:mutation     # Stryker over the core logic; about 10 seconds
+npm run test:mutation     # Stryker over the core logic; about 25 seconds
 npm run test:e2e          # browser tests (Playwright): builds the app, then a minute or so
 npm run test:e2e:ui       # the same in Playwright's UI, to watch and step through them
 npm run build
@@ -174,7 +174,11 @@ Unit tests (`src/**/*.test.ts`):
   checkout could have taken, and averages.
 - **`score-edit.test.ts`**: correcting an earlier visit, correcting one to the score that was left (it becomes the
   leg's checkout, and every later visit of both players is discarded), and refusing a correction that's out of range or
-  would leave the leg impossible (on 0 or 1, or a later visit busting).
+  would leave the leg impossible (on 0 or 1, or a later visit busting). Also the darts at a double a correction keeps:
+  the answer given, and later visits moved into what's still possible.
+- **`doubles.test.ts`**: darts at a double, for checkout % (`specs/checkout-percentage.md`): the range a visit could
+  have had (splits included), checked against an independent reference over every three darts; the bots' count; and
+  how the percentage reads.
 - **`match-storage.test.ts`**: the match kept in local storage, which matches it restores, whether a save to the
   server is still owed, what's stored after a save, and which copy a refresh continues from.
 - **`match-store.test.ts`**: local storage itself, and the copy in memory that stands in when storage throws, so the

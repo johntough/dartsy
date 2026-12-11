@@ -34,6 +34,10 @@ const playerFields = {
   // Running totals over the first three visits of every leg (the first 9 average). Missing (older UIs) reads as 0.
   firstNineScore: javaInt,
   firstNineDartsThrown: javaInt,
+  // Running totals for the checkout %: darts thrown at a double, and the ones that won a leg. Missing (older UIs)
+  // reads as 0.
+  dartsAtDouble: javaInt,
+  doublesHit: javaInt,
 };
 
 const InitiatorSchema = z.object({ subject: z.string(), ...playerFields });
@@ -56,6 +60,8 @@ const LegSchema = z.object({
   checkoutDarts: z.number().int(),
   initiator: z.array(z.number().int()),
   challenged: z.array(z.number().int()),
+  // Each player's darts at a double in the leg. Absent from legs recorded before the checkout %.
+  dartsAtDouble: z.object({ initiator: z.number().int(), challenged: z.number().int() }).optional(),
 });
 
 export const MatchStateSchema = z.object({

@@ -21,6 +21,9 @@ export interface LifetimeStats {
   /** Scored, and darts thrown, in the first three visits of every leg: the first 9 average. 0 for matches before it. */
   firstNineScore: number;
   firstNineDartsThrown: number;
+  /** Darts thrown at a double, and the ones that won a leg: the checkout %. 0 for matches before it. */
+  dartsAtDouble: number;
+  doublesHit: number;
 }
 
 export const EMPTY_LIFETIME_STATS: Readonly<LifetimeStats> = Object.freeze({
@@ -35,6 +38,8 @@ export const EMPTY_LIFETIME_STATS: Readonly<LifetimeStats> = Object.freeze({
   totalScore: 0,
   firstNineScore: 0,
   firstNineDartsThrown: 0,
+  dartsAtDouble: 0,
+  doublesHit: 0,
 });
 
 /** The parts of a user item this function reads. */
@@ -163,6 +168,8 @@ async function updateUserStats(
       totalDartsThrown: userMatchState.totalMatchDartsThrown,
       firstNineScore: userMatchState.firstNineScore,
       firstNineDartsThrown: userMatchState.firstNineDartsThrown,
+      dartsAtDouble: userMatchState.dartsAtDouble,
+      doublesHit: userMatchState.doublesHit,
     });
     return;
   }
@@ -200,6 +207,8 @@ export function applyMatchStats(
   stats.totalScore += userMatchState.totalMatchScore;
   stats.firstNineScore += userMatchState.firstNineScore;
   stats.firstNineDartsThrown += userMatchState.firstNineDartsThrown;
+  stats.dartsAtDouble += userMatchState.dartsAtDouble;
+  stats.doublesHit += userMatchState.doublesHit;
 
   return stats;
 }

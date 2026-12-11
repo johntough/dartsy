@@ -174,6 +174,8 @@ const FULL_STATS: LifetimeStats = {
   totalScore: 15000,
   firstNineScore: 4200,
   firstNineDartsThrown: 270,
+  dartsAtDouble: 40,
+  doublesHit: 15,
 };
 
 userRepositoryContract('DynamoDB', async () => {
@@ -360,6 +362,8 @@ describe('handler with DynamoDB', () => {
         totalScore: 1503,
         firstNineScore: 810,
         firstNineDartsThrown: 27,
+        dartsAtDouble: 6,
+        doublesHit: 2,
       },
     });
     expect(await rawItem(tableName, 'challenged-sub')).toMatchObject({
@@ -377,6 +381,8 @@ describe('handler with DynamoDB', () => {
         totalScore: 1300,
         firstNineScore: 702,
         firstNineDartsThrown: 27,
+        dartsAtDouble: 4,
+        doublesHit: 1,
       },
     });
   });

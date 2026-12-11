@@ -27,6 +27,8 @@ function match(gameMode: GameMode, startingScore: number, initiatorLegs: number,
     totalMatchDartsThrown: 0,
     firstNineScore: 0,
     firstNineDartsThrown: 0,
+    dartsAtDouble: 0,
+    doublesHit: 0,
   };
   return {
     matchId: 'match-123',
@@ -48,6 +50,8 @@ function match(gameMode: GameMode, startingScore: number, initiatorLegs: number,
       totalMatchScore: 1000,
       firstNineScore: 540,
       firstNineDartsThrown: 27,
+      dartsAtDouble: 10,
+      doublesHit: 2,
     },
     challengedUserMatchState: { ...noStats, subject: 'challenged-sub', legsWon: challengedLegs },
     legs: [],
@@ -79,6 +83,8 @@ describe('persistMatchStats', () => {
       totalScore: 1000,
       firstNineScore: 540,
       firstNineDartsThrown: 27,
+      dartsAtDouble: 10,
+      doublesHit: 2,
     });
     expect(repository.findCalls).not.toContain('challenged-sub');
     expect(repository.stats('challenged-sub')).toBeUndefined();
@@ -114,6 +120,8 @@ describe('persistMatchStats', () => {
         totalScore: 2000,
         firstNineScore: 1000,
         firstNineDartsThrown: 54,
+        dartsAtDouble: 20,
+        doublesHit: 5,
       }),
     );
 
@@ -126,6 +134,8 @@ describe('persistMatchStats', () => {
       totalScore: 3000,
       firstNineScore: 1540,
       firstNineDartsThrown: 81,
+      dartsAtDouble: 30,
+      doublesHit: 7,
     });
   });
 
@@ -250,6 +260,8 @@ describe('persistMatchStats', () => {
       totalMatchScore: 1400,
       firstNineScore: 600,
       firstNineDartsThrown: 24,
+      dartsAtDouble: 8,
+      doublesHit: 2,
     };
 
     await persistMatchStats(matchState, repository);
@@ -266,6 +278,8 @@ describe('persistMatchStats', () => {
       totalScore: 1000,
       firstNineScore: 540,
       firstNineDartsThrown: 27,
+      dartsAtDouble: 10,
+      doublesHit: 2,
     });
     expect(repository.stats('challenged-sub')).toEqual({
       gamesPlayed: 1,
@@ -279,6 +293,8 @@ describe('persistMatchStats', () => {
       totalScore: 1400,
       firstNineScore: 600,
       firstNineDartsThrown: 24,
+      dartsAtDouble: 8,
+      doublesHit: 2,
     });
   });
 

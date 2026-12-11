@@ -3,7 +3,7 @@
   "_comment": [
     "Mutation tests for the UI's core logic: npm run test:mutation. Only the files that decide the score, what's stored",
     "and what's saved: visits and corrections, the stored match and its saves, reading match-engine's responses (and",
-    "what the game history shows of them), the request bodies, and the checkout rules (bot/strategy.ts, which the",
+    "what the game history shows of them), the request bodies, darts at a double (doubles.ts), and the checkout rules (bot/strategy.ts, which the",
     "scoring rules use), and Round the Board's rules, stored game and board geometry. Not the rest of the bot,",
     "whose tests are statistical, nor hooks and components, whose decisions are in these files.",
     "String and object literals aren't mutated (log messages, toast text), nor console calls",
@@ -28,6 +28,7 @@
   "mutate": [
     "src/lib/visit.ts",
     "src/lib/score-edit.ts",
+    "src/lib/doubles.ts",
     "src/lib/match-storage.ts",
     "src/lib/match-store.ts",
     "src/lib/match-responses.ts",

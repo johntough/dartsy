@@ -126,6 +126,8 @@ describe("GameHistoryPage", () => {
       expect(screen.getByRole("heading", { level: 1, name: "Won 2–1 vs Bob" })).toHaveClass("sr-only");
       expect(screen.getByText("Match Stats")).toBeInTheDocument();
       expect(screen.getByText("Match Average").parentElement).toHaveTextContent("95.54");
+      // Alice won two legs with 4 darts at a double; Bob one with 3.
+      expect(screen.getByText("Checkout %").parentElement).toHaveTextContent("50.0% (2/4)33.3% (1/3)");
       expect(screen.getAllByRole("table")).toHaveLength(3);
       // Alice's visits | darts | Bob's: the checkout carries its darts, the loser's last visit what they had left.
       expect(cells(leg(1))).toEqual([
@@ -175,6 +177,8 @@ describe("GameHistoryPage", () => {
       expect(await screen.findByText("Leg-by-leg scores weren't recorded for the first leg of this match.")).toBeInTheDocument();
       expect(screen.getByRole("heading", { name: "Leg 2" })).toBeInTheDocument();
       expect(screen.queryByRole("heading", { name: "Leg 1" })).toBeNull();
+      // Only the legs kept count: Bob's, and Alice's last.
+      expect(screen.getByText("Checkout %").parentElement).toHaveTextContent("50.0% (1/2)33.3% (1/3)");
 
       await userEvent.click(screen.getByRole("button", { name: "Back to History" }));
       await userEvent.click(rows()[1]);

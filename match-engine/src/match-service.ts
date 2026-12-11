@@ -154,6 +154,8 @@ function newPlayer(subject: string | null, name: string | null, location: string
     totalMatchDartsThrown: 0,
     firstNineScore: 0,
     firstNineDartsThrown: 0,
+    dartsAtDouble: 0,
+    doublesHit: 0,
     scores: [],
   };
 }

@@ -75,6 +75,10 @@ describe("the app", () => {
     expect(screen.getByText("121")).toBeInTheDocument();
     await enter(60);
     await enter(122); // leaves -1: bust
+    // From 121 a dart may have been at the bull (T20, S11): asked, and one missed.
+    const doubles = await screen.findByRole("alertdialog", { name: "Darts at a double" });
+    expect(within(doubles).getByText("How many darts missed at a double?")).toBeInTheDocument();
+    await userEvent.click(within(doubles).getByRole("button", { name: "1" }));
     await enter(60);
 
     await enter(121);
@@ -88,6 +92,8 @@ describe("the app", () => {
 
     expect(screen.getByText("Match Statistics")).toBeInTheDocument();
     expect(screen.getByText("Best Leg (Darts)").parentElement).toHaveTextContent("9");
+    // The bull missed, then the 121 checkout's one dart at a double; Bob had none.
+    expect(screen.getByText("Checkout %").parentElement).toHaveTextContent("50.0% (1/2)-");
     await click("Back to Home");
     expect(screen.getByRole("button", { name: "Play N01" })).toBeInTheDocument();
   });

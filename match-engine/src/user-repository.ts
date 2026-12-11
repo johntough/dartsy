@@ -16,6 +16,9 @@ export interface LifetimeStats {
   /** Scored, and darts thrown, in the first three visits of every leg: the first 9 average. */
   firstNineScore: number;
   firstNineDartsThrown: number;
+  /** Darts thrown at a double, and the ones that won a leg: the checkout %. */
+  dartsAtDouble: number;
+  doublesHit: number;
 }
 
 export const EMPTY_LIFETIME_STATS: Readonly<LifetimeStats> = Object.freeze({
@@ -30,6 +33,8 @@ export const EMPTY_LIFETIME_STATS: Readonly<LifetimeStats> = Object.freeze({
   totalScore: 0,
   firstNineScore: 0,
   firstNineDartsThrown: 0,
+  dartsAtDouble: 0,
+  doublesHit: 0,
 });
 
 const STAT_FIELDS = Object.keys(EMPTY_LIFETIME_STATS) as (keyof LifetimeStats)[];

@@ -48,6 +48,8 @@ test("a finished match is saved, and reaches the player's lifetime stats through
   await expect(lifetimeStat(page, "180 Scores")).toHaveText("1");
   // Both visits were among the leg's first three: 301 in 6 darts.
   await expect(lifetimeStat(page, "First 9 Average")).toHaveText("150.50");
+  // 121 in three darts: only the last was at a double, and it hit.
+  await expect(lifetimeStat(page, "Checkout %")).toHaveText("100.0% (1/1)");
 });
 
 test("a refresh after a saved leg is checked against the server's copy, and carries on", async ({ page, player }) => {

@@ -348,6 +348,8 @@ describe('GET /user/me/lifetimeStats', () => {
       totalScore: 501,
       firstNineScore: 420,
       firstNineDartsThrown: 9,
+      dartsAtDouble: 3,
+      doublesHit: 1,
     };
     users.users.set('alice', { idpSubject: 'alice', email: null, name: null, location: null, roles: null, lifetimeStats: stats });
     users.users.set('bob', { idpSubject: 'bob', email: null, name: null, location: null, roles: null, lifetimeStats: null });

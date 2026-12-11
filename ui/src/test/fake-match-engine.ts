@@ -42,6 +42,8 @@ export class FakeMatchEngine {
     totalScore: 0,
     firstNineScore: 0,
     firstNineDartsThrown: 0,
+    dartsAtDouble: 0,
+    doublesHit: 0,
   };
   nextMatchId = "m1";
   /** The signed-in player's completed matches, newest first, as GET /user/me/matches pages them. */
@@ -207,9 +209,9 @@ export function historyMatch(
     player: player("Alice", "GB", 2, 1242, 39),
     opponent: player("Bob", "none", 1, 971, 39),
     legs: [
-      { starter: "initiator", winner: "initiator", checkoutDarts: 2, initiator: [100, 140, 60, 81, 120], challenged: [60, 45, 100, 85] },
-      { starter: "challenged", winner: "challenged", checkoutDarts: 3, initiator: [60, 60, 60, 60], challenged: [100, 100, 100, 121, 80] },
-      { starter: "initiator", winner: "initiator", checkoutDarts: 1, initiator: [180, 140, 100, 41, 40], challenged: [45, 0, 45, 90] },
+      { starter: "initiator", winner: "initiator", checkoutDarts: 2, initiator: [100, 140, 60, 81, 120], challenged: [60, 45, 100, 85], dartsAtDouble: { initiator: 2, challenged: 0 } },
+      { starter: "challenged", winner: "challenged", checkoutDarts: 3, initiator: [60, 60, 60, 60], challenged: [100, 100, 100, 121, 80], dartsAtDouble: { initiator: 0, challenged: 3 } },
+      { starter: "initiator", winner: "initiator", checkoutDarts: 1, initiator: [180, 140, 100, 41, 40], challenged: [45, 0, 45, 90], dartsAtDouble: { initiator: 2, challenged: 0 } },
     ],
     ...change,
   };

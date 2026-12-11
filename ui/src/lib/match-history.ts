@@ -58,6 +58,27 @@ export function legRounds(leg: Leg): LegRound[] {
   return Array.from({ length: rounds }, (_, i) => ({ initiator: leg.initiator[i], challenged: leg.challenged[i] }));
 }
 
+/** One player's doubles hit and darts at a double, for checkout %. */
+export interface CheckoutCount {
+  hit: number;
+  darts: number;
+}
+
+/**
+ * Each player's checkout counts over the legs that kept them: darts at a double from each leg, and a double hit for
+ * each leg won. Legs from before checkout % have none, so they're left out; undefined if no leg has them, as in a
+ * match from before it.
+ */
+export function checkoutCounts(legs: Leg[]): Record<LegSide, CheckoutCount> | undefined {
+  const counted = legs.flatMap((leg) => (leg.dartsAtDouble === undefined ? [] : [{ winner: leg.winner, ...leg.dartsAtDouble }]));
+  if (counted.length === 0) return undefined;
+  const count = (side: LegSide): CheckoutCount => ({
+    hit: counted.filter((leg) => leg.winner === side).length,
+    darts: counted.reduce((sum, leg) => sum + leg[side], 0),
+  });
+  return { initiator: count("initiator"), challenged: count("challenged") };
+}
+
 /** What the leg's loser had left when it ended. */
 export function loserLeft(leg: Leg, startingScore: number): number {
   const loser: LegSide = leg.winner === "initiator" ? "challenged" : "initiator";

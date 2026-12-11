@@ -19,6 +19,8 @@ const STATS: LifetimeStats = {
   totalScore: 15000,
   firstNineScore: 4200,
   firstNineDartsThrown: 270,
+  dartsAtDouble: 40,
+  doublesHit: 15,
 };
 
 describe('getUserInput', () => {
@@ -71,6 +73,8 @@ describe('toStoredUser', () => {
       totalScore: 900,
       firstNineScore: 0,
       firstNineDartsThrown: 0,
+      dartsAtDouble: 0,
+      doublesHit: 0,
     });
     expect(user?.version).toBe(2);
   });

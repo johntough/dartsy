@@ -33,6 +33,9 @@ export const ScoreEntrySchema = z.object({
   roundIndex: javaInt,
   roundScore: javaInt,
   winningScore: javaBoolean,
+  // Darts the player went for a double with in this visit (spec: checkout-percentage), 0–3. A UI from before it sends
+  // none, read as 0.
+  dartsAtDouble: javaInt,
 });
 
 export const UserMatchStateSchema = z.object({
@@ -51,6 +54,10 @@ export const UserMatchStateSchema = z.object({
   // neither, read as 0.
   firstNineScore: javaInt,
   firstNineDartsThrown: javaInt,
+  // Running totals for the checkout %: darts thrown at a double, and the ones that won a leg. A UI from before them
+  // sends neither, read as 0.
+  dartsAtDouble: javaInt,
+  doublesHit: javaInt,
   // The Java field started as an empty list; a missing or null list is read as empty rather than kept as null.
   scores: z.preprocess((value) => value ?? [], z.array(ScoreEntrySchema)),
 });
@@ -69,6 +76,9 @@ export const LegSchema = z.object({
   checkoutDarts: z.number().int(),
   initiator: z.array(z.number().int()),
   challenged: z.array(z.number().int()),
+  // Each player's darts at a double in the leg (spec: checkout-percentage). Absent from legs recorded by a UI from
+  // before it, and from legs of a match that was in progress when it was released.
+  dartsAtDouble: z.object({ initiator: z.number().int(), challenged: z.number().int() }).optional(),
 });
 
 /**

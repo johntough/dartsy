@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import MatchStats from "@/components/match-stats";
 import type { PlayerStats } from "@/hooks/use-game";
 import {
+  checkoutCounts,
   legRounds,
   loserLeft,
   matchAverage,
@@ -34,6 +35,9 @@ const toStats = (player: HistoryPlayer): PlayerStats => ({
   totalMatchDartsThrown: player.totalMatchDartsThrown,
   firstNineScore: player.firstNineScore,
   firstNineDartsThrown: player.firstNineDartsThrown,
+  // Only in the legs: the "Checkout %" row adds them up (checkoutCounts).
+  dartsAtDouble: 0,
+  doublesHit: 0,
 });
 
 /**
@@ -47,6 +51,7 @@ export default function MatchHistoryDetail({ match, playerLocation, onBack }: Ma
   const legsPlayed = match.player.legsWon + match.opponent.legsWon;
   // Legs are recorded from the release of the match history: a match in progress then has only its later legs.
   const firstLeg = legsPlayed - match.legs.length + 1;
+  const checkout = checkoutCounts(match.legs);
 
   return (
     <main className="flex min-h-[100dvh] w-full flex-col items-center gap-4 bg-secondary p-2 sm:gap-6 sm:p-4">
@@ -73,6 +78,7 @@ export default function MatchHistoryDetail({ match, playerLocation, onBack }: Ma
           player1: threeDartAverage(match.player.firstNineScore, match.player.firstNineDartsThrown),
           player2: threeDartAverage(match.opponent.firstNineScore, match.opponent.firstNineDartsThrown),
         }}
+        checkoutPercentages={checkout && { player1: checkout.initiator, player2: checkout.challenged }}
         legsWon={{ player1: match.player.legsWon, player2: match.opponent.legsWon }}
         matchWinner={match.won ? "player1" : "player2"}
       />

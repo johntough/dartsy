@@ -8,6 +8,8 @@ import { ArrowLeft, Bot, Home, User } from "lucide-react";
 import { Separator } from "./ui/separator";
 import { cn } from "@/lib/utils";
 import { ALL_COUNTRIES } from "@/lib/countries";
+import { formatCheckoutPercentage } from "@/lib/doubles";
+import type { CheckoutCount } from "@/lib/match-history";
 
 interface MatchStatsProps {
   stats: { player1: PlayerStats; player2: PlayerStats };
@@ -18,6 +20,11 @@ interface MatchStatsProps {
   player2IsBot?: boolean;
   matchAverages: GameAverages;
   firstNineAverages: GameAverages;
+  /**
+   * Each player's doubles hit and darts at a double, for a "Checkout %" row. Without it, no row: as for a match in the
+   * history from before checkout %.
+   */
+  checkoutPercentages?: { player1: CheckoutCount; player2: CheckoutCount };
   legsWon: { player1: number; player2: number };
   /** Without it, no back button: the screen showing the stats has its own. */
   onBack?: () => void;
@@ -25,6 +32,9 @@ interface MatchStatsProps {
   /** The card's title. */
   title?: string;
 }
+
+
+const percentage = ({ hit, darts }: CheckoutCount) => (darts > 0 ? hit / darts : -1);
 
 const getFlag = (locationCode: string) => {
     if (!locationCode || locationCode === 'none') return null;
@@ -77,6 +87,7 @@ export default function MatchStats({
   player2IsBot = false,
   matchAverages,
   firstNineAverages,
+  checkoutPercentages,
   legsWon,
   onBack,
   matchWinner,
@@ -106,6 +117,10 @@ export default function MatchStats({
   const s140sHighlights = compare(p1.oneHundredAndFortyCount, p2.oneHundredAndFortyCount);
   const s100sHighlights = compare(p1.oneHundredCount, p2.oneHundredCount);
   const checkoutHighlights = compare(p1.highestCheckout, p2.highestCheckout);
+  // No dart at a double yet ("-") never counts as the better one.
+  const checkoutPercentageHighlights = checkoutPercentages
+    ? compare(percentage(checkoutPercentages.player1), percentage(checkoutPercentages.player2))
+    : { p1: false, p2: false };
   // No best leg yet (null) never counts as the better one.
   const bestLegHighlights = compare(p1.bestLeg ?? Infinity, p2.bestLeg ?? Infinity, false);
 
@@ -173,6 +188,15 @@ export default function MatchStats({
             highlightP1={s100sHighlights.p1}
             highlightP2={s100sHighlights.p2}
           />
+          {checkoutPercentages && (
+            <StatRow
+              label="Checkout %"
+              valueP1={formatCheckoutPercentage(checkoutPercentages.player1.hit, checkoutPercentages.player1.darts)}
+              valueP2={formatCheckoutPercentage(checkoutPercentages.player2.hit, checkoutPercentages.player2.darts)}
+              highlightP1={checkoutPercentageHighlights.p1}
+              highlightP2={checkoutPercentageHighlights.p2}
+            />
+          )}
           <StatRow
             label="Highest Checkout"
             valueP1={p1.highestCheckout > 0 ? p1.highestCheckout : "-"}

@@ -116,6 +116,8 @@ describe("match-engine's responses, read by the UI", () => {
       totalScore: 1503,
       firstNineScore: 600,
       firstNineDartsThrown: 27,
+      dartsAtDouble: 12,
+      doublesHit: 4,
     };
     users.users.set("sub-alice", { ...user, lifetimeStats: stats });
 
@@ -129,8 +131,8 @@ describe("match-engine's responses, read by the UI", () => {
     await call("PUT", "/user/me");
     expect(await call("POST", "/match/local/configure", configureRequest(profile, config))).toBe("m1");
     let match = newMatch("m1", profile, config);
-    match = applyVisit(match, "player1", { kind: "score", score: 140 });
-    match = applyVisit(match, "player2", { kind: "score", score: 100 });
+    match = applyVisit(match, "player1", { kind: "score", score: 140, dartsAtDouble: 0 });
+    match = applyVisit(match, "player2", { kind: "score", score: 100, dartsAtDouble: 0 });
     await call("PUT", "/match/local/m1/updateState", match);
 
     const restored = normaliseRestored(readMatch(await call("GET", "/match/restore/m1")));
@@ -143,11 +145,11 @@ describe("match-engine's responses, read by the UI", () => {
     const botMatch = { ...config, legs: 1, player2Subject: "bot:3", player2Name: "Bot (Level 3)" };
     await call("POST", "/match/local/configure", configureRequest(profile, botMatch));
     let match = newMatch("m1", profile, botMatch);
-    match = applyVisit(match, "player1", { kind: "score", score: 180 });
-    match = applyVisit(match, "player2", { kind: "bust" });
-    match = applyVisit(match, "player1", { kind: "score", score: 180 });
-    match = applyVisit(match, "player2", { kind: "score", score: 45 });
-    match = applyVisit(match, "player1", { kind: "checkout", score: 141, darts: 3 });
+    match = applyVisit(match, "player1", { kind: "score", score: 180, dartsAtDouble: 0 });
+    match = applyVisit(match, "player2", { kind: "bust", dartsAtDouble: 0 });
+    match = applyVisit(match, "player1", { kind: "score", score: 180, dartsAtDouble: 0 });
+    match = applyVisit(match, "player2", { kind: "score", score: 45, dartsAtDouble: 0 });
+    match = applyVisit(match, "player1", { kind: "checkout", score: 141, darts: 3, dartsAtDouble: 1 });
     await call("PUT", "/match/local/m1/updateState", { ...match, matchStatus: "COMPLETED" });
 
     // The message match-engine published, through match-completion's own schema and item.
@@ -172,7 +174,14 @@ describe("match-engine's responses, read by the UI", () => {
     const detail = readMatchHistoryDetail(await call("GET", "/user/me/matches/m1"));
     expect(detail).toEqual({ ...page.matches[0], legs: match.legs });
     expect(detail.legs).toEqual([
-      { starter: "initiator", winner: "initiator", checkoutDarts: 3, initiator: [180, 180, 141], challenged: [0, 45] },
+      {
+        starter: "initiator",
+        winner: "initiator",
+        checkoutDarts: 3,
+        initiator: [180, 180, 141],
+        challenged: [0, 45],
+        dartsAtDouble: { initiator: 1, challenged: 0 },
+      },
     ]);
   });
 

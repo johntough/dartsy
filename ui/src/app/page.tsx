@@ -9,6 +9,7 @@ import { useSignedInUser } from "@/hooks/use-signed-in-user";
 import { GameSetupWizard } from "@/components/game-setup-wizard";
 import { useGame } from "@/hooks/use-game";
 import CheckoutDartsDialog from "@/components/checkout-darts-dialog";
+import DoublesMissedDialog from "@/components/doubles-missed-dialog";
 import { Button } from "@/components/ui/button";
 import { LogIn } from "lucide-react";
 import MatchStats from "@/components/match-stats";
@@ -36,6 +37,7 @@ export default function Home() {
     scores,
     matchAverages,
     firstNineAverages,
+    checkoutPercentages,
     legAverages,
     currentPlayer,
     inputValue,
@@ -72,6 +74,10 @@ export default function Home() {
     startNewMatch,
     handleCheckoutDartsSelected,
     cancelCheckout,
+    isDoublesQuestionOpen,
+    doublesMissedOptions,
+    handleDoublesMissedSelected,
+    cancelDoublesQuestion,
     acknowledgeMatchWin,
     toggleShowAverage,
     isLifetimeStatsVisible,
@@ -225,6 +231,7 @@ export default function Home() {
                 player2IsBot={isBotMatch}
                 matchAverages={matchAverages}
                 firstNineAverages={firstNineAverages}
+                checkoutPercentages={checkoutPercentages}
                 legsWon={gameConfig.legsWon}
                 onBack={matchWinner ? handleNewMatch : toggleStatsScreen}
                 matchWinner={matchWinner}
@@ -281,6 +288,12 @@ export default function Home() {
           score={checkoutScore}
           onDartsSelected={handleCheckoutDartsSelected}
           onCancel={cancelCheckout}
+        />
+        <DoublesMissedDialog
+          isOpen={isDoublesQuestionOpen}
+          options={doublesMissedOptions}
+          onSelected={handleDoublesMissedSelected}
+          onCancel={cancelDoublesQuestion}
         />
         <MatchWinnerDialog
           isOpen={isMatchWinnerDialogOpen}

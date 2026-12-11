@@ -37,6 +37,8 @@ const COUNTS = [
   'totalMatchDartsThrown',
   'firstNineScore',
   'firstNineDartsThrown',
+  'dartsAtDouble',
+  'doublesHit',
 ] as const;
 
 /** Darts in a leg's first three visits, which the first 9 average counts. */
@@ -104,6 +106,10 @@ function playerImplausibility(match: MatchState, player: UserMatchState): string
   if (firstNineReason !== undefined) {
     return firstNineReason;
   }
+  const doublesReason = doublesImplausibility(player);
+  if (doublesReason !== undefined) {
+    return doublesReason;
+  }
   // A 140+ (and so a 180) takes three darts: two score at most 120. A 100+ takes at least two.
   const dartsNeeded =
     3 * (player.oneHundredAndEightyCount + player.oneHundredAndFortyCount) + 2 * player.oneHundredCount;
@@ -139,6 +145,28 @@ function firstNineImplausibility(match: MatchState, player: UserMatchState): str
   }
   if (score > darts * MAX_PER_DART) {
     return `${score} scored with ${darts} first 9 darts`;
+  }
+  return undefined;
+}
+
+/**
+ * The checkout % totals (spec: checkout-percentage, D11): each leg won is at most one double hit, each double hit was
+ * a dart at a double, and a dart at a double is one of the darts thrown; a visit has 0 to 3. Only upper bounds: a
+ * match stored before these totals existed carries 0s, and must still pass.
+ */
+function doublesImplausibility(player: UserMatchState): string | undefined {
+  if (player.doublesHit > player.legsWon) {
+    return `${player.doublesHit} doubles hit, but ${player.legsWon} legs won`;
+  }
+  if (player.doublesHit > player.dartsAtDouble) {
+    return `${player.doublesHit} doubles hit with ${player.dartsAtDouble} darts at a double`;
+  }
+  if (player.dartsAtDouble > player.totalMatchDartsThrown) {
+    return `${player.dartsAtDouble} darts at a double, but ${player.totalMatchDartsThrown} darts in all`;
+  }
+  const visit = player.scores.find((score) => score.dartsAtDouble < 0 || score.dartsAtDouble > DARTS_PER_VISIT);
+  if (visit !== undefined) {
+    return `a visit with ${visit.dartsAtDouble} darts at a double`;
   }
   return undefined;
 }
@@ -187,6 +215,33 @@ function legsImplausibility(match: MatchState): string | undefined {
     if (darts !== player.totalMatchDartsThrown) {
       return `${side} threw ${darts} darts in the legs recorded, but has ${player.totalMatchDartsThrown}`;
     }
+    const doublesReason = legsDoublesImplausibility(match, side, legJustWon);
+    if (doublesReason !== undefined) {
+      return doublesReason;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * With every leg recorded with its darts at a double, they add up to the player's checkout % totals: one double hit a
+ * leg won, and the darts at a double of the legs and the leg in progress. A match in progress when the checkout % was
+ * released has legs without them, and only each leg is checked.
+ */
+function legsDoublesImplausibility(match: MatchState, side: LegSide, legJustWon: boolean): string | undefined {
+  const perLeg = match.legs.map((leg) => leg.dartsAtDouble);
+  if (perLeg.some((dartsAtDouble) => dartsAtDouble === undefined)) {
+    return undefined;
+  }
+  const player = match[side === 'initiator' ? 'initiatorUserMatchState' : 'challengedUserMatchState'];
+  const won = match.legs.filter((leg) => leg.winner === side).length;
+  if (player.doublesHit !== won) {
+    return `${side} won ${won} of the legs recorded, but has ${player.doublesHit} doubles hit`;
+  }
+  const current = legJustWon ? [] : player.scores.map((score) => score.dartsAtDouble);
+  const atDouble = sum(perLeg.map((dartsAtDouble) => dartsAtDouble![side]).concat(current));
+  if (atDouble !== player.dartsAtDouble) {
+    return `${side} threw ${atDouble} darts at a double in the legs recorded, but has ${player.dartsAtDouble}`;
   }
   return undefined;
 }
@@ -221,6 +276,16 @@ function legImplausibility(start: number, leg: Leg): string | undefined {
   const expectedLoserVisits = winnerVisits.length - (leg.starter === leg.winner ? 1 : 0);
   if (leg[loser].length !== expectedLoserVisits) {
     return `${winnerVisits.length} visits by the winner and ${leg[loser].length} by the loser, ${leg.starter} first`;
+  }
+  // The winner's checkout was at least one dart at a double; nobody threw more darts at a double than darts.
+  if (leg.dartsAtDouble !== undefined) {
+    for (const side of [leg.winner, loser]) {
+      const atDouble = leg.dartsAtDouble[side];
+      const least = side === leg.winner ? 1 : 0;
+      if (atDouble < least || atDouble > legDarts(leg, side)) {
+        return `${side} threw ${atDouble} darts at a double in ${legDarts(leg, side)} darts`;
+      }
+    }
   }
   return undefined;
 }

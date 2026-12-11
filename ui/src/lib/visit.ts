@@ -1,6 +1,6 @@
 import { dartsToFinish } from "@/lib/bot/strategy";
 import { bestLegAfter, legsPlayed, throwsInCurrentLeg } from "@/lib/match-storage";
-import type { Leg, LegSide, MatchData, UserMatchState } from "@/lib/types";
+import type { Leg, LegSide, MatchData, RoundScore, UserMatchState } from "@/lib/types";
 
 export type VisitPlayer = "player1" | "player2";
 
@@ -9,11 +9,13 @@ export type VisitPlayer = "player1" | "player2";
  * - "score": the leg goes on;
  * - "bust": scores 0 (below 0, left on 1, or 0 without a double);
  * - "checkout": wins the leg with `score`, using `darts` darts (1–3) of the visit.
+ * Each has the darts the player went for a double with (spec: checkout-percentage); a checkout's include the one that
+ * hit.
  */
 export type VisitOutcome =
-  | { kind: "score"; score: number }
-  | { kind: "bust" }
-  | { kind: "checkout"; score: number; darts: number };
+  | { kind: "score"; score: number; dartsAtDouble: number }
+  | { kind: "bust"; dartsAtDouble: number }
+  | { kind: "checkout"; score: number; darts: number; dartsAtDouble: number };
 
 const SUBJECT: Record<VisitPlayer, string> = { player1: "user1_subject", player2: "user2_subject" };
 const other = (player: VisitPlayer): VisitPlayer => (player === "player1" ? "player2" : "player1");
@@ -50,6 +52,7 @@ export function applyVisit(match: MatchData, player: VisitPlayer, outcome: Visit
     ...before,
     totalMatchDartsThrown: before.totalMatchDartsThrown + darts,
     totalMatchScore: before.totalMatchScore + scored,
+    dartsAtDouble: before.dartsAtDouble + outcome.dartsAtDouble,
   };
   if (before.scores.length < FIRST_NINE_VISITS) {
     after.firstNineDartsThrown += darts;
@@ -60,9 +63,13 @@ export function applyVisit(match: MatchData, player: VisitPlayer, outcome: Visit
 
   if (outcome.kind === "checkout") {
     after.legsWon += 1;
+    after.doublesHit += 1;
     after.bestLeg = bestLegAfter(before.bestLeg, before.scores.length * 3 + outcome.darts);
     after.highestCheckout = Math.max(before.highestCheckout, outcome.score);
-    after.scores = [...before.scores, { roundScore: outcome.score, roundIndex, winningScore: true, userSubject: SUBJECT[player] }];
+    after.scores = [
+      ...before.scores,
+      { roundScore: outcome.score, roundIndex, winningScore: true, userSubject: SUBJECT[player], dartsAtDouble: outcome.dartsAtDouble },
+    ];
     const played = { ...match, [key]: after };
     const starter: VisitPlayer = match.currentLegStarterPlayerSubject === SUBJECT.player1 ? "player1" : "player2";
     const leg: Leg = {
@@ -71,14 +78,23 @@ export function applyVisit(match: MatchData, player: VisitPlayer, outcome: Visit
       checkoutDarts: outcome.darts,
       initiator: played.initiatorUserMatchState.scores.map((visit) => visit.roundScore),
       challenged: played.challengedUserMatchState.scores.map((visit) => visit.roundScore),
+      dartsAtDouble: {
+        initiator: sumDartsAtDouble(played.initiatorUserMatchState.scores),
+        challenged: sumDartsAtDouble(played.challengedUserMatchState.scores),
+      },
     };
     const nextStarter = SUBJECT[other(starter)];
     return { ...played, legs: [...match.legs, leg], currentLegStarterPlayerSubject: nextStarter, currentTurnPlayerSubject: nextStarter };
   }
 
-  after.scores = [...before.scores, { roundScore: scored, roundIndex, winningScore: false, userSubject: before.subject }];
+  after.scores = [
+    ...before.scores,
+    { roundScore: scored, roundIndex, winningScore: false, userSubject: before.subject, dartsAtDouble: outcome.dartsAtDouble },
+  ];
   return { ...match, [key]: after, currentTurnPlayerSubject: SUBJECT[other(player)] };
 }
+
+const sumDartsAtDouble = (visits: readonly RoundScore[]) => visits.reduce((sum, visit) => sum + visit.dartsAtDouble, 0);
 
 /** Whether a dart has been thrown in the match: once it has, who throws first is settled (it alternates each leg). */
 export function hasMatchBegun(match: MatchData): boolean {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  checkoutCounts,
   fetchMatchHistoryDetail,
   fetchMatchHistoryPage,
   formatCompletedDate,
@@ -9,7 +10,7 @@ import {
   playerName,
   resultText,
 } from "@/lib/match-history";
-import type { Leg } from "@/lib/types";
+import type { Leg, LegSide } from "@/lib/types";
 import { api, historyMatch, resetFakes } from "@/test/fakes";
 
 vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
@@ -95,6 +96,22 @@ describe("a leg", () => {
       { initiator: 100, challenged: 301 },
       { initiator: undefined, challenged: 200 },
     ]);
+  });
+
+  it("adds up each player's checkout counts from the legs that kept them", () => {
+    const won = (winner: LegSide, initiator: number, challenged: number): Leg => ({ ...leg, winner, dartsAtDouble: { initiator, challenged } });
+
+    expect(checkoutCounts([won("initiator", 3, 1), won("challenged", 2, 1), won("initiator", 1, 0)])).toEqual({
+      initiator: { hit: 2, darts: 6 },
+      challenged: { hit: 1, darts: 2 },
+    });
+    // A leg from before checkout % is left out, hit and all.
+    expect(checkoutCounts([leg, won("challenged", 0, 2)])).toEqual({
+      initiator: { hit: 0, darts: 0 },
+      challenged: { hit: 1, darts: 2 },
+    });
+    expect(checkoutCounts([leg])).toBeUndefined();
+    expect(checkoutCounts([])).toBeUndefined();
   });
 
   it("left the loser with what they hadn't scored", () => {
