@@ -1,6 +1,7 @@
 # darts-app
 
-Dartsy: score darts matches against a friend or a bot, and keep your lifetime stats. Live at
+Dartsy: score darts matches against a friend or a bot, keep your lifetime stats, and practise your doubles going
+Round the Board. Live at
 [www.dartsy.co.uk](https://www.dartsy.co.uk).
 
 ## Architecture
@@ -11,10 +12,10 @@ Everything runs in AWS `eu-west-2` (London).
 
 | Service | What it's responsible for |
 |---|---|
-| `ui` | The Next.js web app, hosted on Amplify Hosting. It handles sign-in with Cognito, runs the match in the browser (scoring, checkouts, the bot) and keeps the match in local storage, so a refresh doesn't lose it. It saves to match-engine at the end of each leg. `src/proxy.ts` sets a per-request Content-Security-Policy. |
-| `match-engine` | The HTTP API, a TypeScript Lambda behind an API Gateway HTTP API. A Cognito JWT authorizer checks every request first. It registers users on first sign-in (reading their details from Cognito's userInfo endpoint), stores profiles and in-progress matches in DynamoDB, and returns lifetime stats. When a match finishes, it puts the match on the match-completion queue. See `specs/match-engine-to-typescript-lambda-mvp.md`. |
-| `match-completion-service` | A TypeScript Lambda triggered by the SQS FIFO queue. It adds each completed match to the player's lifetime stats in the users table. A version check (optimistic locking) stops two updates at once from overwriting each other. A message that fails three times moves to the dead-letter queue. See `specs/match-completion-service-to-typescript-lambda.md`. |
-| `infra` | AWS CDK app with three stacks. `DartsyData` holds the DynamoDB tables (`dartsy-users`, `dartsy-matches`) and the SQS queue and its dead-letter queue; it is only ever deployed by hand. `DartsyMatchEngine` holds the match-engine Lambda and the HTTP API. `DartsyMatchCompletion` holds the match-completion Lambda and its queue trigger. |
+| `ui` | The Next.js web app, hosted on Amplify Hosting. It handles sign-in with Cognito, runs the match in the browser (scoring, checkouts, the bot) and keeps the match in local storage, so a refresh doesn't lose it. It saves to match-engine at the end of each leg. Round the Board (doubles 1 to 20, a hit or a miss per dart) also runs in the browser and is sent once, when it's finished. `src/proxy.ts` sets a per-request Content-Security-Policy. |
+| `match-engine` | The HTTP API, a TypeScript Lambda behind an API Gateway HTTP API. A Cognito JWT authorizer checks every request first. It registers users on first sign-in (reading their details from Cognito's userInfo endpoint), stores profiles and in-progress matches in DynamoDB, and returns lifetime stats. When a match finishes, it puts the match on the match-completion queue, and a finished Round the Board game on the round-the-board-complete queue. It lists a player's match history and Round the Board history, read-only. See `specs/match-engine-to-typescript-lambda-mvp.md`. |
+| `match-completion-service` | Two TypeScript Lambdas, each triggered by its own SQS FIFO queue. `dartsy-match-completion` adds each completed match to the player's lifetime stats in the users table, and keeps it in their match history. A version check (optimistic locking) stops two updates at once from overwriting each other. `dartsy-round-the-board-completion` (`src/round-the-board-handler.ts`) keeps each finished Round the Board game in the player's history. A message that fails three times moves to its queue's dead-letter queue. See `specs/match-completion-service-to-typescript-lambda.md` and `specs/round-the-board.md`. |
+| `infra` | AWS CDK app with three stacks. `DartsyData` holds the DynamoDB tables (`dartsy-users`, `dartsy-matches`, `dartsy-match-history`, `dartsy-round-the-board-history`) and the two SQS queues and their dead-letter queues; it is only ever deployed by hand. `DartsyMatchEngine` holds the match-engine Lambda and the HTTP API. `DartsyMatchCompletion` holds both match-completion-service Lambdas and their queue triggers. |
 
 ## Tests
 
@@ -59,6 +60,12 @@ Unit tests (`test/*.test.ts`):
 - **`routes.test.ts`**: matching paths to the route list that the handler, the local gateway and `infra/` share.
 - **`match-completion-publisher.test.ts`**: the SQS message, plus a **contract test** against
   match-completion-service's own schema and fixture.
+- **`round-the-board.test.ts`, `round-the-board-publisher.test.ts`**: checking a finished Round the Board game (20
+  doubles, 1 to 100 darts at each), and its message: grouped by player, deduplicated by game, plus a **contract test**
+  against match-completion-service's schema and fixture.
+- **`round-the-board-history.test.ts`**: the Round the Board history: newest first, 20 a page, its cursors (a 400 for
+  one it didn't hand out), and only ever the caller's games. The repository's contract
+  (`round-the-board-history-repository-contract.ts`) runs against the fake and, as an integration test, DynamoDB Local.
 - **`jwt-authorizer.test.ts`, `to-event.test.ts`, `one-at-a-time.test.ts`**: the local gateway that stands in for
   API Gateway in docker compose (JWT checks, event building, CORS, one invocation at a time).
 
@@ -107,15 +114,18 @@ Unit tests:
 - **`user-requests.test.ts`**: the exact DynamoDB requests: what's read and written, and the version condition that
   stops two updates overwriting each other.
 - **`batch-outcome.test.ts`**: the local SQS poller's rule for which messages to delete.
+- **`round-the-board.test.ts`, `round-the-board-handler.test.ts`**: the Round the Board message, the item kept in the
+  history, its conditional put, and the second Lambda's handler (a repeated game stored once, partial batch failures).
 
-Integration tests: `user-repository.integration.test.ts` against DynamoDB Local. Runs the repository contract
+Integration tests: `user-repository.integration.test.ts` against DynamoDB Local. Also sends Round the Board games
+through the real handler into the history table, read back by its index. Runs the repository contract
 (including version conflicts), checks the item attributes match-engine owns are left alone, and sends SQS events
 through the real handler into DynamoDB, including a redelivery after a partial failure.
 
 Mutation tests (`npm run test:mutation`), as in match-engine and with the same rules (100% score, in CI too): the
 stats logic (`match-completion.ts`), how the message is read (`match-state.ts`), the DynamoDB requests
 (`user-requests.ts`, kept apart from the repository's I/O so they can be unit-tested) and the local poller's delete rule
-(`local/batch-outcome.ts`). The run uses `vitest.mutation.config.ts`: the unit tests only.
+(`local/batch-outcome.ts`), and the Round the Board message and item (`round-the-board.ts`). The run uses `vitest.mutation.config.ts`: the unit tests only.
 
 ### infra
 
@@ -127,13 +137,14 @@ npm test
 `npm test` synthesizes every stack and asserts on the CloudFormation templates. Synthesizing builds each Lambda's
 code with that service's own esbuild, so run `npm ci` in `match-engine` and `match-completion-service` first.
 
-- **`data-stack.test.ts`**: the two tables' keys and TTL (matching `dynamodb/init.sh`), point-in-time recovery on
-  users only, and the two FIFO queues' settings and dead-letter rule (matching `elasticmq/elasticmq.conf`).
+- **`data-stack.test.ts`**: the four tables' keys, indexes and TTL (matching `dynamodb/init.sh`), point-in-time
+  recovery on all but matches, and the four FIFO queues' settings and dead-letter rules (matching
+  `elasticmq/elasticmq.conf`).
 - **`match-engine-stack.test.ts`**: the function's settings, a route for each entry in `match-engine/src/routes.ts`
   behind the JWT authorizer (and no route that would catch CORS preflights), the authorizer's issuer and audience,
   CORS origins, throttling, and least-privilege inline permissions.
-- **`match-completion-stack.test.ts`**: the function's settings, its log group, the queue trigger (reporting failed
-  records individually) and least-privilege inline permissions.
+- **`match-completion-stack.test.ts`**: for each of the two functions, its settings, its own bundle, its log group,
+  its queue trigger (reporting failed records individually) and least-privilege inline permissions.
 
 Both service stack tests also check that every resource is retained, as `cdk import` requires.
 
@@ -167,6 +178,9 @@ Unit tests (`src/**/*.test.ts`):
   server is still owed, what's stored after a save, and which copy a refresh continues from.
 - **`match-store.test.ts`**: local storage itself, and the copy in memory that stands in when storage throws, so the
   legs are still saved to the server.
+- **`round-the-board.test.ts`, `round-the-board-storage.test.ts`, `dartboard.test.ts`**: Round the Board's rules
+  (misses, hits, undo, the 100-dart limit at a double, the success rate), the game kept in local storage, and the
+  board's geometry.
 - **`countries.test.ts`**: each country's code (saved as a player's location) and flag.
 - **`auth.test.ts`**: the access token on every match-engine request.
 - **`proxy.test.ts`**: the Content-Security-Policy and security headers on every page.
@@ -189,17 +203,23 @@ Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, 
   corrections, winning legs and the match. Saving each leg (retried when back online, a leg finished mid-save, a
   rejected save, storage that can't be used). Restoring after a refresh from the browser's or the server's copy, or
   discarding it. The bot's turn, signing in and out, the profile and lifetime stats.
+- **`hooks/use-round-the-board.test.tsx`**: a Round the Board game as the player plays it: stored after every dart,
+  saved when double 20 is hit, kept and retried when the save fails, resumed, ended, and only ever the signed-in
+  player's.
 - **`hooks/use-signed-in-user.test.tsx`**: loading or registering the signed-in user, and following Amplify's events.
-- **`components/*.test.tsx`**: the setup wizard, keypad, score history, checkout dialog, match menu and lifetime stats.
+- **`components/*.test.tsx`**: the setup wizard, keypad, score history, checkout dialog, match menu, lifetime stats,
+  the dartboard, the History menu and both histories.
 - **`app/page.test.tsx`**: the whole page with its real hooks: playing a match to the end, against a person or a bot,
-  the match menu, the profile and lifetime stats, logging in and out.
+  the match menu, the profile and lifetime stats, logging in and out, Round the Board from start to result, and both
+  histories from the header's History.
 
 The contract tests import match-engine's code, so run `npm ci` in `match-engine` too. CI reruns the UI's checks when
 match-engine's code changes.
 
 Mutation tests (`npm run test:mutation`, config in `stryker.config.json`), as in match-engine: Stryker changes the
 code that decides the score, what's stored and what's saved (`visit`, `score-edit`, `match-storage`, `match-store`,
-`match-requests`, `match-responses`, and the checkout rules in `bot/strategy.ts`), and every change must fail a unit
+`match-requests`, `match-responses`, the checkout rules in `bot/strategy.ts`, and Round the Board's `round-the-board`,
+`round-the-board-storage` and `dartboard`), and every change must fail a unit
 test: the score must be 100%, in CI too. Survivors get a test, or a `// Stryker disable next-line` comment saying why
 the change can't alter behaviour. The rest of the bot is left out: its tests are statistical (the calibration in
 `bot/calibration.test.ts`), so a small change barely moves them. So are the hooks and components, whose decisions are
@@ -216,6 +236,8 @@ cover what the tests above can't, and leave the rules to them:
   finished offline, saved once the browser is back online.
 - **`csp.spec.ts`**: the CSP is enforced (an injected script is blocked), and a sign-in and a token refresh, through
   Amplify's real code, get past it.
+- **`round-the-board.spec.ts`**: Round the Board round all 20 doubles, with the board and buttons in view, a refresh
+  part way, and the result; and the game so far, from its menu.
 - **`accessibility.spec.ts`**: axe's WCAG 2.1 A and AA checks on each screen; a serious or critical problem fails.
 
 The CSP is enforced, as in production, and every test fails on a CSP violation or on a request nothing answered.
@@ -232,9 +254,10 @@ as the `playwright-report` artifact (`npx playwright show-trace <trace.zip>` ste
 
 Browser tests of the whole system (`ui/e2e-stack/`, config in `ui/playwright.stack.config.ts`): the UI's production
 build against the stack in `docker-compose.yaml` (the gateway's JWT authorizer, match-engine, DynamoDB Local,
-ElasticMQ and match-completion-service), with the CSP enforced. They check each service's hand-off to the next, which
+ElasticMQ and both match-completion-service Lambdas), with the CSP enforced. They check each service's hand-off to the next, which
 no other test does: a first sign-in registers the player; a finished match is saved and reaches the player's lifetime
-stats through the queue; a refresh after a saved leg is checked against the server's copy; a profile change is kept.
+stats through the queue; a refresh after a saved leg is checked against the server's copy; a profile change is kept; a finished Round the
+Board game is accepted.
 CI runs them on every push to `main`, before deploying anything.
 
 `docker-compose.e2e.yaml` signs in through a stand-in for Cognito (`fake-cognito/server.mjs`) instead of the dev user
