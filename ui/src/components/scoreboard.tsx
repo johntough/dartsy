@@ -114,7 +114,7 @@ export default function Scoreboard({
 function LegsWon({ count, label }: { count: number; label: string }) {
   return (
     <div
-      className="rounded-md bg-card py-1 text-center text-3xl font-bold tabular-nums shadow-sm"
+      className="rounded-md bg-card py-1 text-center text-3xl font-bold tabular-nums shadow-xs"
       aria-label={`${label}: ${count}`}
     >
       {count}
@@ -170,7 +170,7 @@ function PlayerPanel({
           type="button"
           onClick={onSelect}
           aria-label={`Make ${name} throw first`}
-          className="absolute inset-0 z-10 rounded-lg focus-visible:outline-none"
+          className="absolute inset-0 z-10 rounded-lg focus-visible:outline-hidden"
         />
       )}
       <div className="flex w-full min-w-0 items-center justify-center gap-1.5 text-base font-semibold sm:text-lg">
