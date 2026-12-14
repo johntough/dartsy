@@ -24,9 +24,9 @@ describe("dartsAtDoubleRange", () => {
     [100, { kind: "score", score: 60 }, 0, 2],
     [40, { kind: "score", score: 20 }, 0, 3],
     [18, { kind: "score", score: 10 }, 0, 3],
-    [40, { kind: "score", score: 0 }, 3, 3],
+    [40, { kind: "score", score: 0 }, 0, 3],
     [170, { kind: "score", score: 60 }, 0, 0],
-    [32, { kind: "bust" }, 1, 3],
+    [32, { kind: "bust" }, 0, 3],
     [100, { kind: "bust" }, 0, 2],
     [40, { kind: "checkout", darts: 1 }, 1, 1],
     [18, { kind: "checkout", darts: 2 }, 1, 2],
@@ -42,18 +42,23 @@ describe("dartsAtDoubleRange", () => {
   });
 
   it("counts a dart at the bull from 50, but not from 25 or 51", () => {
-    // 50, scored 0: three darts at the bull. 51 and 25 aren't finishes until a dart leaves one.
-    expect(dartsAtDoubleRange(50, { kind: "score", score: 0 })).toEqual({ min: 3, max: 3 });
+    // 50, scored 0: up to three darts at the bull (or aimed at a split, such as S10 to leave D20). 51 and 25 aren't
+    // finishes until a dart leaves one.
+    expect(dartsAtDoubleRange(50, { kind: "score", score: 0 })).toEqual({ min: 0, max: 3 });
     expect(dartsAtDoubleRange(25, { kind: "score", score: 0 })).toEqual({ min: 0, max: 0 });
     expect(dartsAtDoubleRange(51, { kind: "score", score: 0 })).toEqual({ min: 0, max: 0 });
   });
 
-  it("treats a dart that leaves an odd number as a miss, not a split", () => {
-    // From 2 anything but D1 or a miss busts, so 3 darts of nothing is three misses.
+  it("doesn't take a dart's result as what it was aimed at: only from 2 is a dart certainly at a double", () => {
+    // From 18 a player may aim at S10 to leave D4 and hit T10: a bust with no dart at a double. Or miss the board.
+    expect(dartsAtDoubleRange(18, { kind: "bust" })).toEqual({ min: 0, max: 3 });
+    expect(dartsAtDoubleRange(18, { kind: "score", score: 0 })).toEqual({ min: 0, max: 3 });
+    // From 4, scoring 2 (S1, miss, S1): the S1 from 4 may have been aimed at S2 to leave D1.
+    expect(dartsAtDoubleRange(4, { kind: "score", score: 2 })).toEqual({ min: 0, max: 3 });
+    // From 2 anything but D1 busts or scores 0, so there's no split: 3 darts of nothing is three misses at D1.
     expect(dartsAtDoubleRange(2, { kind: "score", score: 0 })).toEqual({ min: 3, max: 3 });
-    // From 4, scoring 2: S1, miss, S1 is 1 (the S1 from 4 leaves 3, so it was a miss at D2, and nothing from 3 is at a
-    // double); S2 then two misses at D1 is 2 or 3 (the S2 may have been a split, leaving D1).
-    expect(dartsAtDoubleRange(4, { kind: "score", score: 2 })).toEqual({ min: 1, max: 3 });
+    // From 6, a 0 may be a bust (D19 from 6: one dart, aimed at D3 or at a split) or three misses.
+    expect(storedVisitRange(6, 0)).toEqual({ min: 0, max: 3 });
   });
 
   it("has a dart at a double from 170 at most", () => {
@@ -99,8 +104,8 @@ function reference(left: number): Map<string, { min: number; max: number }> {
       remaining -= visit[i].score;
       if (finish(before)) {
         possible++;
-        // A split scores and leaves another finish; the dart that checks out leaves 0, which isn't one.
-        if (visit[i].score === 0 || !finish(remaining)) certain++;
+        // Aimed at a double for certain only from 2 (no split from there), or when it checks out.
+        if (before === 2 || (remaining === 0 && visit[i].double)) certain++;
       }
       if (remaining === 0 && visit[i].double) {
         note(`checkout ${i + 1}`, certain, possible);
@@ -142,10 +147,12 @@ describe("storedVisitRange", () => {
   });
 
   it("allows a 0 to have been a bust or a score of 0", () => {
-    // From 40: a score of 0 is 3 darts at a double; a bust is 1 to 3.
-    expect(storedVisitRange(40, 0)).toEqual({ min: 1, max: 3 });
+    // From 40: a score of 0 or a bust is 0 to 3 (any dart may have been aimed at a split).
+    expect(storedVisitRange(40, 0)).toEqual({ min: 0, max: 3 });
     // From 100: a score of 0 is none; a bust is 0 to 2.
     expect(storedVisitRange(100, 0)).toEqual({ min: 0, max: 2 });
+    // From 2: a score of 0 is three misses at D1; a bust is 1 to 3 (S1 busts with the first dart).
+    expect(storedVisitRange(2, 0)).toEqual({ min: 1, max: 3 });
   });
 });
 

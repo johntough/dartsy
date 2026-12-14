@@ -4,10 +4,10 @@ import type { Dart } from "@/lib/bot/bot";
 /*
  * Darts at a double, for the checkout % (spec: checkout-percentage, D1, D2): a dart the player went for a double with.
  *
- * Only a dart thrown with a one-dart finish left can be one. Such a dart certainly is one, unless it scored and left
- * another one-dart finish: then it may have been a deliberate split (18 → S10 → D4), and only the marker knows. A dart
- * that scores 0, or leaves an odd number, a bust or more than 40, can't have been a split, so it was a miss at the
- * double.
+ * Only a dart thrown with a one-dart finish left can be one. Whether it was depends on what the player aimed at, not
+ * on what it hit: from 18 a player may aim at S10 to leave D4 (a deliberate split), and that dart can land anywhere
+ * (T10 busts, S15 leaves 3, a miss scores 0). So such a dart is certainly at a double only when no split is possible,
+ * with 2 left; otherwise only the marker knows. The dart that checks out hit the double, so it was one.
  */
 
 /** What a visit did, as far as darts at a double go: scored `score` and the leg goes on, busted, or won it. */
@@ -76,11 +76,14 @@ export function dartsAtDoubleRange(left: number, visit: DoublesVisit): DoublesRa
   // `certain` and `possible` count the darts at a double so far: certainly, and at most (with every split counted).
   const throwFrom = (remaining: number, thrown: number, scored: number, certain: number, possible: number) => {
     const atAFinish = isOneDartFinish(remaining);
-    /** The counts with a dart that scores `score` thrown from `remaining`: a split if it leaves another finish. */
-    const withDart = (score: number): [number, number] => {
-      const mayBeSplit = score > 0 && isOneDartFinish(remaining - score);
-      return [certain + (atAFinish && !mayBeSplit ? 1 : 0), possible + (atAFinish ? 1 : 0)];
-    };
+    /**
+     * The counts with a dart thrown from `remaining`, whatever it scored: it may have been aimed at a split unless 2 is
+     * left, where every other score busts.
+     */
+    const withDart = (): [number, number] => [
+      certain + (atAFinish && remaining === 2 ? 1 : 0),
+      possible + (atAFinish ? 1 : 0),
+    ];
 
     if (thrown + 1 === lastDart) {
       // The visit's last dart, worked out rather than tried dart by dart.
@@ -90,13 +93,13 @@ export function dartsAtDoubleRange(left: number, visit: DoublesVisit): DoublesRa
       } else if (visit.kind === "score") {
         // The dart that makes the score, leaving 2 or more.
         const last = visit.score - scored;
-        if (scores.has(last) && remaining - last >= 2) found(...withDart(last));
+        if (scores.has(last) && remaining - last >= 2) found(...withDart());
       } else {
-        // Any dart that busts: below 0, on 1, or on 0 without a double. None leaves a finish, so none is a split.
+        // Any dart that busts: below 0, on 1, or on 0 without a double.
         // Stryker disable next-line all: equivalent. Without the check, a "bust" is also counted from 62 or more, where no
         // dart busts; but nothing thrown before it was from a finish (more than 50 was left), so it adds no darts at a
         // double, and from such a start another bust with none exists, so no range changes.
-        if (darts.some((dart) => remaining - dart.score < 2 && !(remaining === dart.score && dart.isDouble))) found(...withDart(remaining));
+        if (darts.some((dart) => remaining - dart.score < 2 && !(remaining === dart.score && dart.isDouble))) found(...withDart());
       }
       return;
     }
@@ -107,7 +110,7 @@ export function dartsAtDoubleRange(left: number, visit: DoublesVisit): DoublesRa
       // Stryker disable next-line all: equivalent, as for the doubles in dartResults: skipping more darts here, or none,
       // leaves another way to every count.
       if (after === 0 && dart.isDouble) continue;
-      const [nextCertain, nextPossible] = withDart(dart.score);
+      const [nextCertain, nextPossible] = withDart();
       // Stryker disable next-line all: equivalent. Without stopping here, the visit's later darts are tried from below 2,
       // where none is at a double, and the bust is counted at its last dart with the same counts instead: only slower.
       if (after < 2) {
