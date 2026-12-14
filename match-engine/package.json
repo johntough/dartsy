@@ -23,16 +23,16 @@
     "@types/node": "26.6.11",
     "@vitest/coverage-v8": "5.1.2",
     "esbuild": "0.28.2",
-    "jose": "6.2.19",
+    "jose": "6.3.0",
     "testcontainers": "12.2.2",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   },
   "dependencies": {
     "@aws-lambda-powertools/logger": "2.37.0",
-    "@aws-sdk/client-dynamodb": "3.1184.0",
-    "@aws-sdk/client-sqs": "3.1184.0",
-    "@aws-sdk/lib-dynamodb": "3.1184.0",
+    "@aws-sdk/client-dynamodb": "3.1185.0",
+    "@aws-sdk/client-sqs": "3.1185.0",
+    "@aws-sdk/lib-dynamodb": "3.1185.0",
     "zod": "4.6.7"
   },
   "overrides": {
