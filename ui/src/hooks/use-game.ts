@@ -22,7 +22,7 @@ import type {
 import { configureRequest, newMatch, profileUpdate } from "@/lib/match-requests";
 import { readLifetimeStats, readMatch } from "@/lib/match-responses";
 import { editVisit } from "@/lib/score-edit";
-import { type DoublesRange, botDartsAtDouble, dartsAtDoubleRange } from "@/lib/doubles";
+import { type DoublesRange, botDartsAtDouble, dartsAtDoubleRange, storedVisitRange } from "@/lib/doubles";
 import { createMatchStore } from "@/lib/match-store";
 import {
     applyVisit,
@@ -720,11 +720,13 @@ export function useGame() {
         bust();
         break;
       case "score":
+        // A 0 may be a bust typed as 0 (D5): from 6, D19 with the first dart busts after one dart at a double, so a
+        // 0 allows both, as it does when corrected (storedVisitRange).
         playOrAsk(
           matchData,
           currentPlayer,
           { kind: "score", score, dartsAtDouble: 0 },
-          dartsAtDoubleRange(currentScore, { kind: "score", score }),
+          storedVisitRange(currentScore, score),
         );
         break;
     }

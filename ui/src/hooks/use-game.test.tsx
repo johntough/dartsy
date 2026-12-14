@@ -610,22 +610,39 @@ describe("darts at a double", () => {
     expect(game.current.stats.player1).toMatchObject({ dartsAtDouble: 2, doublesHit: 0 });
   });
 
-  it("doesn't ask when the score says (40 left, scored 0: three darts), or nothing could be at a double", async () => {
+  it("doesn't ask when nothing could be at a double, even after a 0 (301 left: no bust is possible)", async () => {
+    const game = await signIn();
+    await start(game);
+
+    enter(game, 0);
+    expect(game.current.isDoublesQuestionOpen).toBe(false);
+    enter(game, 60);
+    enter(game, 180);
+    expect(game.current.isDoublesQuestionOpen).toBe(false);
+
+    expect(game.current.legHistory.player1.map((visit) => visit.dartsAtDouble)).toEqual([0, 0]);
+    expect(game.current.checkoutPercentages.player1).toEqual({ hit: 0, darts: 0 });
+  });
+
+  it("asks after a 0 on a finish, as it may be a bust typed as 0 (6 left: D19 first dart is one dart at a double)", async () => {
     const game = await signIn();
     await start(game);
     enter(game, 180);
-    expect(game.current.isDoublesQuestionOpen).toBe(false);
     enter(game, 60);
-    enter(game, 81);
-    // From 121, leaving 40: a dart may have been thrown with 40 left, so that one asks.
+    enter(game, 115);
+    // From 121 to 6, a dart may have been thrown with a finish left.
     missed(game, 0);
     enter(game, 60);
+    expect(game.current.scores.player1).toBe(6);
 
     enter(game, 0);
 
-    expect(game.current.isDoublesQuestionOpen).toBe(false);
-    expect(game.current.legHistory.player1.map((visit) => visit.dartsAtDouble)).toEqual([0, 0, 3]);
-    expect(game.current.checkoutPercentages.player1).toEqual({ hit: 0, darts: 3 });
+    // A bust after 1 to 3 darts at the double, or three misses at it.
+    expect(game.current.doublesMissedOptions).toEqual([1, 2, 3]);
+    missed(game, 1);
+    expect(game.current).toMatchObject({ scores: { player1: 6 }, currentPlayer: "player2" });
+    expect(game.current.legHistory.player1.at(-1)).toMatchObject({ roundScore: 0, dartsAtDouble: 1 });
+    expect(game.current.checkoutPercentages.player1).toEqual({ hit: 0, darts: 1 });
   });
 
   it("takes the visit back when the question is cancelled", async () => {
