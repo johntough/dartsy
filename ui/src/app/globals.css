@@ -1,6 +1,17 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+@config '../../tailwind.config.ts';
+
+/* Tailwind 4 ignores darkMode in the JS config: the .dark class variant is declared here. */
+@custom-variant dark (&:is(.dark *));
+
+/* Tailwind 4's buttons default to the default cursor; 3 gave them the pointer. */
+@layer base {
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+}
 
 body {
   font-family: 'Inter', sans-serif;

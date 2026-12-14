@@ -84,7 +84,7 @@ export default function MatchHistoryDetail({ match, playerLocation, onBack }: Ma
       />
 
       {match.legs.length < legsPlayed && (
-        <p className="w-[calc(100%-1rem)] max-w-4xl rounded-md bg-card p-4 text-center text-muted-foreground shadow">
+        <p className="w-[calc(100%-1rem)] max-w-4xl rounded-md bg-card p-4 text-center text-muted-foreground shadow-sm">
           {match.legs.length === 0
             ? "Leg-by-leg scores weren't recorded for this match."
             : `Leg-by-leg scores weren't recorded for the first ${firstLeg === 2 ? "leg" : `${firstLeg - 1} legs`} of this match.`}
