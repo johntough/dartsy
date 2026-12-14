@@ -139,7 +139,8 @@ jobs:
             - If a fix would need one of those, or a judgement call on behaviour, don't push. Explain instead.
             - When they pass: commit with `git commit -m "<message>"`, a one-line message in the repo's style
               ("<project>: <what changed> for <dependency> <version>"); no heredoc or $(...), which is refused. Then
-              `git push origin HEAD:${{ env.BRANCH }}`, and check it worked with `git status`.
+              `git push origin HEAD:${{ env.BRANCH }}` on its own, exactly as written (no pipes or redirects), and check
+              it worked with `git status`.
             - In every case, finish with one comment on the PR: write it with the Write tool to
               ${{ runner.temp }}/comment.md, then run `gh pr comment ${{ env.PR }} --body-file ${{ runner.temp }}/comment.md`.
               Its first line is either "**Pushed** <short commit sha>" or "**Not pushed:** <why>". Then say what failed,
@@ -147,14 +148,15 @@ jobs:
               a person needs to decide.
             - Only these shell commands are allowed, each on its own or joined with &&: cd, ls, cat, head, tail, grep,
               wc, npm ci / install / uninstall / run / test / ls / view, npx tsc / vitest / eslint, git status / diff /
-              log / show / add / rm / mv / commit, `git push origin HEAD:<branch>`, gh pr comment / view. Anything
-              else (other npx tools, rm, sed, pipes into other programs, $(...)) is refused: don't try to work around
+              log / show / add / rm / mv / commit, the one `git push` above, gh pr comment / view. Anything
+              else (other npx tools, rm, sed, pipes into other programs, redirects such as > or 2>&1, heredocs,
+              $(...)) is refused: don't try to work around
               that. If the fix needs a command that isn't allowed (such as a migration tool), make the change by
               editing files, or say so in your comment.
           claude_args: >-
             --max-turns 80
             --add-dir ${{ runner.temp }}
-            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(cd:*),Bash(ls:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(wc:*),Bash(npm ci:*),Bash(npm install:*),Bash(npm uninstall:*),Bash(npm run:*),Bash(npm test:*),Bash(npm ls:*),Bash(npm view:*),Bash(npx tsc:*),Bash(npx vitest:*),Bash(npx eslint:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git rm:*),Bash(git mv:*),Bash(git commit:*),Bash(git push origin HEAD:*),Bash(gh pr comment:*),Bash(gh pr view:*)"
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(cd:*),Bash(ls:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(wc:*),Bash(npm ci:*),Bash(npm install:*),Bash(npm uninstall:*),Bash(npm run:*),Bash(npm test:*),Bash(npm ls:*),Bash(npm view:*),Bash(npx tsc:*),Bash(npx vitest:*),Bash(npx eslint:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git rm:*),Bash(git mv:*),Bash(git commit:*),Bash(git push origin HEAD:${{ env.BRANCH }}),Bash(gh pr comment:*),Bash(gh pr view:*)"
             --disallowedTools "Edit(.github/**),Edit(**/vitest*.config.*),Edit(**/stryker*),Edit(**/eslint.config.*),Edit(**/tsconfig*.json)"
 
       # What Claude was refused (the action's log only gives a count), in the job summary and the log, so a run that
