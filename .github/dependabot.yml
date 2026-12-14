@@ -1,0 +1,143 @@
+# Dependabot version updates: weekly PRs that keep dependencies current. Security updates (PRs for known
+# vulnerabilities, raised as soon as an advisory lands) are switched on in the repo's settings, not here, but they use
+# this file's directories, labels and commit prefixes.
+#
+# Each PR runs the full CI workflow; the mutation and coverage comment jobs skip Dependabot's PRs, as its token can't
+# comment. When CI fails on one, dependabot-fix.yml has Claude fix the code on the same PR. Nothing merges itself:
+# every PR is reviewed and merged by hand.
+#
+# Minor and patch bumps are grouped into one PR per directory; majors come one PR each, as they may need code changes.
+# cooldown waits a week after a release before proposing it (a compromised release is usually pulled within days);
+# security updates ignore it.
+version: 2
+
+updates:
+  - package-ecosystem: npm
+    directory: /infra
+    schedule:
+      interval: weekly
+      day: saturday
+      time: "06:00"
+      timezone: Europe/London
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: infra
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # @types/node follows the Node runtime (26), which changes on purpose, not by bot.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: /match-engine
+    schedule:
+      interval: weekly
+      day: saturday
+      time: "06:00"
+      timezone: Europe/London
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: match-engine
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: /match-completion-service
+    schedule:
+      interval: weekly
+      day: saturday
+      time: "06:00"
+      timezone: Europe/London
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: match-completion-service
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: /ui
+    schedule:
+      interval: weekly
+      day: saturday
+      time: "06:00"
+      timezone: Europe/London
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ui
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  # Base images in the Dockerfiles. The Node major (26) is kept in step across every service, the Lambda runtime and
+  # @types/node, so it's bumped by hand; Dependabot keeps the tags' digests and minor versions current.
+  - package-ecosystem: docker
+    directories:
+      - /match-engine
+      - /match-completion-service
+      - /ui
+    schedule:
+      interval: weekly
+      day: saturday
+      time: "06:00"
+      timezone: Europe/London
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: docker
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+      - dependency-name: public.ecr.aws/lambda/nodejs
+        update-types: ["version-update:semver-major"]
+
+  # Images in docker-compose.yaml (DynamoDB Local, the AWS CLI, ElasticMQ) for the local stack.
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: saturday
+      time: "06:00"
+      timezone: Europe/London
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: docker-compose
+    groups:
+      local-stack:
+        update-types: [minor, patch]
+
+  # Actions in ci.yml and in the composite action under .github/actions. They're pinned to commit SHAs; Dependabot
+  # updates the SHA and its version comment together.
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+      day: saturday
+      time: "06:00"
+      timezone: Europe/London
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        update-types: [minor, patch]
