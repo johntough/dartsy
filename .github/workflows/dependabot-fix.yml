@@ -87,6 +87,7 @@ jobs:
           gh label create "$LABEL" --repo "$GITHUB_REPOSITORY" --color D4C5F9 \
             --description "Claude has had its one attempt at fixing CI on this Dependabot PR" 2>/dev/null || true
           gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label "$LABEL"
+          echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
           echo "go=true" >> "$GITHUB_OUTPUT"
 
       # The failed jobs' logs, for Claude to start from. Kept outside the checkout so they can't be committed.
@@ -108,7 +109,8 @@ jobs:
           cache: npm
           cache-dependency-path: '*/package-lock.json'
 
-      - if: steps.guard.outputs.go == 'true'
+      - id: claude
+        if: steps.guard.outputs.go == 'true'
         uses: anthropics/claude-code-action@e64b670fe3349ddab6c8e02eb5d8fa3abfa981ae # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -134,11 +136,49 @@ jobs:
             - If a fix would need one of those, or a judgement call on behaviour, don't push. Explain instead.
             - When it passes: commit with a message in the repo's style ("<project>: <what changed> for <dependency>
               <version>"), and `git push origin HEAD:${{ env.BRANCH }}`.
-            - In every case, finish with one comment on the PR (`gh pr comment ${{ env.PR }} --body-file <file>`):
-              what failed, what you changed and why, and which checks you ran locally. If you didn't push, say what's
-              left and what a person needs to decide.
+            - In every case, finish with one comment on the PR: write it with the Write tool to
+              ${{ runner.temp }}/comment.md, then run `gh pr comment ${{ env.PR }} --body-file ${{ runner.temp }}/comment.md`.
+              Say what failed, what you changed and why, and which checks you ran locally. If you didn't push, say
+              what's left and what a person needs to decide.
+            - Only these shell commands are allowed, each on its own or joined with &&: cd, ls, cat, head, tail, grep,
+              wc, npm ci / install / uninstall / run / test / ls / view, npx tsc / vitest / eslint, git status / diff /
+              log / show / add / rm / mv / commit, `git push origin HEAD:<branch>`, gh pr comment / view. Anything
+              else (other npx tools, rm, sed, pipes into other programs, $(...)) is refused: don't try to work around
+              that. If the fix needs a command that isn't allowed (such as a migration tool), make the change by
+              editing files, or say so in your comment.
           claude_args: >-
             --max-turns 80
             --add-dir ${{ runner.temp }}
-            --allowedTools "Read,Edit,Glob,Grep,Bash(cd:*),Bash(npm ci:*),Bash(npm install:*),Bash(npm run:*),Bash(npm test:*),Bash(npm ls:*),Bash(npm view:*),Bash(npx tsc:*),Bash(npx vitest:*),Bash(npx eslint:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin HEAD:*),Bash(gh pr comment:*),Bash(gh pr view:*)"
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(cd:*),Bash(ls:*),Bash(cat:*),Bash(head:*),Bash(tail:*),Bash(grep:*),Bash(wc:*),Bash(npm ci:*),Bash(npm install:*),Bash(npm uninstall:*),Bash(npm run:*),Bash(npm test:*),Bash(npm ls:*),Bash(npm view:*),Bash(npx tsc:*),Bash(npx vitest:*),Bash(npx eslint:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git rm:*),Bash(git mv:*),Bash(git commit:*),Bash(git push origin HEAD:*),Bash(gh pr comment:*),Bash(gh pr view:*)"
             --disallowedTools "Edit(.github/**),Edit(**/vitest*.config.*),Edit(**/stryker*),Edit(**/eslint.config.*),Edit(**/tsconfig*.json)"
+
+      # What Claude was refused (the action's log only gives a count), in the job summary and the log, so a run that
+      # gives up shows why. Tool inputs are cut short: they're Claude's commands, which can quote the CI logs.
+      - if: always() && steps.guard.outputs.go == 'true'
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          if [ -z "$EXECUTION_FILE" ] || [ ! -f "$EXECUTION_FILE" ]; then
+            echo "Claude left no execution log."; exit 0
+          fi
+          denials=$(jq -r '.[] | select(.type == "result") | .permission_denials[]?
+            | "\(.tool_name): \(.tool_input | if type == "object" then (.command // .file_path // tostring) else tostring end | .[0:300])"' \
+            "$EXECUTION_FILE")
+          if [ -z "$denials" ]; then echo "Claude wasn't refused anything."; exit 0; fi
+          echo "$denials"
+          { echo "### Commands Claude was refused"; echo; echo '```'; echo "$denials"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      # Claude should always finish with a comment on the PR. If it didn't (it gave up, was refused, ran out of turns or
+      # crashed), say so on the PR with a link to this run, and fail the job so it doesn't look like it worked.
+      - if: always() && steps.guard.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STARTED: ${{ steps.guard.outputs.started }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          commented=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq ".[] | select(.user.login == \"claude[bot]\" and .created_at >= \"$STARTED\") | .id" | head -1)
+          if [ -n "$commented" ]; then echo "Claude commented on #$PR."; exit 0; fi
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "Claude's attempt to fix CI on this PR ended without a fix or a comment. See [the run]($RUN_URL) (its summary lists any commands Claude was refused). To try again, remove the \`claude-fix-attempted\` label and re-run the failed CI jobs."
+          echo "::error::Claude ended without commenting on #$PR."
+          exit 1
