@@ -1,92 +1,121 @@
 name: Dependabot fix
 
-# When CI fails on a Dependabot PR, Claude reads the failed jobs' logs, fixes the code on the PR's branch, reruns the
-# failing checks locally, pushes, and leaves one comment saying what it changed (or why it couldn't). The push is made
-# as the Claude GitHub App, so CI runs again on it; a push with GITHUB_TOKEN wouldn't start CI, leaving the required
-# "CI result" check pending.
+# When CI fails on a Dependabot PR and the repo's owner comments /claude-fix-dependabot on it, Claude reads the failed
+# jobs' logs, fixes the code on the PR's branch, reruns the failing checks locally, pushes, and leaves one comment
+# saying what it changed (or why it couldn't). The push is made as the Claude GitHub App, so CI runs again on it; a
+# push with GITHUB_TOKEN wouldn't start CI, leaving the required "CI result" check pending.
 #
-# One attempt per PR: the job runs only when the failed CI run was started by Dependabot, so a failure after Claude's
-# own push comes back to a person instead of looping. The first attempt labels the PR claude-fix-attempted, and a PR
-# with that label is skipped, so Dependabot rebasing a PR Claude couldn't fix doesn't start another attempt (and spend
-# more of the plan's usage). To have Claude try again, remove the label and re-run the failed CI jobs. Once someone
-# else pushes to its branch, Dependabot stops rebasing that PR; comment "@dependabot recreate" to start again from a
-# fresh update.
+# Nothing runs on its own: each attempt spends the plan's usage, so it starts only when asked for. The comment must be
+# exactly /claude-fix-dependabot (surrounding spaces and blank lines are ignored), and only from the account with
+# GitHub user id 12998692 (johntough). The repo is public, so anyone can comment on its PRs; the id, unlike a login,
+# can't be renamed and taken over. Any other comment is ignored without starting a runner.
 #
-# workflow_run workflows run from main's copy of this file, with the repo's secrets, so nothing on the PR branch can
-# change what this job does. The checkout guard below refuses a branch that touches anything Dependabot wouldn't.
+# Claude works from the PR's latest CI run, which must have failed. It can run again on top of an earlier push (its
+# own or anyone's) as long as the branch still changes only the files Dependabot updates; the checkout guard below
+# refuses a branch that changes anything else. Once anyone else pushes to a Dependabot branch, Dependabot stops
+# rebasing it: comment "@dependabot recreate" to start again from a fresh update, then /claude-fix-dependabot once
+# its CI has failed.
+#
+# issue_comment workflows run from main's copy of this file, with the repo's secrets, so nothing on the PR branch can
+# change what this job does. The checkout guard refuses a branch that touches anything Dependabot wouldn't.
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  issue_comment:
+    types: [created]
 
 permissions: {}
 
-# One run per branch at a time. A newer failure waits rather than cancelling the attempt in progress (it would then be
-# skipped by the label, leaving the PR with no finished attempt).
+# One run per PR at a time. A second /claude-fix-dependabot waits rather than cancelling the attempt in progress.
 concurrency:
-  group: dependabot-fix-${{ github.event.workflow_run.head_branch }}
+  group: dependabot-fix-${{ github.event.issue.number }}
   cancel-in-progress: false
 
 jobs:
   fix:
     name: Fix the failing checks
+    # A cheap first filter, evaluated before any runner starts; the request step checks the comment exactly.
     if: >-
-      github.event.workflow_run.conclusion == 'failure'
-      && github.event.workflow_run.event == 'pull_request'
-      && github.event.workflow_run.actor.login == 'dependabot[bot]'
-      && github.event.workflow_run.head_repository.full_name == github.repository
-      && startsWith(github.event.workflow_run.head_branch, 'dependabot/')
+      github.event.issue.pull_request
+      && github.event.comment.user.id == 12998692
+      && contains(github.event.comment.body, '/claude-fix-dependabot')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # No environment, so the AWS roles (which trust only the production environment) are out of reach.
     permissions:
       actions: read        # the failed run's logs
       contents: write      # Claude's commit on the PR branch
-      pull-requests: write # Claude's comment, and the claude-fix-attempted label
-      issues: write        # creates the label the first time
+      pull-requests: write # Claude's comment, and replies from the steps below
+      issues: write        # the 👀 reaction on the /claude-fix-dependabot comment
       id-token: write      # exchanged by the action for a Claude GitHub App token, whose push triggers CI
     env:
-      BRANCH: ${{ github.event.workflow_run.head_branch }}
-      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-      RUN_ID: ${{ github.event.workflow_run.id }}
-      PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+      PR: ${{ github.event.issue.number }}
     steps:
+      # Checks the request and finds what to fix: the PR must be an open Dependabot PR from this repo, and its latest
+      # CI run must have finished and failed. Sets BRANCH, HEAD_SHA and RUN_ID for the steps after it. Replies on the
+      # PR when it won't go ahead, so a /claude-fix-dependabot never goes unanswered.
+      - id: request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BODY: ${{ github.event.comment.body }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        run: |
+          trimmed=$(printf '%s' "$BODY" | tr -d '[:space:]')
+          if [ "$trimmed" != "/claude-fix-dependabot" ]; then
+            echo "::notice::The comment isn't exactly /claude-fix-dependabot; ignoring it."
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID/reactions" -f content=eyes > /dev/null
+          say() { gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "$1"; echo "::notice::$1"; echo "go=false" >> "$GITHUB_OUTPUT"; }
+
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR")
+          state=$(jq -r .state <<< "$pr"); author=$(jq -r .user.login <<< "$pr")
+          head_repo=$(jq -r .head.repo.full_name <<< "$pr"); branch=$(jq -r .head.ref <<< "$pr"); sha=$(jq -r .head.sha <<< "$pr")
+          if [ "$state" != open ] || [ "$author" != "dependabot[bot]" ] || [ "$head_repo" != "$GITHUB_REPOSITORY" ] \
+            || [[ "$branch" != dependabot/* ]]; then
+            say "/claude-fix-dependabot only works on an open Dependabot PR from this repo."; exit 0
+          fi
+
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow CI --commit "$sha" --event pull_request --limit 1 \
+            --json databaseId,status,conclusion --jq '.[0] // empty')
+          if [ -z "$run" ]; then say "No CI run found for ${sha:0:7}. Comment /claude-fix-dependabot once CI has failed."; exit 0; fi
+          status=$(jq -r .status <<< "$run"); conclusion=$(jq -r .conclusion <<< "$run")
+          if [ "$status" != completed ]; then
+            say "CI is still running on ${sha:0:7}. Comment /claude-fix-dependabot again once it has failed."; exit 0
+          fi
+          if [ "$conclusion" != failure ]; then
+            say "CI's latest run on ${sha:0:7} ended \`$conclusion\`, so there's nothing to fix."; exit 0
+          fi
+
+          { echo "BRANCH=$branch"; echo "HEAD_SHA=$sha"; echo "RUN_ID=$(jq -r .databaseId <<< "$run")"; } >> "$GITHUB_ENV"
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
       # Actions are pinned to commit SHAs (tags can be moved); the comment gives the version.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - if: steps.request.outputs.go == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_branch }}
+          ref: ${{ env.BRANCH }}
           fetch-depth: 0
           persist-credentials: false
 
-      # Stops (successfully) if the branch has moved on since the failed run: the newer commit gets its own CI run.
-      # Fails if the branch changes anything other than the files Dependabot updates, so Claude never runs or edits on
-      # top of code someone slipped onto a dependabot/ branch. Then applies the once-per-PR cap.
+      # Stops (successfully) if the branch has moved on since the request step looked: the newer commit gets its own CI
+      # run. Fails if the branch changes anything other than the files Dependabot updates, so Claude never runs or edits
+      # on top of code someone slipped onto a dependabot/ branch (or an earlier fix that edited code). Pushes that
+      # change only those files, such as an earlier fix to package.json, are allowed: Claude builds on them.
       - id: guard
+        if: steps.request.outputs.go == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          LABEL: claude-fix-attempted
         run: |
           if [ "$(git rev-parse HEAD)" != "$HEAD_SHA" ]; then
-            echo "::notice::$BRANCH has moved on since run $RUN_ID; leaving it to the newer run."
+            echo "::notice::$BRANCH has moved on since ${HEAD_SHA:0:7}; leaving it to the newer CI run."
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          if [ -z "$PR" ]; then
-            echo "::notice::Run $RUN_ID has no open PR."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           unexpected=$(git diff --name-only origin/main...HEAD | grep -vE \
             '(^|/)(package\.json|package-lock\.json|Dockerfile|docker-compose[^/]*\.ya?ml)$|^\.github/workflows/[^/]+\.ya?ml$|^\.github/actions/[^/]+/action\.ya?ml$' \
             || true)
           if [ -n "$unexpected" ]; then
+            gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "/claude-fix-dependabot refused: \`$BRANCH\` changes files Dependabot doesn't update (perhaps an earlier fix). Comment \`@dependabot recreate\` to start from a fresh update, then /claude-fix-dependabot once its CI has failed."
             echo "::error::$BRANCH changes files Dependabot doesn't update:"; echo "$unexpected"; exit 1
           fi
-          if gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name' | grep -qx "$LABEL"; then
-            echo "::notice::PR #$PR has already had its attempt (label $LABEL). Remove the label and re-run CI to retry."
-            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          # Labelled before Claude starts, so a run that's cancelled or times out still counts as the attempt.
-          gh label create "$LABEL" --repo "$GITHUB_REPOSITORY" --color D4C5F9 \
-            --description "Claude has had its one attempt at fixing CI on this Dependabot PR" 2>/dev/null || true
-          gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label "$LABEL"
           echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
           echo "go=true" >> "$GITHUB_OUTPUT"
 
@@ -114,8 +143,6 @@ jobs:
         uses: anthropics/claude-code-action@e64b670fe3349ddab6c8e02eb5d8fa3abfa981ae # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-          # The run being fixed was started by Dependabot, which has no write access of its own.
-          allowed_bots: dependabot[bot]
           prompt: |
             CI failed on Dependabot pull request #${{ env.PR }} (branch ${{ env.BRANCH }}), which is checked out in
             the working directory. Your job: make the failing checks pass on this branch, and push the fix.
@@ -192,6 +219,6 @@ jobs:
           commented=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
             --jq ".[] | select(.user.login == \"claude[bot]\" and .created_at >= \"$STARTED\") | .id" | head -1)
           if [ -n "$commented" ]; then echo "Claude commented on #$PR."; exit 0; fi
-          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "Claude's attempt to fix CI on this PR ended without a fix or a comment. See [the run]($RUN_URL) (its summary lists any commands Claude was refused). To try again, remove the \`claude-fix-attempted\` label and re-run the failed CI jobs."
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body "Claude's attempt to fix CI on this PR ended without a fix or a comment. See [the run]($RUN_URL) (its summary lists any commands Claude was refused). To try again, comment \`/claude-fix-dependabot\` (if it pushed a commit, comment \`@dependabot recreate\` first and wait for CI to fail)."
           echo "::error::Claude ended without commenting on #$PR."
           exit 1

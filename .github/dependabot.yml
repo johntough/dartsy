@@ -3,8 +3,8 @@
 # this file's directories, labels and commit prefixes.
 #
 # Each PR runs the full CI workflow; the mutation and coverage comment jobs skip Dependabot's PRs, as its token can't
-# comment. When CI fails on one, dependabot-fix.yml has Claude fix the code on the same PR. Nothing merges itself:
-# every PR is reviewed and merged by hand.
+# comment. When CI fails on one, commenting /claude-fix-dependabot has Claude fix the code on the same PR
+# (dependabot-fix.yml). Nothing merges itself: every PR is reviewed and merged by hand.
 #
 # Minor and patch bumps are grouped into one PR per directory; majors come one PR each, as they may need code changes.
 # cooldown waits a week after a release before proposing it (a compromised release is usually pulled within days);
