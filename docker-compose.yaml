@@ -173,7 +173,7 @@ services:
   # One-shot: creates the tables (and TTL on matches), then exits. The services
   # wait for it to complete successfully; they never create tables themselves.
   dynamodb-init:
-    image: amazon/aws-cli:2.27.0
+    image: amazon/aws-cli:2.43.4
     entrypoint: ["/bin/sh", "/init/init.sh"]
     environment:
       DYNAMODB_ENDPOINT: http://dynamodb-local:8000
@@ -188,7 +188,7 @@ services:
       - app-network
 
   elasticmq:
-    image: softwaremill/elasticmq-native:1.6.12
+    image: softwaremill/elasticmq-native:1.7.1
     ports:
       - "9324:9324"
     volumes:
