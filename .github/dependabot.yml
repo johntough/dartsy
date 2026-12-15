@@ -6,14 +6,22 @@
 # comment. When CI fails on one, commenting /claude-fix-dependabot has Claude fix the code on the same PR
 # (dependabot-fix.yml). Nothing merges itself: every PR is reviewed and merged by hand.
 #
-# Minor and patch bumps are grouped into one PR per directory; majors come one PR each, as they may need code changes.
+# Minor and patch npm bumps are grouped into one PR across all four projects; majors come one PR each, as they may need
+# code changes, except React's, which come together.
 # cooldown waits a week after a release before proposing it (a compromised release is usually pulled within days);
 # security updates ignore it.
 version: 2
 
 updates:
+  # Every npm project in one entry, so a bump they share (such as vitest) comes as one PR across them all, not one each.
+  # A failure in any project holds up the whole group; /claude-fix-dependabot fixes it across them. The limit is for
+  # this entry, which used to be four, so it's above the default 5 to leave room for majors.
   - package-ecosystem: npm
-    directory: /infra
+    directories:
+      - /infra
+      - /match-engine
+      - /match-completion-service
+      - /ui
     schedule:
       interval: weekly
       day: saturday
@@ -22,66 +30,21 @@ updates:
     cooldown:
       default-days: 7
     commit-message:
-      prefix: infra
+      prefix: npm
+    open-pull-requests-limit: 10
+    # A dependency goes in the first group it matches, so react comes first.
     groups:
+      # React and its types have to move together, majors included: one can't be merged without the others.
+      react:
+        patterns:
+          - react
+          - react-dom
+          - "@types/react"
+          - "@types/react-dom"
       minor-and-patch:
         update-types: [minor, patch]
     ignore:
       # @types/node follows the Node runtime (26), which changes on purpose, not by bot.
-      - dependency-name: "@types/node"
-        update-types: ["version-update:semver-major"]
-
-  - package-ecosystem: npm
-    directory: /match-engine
-    schedule:
-      interval: weekly
-      day: saturday
-      time: "06:00"
-      timezone: Europe/London
-    cooldown:
-      default-days: 7
-    commit-message:
-      prefix: match-engine
-    groups:
-      minor-and-patch:
-        update-types: [minor, patch]
-    ignore:
-      - dependency-name: "@types/node"
-        update-types: ["version-update:semver-major"]
-
-  - package-ecosystem: npm
-    directory: /match-completion-service
-    schedule:
-      interval: weekly
-      day: saturday
-      time: "06:00"
-      timezone: Europe/London
-    cooldown:
-      default-days: 7
-    commit-message:
-      prefix: match-completion-service
-    groups:
-      minor-and-patch:
-        update-types: [minor, patch]
-    ignore:
-      - dependency-name: "@types/node"
-        update-types: ["version-update:semver-major"]
-
-  - package-ecosystem: npm
-    directory: /ui
-    schedule:
-      interval: weekly
-      day: saturday
-      time: "06:00"
-      timezone: Europe/London
-    cooldown:
-      default-days: 7
-    commit-message:
-      prefix: ui
-    groups:
-      minor-and-patch:
-        update-types: [minor, patch]
-    ignore:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
 
