@@ -10,9 +10,11 @@ name: Dependabot fix
 # GitHub user id 12998692 (johntough). The repo is public, so anyone can comment on its PRs; the id, unlike a login,
 # can't be renamed and taken over. Any other comment is ignored without starting a runner.
 #
-# Claude works from the PR's latest CI run, which must have failed. Once Claude (or anyone else) pushes to a
-# Dependabot branch, the checkout guard below refuses it, and Dependabot stops rebasing it: comment
-# "@dependabot recreate" to start again from a fresh update, then /claude-fix-dependabot once its CI has failed.
+# Claude works from the PR's latest CI run, which must have failed. It can run again on top of an earlier push (its
+# own or anyone's) as long as the branch still changes only the files Dependabot updates; the checkout guard below
+# refuses a branch that changes anything else. Once anyone else pushes to a Dependabot branch, Dependabot stops
+# rebasing it: comment "@dependabot recreate" to start again from a fresh update, then /claude-fix-dependabot once
+# its CI has failed.
 #
 # issue_comment workflows run from main's copy of this file, with the repo's secrets, so nothing on the PR branch can
 # change what this job does. The checkout guard refuses a branch that touches anything Dependabot wouldn't.
@@ -96,7 +98,8 @@ jobs:
 
       # Stops (successfully) if the branch has moved on since the request step looked: the newer commit gets its own CI
       # run. Fails if the branch changes anything other than the files Dependabot updates, so Claude never runs or edits
-      # on top of code someone slipped onto a dependabot/ branch (or on top of an earlier fix).
+      # on top of code someone slipped onto a dependabot/ branch (or an earlier fix that edited code). Pushes that
+      # change only those files, such as an earlier fix to package.json, are allowed: Claude builds on them.
       - id: guard
         if: steps.request.outputs.go == 'true'
         env:
