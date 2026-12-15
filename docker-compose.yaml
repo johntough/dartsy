@@ -163,7 +163,7 @@ services:
       - app-network
 
   dynamodb-local:
-    image: amazon/dynamodb-local:2.6.1
+    image: amazon/dynamodb-local:3.3.2
     command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
     ports:
       - "8000:8000"
