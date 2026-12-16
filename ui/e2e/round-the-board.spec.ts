@@ -47,6 +47,23 @@ test("goes round the board, survives a refresh, and is saved when double 20 is h
   await expect(page.getByRole("button", { name: "New Match" })).toBeVisible();
 });
 
+test("opens its history under Stats from the result, with the game just saved at the top", async ({ page }) => {
+  await openHome(page);
+  await openTab(page, "Practice");
+  await page.getByRole("button", { name: "Start Round The Board" }).click();
+  for (let double = 1; double <= 20; double++) await page.getByRole("button", { name: "Hit", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Play Again" })).toBeEnabled();
+
+  await page.getByRole("button", { name: "View History" }).click();
+
+  await expect(page).toHaveURL(/\/stats\/round-the-board$/);
+  await expect(page.getByRole("link", { name: "Stats" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("button", { name: /personal best 20 darts/ })).toBeVisible();
+  // Back to where the game was opened from: it's gone, so not back to its result.
+  await page.getByRole("button", { name: "Back", exact: true }).first().click();
+  await expect(page.getByRole("button", { name: "Start Round The Board" })).toBeVisible();
+});
+
 test("shows the game so far from the menu, and returns to it", async ({ page }) => {
   await openHome(page);
   await openTab(page, "Practice");

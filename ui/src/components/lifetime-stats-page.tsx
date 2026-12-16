@@ -2,13 +2,14 @@
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { LifetimeStats } from "@/hooks/use-game";
-import { BarChart3 } from "lucide-react";
+import { ArrowLeft, BarChart3 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { formatCheckoutPercentage } from "@/lib/doubles";
 
 interface LifetimeStatsPageProps {
   stats: LifetimeStats;
-  /** Below the stats: on the Stats tab, the way to the match history. */
-  children?: React.ReactNode;
+  /** Back to the Stats tab's first screen: at the top, and below the stats, as on the histories. */
+  onBack: () => void;
 }
 
 const StatRow = ({ label, value }: { label: string; value: string | number }) => (
@@ -19,13 +20,13 @@ const StatRow = ({ label, value }: { label: string; value: string | number }) =>
 );
 
 
-/** The Stats tab's first screen: the player's lifetime stats. */
-export default function LifetimeStatsPage({ stats, children }: LifetimeStatsPageProps) {
+/** The player's lifetime stats, a screen of its own under the Stats tab, as the histories are. */
+export default function LifetimeStatsPage({ stats, onBack }: LifetimeStatsPageProps) {
   return (
     <div className="flex w-full flex-1 flex-col items-center bg-secondary p-2 sm:p-4">
       <Card className="w-full max-w-2xl shadow-2xl">
         <CardHeader className="p-4 sm:p-6">
-            <div className="flex justify-between items-start">
+            <div className="flex justify-between items-start gap-3">
                 <div>
                     <CardTitle className="text-3xl flex items-center gap-3 sm:text-4xl">
                         <BarChart3 className="h-8 w-8 text-primary sm:h-10 sm:w-10" />
@@ -35,6 +36,10 @@ export default function LifetimeStatsPage({ stats, children }: LifetimeStatsPage
                         Your all-time performance overview.
                     </CardDescription>
                 </div>
+                <Button onClick={onBack} variant="outline" size="icon" className="h-12 w-12 shrink-0">
+                    <ArrowLeft className="h-6 w-6" />
+                    <span className="sr-only">Back</span>
+                </Button>
             </div>
         </CardHeader>
         <CardContent className="px-4 sm:px-6">
@@ -58,7 +63,12 @@ export default function LifetimeStatsPage({ stats, children }: LifetimeStatsPage
                 <StatRow label="Total Points Scored" value={stats.totalScore} />
               </dl>
             </div>
-            {children}
+            <div className="mt-8 flex justify-center pb-2">
+              <Button onClick={onBack} className="h-14 px-8 text-lg">
+                <ArrowLeft className="mr-2 h-5 w-5" />
+                Back
+              </Button>
+            </div>
         </CardContent>
       </Card>
     </div>

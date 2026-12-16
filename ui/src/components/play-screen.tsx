@@ -9,7 +9,7 @@ import { formatCheckoutPercentage } from "@/lib/doubles";
 import { isFinished, targetDouble } from "@/lib/round-the-board";
 
 /**
- * Play, the first tab: what to pick up (a match or a Round the Board game in progress), a new match, and three of the
+ * Play, the first tab: the logo, title and tagline, as the home screen had them, then what to pick up (a match or a Round the Board game in progress), a new match, and three of the
  * player's lifetime stats, loaded afresh each time it's shown.
  */
 export default function PlayScreen() {
@@ -22,29 +22,39 @@ export default function PlayScreen() {
 
   return (
     <TabScreen>
-      <div className="w-full max-w-2xl space-y-4 p-4">
-        <MatchResumeCard />
-        {roundTheBoard.canResume && roundTheBoard.game !== null && (
-          <ResumeCard
-            icon={<Crosshair className="h-7 w-7" aria-hidden />}
-            title="Round the Board"
-            detail={
-              isFinished(roundTheBoard.game)
-                ? "Finished: not saved yet"
-                : `Throwing at double ${targetDouble(roundTheBoard.game)}`
-            }
-            action="Resume Round the Board"
-            onResume={() => {
-              roundTheBoard.open();
-              open("/practice/round-the-board");
-            }}
-          />
-        )}
-        <Button onClick={() => open("/new-match")} className="h-20 w-full text-2xl">
-          <Plus className="mr-2 h-7 w-7" />
-          New Match
-        </Button>
-        <StatTiles />
+      {/* The title in the middle of the room the actions leave, and the actions at the bottom, by the thumb and the bar.
+          On a short screen (a phone on its side) the title takes only its own height, and the page scrolls. */}
+      <div className="flex w-full max-w-2xl flex-1 flex-col p-4">
+        <div className="flex flex-1 flex-col items-center justify-center space-y-2 py-6 text-center">
+          {/* Decorative: the title beside it says what it is. */}
+          <img src="/images/dart.png" alt="" className="h-24 w-24 sm:h-28 sm:w-28" />
+          <h1 className="text-3xl font-bold sm:text-4xl">Welcome to Dartsy</h1>
+          <p className="text-lg text-muted-foreground sm:text-xl">The ultimate darts scoring app.</p>
+        </div>
+        <div className="space-y-4">
+          <MatchResumeCard />
+          {roundTheBoard.canResume && roundTheBoard.game !== null && (
+            <ResumeCard
+              icon={<Crosshair className="h-7 w-7" aria-hidden />}
+              title="Round the Board"
+              detail={
+                isFinished(roundTheBoard.game)
+                  ? "Finished: not saved yet"
+                  : `Throwing at double ${targetDouble(roundTheBoard.game)}`
+              }
+              action="Resume Round the Board"
+              onResume={() => {
+                roundTheBoard.open();
+                open("/practice/round-the-board");
+              }}
+            />
+          )}
+          <Button onClick={() => open("/new-match")} className="h-20 w-full text-2xl">
+            <Plus className="mr-2 h-7 w-7" />
+            New Match
+          </Button>
+          <StatTiles />
+        </div>
       </div>
     </TabScreen>
   );
@@ -101,7 +111,7 @@ function ResumeCard({ icon, title, detail, action, onResume }: ResumeCardProps) 
   );
 }
 
-/** Three lifetime stats, each opening the Stats tab. A dash until they've loaded, or with nothing to show. */
+/** Three lifetime stats, each opening the lifetime stats under Stats. A dash until they've loaded, or with nothing to show. */
 function StatTiles() {
   const { game, open } = useApp();
   const stats = game.lifetimeStats;
@@ -121,7 +131,7 @@ function StatTiles() {
           <li key={tile.label}>
             <button
               type="button"
-              onClick={() => open("/stats")}
+              onClick={() => open("/stats/lifetime")}
               className="flex h-full w-full flex-col items-center justify-center gap-1 rounded-lg border bg-card p-3 text-center text-card-foreground shadow-sm hover:bg-muted/50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="text-2xl font-bold text-primary tabular-nums sm:text-3xl">{tile.value}</span>

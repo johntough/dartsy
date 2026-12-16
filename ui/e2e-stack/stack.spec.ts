@@ -31,11 +31,12 @@ test("a finished match is saved, and reaches the player's lifetime stats through
   await page.getByRole("alertdialog", { name: /^Match won by / }).getByRole("button", { name: "View Match Stats" }).click();
   await page.getByRole("button", { name: "Back to Home" }).click();
 
-  // match-engine queues the finished match; match-completion-service adds it to the stats a moment later. The Stats
-  // tab loads them each time it's opened.
+  // match-engine queues the finished match; match-completion-service adds it to the stats a moment later. Lifetime
+  // stats load each time they're opened.
   await expect(async () => {
     await openTab(page, "Play");
     await openTab(page, "Stats");
+    await page.getByRole("button", { name: "Lifetime Stats" }).click();
     await expect(lifetimeStat(page, "Games Played")).toHaveText("1", { timeout: 1_000 });
   }).toPass({ timeout: 30_000 });
   await expect(lifetimeStat(page, "Games Won")).toHaveText("1 (100%)");
@@ -99,10 +100,10 @@ test("a finished Round the Board game is saved, and shown in the player's histor
 
   // Through the queue and match-completion's Lambda into the table, then listed by match-engine: it arrives a moment
   // after the save, so open the history until it's there.
-  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "View History" }).click();
   await expect(async () => {
-    // Practice's first screen (tapping the tab showing goes there), then the history afresh each time.
-    await openTab(page, "Practice");
+    // Stats' first screen (tapping the tab showing goes there), then the history afresh each time.
+    await openTab(page, "Stats");
     await page.getByRole("button", { name: "Round The Board History" }).click();
     // 20 darts can't be beaten, so it's the personal best: kept by the Lambda, read by match-engine, shown in green.
     await expect(page.getByRole("button", { name: /personal best 20 darts/ }).first()).toBeVisible({ timeout: 2_000 });

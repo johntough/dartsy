@@ -2,7 +2,7 @@
 
 **Status:** Implemented 2026-12-16 on branch `feat/bottom-nav`, from `feat/tournaments`. UI only: no backend change and nothing to deploy by hand. Unit tests, coverage, typecheck and lint pass. `lib/tabs.ts` mutation score is 100%. Playwright passes on all three devices except one existing failure: axe's colour-contrast check on the match screen in WebKit (iPhone, iPad) catches the score mid fade-in. It was found, and failed the same way, before this branch. The full-stack Playwright test wasn't run locally, because the dev stack was using its ports.
 
-Decided with the user: four tabs, **Play, Practice, Tournaments, Stats**, each a route of its own so Back and links behave as in a native app. Play, the home screen, has only a resume card, New Match and three stat tiles.
+Decided with the user: four tabs, **Play, Practice, Tournaments, Stats**, each a route of its own so Back and links behave as in a native app. Play, the home screen, has the logo, title and tagline, a resume card, New Match and three stat tiles.
 
 ## Goal
 
@@ -18,17 +18,17 @@ The app is moved around the way a native phone or tablet app is: a bar along the
 |---|---|---|
 | D1 | **Four tabs: Play (`/`), Practice (`/practice`), Tournaments (`/tournaments`), Stats (`/stats`).** | Labelled with an icon and a word. Links (`<a href>`), not ARIA tabs: each opens a page. The tab showing has `aria-current="page"`. |
 | D2 | **Every screen is a route** under `src/app/(app)/`, whose layout holds the app's state (`components/app-provider.tsx`). | The layout stays as routes change, so the match, the Round the Board game and the signed-in player carry over. |
-| D3 | **Screens within a tab are routes under it:** `/practice/history`, `/stats/matches`, `/tournaments/venue?key=&name=`, and a tournament's own page `/tournament?id=` (its shared link, unchanged) under Tournaments. | They show the bar, with their tab current. |
+| D3 | **Screens within a tab are routes under it:** `/stats/matches`, `/stats/round-the-board`, `/stats/lifetime`, `/tournaments/venue?key=&name=`, and a tournament's own page `/tournament?id=` (its shared link, unchanged) under Tournaments. | They show the bar, with their tab current. |
 | D4 | **Full-screen tasks have no header or bar:** `/new-match`, `/match`, `/practice/round-the-board`, `/tournaments/new`, `/profile`. | A task is finished or left, never somewhere a tab returns to. |
 | D5 | **A tab returns to where it was; tapping the tab showing goes to its start.** | As native tab bars do. Kept per session, in the layout (`lib/tabs.ts`). |
 | D6 | **Back is the browser's.** The in-app Back buttons go back too, but on the first screen the app opened (a link or a refresh) there's nothing in the app to go back to, so they go to their tab's start in this screen's place. | `useApp().back(fallback)`. |
 | D7 | **A screen that replaces itself does so in the history:** the setup by its match, the wizard by its draw. | Back from the match goes to Play, not to a finished setup. |
-| D8 | **Play:** a card to resume the match (or see a won match's stats), a card to resume Round the Board (or save a finished game that wasn't saved), **New Match**, and three tiles: 3-dart average, checkout % and 180s, each opening Stats. | Lifetime stats are loaded each time Play or Stats is shown. A restored match is offered on Play rather than opened straight away. |
-| D9 | **The header keeps the player's name (to the profile) and Logout** (Login when signed out). Lifetime Stats and History move to the Stats and Practice tabs. | |
+| D8 | **Play:** the logo, "Welcome to Dartsy" and the tagline "The ultimate darts scoring app.", as the old home screen had them, then a card to resume the match (or see a won match's stats), a card to resume Round the Board (or save a finished game that wasn't saved), **New Match**, and three tiles: 3-dart average, checkout % and 180s, each opening Lifetime Stats. | Lifetime stats are loaded each time Play or Lifetime Stats is shown. A restored match is offered on Play rather than opened straight away. |
+| D9 | **The header keeps the player's name (to the profile) and Logout** (Login when signed out). Lifetime Stats and both histories move to the Stats tab, whose first screen is a menu of three, each a screen of its own with Back: **Match History** (formerly Game History), **Round The Board History** and **Lifetime Stats**. | Round the Board's history was first under Practice; it moved to Stats so every look back at past games is in one tab, and Practice is for playing. |
 | D10 | **Signed out, every route shows the welcome, without the bar.** A tournament's link keeps its own "log in to see the draw" and return-to (tournaments D17). | |
 | D11 | **The bar is used on tablets too.** | A side rail for wide screens is left for later. |
 | D12 | **`viewport-fit=cover`, and the bar pads itself by `env(safe-area-inset-bottom)`.** | Clear of the iPhone's home indicator. Screens leave room for the bar. |
-| D13 | **Labels:** "Tournaments", not "Tournament Play". Round the Board's result has **Done** (back to where it was opened from), not Home. | |
+| D13 | **Labels:** "Tournaments", not "Tournament Play". Round the Board's result has **Done** (back to where it was opened from), not Home, and **View History**, which leaves the game as Done does and opens its history under Stats in the game's place. | One tap from a finished game to compare it with past ones, now the history isn't on Practice. |
 
 ## Changes
 
@@ -42,7 +42,7 @@ The app is moved around the way a native phone or tablet app is: a bar along the
 - `hooks/use-game.ts`: the profile and lifetime-stats toggles are removed. `lifetimeStats` is null until `loadLifetimeStats()`. `isRestoring` is true while a stored match is checked after sign-in, so `/match` waits on a refresh.
 - `components/`, changed:
   - `header.tsx`: simplified
-  - `lifetime-stats-page.tsx`: no Back
+  - `lifetime-stats-page.tsx`: a screen of its own under Stats, with Back at the top and bottom, as the histories have
   - `tournament-list.tsx`: Create beside the title, no Back
   - `tournament-screen.tsx`: Back is optional
   - The history and tournament screens fill the space between the header and the bar.

@@ -20,12 +20,13 @@ describe("tabs", () => {
     ["/new-match", "play"],
     ["/profile", "play"],
     ["/practice", "practice"],
-    ["/practice/history", "practice"],
     ["/tournaments", "tournaments"],
     ["/tournaments/venue", "tournaments"],
     ["/tournament", "tournaments"],
     ["/stats", "stats"],
+    ["/stats/lifetime", "stats"],
     ["/stats/matches", "stats"],
+    ["/stats/round-the-board", "stats"],
     ["/statsx", "play"],
   ])("puts %s under %s", (pathname, id) => {
     expect(tabOf(pathname)).toBe(id);

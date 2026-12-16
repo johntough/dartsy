@@ -42,7 +42,7 @@ export default function GameHistoryPage({ playerLocation, onBack }: GameHistoryP
     fetchMatchHistoryPage(null).then(
       (page) => current && setList({ kind: "ready", ...page }),
       (error) => {
-        console.error("Error loading the game history", error);
+        console.error("Error loading the match history", error);
         if (current) setList({ kind: "error" });
       },
     );
@@ -64,7 +64,7 @@ export default function GameHistoryPage({ playerLocation, onBack }: GameHistoryP
       const page = await fetchMatchHistoryPage(list.nextCursor);
       setList({ kind: "ready", matches: [...list.matches, ...page.matches], nextCursor: page.nextCursor });
     } catch (error) {
-      console.error("Error loading more of the game history", error);
+      console.error("Error loading more of the match history", error);
       setMoreFailed(true);
     } finally {
       setIsLoadingMore(false);
@@ -95,7 +95,7 @@ export default function GameHistoryPage({ playerLocation, onBack }: GameHistoryP
           <div className="flex items-center justify-between gap-3">
             <CardTitle className="flex items-center gap-3 text-xl sm:text-4xl">
               <Trophy className="h-8 w-8 shrink-0 text-primary sm:h-10 sm:w-10" />
-              Game History
+              Match History
             </CardTitle>
             <Button onClick={onBack} variant="outline" size="icon" className="h-12 w-12 shrink-0">
               <ArrowLeft className="h-6 w-6" />
@@ -108,7 +108,7 @@ export default function GameHistoryPage({ playerLocation, onBack }: GameHistoryP
 
           {list.kind === "error" && (
             <div className="flex flex-col items-center gap-4 py-8 text-center">
-              <p className="text-lg">Your game history couldn&apos;t be loaded.</p>
+              <p className="text-lg">Your match history couldn&apos;t be loaded.</p>
               <Button variant="outline" onClick={retry} className="h-12 px-6 text-base">
                 Try again
               </Button>

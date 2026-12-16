@@ -1,17 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronRight, Crosshair, History } from "lucide-react";
+import { Crosshair } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import RoundTheBoardGame from "@/components/round-the-board-game";
-import RoundTheBoardHistoryPage from "@/components/round-the-board-history-page";
 import RoundTheBoardResult from "@/components/round-the-board-result";
 import TabScreen, { TaskScreen } from "@/components/tab-screen";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isFinished } from "@/lib/round-the-board";
 
-/** Practice, the second tab: Round the Board, to start or resume, and its history. */
+/** Practice, the second tab: Round the Board, to start or resume. Its history is under Stats. */
 export default function PracticeScreen() {
   const { roundTheBoard, open } = useApp();
   return (
@@ -36,11 +35,6 @@ export default function PracticeScreen() {
               className="h-16 text-xl"
             >
               {roundTheBoard.canResume ? "Resume Round The Board" : "Start Round The Board"}
-            </Button>
-            <Button variant="outline" onClick={() => open("/practice/history")} className="h-14 justify-start gap-3 px-4 text-lg">
-              <History className="h-6 w-6" />
-              <span className="flex-1 text-left">Round The Board History</span>
-              <ChevronRight className="h-6 w-6 text-muted-foreground" />
             </Button>
           </CardContent>
         </Card>
@@ -86,6 +80,11 @@ function RoundTheBoard() {
           onRetry={roundTheBoard.retrySave}
           onPlayAgain={roundTheBoard.playAgain}
           onDone={done}
+          onViewHistory={() => {
+            roundTheBoard.leave();
+            // In the game's place, as Done leaves it: Back from the history goes to where the game was opened from.
+            swap("/stats/round-the-board");
+          }}
         />
       ) : (
         <RoundTheBoardGame
@@ -101,15 +100,5 @@ function RoundTheBoard() {
         />
       )}
     </div>
-  );
-}
-
-/** Round the Board's finished games (/practice/history), under Practice. */
-export function RoundTheBoardHistoryScreen() {
-  const { back } = useApp();
-  return (
-    <TabScreen>
-      <RoundTheBoardHistoryPage onBack={() => back("/practice")} />
-    </TabScreen>
   );
 }

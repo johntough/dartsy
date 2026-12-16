@@ -1,16 +1,61 @@
 "use client";
 
 import { useEffect } from "react";
-import { ChevronRight, History, Loader2 } from "lucide-react";
+import { BarChart3, ChevronRight, Loader2, Target, Trophy } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import GameHistoryPage from "@/components/game-history-page";
 import LifetimeStatsPage from "@/components/lifetime-stats-page";
+import RoundTheBoardHistoryPage from "@/components/round-the-board-history-page";
 import TabScreen from "@/components/tab-screen";
 import { Button } from "@/components/ui/button";
 
-/** Stats, the fourth tab: lifetime stats, loaded afresh each time it's shown, and the way to the match history. */
+/**
+ * Stats, the fourth tab: a way to each of the player's looks back, every one a screen of its own: the match history,
+ * the Round the Board history, and lifetime stats.
+ */
 export default function StatsScreen() {
-  const { game, open } = useApp();
+  const { open } = useApp();
+  return (
+    <TabScreen>
+      <nav aria-label="Stats" className="flex w-full max-w-2xl flex-col gap-3 p-4">
+        <StatsLink icon={Trophy} label="Match History" detail="Every match you've finished, leg by leg." onClick={() => open("/stats/matches")} />
+        <StatsLink
+          icon={Target}
+          label="Round The Board History"
+          detail="Every game you've finished, and your best."
+          onClick={() => open("/stats/round-the-board")}
+        />
+        <StatsLink icon={BarChart3} label="Lifetime Stats" detail="Your all-time performance overview." onClick={() => open("/stats/lifetime")} />
+      </nav>
+    </TabScreen>
+  );
+}
+
+interface StatsLinkProps {
+  icon: typeof Trophy;
+  label: string;
+  /** Beneath the label: what's there. */
+  detail: string;
+  onClick: () => void;
+}
+
+function StatsLink({ icon: Icon, label, detail, onClick }: StatsLinkProps) {
+  return (
+    <Button variant="outline" onClick={onClick} className="h-auto w-full justify-start gap-4 bg-card px-4 py-4 text-left shadow-md">
+      <Icon className="size-7 shrink-0 text-primary" />
+      {/* Spaced, so the button's name (read from its text, all of it, for voice control) reads as words. */}
+      <span className="min-w-0 flex-1 whitespace-normal">
+        <span className="block text-lg font-semibold">{label}</span>{" "}
+        <span className="block text-sm font-normal text-muted-foreground">{detail}</span>
+      </span>
+      <ChevronRight className="size-6 shrink-0 text-muted-foreground" />
+    </Button>
+  );
+}
+
+/** The player's lifetime stats (/stats/lifetime), under Stats: loaded afresh each time it's shown. */
+export function LifetimeStatsScreen() {
+  const { game, back } = useApp();
   const { isLoggedIn, loadLifetimeStats, lifetimeStats } = game;
 
   useEffect(() => {
@@ -24,24 +69,28 @@ export default function StatsScreen() {
           <Loader2 className="h-10 w-10 animate-spin text-muted-foreground" />
         </div>
       ) : (
-        <LifetimeStatsPage stats={lifetimeStats}>
-          <Button variant="outline" onClick={() => open("/stats/matches")} className="mt-6 h-14 w-full justify-start gap-3 px-4 text-lg">
-            <History className="h-6 w-6" />
-            <span className="flex-1 text-left">Game History</span>
-            <ChevronRight className="h-6 w-6 text-muted-foreground" />
-          </Button>
-        </LifetimeStatsPage>
+        <LifetimeStatsPage stats={lifetimeStats} onBack={() => back("/stats")} />
       )}
     </TabScreen>
   );
 }
 
-/** The player's finished matches, Game History (/stats/matches), under Stats. */
+/** The player's finished matches, Match History (/stats/matches), under Stats. */
 export function MatchHistoryScreen() {
   const { game, back } = useApp();
   return (
     <TabScreen>
       <GameHistoryPage playerLocation={game.profile.location} onBack={() => back("/stats")} />
+    </TabScreen>
+  );
+}
+
+/** Round the Board's finished games (/stats/round-the-board), under Stats. */
+export function RoundTheBoardHistoryScreen() {
+  const { back } = useApp();
+  return (
+    <TabScreen>
+      <RoundTheBoardHistoryPage onBack={() => back("/stats")} />
     </TabScreen>
   );
 }

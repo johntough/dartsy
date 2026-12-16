@@ -83,7 +83,9 @@ test("Play, setup, game, match stats, lifetime stats and profile screens", async
   await page.getByRole("button", { name: "End game" }).click();
 
   await openTab(page, "Stats");
-  await expect(page.getByText("Your all-time performance overview.")).toBeVisible();
+  await expectNoViolations(page, "Stats");
+  await page.getByRole("button", { name: "Lifetime Stats" }).click();
+  await expect(page.getByText("Games Played")).toBeVisible();
   await expectNoViolations(page, "lifetime stats");
 
   await page.getByRole("button", { name: "Edit profile" }).click();
@@ -98,9 +100,9 @@ test("the game history screens", async ({ page, api }) => {
   await openHome(page);
 
   await openTab(page, "Stats");
-  await page.getByRole("button", { name: "Game History" }).click();
+  await page.getByRole("button", { name: "Match History" }).click();
   await expect(page.getByText("vs Bob").first()).toBeVisible();
-  await expectNoViolations(page, "game history");
+  await expectNoViolations(page, "match history");
 
   await page.getByRole("button", { name: /Won 2–1/ }).click();
   await expect(page.getByRole("heading", { name: "Leg 3" })).toBeVisible();
@@ -113,6 +115,7 @@ test("the Round the Board history screens", async ({ page, api }) => {
 
   await openTab(page, "Practice");
   await expectNoViolations(page, "Practice");
+  await openTab(page, "Stats");
   await page.getByRole("button", { name: "Round The Board History" }).click();
   await expect(page.getByRole("button", { name: /81 darts/ })).toBeVisible();
   await expectNoViolations(page, "Round the Board history");

@@ -3,9 +3,9 @@ import AppLayout from "@/app/(app)/layout";
 import MatchScreen from "@/components/match-screen";
 import NewMatchScreen from "@/components/new-match-screen";
 import PlayScreen from "@/components/play-screen";
-import PracticeScreen, { RoundTheBoardHistoryScreen, RoundTheBoardScreen } from "@/components/practice-screen";
+import PracticeScreen, { RoundTheBoardScreen } from "@/components/practice-screen";
 import ProfileScreen from "@/components/profile-screen";
-import StatsScreen, { MatchHistoryScreen } from "@/components/stats-screen";
+import StatsScreen, { LifetimeStatsScreen, MatchHistoryScreen, RoundTheBoardHistoryScreen } from "@/components/stats-screen";
 import TournamentPage from "@/components/tournament-page";
 import TournamentsScreen, { NewTournamentScreen, VenueTournamentsScreen } from "@/components/tournaments-screen";
 
@@ -20,13 +20,14 @@ export const ROUTES: Record<string, () => React.ReactNode> = {
   "/new-match": NewMatchScreen,
   "/practice": PracticeScreen,
   "/practice/round-the-board": RoundTheBoardScreen,
-  "/practice/history": RoundTheBoardHistoryScreen,
   "/tournaments": TournamentsScreen,
   "/tournaments/new": NewTournamentScreen,
   "/tournaments/venue": VenueTournamentsScreen,
   "/tournament": TournamentPage,
   "/stats": StatsScreen,
+  "/stats/lifetime": LifetimeStatsScreen,
   "/stats/matches": MatchHistoryScreen,
+  "/stats/round-the-board": RoundTheBoardHistoryScreen,
   "/profile": ProfileScreen,
 };
 

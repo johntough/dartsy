@@ -15,7 +15,7 @@ test("opens a past match from the Stats tab and shows it leg by leg", async ({ p
   await openHome(page);
 
   await openTab(page, "Stats");
-  await page.getByRole("button", { name: "Game History" }).click();
+  await page.getByRole("button", { name: "Match History" }).click();
   const matches = page.getByRole("list", { name: "Completed matches" }).getByRole("button");
   await expect(matches).toHaveCount(2);
   await expect(matches.first()).toContainText("Alice21Bob");
@@ -39,18 +39,18 @@ test("opens a past match from the Stats tab and shows it leg by leg", async ({ p
   await expect(matches).toHaveCount(2);
   // The Back at the top of the list, reached without scrolling past it.
   await page.getByRole("button", { name: "Back", exact: true }).first().click();
-  await expect(page.getByText("Your all-time performance overview.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Lifetime Stats" })).toBeVisible();
   await expect(page).toHaveURL(/\/stats$/);
 });
 
-test("opens a past Round the Board game from the Practice tab and shows every double", async ({ page, api }) => {
+test("opens a past Round the Board game from the Stats tab and shows every double", async ({ page, api }) => {
   api.roundTheBoardHistory = [
     roundTheBoardHistoryGame("g2", "2026-12-10T18:30:00.000Z"),
     roundTheBoardHistoryGame("g1", "2026-12-09T18:30:00.000Z", Array(20).fill(5)),
   ];
   await openHome(page);
 
-  await openTab(page, "Practice");
+  await openTab(page, "Stats");
   await page.getByRole("button", { name: "Round The Board History" }).click();
   const games = page.getByRole("list", { name: "Finished games" }).getByRole("button");
   await expect(games).toHaveCount(2);

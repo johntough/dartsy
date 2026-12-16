@@ -331,7 +331,15 @@ describe("the app", () => {
     expect(router.history).toEqual(["/"]);
   });
 
-  it("shows three lifetime stats on Play, each opening the Stats tab", async () => {
+  it("shows the logo, title and tagline on Play", async () => {
+    await signedInHome();
+
+    expect(screen.getByRole("heading", { level: 1, name: "Welcome to Dartsy" })).toBeInTheDocument();
+    expect(screen.getByText("The ultimate darts scoring app.")).toBeInTheDocument();
+    expect(document.querySelector('img[src="/images/dart.png"]')).not.toBeNull();
+  });
+
+  it("shows three lifetime stats on Play, each opening the lifetime stats under Stats", async () => {
     Object.assign(api.lifetimeStats, { numberOfDartsThrown: 90, totalScore: 1500, doublesHit: 1, dartsAtDouble: 4, oneHundredEightyScores: 2 });
     await signedInHome();
 
@@ -339,8 +347,9 @@ describe("the app", () => {
     await waitFor(() => expect(tiles.map((t) => t.textContent)).toEqual(["50.003-Dart Average", "25.0%Checkout %", "2180s"]));
     await userEvent.click(tiles[1]!);
 
-    expect(router.location).toBe("/stats");
+    expect(router.location).toBe("/stats/lifetime");
     expect(currentTab()).toBe("Stats");
+    expect(await screen.findByText("Games Won")).toBeInTheDocument();
   });
 
   it("shows dashes on Play's tiles for a new player", async () => {
@@ -351,26 +360,41 @@ describe("the app", () => {
     expect(tiles.map((t) => t.textContent)).toEqual(["-3-Dart Average", "-Checkout %", "0180s"]);
   });
 
-  it("shows the lifetime stats on the Stats tab", async () => {
-    Object.assign(api.lifetimeStats, { gamesPlayed: 3, gamesWon: 1, highestCheckout: 121, bestLeg: 15, numberOfDartsThrown: 90, totalScore: 1500 });
+  it("offers the match history, the Round the Board history and lifetime stats on the Stats tab", async () => {
     await signedInHome();
 
     await tab("Stats");
 
+    // These three, in this order, and nothing else.
+    const stats = within(screen.getByRole("navigation", { name: "Stats" }));
+    expect(stats.getAllByRole("button")).toEqual(
+      [/^Match History /, /^Round The Board History /, /^Lifetime Stats /].map((name) => stats.getByRole("button", { name })),
+    );
+  });
+
+  it("shows the lifetime stats from the Stats tab, and goes back to it", async () => {
+    Object.assign(api.lifetimeStats, { gamesPlayed: 3, gamesWon: 1, highestCheckout: 121, bestLeg: 15, numberOfDartsThrown: 90, totalScore: 1500 });
+    await signedInHome();
+    await tab("Stats");
+
+    await click(/^Lifetime Stats /);
+
+    expect(router.location).toBe("/stats/lifetime");
     const row = (label: string) => screen.getByText(label).parentElement;
-    expect(await screen.findByText("Your all-time performance overview.")).toBeInTheDocument();
+    expect(await screen.findByText("Games Won")).toBeInTheDocument();
     expect(row("Games Won")).toHaveTextContent("1 (33.3%)");
     expect(row("Highest Checkout")).toHaveTextContent("121");
     expect(row("Lifetime Average")).toHaveTextContent("50.00");
-    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    await clickFirst("Back");
+    expect(router.history).toEqual(["/", "/stats"]);
   });
 
-  it("shows the game history from the Stats tab, and opens a match", async () => {
+  it("shows the match history from the Stats tab, and opens a match", async () => {
     api.history = [historyMatch("m1", "2026-12-10T18:30:00.000Z")];
     await signedInHome();
     await tab("Stats");
 
-    await click("Game History");
+    await click(/^Match History /);
 
     expect(router.location).toBe("/stats/matches");
     expect(await screen.findByRole("list", { name: "Completed matches" })).toBeInTheDocument();
@@ -381,19 +405,19 @@ describe("the app", () => {
     expect(router.history).toEqual(["/", "/stats"]);
   });
 
-  it("shows the Round the Board history from the Practice tab, and opens a game", async () => {
+  it("shows the Round the Board history from the Stats tab, and opens a game", async () => {
     api.roundTheBoardHistory = [roundTheBoardHistoryGame("g1", "2026-12-10T18:30:00.000Z")];
     await signedInHome();
-    await tab("Practice");
+    await tab("Stats");
 
-    await click("Round The Board History");
+    await click(/^Round The Board History /);
 
-    expect(router.location).toBe("/practice/history");
+    expect(router.location).toBe("/stats/round-the-board");
     await userEvent.click(await screen.findByRole("button", { name: /81 darts/ }));
     expect(await screen.findByRole("table", { name: "Darts and success rate at each double" })).toBeInTheDocument();
     await clickFirst("Back to History");
     await clickFirst("Back");
-    expect(router.history).toEqual(["/", "/practice"]);
+    expect(router.history).toEqual(["/", "/stats"]);
   });
 
   it("goes back to the start of a tab opened by a link, as there's nothing in the app to go back to", async () => {
@@ -512,12 +536,12 @@ describe("Round the Board", () => {
   const target = () => screen.getByText(/^Double \d+$/).textContent;
   const stat = (name: string) => screen.getByText(name).nextElementSibling?.textContent;
 
-  it("is on the Practice tab, with its history", async () => {
+  it("is on the Practice tab, and its history isn't: that's under Stats", async () => {
     await signedInHome();
     await tab("Practice");
 
     expect(screen.getByRole("button", { name: "Start Round The Board" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Round The Board History" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Round The Board History" })).toBeNull();
   });
 
   it("shows the game so far from the menu, up to the double being thrown at, and goes back to it", async () => {
@@ -571,6 +595,21 @@ describe("Round the Board", () => {
     await click("Done");
     expect(screen.getByRole("button", { name: "Start Round The Board" })).toBeInTheDocument();
     expect(router.history).toEqual(["/", "/practice"]);
+  });
+
+  it("opens its history under Stats from the result, in the game's place, and Back goes to Practice", async () => {
+    await openRoundTheBoard();
+    for (let double = 1; double <= 20; double++) await click("Hit");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Play Again" })).toBeEnabled());
+
+    await click("View History");
+
+    expect(router.location).toBe("/stats/round-the-board");
+    expect(screen.getByRole("link", { name: "Stats" })).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByRole("button", { name: /personal best 20 darts/ })).toBeInTheDocument();
+    await clickFirst("Back");
+    expect(router.history).toEqual(["/", "/practice"]);
+    expect(screen.getByRole("button", { name: "Start Round The Board" })).toBeInTheDocument();
   });
 
   it("can't miss a 100th time at a double: that dart has to be the hit", async () => {
