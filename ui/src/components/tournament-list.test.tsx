@@ -131,7 +131,7 @@ describe("TournamentList", () => {
     expect(screen.queryByText("1 tournament")).toBeNull();
   });
 
-  describe("search", () => {
+  describe("venue search", () => {
     beforeEach(() => {
       api.tournaments = [
         tournament(1, "The Crown", { name: "Winter Open" }),
@@ -140,40 +140,68 @@ describe("TournamentList", () => {
       ];
     });
 
-    const search = (text: string) => userEvent.type(screen.getByRole("searchbox", { name: "Search venues or tournaments" }), text);
+    const search = (text: string) => userEvent.type(screen.getByRole("searchbox", { name: "Search venues" }), text);
+    const found = () =>
+      within(screen.getByRole("region", { name: "Venues found" }))
+        .queryAllByRole("button")
+        .map((button) => button.textContent);
 
-    it("finds venues and tournaments by name, once typing pauses", async () => {
+    it("finds every matching venue as it's typed, without asking match-engine, and opens one", async () => {
       const { onOpenVenue } = renderList();
+      await waitFor(() => expect(rows()).toHaveLength(3));
+      const requests = api.requests.length;
+
+      await search("c");
+      expect(found()).toEqual(["Crown Inn1 tournament", "The Crown1 tournament"]);
+      await search("rown i");
+      expect(found()).toEqual(["Crown Inn1 tournament"]);
+
+      expect(api.requests).toHaveLength(requests);
+      await userEvent.click(screen.getByRole("button", { name: /^Crown Inn/ }));
+      expect(onOpenVenue).toHaveBeenCalledWith({ venueKey: "crown-inn", venueName: "Crown Inn" });
+    });
+
+    it("lists more than the create screen's 8 suggestions", async () => {
+      api.tournaments = Array.from({ length: 10 }, (_, i) => tournament(i + 1, `Club ${i + 1}`));
+      renderList();
+      await waitFor(() => expect(rows()).toHaveLength(10));
+
+      await search("club");
+
+      expect(found()).toHaveLength(10);
+    });
+
+    it("doesn't search tournament names, and hides the list while searching", async () => {
+      renderList();
+      await waitFor(() => expect(rows()).toHaveLength(3));
+
+      await search("jewels");
+
+      expect(screen.getByText("No venues match.")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Crown Jewels/ })).toBeNull();
+    });
+
+    it("shows the list again when cleared, without loading it again", async () => {
+      renderList();
+      await waitFor(() => expect(rows()).toHaveLength(3));
+      await search("plough");
+      const requests = api.requests.length;
+
+      await userEvent.clear(screen.getByRole("searchbox"));
+
+      expect(screen.queryByRole("region", { name: "Venues found" })).toBeNull();
+      expect(screen.getByRole("button", { name: /^Crown Jewels/ })).toBeVisible();
+      expect(api.requests).toHaveLength(requests);
+    });
+
+    it("says so when the venues couldn't be loaded", async () => {
+      api.fail("GET", /^\/venues$/, 500);
+      renderList();
       await waitFor(() => expect(rows()).toHaveLength(3));
 
       await search("crown");
 
-      const venues = await screen.findByRole("region", { name: "Venues found" });
-      expect(within(venues).getAllByRole("button").map((button) => button.textContent)).toEqual([
-        "Crown Inn1 tournament",
-        "The Crown1 tournament",
-      ]);
-      await waitFor(() => expect(groups()).toEqual([["The Plough", ["Crown Jewels"]]]));
-      expect(api.requests.at(-1)!.path).toBe("/tournaments?q=crown");
-
-      await userEvent.click(within(venues).getByRole("button", { name: /^Crown Inn/ }));
-      expect(onOpenVenue).toHaveBeenCalledWith({ venueKey: "crown-inn", venueName: "Crown Inn" });
-    });
-
-    it("waits for 2 characters, and lists every tournament again when cleared", async () => {
-      renderList();
-      await waitFor(() => expect(rows()).toHaveLength(3));
-
-      await search("c");
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      expect(api.requests.some((request) => request.path.includes("q="))).toBe(false);
-
-      await search("{Backspace}zz");
-      expect(await screen.findByText("No tournaments with that name.")).toBeInTheDocument();
-      expect(screen.queryByRole("region", { name: "Venues found" })).toBeNull();
-
-      await userEvent.clear(screen.getByRole("searchbox"));
-      await waitFor(() => expect(rows()).toHaveLength(3));
+      expect(screen.getByText("The venues couldn't be loaded.")).toBeInTheDocument();
     });
   });
 });

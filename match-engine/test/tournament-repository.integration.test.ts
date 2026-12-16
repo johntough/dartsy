@@ -9,10 +9,10 @@ import { tournamentRepositoryContract } from './tournament-repository-contract';
 const dynamo = useDynamoDbLocal();
 
 // Against tables and indexes as infra and dynamodb/init.sh create them: the transactions, the conditions, the
-// indexes' start keys and the search's paging are what the fake can't prove.
-tournamentRepositoryContract('DynamoDB', async (searchPageItems) => {
+// indexes' start keys are what the fake can't prove.
+tournamentRepositoryContract('DynamoDB', async () => {
   const { tournaments, venues } = await dynamo.createTournamentTables();
-  return new DynamoDbTournamentRepository(dynamo.client, tournaments, venues, searchPageItems);
+  return new DynamoDbTournamentRepository(dynamo.client, tournaments, venues);
 });
 
 describe('DynamoDbTournamentRepository errors', () => {

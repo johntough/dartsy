@@ -19,7 +19,6 @@ import { SqsRoundTheBoardPublisher } from './round-the-board-publisher';
 import { type RouteKey, matchRoute } from './routes';
 import {
   CreateTournamentRequestSchema,
-  SEARCH_PAGE_ITEMS,
   RecordResultRequestSchema,
   RenamePlayerRequestSchema,
   TournamentService,
@@ -174,11 +173,10 @@ async function createTournament({ event, caller }: Request, { tournamentService,
 /** Shown as "Run by ..." for a creator with no name in their profile. */
 export const UNNAMED_CREATOR = 'A Dartsy player';
 
-/** Every tournament newest first, or with ?q= those whose name contains it. ?cursor= is the previous page's. */
+/** Every tournament newest first. ?cursor= is the previous page's. */
 async function listTournaments({ event }: Request, { tournamentService }: Services): Promise<HttpResponse> {
   logger.info('GET tournaments called');
-  const { q, cursor } = event.queryStringParameters ?? {};
-  return json(200, q === undefined ? await tournamentService.list(cursor) : await tournamentService.search(q, cursor));
+  return json(200, await tournamentService.list(event.queryStringParameters?.cursor));
 }
 
 async function getTournament({ caller, params }: Request, { tournamentService }: Services): Promise<HttpResponse> {
@@ -214,7 +212,7 @@ async function deleteTournament({ caller, params }: Request, { tournamentService
   return empty(204);
 }
 
-/** Every venue, for the create screen's suggestions and the list's search (D24). */
+/** Every venue, for the create screen's suggestions and the list's venue search, both matched in the browser (D24, D27). */
 async function listVenues(_: Request, { tournamentService }: Services): Promise<HttpResponse> {
   logger.info('GET venues called');
   return json(200, { venues: await tournamentService.venues() });
@@ -318,12 +316,7 @@ export const handler = createHandler({
     new DynamoDbRoundTheBoardHistoryRepository(documentClient, config.roundTheBoardHistoryTableName),
   ),
   tournamentService: new TournamentService(
-    new DynamoDbTournamentRepository(
-      documentClient,
-      config.tournamentsTableName,
-      config.venuesTableName,
-      SEARCH_PAGE_ITEMS,
-    ),
+    new DynamoDbTournamentRepository(documentClient, config.tournamentsTableName, config.venuesTableName),
     randomInt,
   ),
 });

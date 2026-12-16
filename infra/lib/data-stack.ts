@@ -44,7 +44,7 @@ const TOURNAMENTS_MAX_REQUEST_UNITS_PER_SECOND = 100;
  * index projects its own keys anyway, and DynamoDB refuses a key in this list, so byVenue leaves out venueKey.
  * match-engine/test/dynamodb-local.ts and dynamodb/init.sh project the same.
  */
-const TOURNAMENT_SUMMARY_ATTRIBUTES = ['name', 'nameKey', 'venueName', 'playerCount', 'status', 'champion', 'creatorName'];
+const TOURNAMENT_SUMMARY_ATTRIBUTES = ['name', 'venueName', 'playerCount', 'status', 'champion', 'creatorName'];
 
 /**
  * The stateful resources: the DynamoDB tables, and the match-completion and Round the Board queues.
@@ -193,8 +193,7 @@ export class DataStack extends Stack {
       // One item per tournament: the draw and every result, read and changed whole (D7).
       partitionKey: { name: 'tournamentId', type: AttributeType.STRING },
       // Unlike the local indexes above, these can be changed or added to later. Their caps are their own: a list page
-      // reads about 6 KB, a search page about 100 KB (match-engine reads 500 items a page), and they're only written
-      // when a tournament is created, finished or deleted.
+      // reads about 6 KB, and they're only written when a tournament is created, finished or deleted.
       globalSecondaryIndexes: [
         {
           // Every tournament newest first: feed is always "ALL" (D8, D26, D27).
@@ -203,7 +202,7 @@ export class DataStack extends Stack {
           sortKey: { name: 'createdAt', type: AttributeType.STRING },
           projectionType: ProjectionType.INCLUDE,
           nonKeyAttributes: [...TOURNAMENT_SUMMARY_ATTRIBUTES, 'venueKey'],
-          maxReadRequestUnits: TOURNAMENTS_MAX_REQUEST_UNITS_PER_SECOND,
+          maxReadRequestUnits: MAX_REQUEST_UNITS_PER_SECOND,
           maxWriteRequestUnits: MAX_REQUEST_UNITS_PER_SECOND,
         },
         {

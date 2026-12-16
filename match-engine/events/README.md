@@ -19,5 +19,5 @@ pointing at a queue that exists, as in docker compose.
 
 Tournaments: `create-tournament.json` makes a 5-player draw at The Crown (alice's), which `get-tournament.json` reads
 and `record-tournament-result.json` enters a result in (match 1, the only first-round match with two players, at
-version 1). `list-tournaments.json`, `search-tournaments.json` (`?q=friday`) and `list-venues.json` list what's there.
+version 1). `list-tournaments.json` and `list-venues.json` list what's there.
 Creating the same tournament again returns it unchanged.

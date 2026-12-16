@@ -13,7 +13,7 @@ Everything runs in AWS `eu-west-2` (London).
 | Service | What it's responsible for |
 |---|---|
 | `ui` | The Next.js web app, hosted on Amplify Hosting. It handles sign-in with Cognito, runs the match in the browser (scoring, checkouts, the bot) and keeps the match in local storage, so a refresh doesn't lose it. It saves to match-engine at the end of each leg. Round the Board (doubles 1 to 20, a hit or a miss per dart) also runs in the browser and is sent once, when it's finished. `src/proxy.ts` sets a per-request Content-Security-Policy. |
-| `match-engine` | The HTTP API, a TypeScript Lambda behind an API Gateway HTTP API. A Cognito JWT authorizer checks every request first. It registers users on first sign-in (reading their details from Cognito's userInfo endpoint), stores profiles and in-progress matches in DynamoDB, and returns lifetime stats. When a match finishes, it puts the match on the match-completion queue, and a finished Round the Board game on the round-the-board-complete queue. It lists a player's match history and Round the Board history, read-only. It makes tournaments' draws, keeps their results and venues, and lists and searches them for every player (`specs/tournaments.md`). See `specs/match-engine-to-typescript-lambda-mvp.md`. |
+| `match-engine` | The HTTP API, a TypeScript Lambda behind an API Gateway HTTP API. A Cognito JWT authorizer checks every request first. It registers users on first sign-in (reading their details from Cognito's userInfo endpoint), stores profiles and in-progress matches in DynamoDB, and returns lifetime stats. When a match finishes, it puts the match on the match-completion queue, and a finished Round the Board game on the round-the-board-complete queue. It lists a player's match history and Round the Board history, read-only. It makes tournaments' draws, keeps their results and venues, and lists them for every player (`specs/tournaments.md`). See `specs/match-engine-to-typescript-lambda-mvp.md`. |
 | `match-completion-service` | Two TypeScript Lambdas, each triggered by its own SQS FIFO queue. `dartsy-match-completion` adds each completed match to the player's lifetime stats in the users table, and keeps it in their match history. A version check (optimistic locking) stops two updates at once from overwriting each other. `dartsy-round-the-board-completion` (`src/round-the-board-handler.ts`) keeps each finished Round the Board game in the player's history. A message that fails three times moves to its queue's dead-letter queue. See `specs/match-completion-service-to-typescript-lambda.md` and `specs/round-the-board.md`. |
 | `infra` | AWS CDK app with three stacks. `DartsyData` holds the DynamoDB tables (`dartsy-users`, `dartsy-matches`, `dartsy-match-history`, `dartsy-round-the-board-history`) and the two SQS queues and their dead-letter queues; it is only ever deployed by hand. `DartsyMatchEngine` holds the match-engine Lambda and the HTTP API. `DartsyMatchCompletion` holds both match-completion-service Lambdas and their queue triggers. |
 
@@ -70,7 +70,7 @@ Unit tests (`test/*.test.ts`):
   (`specs/tournaments.md`): the draw (byes spread by the seeding template, each player once, at random); the bracket
   worked out from the draw and results (byes, rounds' names and best of, who's through, the champion); which results
   are possible, and which can be changed or cleared; renames; venue names and their keys; creating (retried safely),
-  deleting, the lists, a venue's list and search, with their cursors; and a 409 for a change from an out-of-date copy.
+  deleting, the lists and a venue's list, with their cursors; and a 409 for a change from an out-of-date copy.
   The repository's contract (`tournament-repository-contract.ts`) runs against the fake and DynamoDB Local.
 - **`jwt-authorizer.test.ts`, `to-event.test.ts`, `one-at-a-time.test.ts`**: the local gateway that stands in for
   API Gateway in docker compose (JWT checks, event building, CORS, one invocation at a time).
@@ -213,7 +213,7 @@ Unit tests (`src/**/*.test.ts`):
 - **`match-responses.contract.test.ts`**: the other direction. match-engine's real handler, over its in-memory test
   fakes, answers the UI's requests, and the responses are read with the UI's readers (`match-responses.ts`): the
   profile, lifetime stats, and a restored match, which must come back exactly as saved; and tournaments, their
-  results and renames, the lists, search and venues.
+  results and renames, the lists and venues.
 - **`match-requests.test.ts`, `match-responses.test.ts`**: the same code without match-engine, for the mutation tests.
 
 Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, Amplify and toasts
@@ -229,7 +229,7 @@ Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, 
 - **`hooks/use-signed-in-user.test.tsx`**: loading or registering the signed-in user, and following Amplify's events.
 - **`components/*.test.tsx`**: the setup wizard, keypad, score history, checkout dialog, match menu, lifetime stats,
   the dartboard, the History menu and both histories. For tournaments: creating one (format, venue, players, the
-  draw, retried with the same ID), the venue combobox, the list (grouped by venue, search, Load more), and a
+  draw, retried with the same ID), the venue combobox, the list (grouped by venue, venue search in the browser, Load more), and a
   tournament as its creator and anyone else sees it: results, walkovers, renames, deleting, sharing, refreshing every
   30 seconds, and a change from an out-of-date copy.
 - **`app/tournament/page.test.tsx`**: a tournament's shared link, signed in or asked to log in first.
@@ -264,7 +264,7 @@ cover what the tests above can't, and leave the rules to them:
 - **`round-the-board.spec.ts`**: Round the Board round all 20 doubles, with the board and buttons in view, a refresh
   part way, and the result; and the game so far, from its menu.
 - **`tournament.spec.ts`**: a tournament made on the device's keyboard at a saved venue, with byes, results, a
-  walkover and a rename through to its champion, then found in the list and by search; someone else's, read-only,
+  walkover and a rename through to its champion, then found in the list and through venue search; someone else's, read-only,
   scrolled sideways to its final; and a shared link opened signed out, through sign-in and back to it.
 - **`accessibility.spec.ts`**: axe's WCAG 2.1 A and AA checks on each screen; a serious or critical problem fails.
 

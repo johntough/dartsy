@@ -79,9 +79,11 @@ test("creates a tournament, enters its results to a champion, and finds it in th
   await expect(venue.getByRole("listitem").first()).toContainText("Friday Cup");
   await expect(venue.getByRole("listitem").first()).toContainText("Eve");
 
-  await page.getByRole("searchbox", { name: "Search venues or tournaments" }).fill("last");
-  await expect(page.getByRole("region", { name: "The Rose & Crown" }).getByRole("listitem")).toHaveCount(1);
-  await expect(page.getByRole("button", { name: /^Last Week/ })).toBeVisible();
+  // Venues are found as they're typed; tournament names aren't searched.
+  await page.getByRole("searchbox", { name: "Search venues" }).fill("rose");
+  await page.getByRole("region", { name: "Venues found" }).getByRole("button", { name: /^The Rose & Crown/ }).click();
+  await expect(page.getByRole("heading", { name: "The Rose & Crown" })).toBeVisible();
+  await expect(page.getByRole("listitem")).toHaveCount(2);
 });
 
 test("shows someone else's tournament read-only, scrolling sideways through its rounds", async ({ page, api }) => {

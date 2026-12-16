@@ -19,7 +19,6 @@ import {
   toRoundTheBoardEntry,
 } from '../src/round-the-board-history';
 import {
-  type SearchPage,
   type TournamentKey,
   type TournamentRepository,
   type TournamentSummary,
@@ -315,7 +314,6 @@ export function storedTournament(change: Partial<StoredTournament> = {}): Stored
     creatorSubject: 'alice',
     creatorName: 'Alice',
     name: 'Friday Knockout',
-    nameKey: 'friday-knockout',
     venueKey: 'the-crown',
     venueName: 'The Crown',
     createdAt: '2026-12-01T19:00:00.000Z',
@@ -337,16 +335,10 @@ export function tournamentId(n: number): string {
 /**
  * In-memory tournaments and venues tables with the same rules as DynamoDbTournamentRepository
  * (tournament-repository-contract.ts runs the same tests against both). Lists return only what the indexes project.
- * A search reads `searchPageItems` index items per page, as the real one does when given a Limit.
  */
 export class FakeTournamentRepository implements TournamentRepository {
   readonly tournaments = new Map<string, StoredTournament>();
   readonly venueItems = new Map<string, Venue>();
-  /** Pages a search has read, over every search. */
-  searchPagesRead = 0;
-
-  constructor(private readonly searchPageItems = 1000) {}
-
   async create(tournament: StoredTournament): Promise<boolean> {
     if (this.tournaments.has(tournament.tournamentId)) return false;
     this.tournaments.set(tournament.tournamentId, structuredClone(tournament));
@@ -386,27 +378,6 @@ export class FakeTournamentRepository implements TournamentRepository {
     return this.after(atVenue, after).slice(0, limit).map(toSummary);
   }
 
-  async search(query: string, after: TournamentKey | undefined, limit: number, maxPages: number): Promise<SearchPage> {
-    const found: TournamentSummary[] = [];
-    let rest = this.after(this.newestFirst(), after);
-    for (let pages = 0; pages < maxPages; pages++) {
-      this.searchPagesRead++;
-      const page = rest.slice(0, this.searchPageItems);
-      rest = rest.slice(this.searchPageItems);
-      for (const [i, tournament] of page.entries()) {
-        if (!tournament.nameKey.includes(query)) continue;
-        found.push(toSummary(tournament));
-        if (found.length === limit) {
-          const more = i < page.length - 1 || rest.length > 0;
-          return { tournaments: found, next: more ? keyOf(tournament) : undefined };
-        }
-      }
-      if (rest.length === 0) return { tournaments: found, next: undefined };
-      if (pages === maxPages - 1) return { tournaments: found, next: keyOf(page.at(-1)!) };
-    }
-    throw new Error('maxPages must be at least 1');
-  }
-
   async findVenue(venueKey: string): Promise<Venue | undefined> {
     const venue = this.venueItems.get(venueKey);
     return venue === undefined ? undefined : { ...venue };
@@ -429,10 +400,6 @@ export class FakeTournamentRepository implements TournamentRepository {
       (t) => t.createdAt < after.createdAt || (t.createdAt === after.createdAt && t.tournamentId < after.tournamentId),
     );
   }
-}
-
-function keyOf(tournament: { createdAt: string; tournamentId: string }): TournamentKey {
-  return { createdAt: tournament.createdAt, tournamentId: tournament.tournamentId };
 }
 
 /** Fake randomness: hands out the given numbers in turn, then 0s. */

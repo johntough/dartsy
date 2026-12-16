@@ -7,8 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatCompletedDate } from "@/lib/match-history";
 import { groupByVenue, type TournamentPage, type TournamentSummary, type Venue } from "@/lib/tournament";
-import { fetchTournaments, fetchVenueTournaments, fetchVenues, searchTournaments } from "@/lib/tournament-requests";
-import { matchVenues } from "@/lib/venues";
+import { fetchTournaments, fetchVenueTournaments, fetchVenues } from "@/lib/tournament-requests";
+import { matchVenues, VENUE_NAME_MAX_LENGTH } from "@/lib/venues";
 
 /** A venue to open: from the list's group headings, or from search. */
 export interface VenueChoice {
@@ -22,32 +22,27 @@ interface TournamentListProps {
   onBack: () => void;
 }
 
-/** The fewest characters a search is sent for, as match-engine requires; and how long typing must pause first. */
-const SEARCH_MIN_LENGTH = 2;
-const SEARCH_DELAY_MS = 300;
-
 /**
  * View Tournaments (spec: tournaments, D26, D27): every player's tournaments, live and finished, newest first and
- * grouped by venue, 30 at a time. The search box finds venues as it's typed, from every venue (loaded once), and
- * tournaments by name, from match-engine, once typing pauses.
+ * grouped by venue, 30 at a time. The search box finds venues, in the browser, from every venue (loaded once when the
+ * screen opens): typing reads nothing from match-engine. Tournament names aren't searched.
  */
 export default function TournamentList({ onOpenTournament, onOpenVenue, onBack }: TournamentListProps) {
   const [query, setQuery] = useState("");
-  const [searched, setSearched] = useState("");
-  const [venues, setVenues] = useState<Venue[]>([]);
+  const [venues, setVenues] = useState<Venue[] | "failed">([]);
 
   useEffect(() => {
-    fetchVenues().then(setVenues, (error) => console.error("Couldn't load the venues", error));
+    fetchVenues().then(setVenues, (error) => {
+      console.error("Couldn't load the venues", error);
+      setVenues("failed");
+    });
   }, []);
 
-  useEffect(() => {
-    const timer = setTimeout(() => setSearched(query.trim()), SEARCH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [query]);
-
-  const isSearching = searched.length >= SEARCH_MIN_LENGTH;
-  const venueMatches = isSearching ? matchVenues(venues, searched) : [];
-  const counts = new Map(venues.map((venue) => [venue.venueKey, venue.tournamentCount]));
+  const known = venues === "failed" ? [] : venues;
+  const isSearching = query.trim() !== "";
+  // Every venue that matches, not just the first few the create screen suggests.
+  const venueMatches = isSearching ? matchVenues(known, query, known.length) : [];
+  const counts = new Map(known.map((venue) => [venue.venueKey, venue.tournamentCount]));
 
   return (
     <TournamentScreen title="Tournaments" backLabel="Back" onBack={onBack}>
@@ -55,63 +50,69 @@ export default function TournamentList({ onOpenTournament, onOpenVenue, onBack }
         <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
         <Input
           type="search"
-          aria-label="Search venues or tournaments"
-          placeholder="Search venues or tournaments"
+          aria-label="Search venues"
+          placeholder="Search venues"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          maxLength={40}
+          maxLength={VENUE_NAME_MAX_LENGTH}
           className="h-12 pl-10 text-lg"
         />
       </div>
 
-      {venueMatches.length > 0 && (
+      {isSearching && (
         <section aria-label="Venues found" className="mb-4">
-          <h3 className="px-2 pb-1 text-sm font-semibold uppercase tracking-wide text-muted-foreground">Venues</h3>
-          <ul className="divide-y rounded-md border">
-            {venueMatches.map((venue) => (
-              <li key={venue.venueKey}>
-                <button
-                  type="button"
-                  onClick={() => onOpenVenue({ venueKey: venue.venueKey, venueName: venue.displayName })}
-                  className="flex w-full items-center gap-3 px-3 py-3 text-left hover:bg-muted/50 focus-visible:bg-muted/50"
-                >
-                  <MapPin className="h-5 w-5 shrink-0 text-primary" />
-                  <span className="flex-1 truncate text-lg">{venue.displayName}</span>
-                  <span className="text-muted-foreground">{tournamentCount(venue.tournamentCount)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          {venueMatches.length > 0 ? (
+            <ul className="divide-y rounded-md border">
+              {venueMatches.map((venue) => (
+                <li key={venue.venueKey}>
+                  <button
+                    type="button"
+                    onClick={() => onOpenVenue({ venueKey: venue.venueKey, venueName: venue.displayName })}
+                    className="flex w-full items-center gap-3 px-3 py-3 text-left hover:bg-muted/50 focus-visible:bg-muted/50"
+                  >
+                    <MapPin className="h-5 w-5 shrink-0 text-primary" />
+                    <span className="flex-1 truncate text-lg">{venue.displayName}</span>
+                    <span className="text-muted-foreground">{tournamentCount(venue.tournamentCount)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="py-8 text-center text-lg text-muted-foreground" aria-live="polite">
+              {venues === "failed" ? "The venues couldn't be loaded." : "No venues match."}
+            </p>
+          )}
         </section>
       )}
 
-      {/* A new list for each search: the key starts it afresh. */}
-      <PagedTournaments
-        key={isSearching ? `search:${searched}` : "all"}
-        load={(cursor) => (isSearching ? searchTournaments(searched, cursor) : fetchTournaments(cursor))}
-        what={isSearching ? "search" : "all"}
-        render={(tournaments) => (
-          <div className="space-y-6">
-            {groupByVenue(tournaments).map((group) => (
-              <section key={group.venueKey} aria-label={group.venueName}>
-                <button
-                  type="button"
-                  onClick={() => onOpenVenue({ venueKey: group.venueKey, venueName: group.venueName })}
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-muted/50 focus-visible:bg-muted/50"
-                >
-                  <MapPin className="h-5 w-5 shrink-0 text-primary" />
-                  <h3 className="flex-1 truncate text-lg font-semibold">{group.venueName}</h3>
-                  {counts.has(group.venueKey) && (
-                    <span className="text-sm text-muted-foreground">{tournamentCount(counts.get(group.venueKey)!)}</span>
-                  )}
-                  <ChevronRight className="h-5 w-5 text-muted-foreground" />
-                </button>
-                <TournamentRows tournaments={group.tournaments} onOpen={onOpenTournament} />
-              </section>
-            ))}
-          </div>
-        )}
-      />
+      {/* Hidden while searching, not removed: clearing the search shows it again without loading it again. */}
+      <div hidden={isSearching}>
+        <PagedTournaments
+          load={fetchTournaments}
+          what="all"
+          render={(tournaments) => (
+            <div className="space-y-6">
+              {groupByVenue(tournaments).map((group) => (
+                <section key={group.venueKey} aria-label={group.venueName}>
+                  <button
+                    type="button"
+                    onClick={() => onOpenVenue({ venueKey: group.venueKey, venueName: group.venueName })}
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-muted/50 focus-visible:bg-muted/50"
+                  >
+                    <MapPin className="h-5 w-5 shrink-0 text-primary" />
+                    <h3 className="flex-1 truncate text-lg font-semibold">{group.venueName}</h3>
+                    {counts.has(group.venueKey) && (
+                      <span className="text-sm text-muted-foreground">{tournamentCount(counts.get(group.venueKey)!)}</span>
+                    )}
+                    <ChevronRight className="h-5 w-5 text-muted-foreground" />
+                  </button>
+                  <TournamentRows tournaments={group.tournaments} onOpen={onOpenTournament} />
+                </section>
+              ))}
+            </div>
+          )}
+        />
+      </div>
     </TournamentScreen>
   );
 }
@@ -142,9 +143,8 @@ type ListState =
   | { kind: "error" }
   | { kind: "ready"; tournaments: TournamentSummary[]; nextCursor: string | null };
 
-const EMPTY: Record<"all" | "search" | "venue", string> = {
+const EMPTY: Record<"all" | "venue", string> = {
   all: "No tournaments yet. Tournaments anyone creates will appear here.",
-  search: "No tournaments with that name.",
   venue: "No tournaments at this venue.",
 };
 
@@ -173,7 +173,7 @@ function PagedTournaments({ load, what, render }: PagedTournamentsProps) {
     return () => {
       current = false;
     };
-    // Loaded once per list (the parent remounts it for a new search) and per Try again: not on every render's `load`.
+    // Loaded once, and again for Try again: not on every render's `load`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt]);
 

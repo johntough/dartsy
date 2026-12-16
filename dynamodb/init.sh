@@ -81,7 +81,7 @@ if ddb describe-table --table-name tournaments >/dev/null 2>&1; then
   echo "Table tournaments already exists"
 else
   # An index projects its own keys, and a key can't be listed, so byVenue leaves out venueKey.
-  summary='name,nameKey,venueName,playerCount,status,champion,creatorName'
+  summary='name,venueName,playerCount,status,champion,creatorName'
   ddb create-table \
     --table-name tournaments \
     --attribute-definitions \

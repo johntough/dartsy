@@ -28,8 +28,6 @@ export interface StoredTournament {
   creatorSubject: string;
   creatorName: string;
   name: string;
-  /** The name normalised (venue.ts), for search. */
-  nameKey: string;
   venueKey: string;
   venueName: string;
   createdAt: string;

@@ -84,8 +84,8 @@ beforeEach(() => {
 });
 
 /** Calls match-engine as the signed-in player; returns the body of a successful response, parsed if it's JSON. */
-async function call(method: string, path: string, body?: unknown, query?: Record<string, string>): Promise<unknown> {
-  const response = await handler(apiEvent(method, path, { subject: profile.idpSubject, body, query }));
+async function call(method: string, path: string, body?: unknown): Promise<unknown> {
+  const response = await handler(apiEvent(method, path, { subject: profile.idpSubject, body }));
   expect(response.statusCode, `${method} ${path}`).toBeLessThan(300);
   const isJson = response.headers?.["content-type"] === "application/json";
   return isJson ? JSON.parse(response.body!) : response.body;
@@ -287,13 +287,12 @@ describe("match-engine's tournament responses, read by the UI", () => {
     });
   });
 
-  it("GET /tournaments, ?q= and GET /venues/{key}/tournaments: summaries, grouped by venue", async () => {
+  it("GET /tournaments and GET /venues/{key}/tournaments: summaries, grouped by venue", async () => {
     await create();
 
     const page = readTournamentPage(await call("GET", "/tournaments"));
     expect(page.tournaments).toEqual([expect.objectContaining({ tournamentId: ID, venueKey: "the-rose-and-crown", champion: null })]);
     expect(groupByVenue(page.tournaments).map((group) => group.venueName)).toEqual(["The Rose & Crown"]);
-    expect(readTournamentPage(await call("GET", "/tournaments", undefined, { q: "knockout" })).tournaments).toHaveLength(1);
     expect(readTournamentPage(await call("GET", "/venues/the-rose-and-crown/tournaments")).tournaments).toHaveLength(1);
   });
 

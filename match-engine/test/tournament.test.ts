@@ -6,8 +6,6 @@ import {
   PAGE_SIZE,
   RecordResultRequestSchema,
   RenamePlayerRequestSchema,
-  SEARCH_MAX_PAGES,
-  SEARCH_PAGE_ITEMS,
   StoredTournamentSchema,
   TournamentService,
   decodeCursor,
@@ -68,7 +66,6 @@ describe('TournamentService', () => {
         creatorSubject: 'alice',
         creatorName: 'Alice',
         name: 'Friday Knockout',
-        nameKey: 'friday-knockout',
         venueKey: 'the-crown',
         venueName: 'The Crown',
         createdAt: '2026-12-16T20:00:00.000Z',
@@ -338,8 +335,8 @@ describe('TournamentService', () => {
     }
     const ids = (page: { tournaments: { tournamentId: string }[] }) => page.tournaments.map((t) => t.tournamentId);
 
-    it('pages 30 at a time, and searches at most 10 pages of 500', () => {
-      expect([PAGE_SIZE, SEARCH_PAGE_ITEMS, SEARCH_MAX_PAGES]).toEqual([30, 500, 10]);
+    it('pages 30 at a time', () => {
+      expect(PAGE_SIZE).toBe(30);
     });
 
     it('lists every tournament newest first, with no cursor on the last page', async () => {
@@ -388,44 +385,6 @@ describe('TournamentService', () => {
     it('is a 400 for a cursor it never handed out', async () => {
       expect((await rejection(service.list('nonsense'))).statusCode).toBe(400);
       expect((await rejection(service.listByVenue('the-crown', 'e30'))).statusCode).toBe(400);
-    });
-
-    it('searches names as normalised, newest first, reading at most 10 pages, with a cursor to carry on', async () => {
-      repository = new FakeTournamentRepository(5);
-      service = new TournamentService(repository, () => 0, () => NOW);
-      await seedMany(60, (n) => (n % 10 === 0 ? { nameKey: 'winter-open' } : {}));
-
-      const first = await service.search('  Winter OPEN! ', undefined);
-      expect(ids(first)).toEqual([60, 50, 40, 30, 20].map(tournamentId));
-      expect(repository.searchPagesRead).toBe(SEARCH_MAX_PAGES);
-      expect(decodeCursor(first.nextCursor!).tournamentId).toBe(tournamentId(11));
-
-      const second = await service.search('winter open', first.nextCursor!);
-      expect(ids(second)).toEqual([tournamentId(10)]);
-      expect(second.nextCursor).toBeNull();
-    });
-
-    it('stops a search at 30 matches', async () => {
-      await seedMany(31);
-
-      const page = await service.search('friday', undefined);
-
-      expect(page.tournaments).toHaveLength(30);
-      expect(decodeCursor(page.nextCursor!).tournamentId).toBe(tournamentId(2));
-    });
-
-    it.each(['a', ' a ', 'x'.repeat(41), '!!', ''])('is a 400 to search for %j', async (query) => {
-      expect((await rejection(service.search(query, undefined))).statusCode).toBe(400);
-    });
-
-    it('searches for 2 to 40 characters', async () => {
-      await seedMany(1, () => ({ nameKey: 'x'.repeat(40) }));
-      expect(ids(await service.search('xx', undefined))).toHaveLength(1);
-      expect(ids(await service.search('x'.repeat(40), undefined))).toHaveLength(1);
-    });
-
-    it('is a 400 for a search cursor it never handed out', async () => {
-      expect((await rejection(service.search('friday', 'nonsense'))).statusCode).toBe(400);
     });
 
     it('lists every venue', async () => {

@@ -202,14 +202,7 @@ export class FakeMatchEngine {
     if (method === "GET" && segments[0] === "venues" && segments[2] === "tournaments") {
       return page(this.tournaments.filter((tournament) => tournament.venueKey === segments[1]));
     }
-    if (method === "GET" && url.pathname === "/tournaments") {
-      const query = url.searchParams.get("q");
-      return page(
-        query === null
-          ? this.tournaments
-          : this.tournaments.filter((tournament) => normaliseKey(tournament.name).includes(normaliseKey(query))),
-      );
-    }
+    if (method === "GET" && url.pathname === "/tournaments") return page(this.tournaments);
     if (method === "POST" && url.pathname === "/tournaments") {
       const request = body as CreateTournamentRequest;
       const existing = this.tournaments.find((tournament) => tournament.tournamentId === request.tournamentId);

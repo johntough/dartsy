@@ -8,7 +8,6 @@ import {
   TransactWriteCommand,
 } from '@aws-sdk/lib-dynamodb';
 import {
-  type SearchPage,
   StoredTournamentSchema,
   type TournamentKey,
   type TournamentRepository,
@@ -34,8 +33,6 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
     private readonly client: DynamoDBDocumentClient,
     private readonly tableName: string,
     private readonly venuesTableName: string,
-    /** Index items read per page of a search: SEARCH_PAGE_ITEMS in use, small in tests. Unset, a page is up to 1 MB. */
-    private readonly searchPageItems?: number,
   ) {}
 
   /**
@@ -163,40 +160,6 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
     return Items.map(toSummary);
   }
 
-  /**
-   * Reads the feed a page (up to 1 MB) at a time, keeping the tournaments whose nameKey contains the query, until it
-   * has `limit` of them, reaches the end, or has read `maxPages` pages. A filter doesn't make a read cheaper, so the
-   * page cap is what bounds a search's cost (D27).
-   */
-  async search(query: string, after: TournamentKey | undefined, limit: number, maxPages: number): Promise<SearchPage> {
-    const found: TournamentSummary[] = [];
-    let start = after;
-    for (let pages = 0; pages < maxPages; pages++) {
-      const { Items = [], LastEvaluatedKey } = await this.client.send(
-        new QueryCommand({
-          ...this.feedQuery(start),
-          FilterExpression: 'contains(nameKey, :query)',
-          ...(this.searchPageItems !== undefined && { Limit: this.searchPageItems }),
-          ExpressionAttributeValues: { ':feed': 'ALL', ':query': query },
-        }),
-      );
-      for (const item of Items) {
-        found.push(toSummary(item));
-        if (found.length === limit) {
-          const last = found[limit - 1]!;
-          // The page may hold more matches, or there may be more pages: carry on after the last one returned.
-          const more = Items.at(-1) !== item || LastEvaluatedKey !== undefined;
-          return { tournaments: found, next: more ? keyOf(last) : undefined };
-        }
-      }
-      if (LastEvaluatedKey === undefined) {
-        return { tournaments: found, next: undefined };
-      }
-      start = { createdAt: LastEvaluatedKey.createdAt as string, tournamentId: LastEvaluatedKey.tournamentId as string };
-    }
-    return { tournaments: found, next: start };
-  }
-
   async findVenue(venueKey: string): Promise<Venue | undefined> {
     const { Item } = await this.client.send(
       new GetCommand({ TableName: this.venuesTableName, Key: { scope: VENUE_SCOPE, venueKey } }),
@@ -242,8 +205,4 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
 /** A transaction cancelled by its first item's condition: the tournament's. */
 function tournamentConditionFailed(error: unknown): boolean {
   return error instanceof TransactionCanceledException && error.CancellationReasons?.[0]?.Code === 'ConditionalCheckFailed';
-}
-
-function keyOf(summary: TournamentSummary): TournamentKey {
-  return { createdAt: summary.createdAt, tournamentId: summary.tournamentId };
 }

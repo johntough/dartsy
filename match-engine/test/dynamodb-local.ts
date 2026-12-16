@@ -20,7 +20,7 @@ export interface DynamoDbLocal {
 }
 
 /** What the tournament indexes project besides their keys (infra/lib/data-stack.ts): the fields a list shows. */
-const TOURNAMENT_SUMMARY_ATTRIBUTES = ['name', 'nameKey', 'venueName', 'playerCount', 'status', 'champion', 'creatorName'];
+const TOURNAMENT_SUMMARY_ATTRIBUTES = ['name', 'venueName', 'playerCount', 'status', 'champion', 'creatorName'];
 
 export function useDynamoDbLocal(): DynamoDbLocal {
   let container: StartedTestContainer;

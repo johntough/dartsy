@@ -97,13 +97,6 @@ export async function fetchTournaments(cursor: string | null): Promise<Tournamen
   return readTournamentPage(await response.json());
 }
 
-/** Tournaments whose name contains `query`: the first page, or the one after `cursor`. */
-export async function searchTournaments(query: string, cursor: string | null): Promise<TournamentPage> {
-  const params = [`q=${encodeURIComponent(query)}`, cursorQuery(cursor)].filter(Boolean).join("&");
-  const response = await send(`/tournaments?${params}`, {}, "search the tournaments");
-  return readTournamentPage(await response.json());
-}
-
 /** A venue's tournaments, newest first: the first page, or the one after `cursor`. */
 export async function fetchVenueTournaments(venueKey: string, cursor: string | null): Promise<TournamentPage> {
   const query = cursorQuery(cursor);

@@ -122,7 +122,7 @@ describe('DataStack', () => {
   describe('tournaments', () => {
     const tournaments = () => table('dartsy-tournaments');
     // Same as match-engine/test/dynamodb-local.ts and dynamodb/init.sh.
-    const summary = ['name', 'nameKey', 'venueName', 'playerCount', 'status', 'champion', 'creatorName'];
+    const summary = ['name', 'venueName', 'playerCount', 'status', 'champion', 'creatorName'];
 
     // Same keys as dynamodb/init.sh and match-engine/src/tournament-repository.ts.
     it('is keyed on tournamentId, on demand, and can never be deleted by a deploy', () => {
@@ -166,9 +166,9 @@ describe('DataStack', () => {
       ]);
     });
 
-    it("caps reads of the list's index at 100 request units a second (a search page is about 13), and the venue index at 10", () => {
+    it('caps reads of both indexes at 10 request units a second (a list page is about 1)', () => {
       expect(tournaments().Properties.Replicas[0].GlobalSecondaryIndexes).toEqual([
-        { IndexName: 'byCreatedAt', ReadOnDemandThroughputSettings: { MaxReadRequestUnits: 100 } },
+        { IndexName: 'byCreatedAt', ReadOnDemandThroughputSettings: { MaxReadRequestUnits: 10 } },
         { IndexName: 'byVenue', ReadOnDemandThroughputSettings: { MaxReadRequestUnits: 10 } },
       ]);
     });

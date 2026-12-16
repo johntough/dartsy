@@ -3,8 +3,8 @@ import { z } from 'zod';
 /*
  * Venues (spec: tournaments, D24). A venue is known by its key: its name normalised, so that "The Rose & Crown" and
  * "the rose and crown " are the same venue. The key is the venues table's sort key, which makes de-duplication a
- * conditional write rather than a search, and it's safe in a URL path. Tournament names are normalised the same way
- * for search (D27).
+ * conditional write rather than a search, and it's safe in a URL path. The UI normalises what's typed the same way to
+ * match venues in the browser (D24, D27).
  */
 
 export const VENUE_NAME_MAX_LENGTH = 40;

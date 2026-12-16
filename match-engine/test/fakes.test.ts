@@ -36,4 +36,4 @@ userRepositoryContract('in-memory fake', async () => {
   };
 });
 
-tournamentRepositoryContract('in-memory fake', async (searchPageItems) => new FakeTournamentRepository(searchPageItems));
+tournamentRepositoryContract('in-memory fake', async () => new FakeTournamentRepository());

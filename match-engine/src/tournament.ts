@@ -28,15 +28,6 @@ export const NAME_MAX_LENGTH = 24;
 export const TOURNAMENT_NAME_MAX_LENGTH = 40;
 /** Tournaments in a page of a list. */
 export const PAGE_SIZE = 30;
-/**
- * A search reads the index this many items a page (about 200 bytes each, so about 13 read units a page), and stops
- * after SEARCH_MAX_PAGES pages - 5,000 tournaments - handing back a cursor (D27). Small pages keep each read under
- * the index's throughput cap (infra/lib/data-stack.ts).
- */
-export const SEARCH_PAGE_ITEMS = 500;
-export const SEARCH_MAX_PAGES = 10;
-export const SEARCH_MIN_LENGTH = 2;
-export const SEARCH_MAX_LENGTH = 40;
 
 /** "Bye" marks the empty slot, so it can't be a player's name. */
 const isNotBye = (name: string) => name.toLowerCase() !== 'bye';
@@ -116,7 +107,6 @@ export const StoredTournamentSchema = z.object({
   creatorSubject: z.string(),
   creatorName: z.string(),
   name: z.string(),
-  nameKey: z.string(),
   venueKey: z.string(),
   venueName: z.string(),
   createdAt: z.string(),
@@ -176,12 +166,6 @@ export interface TournamentKey {
   tournamentId: string;
 }
 
-/** A page of search results, and where to carry on from if the search stopped early. */
-export interface SearchPage {
-  tournaments: TournamentSummary[];
-  next: TournamentKey | undefined;
-}
-
 export interface TournamentRepository {
   /** Stores a new tournament and counts it at its venue, adding the venue if it's new. False if the ID is taken. */
   create(tournament: StoredTournament): Promise<boolean>;
@@ -194,11 +178,6 @@ export interface TournamentRepository {
   list(after: TournamentKey | undefined, limit: number): Promise<TournamentSummary[]>;
   /** A venue's tournaments newest first, after `after` if given: at most `limit`. */
   listByVenue(venueKey: string, after: TournamentKey | undefined, limit: number): Promise<TournamentSummary[]>;
-  /**
-   * Tournaments whose nameKey contains `query`, newest first, after `after` if given: at most `limit`, reading at most
-   * `maxPages` pages of the index. `next` is where to carry on, when there may be more.
-   */
-  search(query: string, after: TournamentKey | undefined, limit: number, maxPages: number): Promise<SearchPage>;
   /** A venue, by its key. */
   findVenue(venueKey: string): Promise<Venue | undefined>;
   /** Every venue. */
@@ -256,7 +235,6 @@ export class TournamentService {
       creatorSubject: subject,
       creatorName,
       name: request.name,
-      nameKey: normaliseKey(request.name),
       venueKey,
       venueName: venue?.displayName ?? request.venueName,
       createdAt: this.clock().toISOString(),
@@ -344,18 +322,6 @@ export class TournamentService {
   async listByVenue(venueKey: string, cursor: string | undefined): Promise<TournamentPage> {
     const after = cursor === undefined ? undefined : decodeCursor(cursor);
     return page(await this.repository.listByVenue(venueKey, after, PAGE_SIZE + 1));
-  }
-
-  /** Tournaments whose name contains the query, normalised as names are (D27). */
-  async search(query: string, cursor: string | undefined): Promise<TournamentPage> {
-    const trimmed = query.trim();
-    const key = normaliseKey(trimmed);
-    if (trimmed.length < SEARCH_MIN_LENGTH || trimmed.length > SEARCH_MAX_LENGTH || key === '') {
-      throw badRequest(`Unusable search: ${query}`);
-    }
-    const after = cursor === undefined ? undefined : decodeCursor(cursor);
-    const found = await this.repository.search(key, after, PAGE_SIZE, SEARCH_MAX_PAGES);
-    return { tournaments: found.tournaments, nextCursor: found.next === undefined ? null : encodeCursor(found.next) };
   }
 
   venues(): Promise<Venue[]> {

@@ -158,7 +158,7 @@ test("a tournament is drawn and stored by match-engine, takes a result, and is f
   await expect(page.getByRole("button", { name: /^Semi-finals: \S+ W\/O/ })).toBeVisible();
 
   await page.getByRole("button", { name: "Back to Tournaments" }).last().click();
-  await page.getByRole("searchbox", { name: "Search venues or tournaments" }).fill(venue);
+  await page.getByRole("searchbox", { name: "Search venues" }).fill(venue);
   await page.getByRole("region", { name: "Venues found" }).getByRole("button", { name: new RegExp(`^${venue}`) }).click();
   await expect(page.getByRole("heading", { name: venue })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Stack Cup.*Live/ })).toBeVisible();

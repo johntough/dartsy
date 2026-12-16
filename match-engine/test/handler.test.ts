@@ -585,16 +585,12 @@ describe('tournaments', () => {
     expect((await call('GET', `/tournaments/${ID}`)).statusCode).toBe(404);
   });
 
-  it('GET /tournaments lists every tournament, and with ?q= searches them', async () => {
+  it('GET /tournaments lists every tournament', async () => {
     await create();
 
     const list = bodyOf(await call('GET', '/tournaments', { subject: 'bob' }));
     expect(list).toEqual({ tournaments: [expect.objectContaining({ tournamentId: ID, venueName: 'The Crown' })], nextCursor: null });
-    expect(bodyOf(await call('GET', '/tournaments', { query: { q: 'friday' } })).tournaments).toHaveLength(1);
-    expect(bodyOf(await call('GET', '/tournaments', { query: { q: 'winter' } })).tournaments).toHaveLength(0);
-    expect((await call('GET', '/tournaments', { query: { q: 'f' } })).statusCode).toBe(400);
     expect((await call('GET', '/tournaments', { query: { cursor: 'nonsense' } })).statusCode).toBe(400);
-    expect((await call('GET', '/tournaments', { query: { q: 'friday', cursor: 'nonsense' } })).statusCode).toBe(400);
   });
 
   it('GET /venues lists every venue, and GET /venues/{venueKey}/tournaments its tournaments', async () => {

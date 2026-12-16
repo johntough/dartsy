@@ -5,18 +5,17 @@ import { storedTournament, tournamentId } from './fakes';
 
 /**
  * The behaviour TournamentService relies on from a TournamentRepository. Run against the in-memory fake (unit,
- * fakes.test.ts) and DynamoDbTournamentRepository (integration), so they behave alike. `setUp` makes a repository
- * whose searches read `searchPageItems` index items a page.
+ * fakes.test.ts) and DynamoDbTournamentRepository (integration), so they behave alike.
  */
 export function tournamentRepositoryContract(
   name: string,
-  setUp: (searchPageItems: number) => Promise<TournamentRepository>,
+  setUp: () => Promise<TournamentRepository>,
 ): void {
   describe(`TournamentRepository contract: ${name}`, () => {
     let repository: TournamentRepository;
 
     beforeEach(async () => {
-      repository = await setUp(3);
+      repository = await setUp();
     });
 
     /** Tournament n, created on day n of December (so a higher n is newer). */
@@ -145,63 +144,5 @@ export function tournamentRepositoryContract(
       expect(await repository.listByVenue('nowhere', undefined, 10)).toEqual([]);
     });
 
-    describe('search (3 index items a page here)', () => {
-      // Tournaments 1-9; the odd ones are "Winter Open", the even ones "Summer Cup".
-      beforeEach(async () => {
-        for (let n = 1; n <= 9; n++) {
-          await repository.create(
-            tournament(n, n % 2 === 1 ? { name: 'Winter Open', nameKey: 'winter-open' } : { name: 'Summer Cup', nameKey: 'summer-cup' }),
-          );
-        }
-      });
-
-      const key = (n: number) => ({ tournamentId: tournamentId(n), createdAt: tournament(n).createdAt });
-
-      it('finds the tournaments whose name contains the query, newest first, over every page', async () => {
-        const page = await repository.search('winter', undefined, 10, 5);
-
-        expect(ids(page.tournaments)).toEqual([9, 7, 5, 3, 1].map(tournamentId));
-        expect(page.next).toBeUndefined();
-      });
-
-      it('matches part of a word, anywhere in the name', async () => {
-        expect(ids((await repository.search('mer-c', undefined, 10, 5)).tournaments)).toEqual([8, 6, 4, 2].map(tournamentId));
-      });
-
-      it('finds nothing when nothing matches', async () => {
-        expect(await repository.search('autumn', undefined, 10, 5)).toEqual({ tournaments: [], next: undefined });
-      });
-
-      it('stops at the limit, and carries on from the last one found', async () => {
-        const first = await repository.search('winter', undefined, 2, 5);
-        expect(ids(first.tournaments)).toEqual([9, 7].map(tournamentId));
-        expect(first.next).toEqual(key(7));
-
-        const second = await repository.search('winter', first.next, 2, 5);
-        expect(ids(second.tournaments)).toEqual([5, 3].map(tournamentId));
-
-        const third = await repository.search('winter', second.next, 2, 5);
-        expect(ids(third.tournaments)).toEqual([tournamentId(1)]);
-        expect(third.next).toBeUndefined();
-      });
-
-      it('has nowhere to carry on when the limit is reached on the very last tournament', async () => {
-        const page = await repository.search('winter', key(2), 1, 5);
-
-        expect(ids(page.tournaments)).toEqual([tournamentId(1)]);
-        expect(page.next).toBeUndefined();
-      });
-
-      it('stops after the most pages it may read, and carries on after the last one read', async () => {
-        // Two pages: tournaments 9-7 and 6-4, which hold the Summer Cups 8, 6 and 4.
-        const first = await repository.search('summer', undefined, 10, 2);
-        expect(ids(first.tournaments)).toEqual([8, 6, 4].map(tournamentId));
-        expect(first.next).toEqual(key(4));
-
-        const second = await repository.search('summer', first.next, 10, 2);
-        expect(ids(second.tournaments)).toEqual([tournamentId(2)]);
-        expect(second.next).toBeUndefined();
-      });
-    });
   });
 }
