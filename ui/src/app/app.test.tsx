@@ -389,6 +389,20 @@ describe("the app", () => {
     expect(router.history).toEqual(["/", "/stats"]);
   });
 
+  it("shows a spinner on the lifetime stats, opened afresh, until they load", async () => {
+    Object.assign(api.lifetimeStats, { gamesPlayed: 3, gamesWon: 1 });
+    const release = api.hold("GET", /\/lifetimeStats$/);
+    // Asked for only once signed in: until then the welcome screen stands in for it.
+    openApp("/stats/lifetime");
+
+    expect(await screen.findByRole("status", { name: "Loading your stats" })).toBeInTheDocument();
+    expect(api.requests.filter((r) => r.path === "/user/me/lifetimeStats")).toHaveLength(1);
+    release();
+    expect(await screen.findByText("Games Won")).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Loading your stats" })).toBeNull();
+    expect(currentTab()).toBe("Stats");
+  });
+
   it("shows the match history from the Stats tab, and opens a match", async () => {
     api.history = [historyMatch("m1", "2026-12-10T18:30:00.000Z")];
     await signedInHome();
