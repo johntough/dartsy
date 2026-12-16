@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import GameBoard from "@/components/game-board";
 import Header from "@/components/header";
 import MatchMenu from "@/components/match-menu";
@@ -24,14 +24,34 @@ import RoundTheBoardGame from "@/components/round-the-board-game";
 import RoundTheBoardResult from "@/components/round-the-board-result";
 import { useRoundTheBoard } from "@/hooks/use-round-the-board";
 import { isFinished } from "@/lib/round-the-board";
+import TournamentMenu from "@/components/tournament-menu";
+import TournamentList, { type VenueChoice, VenueTournaments } from "@/components/tournament-list";
+import TournamentWizard from "@/components/tournament-wizard";
+import { navigate, TOURNAMENTS_VIEW } from "@/lib/navigate";
+import { takeReturnTo } from "@/lib/return-to";
+import { tournamentPath } from "@/lib/tournament";
 
 /** The header's History: its choice of histories, or one of them. Each loads its games afresh when it opens. */
 type HistoryScreen = "menu" | "game" | "roundTheBoard" | null;
+
+/** Tournament Play (spec: tournaments, D21): its choice, the list, a venue's list, or making one. */
+type TournamentScreen = "menu" | "list" | "create" | { venue: VenueChoice } | null;
 
 export default function Home() {
   const [isSettingUp, setIsSettingUp] = useState(false);
   const [historyScreen, setHistoryScreen] = useState<HistoryScreen>(null);
   const showHistory = () => setHistoryScreen("menu");
+  // Back from a tournament's page comes here with ?view=tournaments, to the list it came from. Read as the page starts:
+  // its first screen is the signed-out one, server and browser alike, so this doesn't change what's first drawn.
+  const [tournamentScreen, setTournamentScreen] = useState<TournamentScreen>(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("view") === TOURNAMENTS_VIEW
+      ? "list"
+      : null,
+  );
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("view")) window.history.replaceState(null, "", "/");
+  }, []);
+  const openTournament = (tournamentId: string) => navigate(tournamentPath(tournamentId));
 
   const {
     scores,
@@ -93,6 +113,13 @@ export default function Home() {
   useSignedInUser(setIsLoggedIn, setProfile);
 
   const roundTheBoard = useRoundTheBoard(isLoggedIn ? profile.idpSubject : "");
+
+  // Signed in from a shared tournament's page (D17): Cognito brings everyone back here, so go back to it.
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    const returnTo = takeReturnTo();
+    if (returnTo !== null) navigate(returnTo);
+  }, [isLoggedIn]);
 
   const handleStartSetup = () => {
     setIsSettingUp(true);
@@ -188,6 +215,45 @@ export default function Home() {
 
   if (historyScreen === "roundTheBoard") {
     return <RoundTheBoardHistoryPage onBack={showHistory} />;
+  }
+
+  if (tournamentScreen === "menu") {
+    return (
+      <TournamentMenu
+        onView={() => setTournamentScreen("list")}
+        onCreate={() => setTournamentScreen("create")}
+        onBack={() => setTournamentScreen(null)}
+      />
+    );
+  }
+
+  if (tournamentScreen === "list") {
+    return (
+      <TournamentList
+        onOpenTournament={openTournament}
+        onOpenVenue={(venue) => setTournamentScreen({ venue })}
+        onBack={() => setTournamentScreen("menu")}
+      />
+    );
+  }
+
+  if (tournamentScreen === "create") {
+    return (
+      <TournamentWizard
+        onCreated={(tournament) => openTournament(tournament.tournamentId)}
+        onCancel={() => setTournamentScreen("menu")}
+      />
+    );
+  }
+
+  if (tournamentScreen !== null) {
+    return (
+      <VenueTournaments
+        venue={tournamentScreen.venue}
+        onOpenTournament={openTournament}
+        onBack={() => setTournamentScreen("list")}
+      />
+    );
   }
 
   // Only opened from the home screen, so never while a match is on.
@@ -340,6 +406,14 @@ export default function Home() {
                 </Button>
                 <Button size="lg" onClick={roundTheBoard.open} disabled={!isLoggedIn} className="h-14 w-64 px-8 text-lg">
                   {roundTheBoard.canResume ? "Resume Round The Board" : "Round The Board"}
+                </Button>
+                <Button
+                  size="lg"
+                  onClick={() => setTournamentScreen("menu")}
+                  disabled={!isLoggedIn}
+                  className="h-14 w-64 px-8 text-lg"
+                >
+                  Tournament Play
                 </Button>
               </div>
             </div>

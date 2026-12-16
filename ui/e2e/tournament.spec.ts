@@ -1,0 +1,137 @@
+import { fakeTournament } from "../src/test/fake-tournaments";
+import { answer, CORS, expect, openHome, test, tokens } from "./fixtures";
+import { APP_URL, COGNITO } from "./settings";
+
+/*
+ * Tournaments as players use them, on each device: making one, entering results through to a champion, finding it in
+ * the list, and opening a shared link, signed in or not. What each screen shows is tested in src/components/
+ * tournament-*.test.tsx; the rules in match-engine.
+ */
+
+const ID = "00000000-0000-4000-8000-0000000000b0";
+
+test("creates a tournament, enters its results to a champion, and finds it in the list", async ({ page, api }) => {
+  // Another tournament at the same venue, typed differently, to be grouped with it.
+  api.tournaments = [fakeTournament({ tournamentId: ID, name: "Last Week", venueName: "The Rose & Crown", createdAt: "2026-12-01T19:00:00.000Z" })];
+  await openHome(page);
+
+  await page.getByRole("button", { name: "Tournament Play" }).click();
+  await page.getByRole("button", { name: "Create Tournament" }).click();
+  await page.getByRole("textbox", { name: "Tournament name" }).fill("Friday Cup");
+  await page.getByRole("combobox", { name: "Venue" }).fill("rose");
+  await page.getByRole("option", { name: "The Rose & Crown" }).click();
+  await page.getByRole("button", { name: "Next" }).click();
+
+  // On the device's keyboard: Enter adds each name and keeps the keyboard up.
+  const player = page.getByRole("textbox", { name: "Player name" });
+  for (const typed of ["Ann", "Bob", "Cat", "Dan", "Eve"]) {
+    await player.pressSequentially(typed);
+    await player.press("Enter");
+  }
+  await expect(player).toBeFocused();
+  await expect(page.getByText(/^5 players/)).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("players.png") });
+  await page.getByRole("button", { name: "Make Draw" }).click();
+
+  // The draw, on its own page: 5 players in a bracket of 8, so 3 byes.
+  await expect(page).toHaveURL(/\/tournament\?id=[0-9a-f-]{36}$/);
+  await expect(page.getByRole("heading", { name: "Friday Cup" })).toBeVisible();
+  const quarters = page.getByRole("region", { name: "Quarter-finals" });
+  await expect(quarters.getByText("Bye")).toHaveCount(3);
+  await page.screenshot({ path: test.info().outputPath("draw.png") });
+
+  const result = async (match: RegExp, enter: (dialog: ReturnType<typeof page.getByRole>) => Promise<void>) => {
+    await page.getByRole("button", { name: match }).click();
+    const dialog = page.getByRole("alertdialog");
+    await enter(dialog);
+    await dialog.getByRole("button", { name: "Save Result" }).click();
+    await expect(dialog).toBeHidden();
+  };
+  const legs = async (dialog: ReturnType<typeof page.getByRole>, who: string, count: number) => {
+    for (let i = 0; i < count; i++) await dialog.getByRole("button", { name: `One leg more for ${who}` }).click();
+  };
+
+  await result(/^Quarter-finals: Bob against Cat\. Enter result$/, (dialog) => legs(dialog, "Cat", 3));
+  // A misspelt name, corrected from its match.
+  await page.getByRole("button", { name: /^Semi-finals: Ann against Cat\. Enter result$/ }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Rename Cat" }).click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Catherine");
+  await page.getByRole("button", { name: "Save Name" }).click();
+  await expect(page.getByRole("alertdialog")).toBeHidden();
+  await result(/^Semi-finals: Ann against Catherine\. Enter result$/, (dialog) => legs(dialog, "Catherine", 3));
+  await result(/^Semi-finals: Dan against Eve\. Enter result$/, (dialog) =>
+    dialog.getByRole("button", { name: "Walkover" }).last().click(),
+  );
+  await result(/^Final: Catherine against Eve\. Enter result$/, async (dialog) => {
+    // Best of 5: first to 3.
+    await legs(dialog, "Catherine", 2);
+    await legs(dialog, "Eve", 3);
+  });
+
+  await expect(page.getByText("Eve wins!")).toBeVisible();
+  await expect(page.getByText("Complete")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("champion.png"), fullPage: true });
+
+  // Back to the list, where it's grouped with the venue's other tournament.
+  await page.getByRole("button", { name: "Back to Tournaments" }).last().click();
+  const venue = page.getByRole("region", { name: "The Rose & Crown" });
+  await expect(venue.getByRole("listitem")).toHaveCount(2);
+  await expect(venue.getByRole("listitem").first()).toContainText("Friday Cup");
+  await expect(venue.getByRole("listitem").first()).toContainText("Eve");
+
+  await page.getByRole("searchbox", { name: "Search venues or tournaments" }).fill("last");
+  await expect(page.getByRole("region", { name: "The Rose & Crown" }).getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^Last Week/ })).toBeVisible();
+});
+
+test("shows someone else's tournament read-only, scrolling sideways through its rounds", async ({ page, api }) => {
+  const players = Array.from({ length: 16 }, (_, i) => `Player ${i + 1}`);
+  api.tournaments = [fakeTournament({ tournamentId: ID, players, results: [{ top: 2, bottom: 1 }, ...Array(14).fill(null)] })];
+
+  await page.goto(`/tournament?id=${ID}`);
+
+  await expect(page.getByRole("heading", { name: "Friday Knockout" })).toBeVisible();
+  await expect(page.getByText("Run by Bob")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Enter result|Change result/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
+  // The final is off to the side on a phone: it scrolls into view.
+  const final = page.getByRole("region", { name: "Final", exact: true });
+  await final.scrollIntoViewIfNeeded();
+  await expect(final.getByRole("heading", { name: "Final" })).toBeInViewport();
+  await page.screenshot({ path: test.info().outputPath("read-only.png") });
+});
+
+test.describe("signed out", () => {
+  test.use({ signedIn: false });
+
+  test("a shared link asks to log in, and comes back to the tournament", async ({ page, context, api }) => {
+    api.tournaments = [fakeTournament({ tournamentId: ID })];
+    const session = tokens();
+    await answer(context, `https://${COGNITO.domain}`, (route) => {
+      const url = new URL(route.request().url());
+      // Cognito's sign-in page sends the user straight back to the app's one redirect URL, as in csp.spec.ts.
+      if (url.pathname === "/oauth2/authorize") {
+        const back = `${APP_URL}?code=e2e-code&state=${encodeURIComponent(url.searchParams.get("state")!)}`;
+        return route.fulfill({ contentType: "text/html", body: `<script>location.replace(${JSON.stringify(back)})</script>` });
+      }
+      return route.fulfill({
+        headers: CORS,
+        json: {
+          access_token: session.accessToken,
+          id_token: session.idToken,
+          refresh_token: session.refreshToken,
+          token_type: "Bearer",
+          expires_in: 3600,
+        },
+      });
+    });
+
+    await page.goto(`/tournament?id=${ID}`);
+    await expect(page.getByText("Log in to see the draw and follow the results.")).toBeVisible();
+    expect(api.requests).toEqual([]);
+    await page.getByRole("button", { name: "Login" }).click();
+
+    await expect(page).toHaveURL(`${APP_URL.replace(/\/$/, "")}/tournament?id=${ID}`);
+    await expect(page.getByRole("heading", { name: "Friday Knockout" })).toBeVisible();
+  });
+});

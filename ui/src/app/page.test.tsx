@@ -2,9 +2,12 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "@/app/page";
+import { navigate } from "@/lib/navigate";
+import { RETURN_TO_KEY } from "@/lib/return-to";
 import {
   amplifyAuthModule,
   api,
+  fakeTournament,
   historyMatch,
   resetFakes,
   roundTheBoardHistoryGame,
@@ -15,6 +18,11 @@ vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
 vi.mock("aws-amplify/auth", async () => (await import("@/test/fakes")).amplifyAuthModule);
 vi.mock("aws-amplify/utils", async () => (await import("@/test/fakes")).utilsModule);
 vi.mock("@/hooks/use-toast", async () => (await import("@/test/fakes")).toastModule);
+// Going to a tournament's page is a full page load, which happy-dom can't do: tests see where it would go.
+vi.mock("@/lib/navigate", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/navigate")>()),
+  navigate: vi.fn(),
+}));
 
 /*
  * The app as a user sees it: the page with its real hooks and components, against the fake match-engine. The hooks'
@@ -422,5 +430,98 @@ describe("Round the Board", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Log out" }));
 
     expect(await screen.findByText("Please log in to start playing.")).toBeInTheDocument();
+  });
+});
+
+describe("Tournament Play", () => {
+  const ID = "00000000-0000-4000-8000-000000000001";
+
+  beforeEach(() => {
+    vi.mocked(navigate).mockReset();
+    sessionStorage.clear();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("is on the home screen, signed in only", async () => {
+    session.token = undefined;
+    render(<Home />);
+    await screen.findByText("Please log in to start playing.");
+    expect(screen.queryByRole("button", { name: "Tournament Play" })).toBeNull();
+    cleanup();
+    session.token = "token";
+
+    await signedInHome();
+
+    expect(screen.getByRole("button", { name: "Tournament Play" })).toBeEnabled();
+  });
+
+  it("lists the tournaments, opens one on its own page, and goes back home", async () => {
+    api.tournaments = [fakeTournament()];
+    await signedInHome();
+
+    await click("Tournament Play");
+    await click("View Tournaments");
+    await click(/^Friday Knockout/);
+
+    expect(navigate).toHaveBeenCalledWith(`/tournament?id=${ID}`);
+    await clickFirst("Back");
+    await click("Back");
+    expect(screen.getByText("Play N01")).toBeInTheDocument();
+  });
+
+  it("shows a venue's tournaments, and goes back to the list", async () => {
+    api.tournaments = [fakeTournament()];
+    await signedInHome();
+    await click("Tournament Play");
+    await click("View Tournaments");
+
+    await click(/^The Crown/);
+    expect(await screen.findByRole("heading", { name: "The Crown" })).toBeInTheDocument();
+    await click(/^Friday Knockout/);
+    expect(navigate).toHaveBeenCalledWith(`/tournament?id=${ID}`);
+    await clickFirst("Back to Tournaments");
+
+    expect(screen.getByRole("heading", { name: "Tournaments" })).toBeInTheDocument();
+  });
+
+  it("creates a tournament and opens its draw", async () => {
+    await signedInHome();
+    await click("Tournament Play");
+    await click("Create Tournament");
+    await click("Cancel");
+    await click("Create Tournament");
+
+    await userEvent.type(screen.getByRole("combobox", { name: "Venue" }), "The Bell");
+    await click("Next");
+    for (const name of ["Ann", "Bob", "Cat", "Dan"]) {
+      await userEvent.type(screen.getByRole("textbox", { name: "Player name" }), `${name}{Enter}`);
+    }
+    await click("Make Draw");
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/tournament?id=${api.tournaments[0]!.tournamentId}`));
+  });
+
+  it("opens the list when back from a tournament's page", async () => {
+    window.history.replaceState(null, "", "/?view=tournaments");
+
+    render(<Home />);
+
+    expect(await screen.findByRole("heading", { name: "Tournaments" })).toBeInTheDocument();
+    expect(window.location.search).toBe("");
+  });
+
+  it("goes back to a shared tournament after signing in from it", async () => {
+    sessionStorage.setItem(RETURN_TO_KEY, `/tournament?id=${ID}`);
+
+    await signedInHome();
+
+    expect(navigate).toHaveBeenCalledWith(`/tournament?id=${ID}`);
+    expect(sessionStorage.getItem(RETURN_TO_KEY)).toBeNull();
+  });
+
+  it("stays home after an ordinary sign-in", async () => {
+    await signedInHome();
+
+    expect(navigate).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { historyMatch, roundTheBoardHistoryGame } from "../src/test/fake-match-engine";
+import { fakeTournament } from "../src/test/fake-tournaments";
 import { enter, expect, openHome, test } from "./fixtures";
 
 /*
@@ -37,6 +38,12 @@ test.describe("signed out", () => {
     await page.goto("/");
     await expect(page.getByText("Please log in to start playing.")).toBeVisible();
     await expectNoViolations(page, "the welcome screen");
+  });
+
+  test("a shared tournament's login", async ({ page }) => {
+    await page.goto("/tournament?id=00000000-0000-4000-8000-000000000001");
+    await expect(page.getByRole("button", { name: "Login" })).toBeVisible();
+    await expectNoViolations(page, "a shared tournament's login");
   });
 });
 
@@ -125,4 +132,53 @@ test("the Round the Board screens", async ({ page }) => {
   for (let double = 2; double <= 20; double++) await page.getByRole("button", { name: "Hit", exact: true }).click();
   await expect(page.getByRole("button", { name: "Play Again" })).toBeEnabled();
   await expectNoViolations(page, "the Round the Board result");
+});
+
+test("the tournament screens", async ({ page, api }) => {
+  api.tournaments = [
+    fakeTournament({ results: [{ top: 2, bottom: 0 }, { walkover: "bottom" }, { top: 1, bottom: 2 }] }),
+    fakeTournament({
+      tournamentId: "00000000-0000-4000-8000-000000000002",
+      creatorSubject: "sub-alice",
+      name: "Saturday Cup",
+      createdAt: "2026-12-12T19:00:00.000Z",
+      players: ["Ann", "Bob", "Cat", "Dan", "Eve"],
+    }),
+  ];
+  await openHome(page);
+
+  await page.getByRole("button", { name: "Tournament Play" }).click();
+  await expectNoViolations(page, "Tournament Play");
+  await page.getByRole("button", { name: "Create Tournament" }).click();
+  await page.getByRole("combobox", { name: "Venue" }).fill("cr");
+  await expect(page.getByRole("option", { name: "The Crown" })).toBeVisible();
+  await expectNoViolations(page, "create: name, venue and format");
+  await page.getByRole("combobox", { name: "Venue" }).press("Escape");
+  await page.getByRole("switch", { name: "Keep format throughout tournament" }).click();
+  await expectNoViolations(page, "create: format by round");
+  await page.getByRole("combobox", { name: "Venue" }).fill("The Crown");
+  await page.getByRole("button", { name: "Next" }).click();
+  const player = page.getByRole("textbox", { name: "Player name" });
+  for (const name of ["Ann", "Ann"]) {
+    await player.fill(name);
+    await player.press("Enter");
+  }
+  await expect(page.getByText("Ann is already in the list")).toBeVisible();
+  await expectNoViolations(page, "create: players");
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+
+  await page.getByRole("button", { name: "View Tournaments" }).click();
+  await expect(page.getByRole("button", { name: /^Friday Knockout/ })).toBeVisible();
+  await expectNoViolations(page, "the tournament list");
+
+  await page.getByRole("button", { name: /^Friday Knockout/ }).click();
+  await expect(page.getByText("Dan wins!")).toBeVisible();
+  await expectNoViolations(page, "a finished tournament, read-only");
+
+  await page.goto("/tournament?id=00000000-0000-4000-8000-000000000002");
+  await page.getByRole("button", { name: /^Quarter-finals: Bob against Cat/ }).click();
+  await expectNoViolations(page, "a result");
+  await page.getByRole("button", { name: "Rename Bob" }).click();
+  await expectNoViolations(page, "renaming a player");
 });

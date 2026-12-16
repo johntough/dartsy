@@ -1,6 +1,6 @@
 # Spec: Tournaments (knockout draw, results, venues and sharing)
 
-**Status:** Proposed 2026-12-16. Not started. Revised the same day with the user: **every tournament is listed for all signed-in players**, there's a **venue** for each tournament (chosen from saved venues or added), and the open questions are answered: renaming a player after the draw — **yes** (D28); walkovers — **yes** (D29); the home-screen entry is **Tournament Play → View / Create** (D21); redrawing — **no**, delete and recreate; a "Shared with me" list — **no**; an "unlisted" option — **no**. There are no open questions.
+**Status:** Built 2026-12-16 on `feat/tournaments` (infra, match-engine and UI); see "Found while building" below for where it differs from the decisions. Proposed the same day and revised with the user: **every tournament is listed for all signed-in players**, there's a **venue** for each tournament (chosen from saved venues or added), and the open questions are answered: renaming a player after the draw — **yes** (D28); walkovers — **yes** (D29); the home-screen entry is **Tournament Play → View / Create** (D21); redrawing — **no**, delete and recreate; a "Shared with me" list — **no**; an "unlisted" option — **no**. There are no open questions.
 
 ## Goal
 
@@ -191,6 +191,21 @@ Negligible, as worked out under "How each access pattern is served".
 - Searching by player name, which would need the players in the index or a second index; and ranked full-text search (OpenSearch).
 - A "Shared with me" list.
 - Unlisted or private tournaments.
+
+## Found while building
+
+Where the build differs from the decisions above, and why:
+
+- **Capacity.** The tournaments table's cap is **100 RU/s**, not 10: a 512-player tournament is about 25 KB, so one strongly consistent read is 7 RRU and a write 25 WRU, and 10 would throttle a busy evening's viewers. The indexes keep their caps of 10.
+- **Search pages.** Search reads the feed index **500 items a page, at most 10 pages** (about 13 RRU a page), not 1 MB pages, which cost about 128 RRU each and would use up the index's cap in one request.
+- **`champion`** is stored on the item and projected into both indexes, so a list row can show the winner without reading the bracket.
+- **`byVenue` doesn't project `venueKey`**: it's that index's partition key, so it's in every item anyway, and CloudFormation rejects a key attribute in `NonKeyAttributes`.
+- **One repository.** The venues are read and written by `DynamoDbTournamentRepository`, not a `venue-repository` of their own: creating and deleting a tournament change its venue's count in the same transaction.
+- **Changes replace the item** (`PutItem` with `version = :expected`), rather than `UpdateItem` on one result (D12): a rename and a result both change the bracket, and replacing the whole item keeps one write path. The cost is the same: a write is charged by the item's size either way.
+- **Screens.** The tournament screens follow the history screens (a title with Back beside it, and another Back at the bottom), not the app's header.
+- **Routes.** Search is `GET /tournaments?q=` on the list's route.
+- **After a conflict** (409), the result or rename dialog closes as the draw reloads, rather than staying open over names that may have changed.
+- **Accessibility.** Small red text uses `text-red-700`, as the theme's destructive red is 3.76:1 on white; the bracket, which scrolls sideways, can be focused and scrolled with the keyboard.
 
 ## Open questions
 

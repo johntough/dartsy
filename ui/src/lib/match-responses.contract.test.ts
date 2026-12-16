@@ -11,6 +11,9 @@ import {
 import { normaliseRestored } from "@/lib/match-storage";
 import { DOUBLES, hit, miss, newGame, roundTheBoardRequest, totalDarts } from "@/lib/round-the-board";
 import { applyVisit } from "@/lib/visit";
+import { groupByVenue, lineOf, readTournament, readTournamentPage, readVenues, type Result } from "@/lib/tournament";
+import type { CreateTournamentRequest } from "@/lib/tournament-requests";
+import { exactVenue, normaliseKey } from "@/lib/venues";
 
 /*
  * match-engine's real responses, read with the UI's readers. The responses come from match-engine's own handler and
@@ -32,6 +35,8 @@ const { UserService } = await import("../../../match-engine/src/user-service");
 const { RoundTheBoardService } = await import("../../../match-engine/src/round-the-board");
 const { RoundTheBoardHistoryService } = await import("../../../match-engine/src/round-the-board-history");
 const { EMPTY_LIFETIME_STATS } = await import("../../../match-engine/src/user-repository");
+const { TournamentService } = await import("../../../match-engine/src/tournament");
+const { normaliseKey: serverKey } = await import("../../../match-engine/src/venue");
 const { apiEvent } = await import("../../../match-engine/test/events");
 const {
   FakeMatchHistoryRepository,
@@ -39,6 +44,7 @@ const {
   FakePublisher,
   FakeRoundTheBoardHistoryRepository,
   FakeRoundTheBoardPublisher,
+  FakeTournamentRepository,
   FakeUserInfoClient,
   FakeUserRepository,
 } = await import("../../../match-engine/test/fakes");
@@ -72,12 +78,14 @@ beforeEach(() => {
     matchHistoryService: new MatchHistoryService(history),
     roundTheBoardService: new RoundTheBoardService(roundTheBoard),
     roundTheBoardHistoryService: new RoundTheBoardHistoryService(roundTheBoardHistory),
+    // Keeps the names in the order given, so the draw is known.
+    tournamentService: new TournamentService(new FakeTournamentRepository(), (max: number) => max - 1),
   });
 });
 
 /** Calls match-engine as the signed-in player; returns the body of a successful response, parsed if it's JSON. */
-async function call(method: string, path: string, body?: unknown): Promise<unknown> {
-  const response = await handler(apiEvent(method, path, { subject: profile.idpSubject, body }));
+async function call(method: string, path: string, body?: unknown, query?: Record<string, string>): Promise<unknown> {
+  const response = await handler(apiEvent(method, path, { subject: profile.idpSubject, body, query }));
   expect(response.statusCode, `${method} ${path}`).toBeLessThan(300);
   const isJson = response.headers?.["content-type"] === "application/json";
   return isJson ? JSON.parse(response.body!) : response.body;
@@ -229,4 +237,78 @@ describe("match-engine's responses, read by the UI", () => {
 
     expect(() => readLifetimeStats(stats)).toThrow();
   });
+});
+
+describe("match-engine's tournament responses, read by the UI", () => {
+  const ID = "00000000-0000-4000-8000-000000000001";
+  const create = () =>
+    call("POST", "/tournaments", {
+      tournamentId: ID,
+      name: "Friday Knockout",
+      venueName: "The Rose & Crown",
+      format: { kind: "byRound", earlierRounds: 3, quarterFinal: 3, semiFinal: 5, final: 7 },
+      players: ["Ann", "Bob", "Cat", "Dan", "Eve"],
+    } satisfies CreateTournamentRequest);
+
+  it("POST /tournaments and GET /tournaments/{id}: the draw, with byes and rounds", async () => {
+    const created = readTournament(await create());
+
+    expect(created).toMatchObject({ tournamentId: ID, venueName: "The Rose & Crown", isCreator: true, status: "inProgress" });
+    expect(created.rounds.map((round) => [round.name, round.bestOf])).toEqual([
+      ["Quarter-finals", 3],
+      ["Semi-finals", 5],
+      ["Final", 7],
+    ]);
+    expect(created.rounds[0]!.matches.map((match) => match.state)).toEqual(["bye", "ready", "bye", "bye"]);
+    expect(readTournament(await call("GET", `/tournaments/${ID}`))).toEqual(created);
+  });
+
+  it("PUT .../matches and .../players: a score, a walkover, a rename, and the champion", async () => {
+    let tournament = readTournament(await create());
+    const record = async (index: number, result: Result) =>
+      readTournament(await call("PUT", `/tournaments/${ID}/matches/${index}`, { result, expectedVersion: tournament.version }));
+
+    tournament = await record(1, { top: 2, bottom: 1 });
+    tournament = await record(5, { walkover: "bottom" });
+    tournament = await record(4, { top: 0, bottom: 3 });
+    tournament = readTournament(
+      await call("PUT", `/tournaments/${ID}/players/${lineOf(tournament, "Bob")}`, { name: "Rob", expectedVersion: tournament.version }),
+    );
+    tournament = await record(6, { top: 4, bottom: 1 });
+
+    expect(tournament).toMatchObject({ status: "complete", champion: "Rob", version: 6 });
+    expect(tournament.rounds[2]!.matches[0]).toEqual({
+      index: 6,
+      top: "Rob",
+      bottom: "Eve",
+      result: { top: 4, bottom: 1 },
+      winner: "top",
+      state: "played",
+    });
+  });
+
+  it("GET /tournaments, ?q= and GET /venues/{key}/tournaments: summaries, grouped by venue", async () => {
+    await create();
+
+    const page = readTournamentPage(await call("GET", "/tournaments"));
+    expect(page.tournaments).toEqual([expect.objectContaining({ tournamentId: ID, venueKey: "the-rose-and-crown", champion: null })]);
+    expect(groupByVenue(page.tournaments).map((group) => group.venueName)).toEqual(["The Rose & Crown"]);
+    expect(readTournamentPage(await call("GET", "/tournaments", undefined, { q: "knockout" })).tournaments).toHaveLength(1);
+    expect(readTournamentPage(await call("GET", "/venues/the-rose-and-crown/tournaments")).tournaments).toHaveLength(1);
+  });
+
+  it("GET /venues: every venue, keyed exactly as the UI keys what is typed", async () => {
+    await create();
+
+    const venues = readVenues(await call("GET", "/venues"));
+    expect(venues).toEqual([expect.objectContaining({ venueKey: "the-rose-and-crown", displayName: "The Rose & Crown", tournamentCount: 1 })]);
+    expect(exactVenue(venues, "the rose and crown")).toBe(venues[0]);
+  });
+
+  it.each(["The Rose & Crown", "  O'Neill's   Bar ", "Café 22", "Ｔｈｅ Ｃｒｏｗｎ", "Rose&Crown", "!!!"])(
+    "normalises %j as match-engine does",
+    (name) => {
+      expect(normaliseKey(name)).toBe(serverKey(name));
+    },
+  );
 });

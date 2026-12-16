@@ -12,6 +12,7 @@ import { FakeMatchEngine, MATCH_ENGINE_URL } from "@/test/fake-match-engine";
  */
 
 export { ALICE, FakeMatchEngine, MATCH_ENGINE_URL, historyMatch, roundTheBoardHistoryGame } from "@/test/fake-match-engine";
+export { fakeTournament } from "@/test/fake-tournaments";
 
 export const api = new FakeMatchEngine();
 

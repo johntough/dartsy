@@ -1,0 +1,128 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useToast } from "@/hooks/use-toast";
+import type { Result, Tournament } from "@/lib/tournament";
+import {
+  deleteTournament,
+  fetchTournament,
+  recordResult,
+  renamePlayer,
+  TournamentRequestError,
+} from "@/lib/tournament-requests";
+
+/** How often a tournament on screen is loaded again, so viewers see results as they're entered (D16). */
+export const REFRESH_MS = 30_000;
+
+export type ChangeOutcome = "saved" | "reloaded" | "failed";
+
+export type TournamentState =
+  | { kind: "loading" }
+  | { kind: "notFound" }
+  | { kind: "error" }
+  | { kind: "ready"; tournament: Tournament; updatedAt: Date };
+
+/**
+ * A tournament, kept up to date (spec: tournaments, D12, D16): loaded again every 30 seconds while the page is visible
+ * and whenever it becomes visible again, so a phone left on the draw catches up when it's picked up. The creator's
+ * changes return the tournament as changed. A change made from an out-of-date copy (409: another device got there
+ * first) loads the tournament again and says so, rather than overwriting the other change.
+ */
+export function useTournament(tournamentId: string) {
+  const { toast } = useToast();
+  const [state, setState] = useState<TournamentState>({ kind: "loading" });
+  const [isSaving, setIsSaving] = useState(false);
+  // A refresh that started before a change finished mustn't put the older copy back.
+  const latestVersion = useRef(0);
+
+  const show = useCallback((tournament: Tournament) => {
+    if (tournament.version < latestVersion.current) return;
+    latestVersion.current = tournament.version;
+    setState({ kind: "ready", tournament, updatedAt: new Date() });
+  }, []);
+
+  const load = useCallback(async () => {
+    try {
+      show(await fetchTournament(tournamentId));
+    } catch (error) {
+      console.error("Couldn't load the tournament", error);
+      // Once it's shown, a failed refresh leaves it showing: the next one will catch up.
+      setState((current) =>
+        error instanceof TournamentRequestError && error.status === 404
+          ? { kind: "notFound" }
+          : current.kind === "ready"
+            ? current
+            : { kind: "error" },
+      );
+    }
+  }, [tournamentId, show]);
+
+  useEffect(() => {
+    void load();
+    const refresh = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    const timer = setInterval(refresh, REFRESH_MS);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [load]);
+
+  const retry = () => {
+    setState({ kind: "loading" });
+    void load();
+  };
+
+  /**
+   * Runs a change: "saved", "reloaded" when another change got there first (what was being changed may have changed,
+   * so it's shown again rather than left open), or "failed", to try again.
+   */
+  const change = async (what: string, send: (version: number) => Promise<Tournament>): Promise<ChangeOutcome> => {
+    if (state.kind !== "ready") return "failed";
+    setIsSaving(true);
+    try {
+      show(await send(state.tournament.version));
+      return "saved";
+    } catch (error) {
+      console.error(`Couldn't ${what}`, error);
+      if (error instanceof TournamentRequestError && error.status === 409) {
+        toast({ title: "This Draw Was Updated Elsewhere", description: "It's been reloaded: check it and try again." });
+        await load();
+        return "reloaded";
+      }
+      toast({ title: `Couldn't ${what}`, description: "Please try again.", variant: "destructive" });
+      return "failed";
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return {
+    state,
+    isSaving,
+    retry,
+    saveResult: (matchIndex: number, result: Result | null) =>
+      change(result === null ? "Clear the Result" : "Save the Result", (version) =>
+        recordResult(tournamentId, matchIndex, result, version),
+      ),
+    rename: (line: number, name: string) =>
+      change("Rename the Player", (version) => renamePlayer(tournamentId, line, name, version)),
+    remove: async (): Promise<boolean> => {
+      setIsSaving(true);
+      try {
+        await deleteTournament(tournamentId);
+        return true;
+      } catch (error) {
+        console.error("Couldn't delete the tournament", error);
+        toast({ title: "Couldn't Delete the Tournament", description: "Please try again.", variant: "destructive" });
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+  };
+}
