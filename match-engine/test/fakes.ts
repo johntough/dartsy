@@ -18,7 +18,17 @@ import {
   toBest,
   toRoundTheBoardEntry,
 } from '../src/round-the-board-history';
+import {
+  type SearchPage,
+  type TournamentKey,
+  type TournamentRepository,
+  type TournamentSummary,
+  toSummary,
+} from '../src/tournament';
+import type { StoredTournament } from '../src/tournament-bracket';
+import type { Rng } from '../src/tournament-draw';
 import type { NewUser, StoredUser, UserRepository } from '../src/user-repository';
+import type { Venue } from '../src/venue';
 import type { CognitoUserInfo, UserInfoClient } from '../src/user-service';
 
 /** Raw JSON text of a file in test/fixtures. */
@@ -295,4 +305,137 @@ export class FakeRoundTheBoardHistoryRepository implements RoundTheBoardHistoryR
   async best(idpSubject: string): Promise<number | null> {
     return toBest(this.items.find((item) => item.idpSubject === idpSubject && item.gameId === BEST_GAME_ID));
   }
+}
+
+/** A tournament as stored, with optional changes: 4 players, no results, Alice's, at The Crown. */
+export function storedTournament(change: Partial<StoredTournament> = {}): StoredTournament {
+  return {
+    tournamentId: '00000000-0000-4000-8000-000000000001',
+    feed: 'ALL',
+    creatorSubject: 'alice',
+    creatorName: 'Alice',
+    name: 'Friday Knockout',
+    nameKey: 'friday-knockout',
+    venueKey: 'the-crown',
+    venueName: 'The Crown',
+    createdAt: '2026-12-01T19:00:00.000Z',
+    format: { kind: 'fixed', bestOf: 5 },
+    lines: ['Ann', 'Bob', 'Cat', 'Dan'],
+    results: [null, null, null],
+    playerCount: 4,
+    status: 'inProgress',
+    version: 1,
+    ...change,
+  };
+}
+
+/** A tournament ID for test number `n`. */
+export function tournamentId(n: number): string {
+  return `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+}
+
+/**
+ * In-memory tournaments and venues tables with the same rules as DynamoDbTournamentRepository
+ * (tournament-repository-contract.ts runs the same tests against both). Lists return only what the indexes project.
+ * A search reads `searchPageItems` index items per page, as the real one does when given a Limit.
+ */
+export class FakeTournamentRepository implements TournamentRepository {
+  readonly tournaments = new Map<string, StoredTournament>();
+  readonly venueItems = new Map<string, Venue>();
+  /** Pages a search has read, over every search. */
+  searchPagesRead = 0;
+
+  constructor(private readonly searchPageItems = 1000) {}
+
+  async create(tournament: StoredTournament): Promise<boolean> {
+    if (this.tournaments.has(tournament.tournamentId)) return false;
+    this.tournaments.set(tournament.tournamentId, structuredClone(tournament));
+    const venue = this.venueItems.get(tournament.venueKey);
+    this.venueItems.set(tournament.venueKey, {
+      venueKey: tournament.venueKey,
+      displayName: venue?.displayName ?? tournament.venueName,
+      tournamentCount: (venue?.tournamentCount ?? 0) + 1,
+      lastTournamentAt: tournament.createdAt,
+    });
+    return true;
+  }
+
+  async find(id: string): Promise<StoredTournament | undefined> {
+    const tournament = this.tournaments.get(id);
+    return tournament === undefined ? undefined : structuredClone(tournament);
+  }
+
+  async replace(tournament: StoredTournament, expectedVersion: number): Promise<boolean> {
+    if (this.tournaments.get(tournament.tournamentId)?.version !== expectedVersion) return false;
+    this.tournaments.set(tournament.tournamentId, structuredClone(tournament));
+    return true;
+  }
+
+  async delete(tournament: StoredTournament): Promise<void> {
+    if (!this.tournaments.delete(tournament.tournamentId)) return;
+    const venue = this.venueItems.get(tournament.venueKey)!;
+    venue.tournamentCount--;
+  }
+
+  async list(after: TournamentKey | undefined, limit: number): Promise<TournamentSummary[]> {
+    return this.after(this.newestFirst(), after).slice(0, limit).map(toSummary);
+  }
+
+  async listByVenue(venueKey: string, after: TournamentKey | undefined, limit: number): Promise<TournamentSummary[]> {
+    const atVenue = this.newestFirst().filter((tournament) => tournament.venueKey === venueKey);
+    return this.after(atVenue, after).slice(0, limit).map(toSummary);
+  }
+
+  async search(query: string, after: TournamentKey | undefined, limit: number, maxPages: number): Promise<SearchPage> {
+    const found: TournamentSummary[] = [];
+    let rest = this.after(this.newestFirst(), after);
+    for (let pages = 0; pages < maxPages; pages++) {
+      this.searchPagesRead++;
+      const page = rest.slice(0, this.searchPageItems);
+      rest = rest.slice(this.searchPageItems);
+      for (const [i, tournament] of page.entries()) {
+        if (!tournament.nameKey.includes(query)) continue;
+        found.push(toSummary(tournament));
+        if (found.length === limit) {
+          const more = i < page.length - 1 || rest.length > 0;
+          return { tournaments: found, next: more ? keyOf(tournament) : undefined };
+        }
+      }
+      if (rest.length === 0) return { tournaments: found, next: undefined };
+      if (pages === maxPages - 1) return { tournaments: found, next: keyOf(page.at(-1)!) };
+    }
+    throw new Error('maxPages must be at least 1');
+  }
+
+  async findVenue(venueKey: string): Promise<Venue | undefined> {
+    const venue = this.venueItems.get(venueKey);
+    return venue === undefined ? undefined : { ...venue };
+  }
+
+  async venues(): Promise<Venue[]> {
+    return [...this.venueItems.values()]
+      .sort((a, b) => (a.venueKey < b.venueKey ? -1 : 1))
+      .map((venue) => ({ ...venue }));
+  }
+
+  private newestFirst(): StoredTournament[] {
+    return [...this.tournaments.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  private after(tournaments: StoredTournament[], after: TournamentKey | undefined): StoredTournament[] {
+    if (after === undefined) return tournaments;
+    // As DynamoDB: carry on after the key, whether or not that tournament still exists.
+    return tournaments.filter(
+      (t) => t.createdAt < after.createdAt || (t.createdAt === after.createdAt && t.tournamentId < after.tournamentId),
+    );
+  }
+}
+
+function keyOf(tournament: { createdAt: string; tournamentId: string }): TournamentKey {
+  return { createdAt: tournament.createdAt, tournamentId: tournament.tournamentId };
+}
+
+/** Fake randomness: hands out the given numbers in turn, then 0s. */
+export function fixedRng(...values: number[]): Rng {
+  return () => values.shift() ?? 0;
 }

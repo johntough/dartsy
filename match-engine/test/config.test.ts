@@ -14,6 +14,8 @@ describe('loadConfig', () => {
       matchesTableName: 'matches',
       matchHistoryTableName: 'match-history',
       roundTheBoardHistoryTableName: 'round-the-board-history',
+      tournamentsTableName: 'tournaments',
+      venuesTableName: 'venues',
       matchCompletionQueueUrl: 'https://sqs.example/queue.fifo',
       roundTheBoardQueueUrl: 'https://sqs.example/round-the-board.fifo',
       userInfoUrl: 'https://auth.example.test/oauth2/userInfo',
@@ -25,12 +27,16 @@ describe('loadConfig', () => {
         DYNAMODB_MATCHES_TABLE: 'dartsy-matches',
         DYNAMODB_MATCH_HISTORY_TABLE: 'dartsy-match-history',
         DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: 'dartsy-round-the-board-history',
+        DYNAMODB_TOURNAMENTS_TABLE: 'dartsy-tournaments',
+        DYNAMODB_VENUES_TABLE: 'dartsy-venues',
       }),
     ).toMatchObject({
       usersTableName: 'dartsy-users',
       matchesTableName: 'dartsy-matches',
       matchHistoryTableName: 'dartsy-match-history',
       roundTheBoardHistoryTableName: 'dartsy-round-the-board-history',
+      tournamentsTableName: 'dartsy-tournaments',
+      venuesTableName: 'dartsy-venues',
     });
   });
 

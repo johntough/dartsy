@@ -32,7 +32,7 @@ describe('matchRoute', () => {
   it('has no duplicate route keys, and none that API Gateway would treat as a catch-all', () => {
     expect(new Set(ROUTE_KEYS).size).toBe(ROUTE_KEYS.length);
     for (const key of ROUTE_KEYS) {
-      expect(key).toMatch(/^(GET|POST|PUT) \/[\w/{}]+$/);
+      expect(key).toMatch(/^(GET|POST|PUT|DELETE) \/[\w/{}]+$/);
       expect(key).not.toContain('+}');
     }
   });

@@ -18,6 +18,14 @@ export const ROUTE_KEYS = [
   'GET /user/me/matches/{matchId}',
   'POST /practice/roundTheBoard',
   'GET /practice/roundTheBoard/history',
+  'POST /tournaments',
+  'GET /tournaments',
+  'GET /tournaments/{tournamentId}',
+  'PUT /tournaments/{tournamentId}/matches/{matchIndex}',
+  'PUT /tournaments/{tournamentId}/players/{line}',
+  'DELETE /tournaments/{tournamentId}',
+  'GET /venues',
+  'GET /venues/{venueKey}/tournaments',
 ] as const;
 
 export type RouteKey = (typeof ROUTE_KEYS)[number];
