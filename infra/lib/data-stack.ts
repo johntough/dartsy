@@ -12,7 +12,11 @@ import {
   ROUND_THE_BOARD_HISTORY_INDEX_NAME,
   ROUND_THE_BOARD_HISTORY_TABLE_NAME,
   ROUND_THE_BOARD_QUEUE_NAME,
+  TOURNAMENTS_BY_CREATED_AT_INDEX_NAME,
+  TOURNAMENTS_BY_VENUE_INDEX_NAME,
+  TOURNAMENTS_TABLE_NAME,
   USERS_TABLE_NAME,
+  VENUES_TABLE_NAME,
 } from './names.ts';
 
 /**
@@ -27,6 +31,20 @@ const billing = Billing.onDemand({
   maxReadRequestUnits: MAX_REQUEST_UNITS_PER_SECOND,
   maxWriteRequestUnits: MAX_REQUEST_UNITS_PER_SECOND,
 });
+
+/**
+ * The tournaments table's ceiling. Higher than the others because its items are bigger: a 512-player tournament is
+ * about 25 KB, so every result entered costs about 25 write units, a create (in a transaction) about 50, and each
+ * viewer's refresh about 3.5 read units (spec: tournaments, Cost and capacity). Still a guard, not a setting.
+ */
+const TOURNAMENTS_MAX_REQUEST_UNITS_PER_SECOND = 100;
+
+/**
+ * What the tournament indexes project: the fields a list shows, about 200 bytes a tournament, never the bracket. An
+ * index projects its own keys anyway, and DynamoDB refuses a key in this list, so byVenue leaves out venueKey.
+ * match-engine/test/dynamodb-local.ts and dynamodb/init.sh project the same.
+ */
+const TOURNAMENT_SUMMARY_ATTRIBUTES = ['name', 'venueName', 'playerCount', 'status', 'champion', 'creatorName'];
 
 /**
  * The stateful resources: the DynamoDB tables, and the match-completion and Round the Board queues.
@@ -52,6 +70,10 @@ export class DataStack extends Stack {
   readonly roundTheBoardQueue: Queue;
   /** Round the Board games that failed to be stored three times. */
   readonly roundTheBoardDeadLetterQueue: Queue;
+  /** Every knockout tournament, one item each. Read and written by match-engine only (spec: tournaments). */
+  readonly tournamentsTable: TableV2;
+  /** The venues tournaments are played at, one item each. Read and written by match-engine only. */
+  readonly venuesTable: TableV2;
 
   constructor(scope: Construct, id: string, props: StackProps) {
     super(scope, id, { ...props, terminationProtection: true });
@@ -163,6 +185,56 @@ export class DataStack extends Stack {
       visibilityTimeout: Duration.seconds(60),
       encryption: QueueEncryption.SQS_MANAGED,
       deadLetterQueue: { queue: this.roundTheBoardDeadLetterQueue, maxReceiveCount: 3 },
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    this.tournamentsTable = new TableV2(this, 'TournamentsTable', {
+      tableName: TOURNAMENTS_TABLE_NAME,
+      // One item per tournament: the draw and every result, read and changed whole (D7).
+      partitionKey: { name: 'tournamentId', type: AttributeType.STRING },
+      // Unlike the local indexes above, these can be changed or added to later. Their caps are their own: a list page
+      // reads about 6 KB, and they're only written when a tournament is created, finished or deleted.
+      globalSecondaryIndexes: [
+        {
+          // Every tournament newest first: feed is always "ALL" (D8, D26, D27).
+          indexName: TOURNAMENTS_BY_CREATED_AT_INDEX_NAME,
+          partitionKey: { name: 'feed', type: AttributeType.STRING },
+          sortKey: { name: 'createdAt', type: AttributeType.STRING },
+          projectionType: ProjectionType.INCLUDE,
+          nonKeyAttributes: [...TOURNAMENT_SUMMARY_ATTRIBUTES, 'venueKey'],
+          maxReadRequestUnits: MAX_REQUEST_UNITS_PER_SECOND,
+          maxWriteRequestUnits: MAX_REQUEST_UNITS_PER_SECOND,
+        },
+        {
+          // A venue's tournaments newest first.
+          indexName: TOURNAMENTS_BY_VENUE_INDEX_NAME,
+          partitionKey: { name: 'venueKey', type: AttributeType.STRING },
+          sortKey: { name: 'createdAt', type: AttributeType.STRING },
+          projectionType: ProjectionType.INCLUDE,
+          nonKeyAttributes: TOURNAMENT_SUMMARY_ATTRIBUTES,
+          maxReadRequestUnits: MAX_REQUEST_UNITS_PER_SECOND,
+          maxWriteRequestUnits: MAX_REQUEST_UNITS_PER_SECOND,
+        },
+      ],
+      billing: Billing.onDemand({
+        maxReadRequestUnits: TOURNAMENTS_MAX_REQUEST_UNITS_PER_SECOND,
+        maxWriteRequestUnits: TOURNAMENTS_MAX_REQUEST_UNITS_PER_SECOND,
+      }),
+      // Results entered by hand on the night can't be rebuilt from anywhere else.
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+      deletionProtection: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    this.venuesTable = new TableV2(this, 'VenuesTable', {
+      tableName: VENUES_TABLE_NAME,
+      // scope is always "VENUE", so one Query lists them all; venueKey is the name normalised, so a second spelling
+      // of a venue lands on the same item (D24).
+      partitionKey: { name: 'scope', type: AttributeType.STRING },
+      sortKey: { name: 'venueKey', type: AttributeType.STRING },
+      billing,
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+      deletionProtection: true,
       removalPolicy: RemovalPolicy.RETAIN,
     });
   }

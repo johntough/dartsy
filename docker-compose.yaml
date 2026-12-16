@@ -18,6 +18,8 @@ services:
       DYNAMODB_MATCHES_TABLE: matches
       DYNAMODB_MATCH_HISTORY_TABLE: match-history
       DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: round-the-board-history
+      DYNAMODB_TOURNAMENTS_TABLE: tournaments
+      DYNAMODB_VENUES_TABLE: venues
       MATCH_COMPLETION_QUEUE_URL: http://elasticmq:9324/000000000000/match-completion-queue.fifo
       ROUND_THE_BOARD_QUEUE_URL: http://elasticmq:9324/000000000000/round-the-board-complete.fifo
       COGNITO_DOMAIN: ${COGNITO_DOMAIN:?set COGNITO_DOMAIN in .env}

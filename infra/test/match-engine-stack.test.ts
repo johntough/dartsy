@@ -38,6 +38,8 @@ describe('MatchEngineStack', () => {
           DYNAMODB_MATCHES_TABLE: 'dartsy-matches',
           DYNAMODB_MATCH_HISTORY_TABLE: 'dartsy-match-history',
           DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: 'dartsy-round-the-board-history',
+          DYNAMODB_TOURNAMENTS_TABLE: 'dartsy-tournaments',
+          DYNAMODB_VENUES_TABLE: 'dartsy-venues',
           MATCH_COMPLETION_QUEUE_URL: 'https://sqs.eu-west-2.amazonaws.com/111111111111/dartsy-match-completion.fifo',
           ROUND_THE_BOARD_QUEUE_URL: 'https://sqs.eu-west-2.amazonaws.com/111111111111/dartsy-round-the-board-complete.fifo',
           COGNITO_DOMAIN: 'example.auth.eu-west-2.amazoncognito.com',
@@ -94,7 +96,7 @@ describe('MatchEngineStack', () => {
       ProtocolType: 'HTTP',
       CorsConfiguration: {
         AllowOrigins: ['http://localhost:3000'],
-        AllowMethods: ['GET', 'POST', 'PUT'],
+        AllowMethods: ['GET', 'POST', 'PUT', 'DELETE'],
         AllowHeaders: ['authorization', 'content-type'],
         MaxAge: 3600,
       },
@@ -135,7 +137,7 @@ describe('MatchEngineStack', () => {
     expect(role.Properties.ManagedPolicyArns).toBeUndefined();
   });
 
-  it('grants reads and registration on users, edits of name and location only, matches, reads of match history, the queue, and its own logs', () => {
+  it('grants reads and registration on users, edits of name and location only, matches, reads of match history, the queues, tournaments and venues, and its own logs', () => {
     const [policy] = only('AWS::IAM::Role').Properties.Policies;
     const users = 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-users';
     expect(policy.PolicyName).toBe('match-engine');
@@ -191,6 +193,27 @@ describe('MatchEngineStack', () => {
         Effect: 'Allow',
         Action: 'sqs:SendMessage',
         Resource: 'arn:aws:sqs:eu-west-2:111111111111:dartsy-round-the-board-complete.fifo',
+      },
+      {
+        Sid: 'ReadAndWriteTournaments',
+        Effect: 'Allow',
+        Action: ['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem'],
+        Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-tournaments',
+      },
+      {
+        Sid: 'ListTournaments',
+        Effect: 'Allow',
+        Action: 'dynamodb:Query',
+        Resource: [
+          'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-tournaments/index/byCreatedAt',
+          'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-tournaments/index/byVenue',
+        ],
+      },
+      {
+        Sid: 'ReadAndCountVenues',
+        Effect: 'Allow',
+        Action: ['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:UpdateItem'],
+        Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-venues',
       },
       {
         Sid: 'WriteOwnLogs',

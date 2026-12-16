@@ -1,7 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { historyMatch, roundTheBoardHistoryGame } from "../src/test/fake-match-engine";
-import { enter, expect, openHome, test } from "./fixtures";
+import { fakeTournament } from "../src/test/fake-tournaments";
+import { enter, expect, openHome, openTab, test } from "./fixtures";
 
 /*
  * axe's automated checks (WCAG 2.1 A and AA) on each screen. They catch what can be checked by machine (names, roles,
@@ -9,6 +10,8 @@ import { enter, expect, openHome, test } from "./fixtures";
  */
 
 async function expectNoViolations(page: Page, screen: string) {
+  // Next puts the page's <title> back a moment after moving to another screen.
+  await expect(page).toHaveTitle("Dartsy");
   // Midway through a fade-in, text is too faint to pass: check what's left once it settles. Looping animations (a
   // pulse) never finish, so they're left out.
   await page.waitForFunction(() =>
@@ -38,13 +41,21 @@ test.describe("signed out", () => {
     await expect(page.getByText("Please log in to start playing.")).toBeVisible();
     await expectNoViolations(page, "the welcome screen");
   });
+
+  test("a shared tournament's login", async ({ page }) => {
+    await page.goto("/tournament?id=00000000-0000-4000-8000-000000000001");
+    await expect(page.getByRole("button", { name: "Login" })).toBeVisible();
+    await expectNoViolations(page, "a shared tournament's login");
+  });
 });
 
-test("the home, setup, game, match stats, lifetime stats and profile screens", async ({ page }) => {
+test("Play, setup, game, match stats, lifetime stats and profile screens", async ({ page, api }) => {
+  Object.assign(api.lifetimeStats, { gamesPlayed: 2, numberOfDartsThrown: 90, totalScore: 1500, doublesHit: 1, dartsAtDouble: 4 });
   await openHome(page);
-  await expectNoViolations(page, "home");
+  await expect(page.getByRole("button", { name: /3-Dart Average/ })).toContainText("50.00");
+  await expectNoViolations(page, "Play");
 
-  await page.getByRole("button", { name: "Play N01" }).click();
+  await page.getByRole("button", { name: "New Match" }).click();
   await expectNoViolations(page, "setup: opponent");
   await page.getByRole("button", { name: "Local 2 Player Game" }).click();
   await page.getByRole("button", { name: "Next" }).click();
@@ -58,6 +69,11 @@ test("the home, setup, game, match stats, lifetime stats and profile screens", a
   await page.getByRole("button", { name: "4", exact: true }).click();
   await expectNoViolations(page, "game");
   await page.getByRole("button", { name: "Delete last digit" }).click();
+  // Away from the match, Play offers it to resume.
+  await page.goBack();
+  await expect(page.getByRole("button", { name: /^Resume Match/ })).toBeVisible();
+  await expectNoViolations(page, "Play, with a match to resume");
+  await page.getByRole("button", { name: /^Resume Match/ }).click();
   await page.getByRole("button", { name: "Menu" }).click();
   await page.getByRole("button", { name: "Match Stats" }).click();
   await expectNoViolations(page, "match stats");
@@ -66,10 +82,11 @@ test("the home, setup, game, match stats, lifetime stats and profile screens", a
   await page.getByRole("button", { name: "End Game" }).click();
   await page.getByRole("button", { name: "End game" }).click();
 
+  await openTab(page, "Stats");
+  await expectNoViolations(page, "Stats");
   await page.getByRole("button", { name: "Lifetime Stats" }).click();
-  await expect(page.getByText("Your all-time performance overview.")).toBeVisible();
+  await expect(page.getByText("Games Played")).toBeVisible();
   await expectNoViolations(page, "lifetime stats");
-  await page.getByRole("button", { name: "Back" }).click();
 
   await page.getByRole("button", { name: "Edit profile" }).click();
   await expectNoViolations(page, "profile");
@@ -82,12 +99,10 @@ test("the game history screens", async ({ page, api }) => {
   ];
   await openHome(page);
 
-  await page.getByRole("button", { name: "History", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Game History" })).toBeVisible();
-  await expectNoViolations(page, "history menu");
-  await page.getByRole("button", { name: "Game History" }).click();
+  await openTab(page, "Stats");
+  await page.getByRole("button", { name: "Match History" }).click();
   await expect(page.getByText("vs Bob").first()).toBeVisible();
-  await expectNoViolations(page, "game history");
+  await expectNoViolations(page, "match history");
 
   await page.getByRole("button", { name: /Won 2–1/ }).click();
   await expect(page.getByRole("heading", { name: "Leg 3" })).toBeVisible();
@@ -98,7 +113,9 @@ test("the Round the Board history screens", async ({ page, api }) => {
   api.roundTheBoardHistory = [roundTheBoardHistoryGame("g1", "2026-12-10T18:30:00.000Z")];
   await openHome(page);
 
-  await page.getByRole("button", { name: "History", exact: true }).click();
+  await openTab(page, "Practice");
+  await expectNoViolations(page, "Practice");
+  await openTab(page, "Stats");
   await page.getByRole("button", { name: "Round The Board History" }).click();
   await expect(page.getByRole("button", { name: /81 darts/ })).toBeVisible();
   await expectNoViolations(page, "Round the Board history");
@@ -111,7 +128,8 @@ test("the Round the Board history screens", async ({ page, api }) => {
 test("the Round the Board screens", async ({ page }) => {
   await openHome(page);
 
-  await page.getByRole("button", { name: "Round The Board" }).click();
+  await openTab(page, "Practice");
+  await page.getByRole("button", { name: "Start Round The Board" }).click();
   await page.getByRole("button", { name: "Miss" }).click();
   await page.getByRole("button", { name: "Hit", exact: true }).click();
   await expectNoViolations(page, "Round the Board");
@@ -125,4 +143,50 @@ test("the Round the Board screens", async ({ page }) => {
   for (let double = 2; double <= 20; double++) await page.getByRole("button", { name: "Hit", exact: true }).click();
   await expect(page.getByRole("button", { name: "Play Again" })).toBeEnabled();
   await expectNoViolations(page, "the Round the Board result");
+});
+
+test("the tournament screens", async ({ page, api }) => {
+  api.tournaments = [
+    fakeTournament({ results: [{ top: 2, bottom: 0 }, { walkover: "bottom" }, { top: 1, bottom: 2 }] }),
+    fakeTournament({
+      tournamentId: "00000000-0000-4000-8000-000000000002",
+      creatorSubject: "sub-alice",
+      name: "Saturday Cup",
+      createdAt: "2026-12-12T19:00:00.000Z",
+      players: ["Ann", "Bob", "Cat", "Dan", "Eve"],
+    }),
+  ];
+  await openHome(page);
+
+  await openTab(page, "Tournaments");
+  await expect(page.getByRole("button", { name: /^Friday Knockout/ })).toBeVisible();
+  await expectNoViolations(page, "the tournament list");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("combobox", { name: "Venue" }).fill("cr");
+  await expect(page.getByRole("option", { name: "The Crown" })).toBeVisible();
+  await expectNoViolations(page, "create: name, venue and format");
+  await page.getByRole("combobox", { name: "Venue" }).press("Escape");
+  await page.getByRole("switch", { name: "Keep format throughout tournament" }).click();
+  await expectNoViolations(page, "create: format by round");
+  await page.getByRole("combobox", { name: "Venue" }).fill("The Crown");
+  await page.getByRole("button", { name: "Next" }).click();
+  const player = page.getByRole("textbox", { name: "Player name" });
+  for (const name of ["Ann", "Ann"]) {
+    await player.fill(name);
+    await player.press("Enter");
+  }
+  await expect(page.getByText("Ann is already in the list")).toBeVisible();
+  await expectNoViolations(page, "create: players");
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+
+  await page.getByRole("button", { name: /^Friday Knockout/ }).click();
+  await expect(page.getByText("Dan wins!")).toBeVisible();
+  await expectNoViolations(page, "a finished tournament, read-only");
+
+  await page.goto("/tournament?id=00000000-0000-4000-8000-000000000002");
+  await page.getByRole("button", { name: /^Quarter-finals: Bob against Cat/ }).click();
+  await expectNoViolations(page, "a result");
+  await page.getByRole("button", { name: "Rename Bob" }).click();
+  await expectNoViolations(page, "renaming a player");
 });

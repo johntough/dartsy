@@ -31,7 +31,11 @@
     "src/match-state.ts",
     "src/round-the-board.ts",
     "src/round-the-board-history.ts",
-    "src/user-service.ts"
+    "src/tournament.ts",
+    "src/tournament-bracket.ts",
+    "src/tournament-draw.ts",
+    "src/user-service.ts",
+    "src/venue.ts"
   ],
   "mutator": {
     "excludedMutations": [

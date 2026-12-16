@@ -37,7 +37,13 @@
     "src/lib/round-the-board.ts",
     "src/lib/round-the-board-storage.ts",
     "src/lib/dartboard.ts",
-    "src/lib/bot/strategy.ts"
+    "src/lib/bot/strategy.ts",
+    "src/lib/tournament.ts",
+    "src/lib/tournament-names.ts",
+    "src/lib/venues.ts",
+    "src/lib/bracket-layout.ts",
+    "src/lib/return-to.ts",
+    "src/lib/tabs.ts"
   ],
   "mutator": {
     "excludedMutations": [

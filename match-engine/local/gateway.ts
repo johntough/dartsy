@@ -44,7 +44,7 @@ const keys = createRemoteJWKSet(new URL(jwksUrl));
 
 const cors: CorsSettings = {
   allowedOrigin: requiredEnv('CORS_ALLOWED_ORIGIN'),
-  allowedMethods: ['GET', 'POST', 'PUT'],
+  allowedMethods: ['GET', 'POST', 'PUT', 'DELETE'],
   allowedHeaders: ['authorization', 'content-type'],
 };
 

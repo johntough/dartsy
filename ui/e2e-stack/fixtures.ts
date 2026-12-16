@@ -8,7 +8,7 @@ import { STACK } from "./settings";
  * test signs in as a new player, so tests never share data, and the stack can be reused between runs.
  */
 
-export { enter, expect, openHome, startMatch, winLegAsPlayer1 } from "../e2e/browser";
+export { enter, expect, openHome, openTab, startMatch, winLegAsPlayer1 } from "../e2e/browser";
 
 export interface Player {
   sub: string;

@@ -1,0 +1,18 @@
+import { describe, expect, it } from "vitest";
+import { ROUTES } from "@/test/app";
+
+// Every page under src/app/(app), keyed by the path Next serves it at. The brackets are escaped: a glob reads them as
+// a pattern.
+const FILES = import.meta.glob<{ default: unknown }>("/src/app/\\(app\\)/**/page.tsx", { eager: true });
+const PAGES = Object.fromEntries(
+  Object.entries(FILES).map(([file, page]) => [
+    file.replace("/src/app/(app)", "").replace(/\/?page\.tsx$/, "") || "/",
+    page.default,
+  ]),
+);
+
+describe("the test app's routes", () => {
+  it("are the app's routes, each showing the screen its page.tsx exports", () => {
+    expect(PAGES).toEqual(ROUTES);
+  });
+});

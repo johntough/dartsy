@@ -904,36 +904,40 @@ describe("profile and lifetime stats", () => {
     expect(toasts.at(-1)?.title).toBe("Save Failed");
   });
 
-  it("loads the lifetime stats each time they're opened", async () => {
+  it("loads the lifetime stats each time they're asked for", async () => {
     Object.assign(api.lifetimeStats, { gamesPlayed: 4, gamesWon: 3, numberOfDartsThrown: 90, totalScore: 1500 });
     const game = await signIn();
+    expect(game.current.lifetimeStats).toBeNull();
 
-    await act(() => game.current.toggleLifetimeStats());
+    await act(() => game.current.loadLifetimeStats());
 
-    expect(game.current.isLifetimeStatsVisible).toBe(true);
     expect(game.current.lifetimeStats).toMatchObject({ gamesPlayed: 4, winPercentage: 75, lifetimeAverage: 50 });
-
-    await act(() => game.current.toggleLifetimeStats());
-    expect(game.current.isLifetimeStatsVisible).toBe(false);
-    expect(api.requests.filter((r) => r.path.endsWith("lifetimeStats"))).toHaveLength(1);
+    api.lifetimeStats.gamesPlayed = 5;
+    await act(() => game.current.loadLifetimeStats());
+    expect(game.current.lifetimeStats?.gamesPlayed).toBe(5);
+    expect(api.requests.filter((r) => r.path.endsWith("lifetimeStats"))).toHaveLength(2);
   });
 
   it.each([500, 401])("shows zeros when the lifetime stats can't be loaded (%i)", async (status) => {
     const game = await signIn();
     api.fail("GET", /lifetimeStats/, status);
 
-    await act(() => game.current.toggleLifetimeStats());
+    await act(() => game.current.loadLifetimeStats());
 
-    expect(game.current.isLifetimeStatsVisible).toBe(true);
-    expect(game.current.lifetimeStats.gamesPlayed).toBe(0);
+    expect(game.current.lifetimeStats?.gamesPlayed).toBe(0);
   });
 
-  it("toggles the profile page and the match stats", async () => {
+  it("toggles the match stats", async () => {
     const game = await signIn();
 
-    act(() => game.current.toggleProfilePage());
     act(() => game.current.toggleStatsScreen());
 
-    expect(game.current).toMatchObject({ isProfilePageVisible: true, isStatsVisible: true });
+    expect(game.current.isStatsVisible).toBe(true);
+  });
+
+  it("is restoring once signed in until the stored match has been dealt with, whether or not there was one", async () => {
+    const game = await signIn();
+
+    await waitFor(() => expect(game.current.isRestoring).toBe(false));
   });
 });

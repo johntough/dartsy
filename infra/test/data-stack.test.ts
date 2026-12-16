@@ -15,8 +15,8 @@ const table = (name: string) => {
 };
 
 describe('DataStack', () => {
-  it('has exactly the four tables', () => {
-    expect(Object.keys(tables)).toHaveLength(4);
+  it('has exactly the six tables', () => {
+    expect(Object.keys(tables)).toHaveLength(6);
   });
 
   // Same keys as dynamodb/init.sh and the Lambdas' repositories.
@@ -32,7 +32,7 @@ describe('DataStack', () => {
     expect(t.Properties.Replicas[0].DeletionProtectionEnabled).toBe(true);
   });
 
-  it.each(['dartsy-users', 'dartsy-matches', 'dartsy-match-history', 'dartsy-round-the-board-history'])('%s has a throughput ceiling of 10 request units a second', (name) => {
+  it.each(['dartsy-users', 'dartsy-matches', 'dartsy-match-history', 'dartsy-round-the-board-history', 'dartsy-venues'])('%s has a throughput ceiling of 10 request units a second', (name) => {
     const t = table(name);
     expect(t.Properties.WriteOnDemandThroughputSettings).toEqual({ MaxWriteRequestUnits: 10 });
     expect(t.Properties.Replicas[0].ReadOnDemandThroughputSettings).toEqual({ MaxReadRequestUnits: 10 });
@@ -51,6 +51,8 @@ describe('DataStack', () => {
     expect(pitr('dartsy-users')).toBe(true);
     expect(pitr('dartsy-match-history')).toBe(true);
     expect(pitr('dartsy-round-the-board-history')).toBe(true);
+    expect(pitr('dartsy-tournaments')).toBe(true);
+    expect(pitr('dartsy-venues')).toBe(true);
     expect(pitr('dartsy-matches')).toBe(false);
   });
 
@@ -114,6 +116,72 @@ describe('DataStack', () => {
           Projection: { ProjectionType: 'ALL' },
         },
       ]);
+    });
+  });
+
+  describe('tournaments', () => {
+    const tournaments = () => table('dartsy-tournaments');
+    // Same as match-engine/test/dynamodb-local.ts and dynamodb/init.sh.
+    const summary = ['name', 'venueName', 'playerCount', 'status', 'champion', 'creatorName'];
+
+    // Same keys as dynamodb/init.sh and match-engine/src/tournament-repository.ts.
+    it('is keyed on tournamentId, on demand, and can never be deleted by a deploy', () => {
+      const t = tournaments();
+      expect(t.Properties.KeySchema).toEqual([{ AttributeName: 'tournamentId', KeyType: 'HASH' }]);
+      expect(t.Properties.BillingMode).toBe('PAY_PER_REQUEST');
+      expect(t.DeletionPolicy).toBe('Retain');
+      expect(t.UpdateReplacePolicy).toBe('Retain');
+      expect(t.Properties.Replicas[0].DeletionProtectionEnabled).toBe(true);
+      expect(t.Properties.TimeToLiveSpecification).toBeUndefined();
+    });
+
+    it('has a throughput ceiling of 100 request units a second, for its bigger items', () => {
+      expect(tournaments().Properties.WriteOnDemandThroughputSettings).toEqual({ MaxWriteRequestUnits: 100 });
+      expect(tournaments().Properties.Replicas[0].ReadOnDemandThroughputSettings).toEqual({ MaxReadRequestUnits: 100 });
+    });
+
+    // match-engine queries the indexes by these names (src/tournament-repository.ts).
+    it('lists every tournament, and each venue\'s, newest first, projecting only what a list shows', () => {
+      const indexes = tournaments().Properties.GlobalSecondaryIndexes;
+      expect(indexes).toEqual([
+        {
+          IndexName: 'byCreatedAt',
+          KeySchema: [
+            { AttributeName: 'feed', KeyType: 'HASH' },
+            { AttributeName: 'createdAt', KeyType: 'RANGE' },
+          ],
+          Projection: { ProjectionType: 'INCLUDE', NonKeyAttributes: [...summary, 'venueKey'] },
+          WriteOnDemandThroughputSettings: { MaxWriteRequestUnits: 10 },
+        },
+        {
+          IndexName: 'byVenue',
+          KeySchema: [
+            { AttributeName: 'venueKey', KeyType: 'HASH' },
+            { AttributeName: 'createdAt', KeyType: 'RANGE' },
+          ],
+          // Its own key, venueKey, is projected without being listed.
+          Projection: { ProjectionType: 'INCLUDE', NonKeyAttributes: summary },
+          WriteOnDemandThroughputSettings: { MaxWriteRequestUnits: 10 },
+        },
+      ]);
+    });
+
+    it('caps reads of both indexes at 10 request units a second (a list page is about 1)', () => {
+      expect(tournaments().Properties.Replicas[0].GlobalSecondaryIndexes).toEqual([
+        { IndexName: 'byCreatedAt', ReadOnDemandThroughputSettings: { MaxReadRequestUnits: 10 } },
+        { IndexName: 'byVenue', ReadOnDemandThroughputSettings: { MaxReadRequestUnits: 10 } },
+      ]);
+    });
+
+    // Same keys as dynamodb/init.sh and match-engine/src/venue.ts.
+    it('keeps every venue under one partition key, by its normalised name, and never deletes them in a deploy', () => {
+      const t = table('dartsy-venues');
+      expect(t.Properties.KeySchema).toEqual([
+        { AttributeName: 'scope', KeyType: 'HASH' },
+        { AttributeName: 'venueKey', KeyType: 'RANGE' },
+      ]);
+      expect(t.DeletionPolicy).toBe('Retain');
+      expect(t.Properties.Replicas[0].DeletionProtectionEnabled).toBe(true);
     });
   });
 

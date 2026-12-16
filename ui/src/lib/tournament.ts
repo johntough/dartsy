@@ -1,0 +1,181 @@
+import { z } from "@/lib/zod";
+
+/*
+ * Knockout tournaments as match-engine sends them (spec: tournaments, D11), read with schemas that list exactly the
+ * fields the screens use: a field the server stops sending fails here, not as undefined on screen. The server works
+ * out the bracket - who's in each match, who went through - so the UI only draws it, and never decides who's through
+ * itself. tournament.contract.test.ts reads match-engine's real responses with these.
+ */
+
+export const MIN_PLAYERS = 4;
+export const MAX_PLAYERS = 512;
+export const TOURNAMENT_NAME_MAX_LENGTH = 40;
+
+export type Side = "top" | "bottom";
+
+/** Legs each player won, or a walkover naming the player who goes through. */
+export type Result = { top: number; bottom: number } | { walkover: Side };
+
+/** Best of: one for every match, or one each for the last three rounds and one for the rest. */
+export type Format =
+  | { kind: "fixed"; bestOf: number }
+  | { kind: "byRound"; earlierRounds: number; quarterFinal: number; semiFinal: number; final: number };
+
+const SideSchema = z.enum(["top", "bottom"]);
+
+const ResultSchema = z.union([
+  z.object({ top: z.number(), bottom: z.number() }),
+  z.object({ walkover: SideSchema }),
+]);
+
+const FormatSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("fixed"), bestOf: z.number() }),
+  z.object({
+    kind: z.literal("byRound"),
+    earlierRounds: z.number(),
+    quarterFinal: z.number(),
+    semiFinal: z.number(),
+    final: z.number(),
+  }),
+]);
+
+const StatusSchema = z.enum(["inProgress", "complete"]);
+
+const MatchSchema = z.object({
+  index: z.number(),
+  /** The player, or null: a bye in a `bye` match, not yet known in a `waiting` one. */
+  top: z.string().nullable(),
+  bottom: z.string().nullable(),
+  result: ResultSchema.nullable(),
+  winner: SideSchema.nullable(),
+  state: z.enum(["bye", "waiting", "ready", "played"]),
+});
+
+export type BracketMatch = z.infer<typeof MatchSchema>;
+
+const RoundSchema = z.object({ name: z.string(), bestOf: z.number(), matches: z.array(MatchSchema) });
+
+export type BracketRound = z.infer<typeof RoundSchema>;
+
+const TournamentSchema = z.object({
+  tournamentId: z.string().min(1),
+  name: z.string(),
+  venueKey: z.string(),
+  venueName: z.string(),
+  creatorName: z.string(),
+  isCreator: z.boolean(),
+  createdAt: z.string(),
+  format: FormatSchema,
+  playerCount: z.number(),
+  status: StatusSchema,
+  champion: z.string().nullable(),
+  version: z.number(),
+  rounds: z.array(RoundSchema).min(1),
+});
+
+export type Tournament = z.infer<typeof TournamentSchema>;
+
+const SummarySchema = z.object({
+  tournamentId: z.string().min(1),
+  name: z.string(),
+  venueKey: z.string(),
+  venueName: z.string(),
+  creatorName: z.string(),
+  createdAt: z.string(),
+  playerCount: z.number(),
+  status: StatusSchema,
+  champion: z.string().nullable(),
+});
+
+export type TournamentSummary = z.infer<typeof SummarySchema>;
+
+const PageSchema = z.object({ tournaments: z.array(SummarySchema), nextCursor: z.string().nullable() });
+
+export type TournamentPage = z.infer<typeof PageSchema>;
+
+const VenueSchema = z.object({
+  venueKey: z.string().min(1),
+  displayName: z.string(),
+  tournamentCount: z.number(),
+  lastTournamentAt: z.string(),
+});
+
+export type Venue = z.infer<typeof VenueSchema>;
+
+/** A tournament with its bracket: GET /tournaments/{id}, and what POST and PUT return. Throws if it isn't one. */
+export function readTournament(json: unknown): Tournament {
+  return TournamentSchema.parse(json);
+}
+
+/** A page of tournaments, newest first: GET /tournaments and GET /venues/{key}/tournaments. Throws if it isn't one. */
+export function readTournamentPage(json: unknown): TournamentPage {
+  return PageSchema.parse(json);
+}
+
+/** GET /venues. Throws if it isn't a list of venues. */
+export function readVenues(json: unknown): Venue[] {
+  return z.object({ venues: z.array(VenueSchema) }).parse(json).venues;
+}
+
+/** The legs it takes to win a best of: 4 for a best of 7. */
+export function legsToWin(bestOf: number): number {
+  return (bestOf + 1) / 2;
+}
+
+/** As match-engine checks it: one player on exactly the legs to win, the other below them. */
+export function isValidScore(top: number, bottom: number, bestOf: number): boolean {
+  const needed = legsToWin(bestOf);
+  return Math.max(top, bottom) === needed && Math.min(top, bottom) < needed;
+}
+
+/** What a player's row shows in the score badge: legs, "W/O" for the walkover winner, "–" for the other player. */
+export function scoreText(result: Result, side: Side): string {
+  if ("walkover" in result) return result.walkover === side ? "W/O" : "–";
+  return String(result[side]);
+}
+
+/** Where a tournament is shared: this site's tournament page, with its ID. */
+export function tournamentPath(tournamentId: string): string {
+  return `/tournament?id=${encodeURIComponent(tournamentId)}`;
+}
+
+/**
+ * The line in the draw a player was drawn on, to rename them (D28): the server addresses a player by line, and the
+ * first round has every player, each name once. Null for a name that isn't in the draw.
+ */
+export function lineOf(tournament: Tournament, name: string): number | null {
+  for (const match of tournament.rounds[0]!.matches) {
+    if (match.top === name) return 2 * match.index;
+    if (match.bottom === name) return 2 * match.index + 1;
+  }
+  return null;
+}
+
+/** A group of tournaments at one venue, in the order the list shows them. */
+export interface VenueGroup {
+  venueKey: string;
+  venueName: string;
+  tournaments: TournamentSummary[];
+}
+
+/**
+ * Tournaments grouped by venue (D26): a group for each venue, in the order of its first tournament in the list, and
+ * each group's tournaments in list order. The lists are newest first, so the venue with the latest tournament comes
+ * first, and its newest tournament heads it.
+ */
+export function groupByVenue(tournaments: readonly TournamentSummary[]): VenueGroup[] {
+  const groups = new Map<string, VenueGroup>();
+  for (const tournament of tournaments) {
+    const group = groups.get(tournament.venueKey);
+    if (group === undefined) {
+      groups.set(tournament.venueKey, {
+        venueKey: tournament.venueKey,
+        venueName: tournament.venueName,
+        tournaments: [tournament],
+      });
+    } else {
+      group.tournaments.push(tournament);
+    }
+  }
+  return [...groups.values()];
+}

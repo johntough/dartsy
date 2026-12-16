@@ -54,7 +54,7 @@ test("plays a match to the end, with the keypad in view throughout", async ({ pa
   await expect(checkoutPercentage).toContainText("50.0% (1/2)");
   await expect(checkoutPercentage).toContainText("-");
   await page.getByRole("button", { name: "Back to Home" }).click();
-  await expect(page.getByRole("button", { name: "Play N01" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "New Match" })).toBeVisible();
 });
 
 test("comes back after a refresh mid-leg, with the same scores and thrower", async ({ page, api }) => {

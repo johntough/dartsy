@@ -42,7 +42,7 @@ const CONFIRM_TEXT = {
 
 /**
  * During a match the header is hidden: this button opens the match's own actions in a panel instead. Lifetime stats
- * and the game history aren't among them: they're for between matches, from the header. Resetting the game and
+ * and the match history aren't among them: they're for between matches, on the Stats tab. Resetting the game and
  * logging out both end the match, so they ask first; one mistap on a phone shouldn't lose it.
  */
 export default function MatchMenu({

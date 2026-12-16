@@ -257,11 +257,8 @@ export function useGame() {
 
   const [isStatsVisible, setIsStatsVisible] = useState(false);
   
-  const [isProfilePageVisible, setIsProfilePageVisible] = useState(false);
-  const toggleProfilePage = () => setIsProfilePageVisible(prev => !prev);
-
-  const [isLifetimeStatsVisible, setIsLifetimeStatsVisible] = useState(false);
-  const [lifetimeStats, setLifetimeStats] = useState<LifetimeStats>(INITIAL_LIFETIME_STATS);
+  /** Null until loaded: Play's tiles and the Stats tab load them each time they're shown. */
+  const [lifetimeStats, setLifetimeStats] = useState<LifetimeStats | null>(null);
 
   const { toast } = useToast();
   // One per page load: its in-memory copy (when storage can't be used) must outlive re-renders.
@@ -342,6 +339,8 @@ export function useGame() {
   // Once signed in (the stored match belongs to one user), restore it: the browser's copy or the server's, whichever
   // is further on. Once per user per page load.
   const restoredForRef = useRef("");
+  // Whose stored match has been dealt with (restored, discarded or there was none): the match's own page waits for it.
+  const [restoreSettledFor, setRestoreSettledFor] = useState("");
   useEffect(() => {
     if (ownerSubject === "" || restoredForRef.current === ownerSubject) return;
     restoredForRef.current = ownerSubject;
@@ -371,7 +370,7 @@ export function useGame() {
         restoreGameFromData(plan.match);
         await saveOwedMatch();
     };
-    restore();
+    restore().finally(() => setRestoreSettledFor(ownerSubject));
   }, [matchStore, ownerSubject, restoreGameFromData, saveOwedMatch]);
 
   // Back online: send any leg that couldn't be saved.
@@ -494,13 +493,10 @@ export function useGame() {
   };
   
 
-  const toggleLifetimeStats = async () => {
-    if (!isLifetimeStatsVisible) {
-        // Never throws: all zeros if they can't be loaded.
-        setLifetimeStats(await fetchLifetimeStatsFromBackend());
-    }
-    setIsLifetimeStatsVisible(prev => !prev);
-  };
+  /** Loads the lifetime stats afresh. Never throws: all zeros if they can't be loaded. */
+  const loadLifetimeStats = useCallback(async () => {
+    setLifetimeStats(await fetchLifetimeStatsFromBackend());
+  }, []);
 
   const handleSaveProfile = async (newProfile: PlayerProfile) => {
     try {
@@ -887,8 +883,6 @@ export function useGame() {
     stats,
     isStatsVisible,
     toggleStatsScreen,
-    isProfilePageVisible,
-    toggleProfilePage,
     handleLogin,
     handleLogout,
     acknowledgeMatchWin,
@@ -911,8 +905,9 @@ export function useGame() {
     handleDoublesMissedSelected,
     cancelDoublesQuestion,
     toggleShowAverage,
-    isLifetimeStatsVisible,
     lifetimeStats,
-    toggleLifetimeStats,
+    loadLifetimeStats,
+    /** True while a signed-in player's stored match may still be restored. */
+    isRestoring: ownerSubject !== "" && restoreSettledFor !== ownerSubject,
   };
 }

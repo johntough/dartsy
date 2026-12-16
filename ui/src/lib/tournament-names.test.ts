@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import { addNames, nameProblem } from "@/lib/tournament-names";
+
+const many = (count: number) => Array.from({ length: count }, (_, i) => `Player ${i + 1}`);
+
+describe("nameProblem", () => {
+  it("accepts a new name of 1 to 24 printable characters", () => {
+    expect(nameProblem("A", [])).toBeNull();
+    expect(nameProblem("x".repeat(24), [])).toBeNull();
+    expect(nameProblem("  Ann  ", ["Bob"])).toBeNull();
+    expect(nameProblem("Byers", [])).toBeNull();
+  });
+
+  it.each([
+    ["", [], "Enter a name"],
+    ["   ", [], "Enter a name"],
+    ["x".repeat(25), [], "Names can be at most 24 characters"],
+    ["An\u0000n", [], "Names can't contain special characters"],
+    ["An​n", [], "Names can't contain special characters"],
+    ["Bye", [], '"Bye" is kept for empty slots in the draw'],
+    [" BYE ", [], '"Bye" is kept for empty slots in the draw'],
+    ["ann", ["Bob", "Ann"], "ann is already in the list"],
+    [" Ann ", ["ANN"], "Ann is already in the list"],
+  ])("refuses %j with %j already in: %s", (name, others, problem) => {
+    expect(nameProblem(name, others)).toBe(problem);
+  });
+
+  it("refuses a name once there are 512 players, but not at 511", () => {
+    expect(nameProblem("New", many(511))).toBeNull();
+    expect(nameProblem("New", many(512))).toBe("A tournament can have at most 512 players");
+  });
+
+  it("counts a name of 24 characters after trimming", () => {
+    expect(nameProblem(` ${"x".repeat(24)} `, [])).toBeNull();
+  });
+});
+
+describe("addNames", () => {
+  it("adds one name, trimmed", () => {
+    expect(addNames(["Ann"], "  Bob ")).toEqual({ names: ["Ann", "Bob"], refused: [] });
+  });
+
+  it("adds each line of a pasted list, skipping blank lines, from Windows, Mac or a spreadsheet's cells", () => {
+    expect(addNames([], "Ann\r\nBob\n\n  \nCat\tDan")).toEqual({ names: ["Ann", "Bob", "Cat", "Dan"], refused: [] });
+  });
+
+  it("refuses names that can't be added, and adds the rest, including a duplicate within the paste", () => {
+    expect(addNames(["Ann"], "ann\nBob\nbob\nBye")).toEqual({
+      names: ["Ann", "Bob"],
+      refused: [
+        { name: "ann", problem: "ann is already in the list" },
+        { name: "bob", problem: "bob is already in the list" },
+        { name: "Bye", problem: '"Bye" is kept for empty slots in the draw' },
+      ],
+    });
+  });
+
+  it("adds nothing for nothing typed, and leaves the list given alone", () => {
+    const names = ["Ann"];
+    expect(addNames(names, " \n ")).toEqual({ names: ["Ann"], refused: [] });
+    addNames(names, "Bob");
+    expect(names).toEqual(["Ann"]);
+  });
+});

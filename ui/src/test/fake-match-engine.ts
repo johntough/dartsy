@@ -1,4 +1,8 @@
 import { newMatch } from "@/lib/match-requests";
+import type { Result } from "@/lib/tournament";
+import type { CreateTournamentRequest } from "@/lib/tournament-requests";
+import { normaliseKey } from "@/lib/venues";
+import { type FakeTournament, drawInOrder, summary, venuesOf, view } from "@/test/fake-tournaments";
 import type {
   LifetimeStats,
   MatchConfigRequest,
@@ -54,6 +58,10 @@ export class FakeMatchEngine {
   roundTheBoardGames: { gameId: string; dartsPerDouble: number[] }[] = [];
   /** The player's finished Round the Board games, newest first, as GET /practice/roundTheBoard/history pages them. */
   roundTheBoardHistory: RoundTheBoardHistoryEntry[] = [];
+  /** Every tournament, by anyone: GET /tournaments lists them newest first by createdAt. */
+  tournaments: FakeTournament[] = [];
+  /** Tournaments in a page of a list; the real one has 30. */
+  tournamentPageSize = 30;
   /** Every request received, in order. */
   requests: Request[] = [];
   private faults: Fault[] = [];
@@ -93,6 +101,7 @@ export class FakeMatchEngine {
   }
 
   private answer(method: string, path: string, body: unknown): Response {
+    if (/^\/(tournaments|venues)(\/|\?|$)/.test(path)) return this.answerTournaments(method, path, body);
     const route = `${method} ${path}`;
     if (route === "GET /user/me") return this.registered ? json(this.user) : json({ message: "Not found" }, 404);
     if (route === "PUT /user/me") {
@@ -172,6 +181,71 @@ export class FakeMatchEngine {
       return match ? json(match) : json({ message: "Not found" }, 404);
     }
     return json({ message: `No route for ${route}` }, 500);
+  }
+
+  private answerTournaments(method: string, path: string, body: unknown): Response {
+    const url = new URL(path, MATCH_ENGINE_URL);
+    const segments = url.pathname.split("/").slice(1).map(decodeURIComponent);
+    const caller = this.user.idpSubject;
+    const page = (tournaments: FakeTournament[]) => {
+      // As for the histories: the cursor here is just where the next page starts.
+      const start = Number(url.searchParams.get("cursor") ?? 0);
+      const end = start + this.tournamentPageSize;
+      const newestFirst = [...tournaments].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      return json({
+        tournaments: newestFirst.slice(start, end).map(summary),
+        nextCursor: end < newestFirst.length ? String(end) : null,
+      });
+    };
+
+    if (method === "GET" && url.pathname === "/venues") return json({ venues: venuesOf(this.tournaments) });
+    if (method === "GET" && segments[0] === "venues" && segments[2] === "tournaments") {
+      return page(this.tournaments.filter((tournament) => tournament.venueKey === segments[1]));
+    }
+    if (method === "GET" && url.pathname === "/tournaments") return page(this.tournaments);
+    if (method === "POST" && url.pathname === "/tournaments") {
+      const request = body as CreateTournamentRequest;
+      const existing = this.tournaments.find((tournament) => tournament.tournamentId === request.tournamentId);
+      if (existing) return json(view(existing, caller), 201);
+      const venueKey = normaliseKey(request.venueName);
+      const venue = venuesOf(this.tournaments).find((known) => known.venueKey === venueKey);
+      const lines = drawInOrder(request.players);
+      const tournament: FakeTournament = {
+        tournamentId: request.tournamentId,
+        creatorSubject: caller,
+        creatorName: this.user.name || "A Dartsy player",
+        name: request.name,
+        venueKey,
+        venueName: venue?.displayName ?? request.venueName,
+        createdAt: new Date().toISOString(),
+        format: request.format,
+        lines,
+        results: Array(lines.length - 1).fill(null),
+        version: 1,
+      };
+      this.tournaments.push(tournament);
+      return json(view(tournament, caller), 201);
+    }
+
+    const tournament = this.tournaments.find((stored) => stored.tournamentId === segments[1]);
+    if (segments[0] !== "tournaments" || tournament === undefined) return json({ message: "Not Found" }, 404);
+    if (method === "GET" && segments.length === 2) return json(view(tournament, caller));
+    if (tournament.creatorSubject !== caller) return json({ message: "Forbidden" }, 403);
+    if (method === "DELETE" && segments.length === 2) {
+      this.tournaments = this.tournaments.filter((stored) => stored !== tournament);
+      return new Response(null, { status: 204 });
+    }
+    const change = body as { expectedVersion: number; result?: Result | null; name?: string };
+    if (change.expectedVersion !== tournament.version) return json({ message: "Conflict" }, 409);
+    if (method === "PUT" && segments[2] === "matches") {
+      tournament.results[Number(segments[3])] = change.result!;
+    } else if (method === "PUT" && segments[2] === "players") {
+      tournament.lines[Number(segments[3])] = change.name!;
+    } else {
+      return json({ message: `No route for ${method} ${path}` }, 500);
+    }
+    tournament.version++;
+    return json(view(tournament, caller));
   }
 }
 

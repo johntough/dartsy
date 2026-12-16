@@ -15,7 +15,12 @@ export interface DynamoDbLocal {
   createMatchHistoryTable(): Promise<string>;
   /** A Round the Board history table, with its index, as dynamodb/init.sh creates it. */
   createRoundTheBoardHistoryTable(): Promise<string>;
+  /** Tournaments and venues tables, with the tournaments' two indexes, as dynamodb/init.sh creates them. */
+  createTournamentTables(): Promise<{ tournaments: string; venues: string }>;
 }
+
+/** What the tournament indexes project besides their keys (infra/lib/data-stack.ts): the fields a list shows. */
+const TOURNAMENT_SUMMARY_ATTRIBUTES = ['name', 'venueName', 'playerCount', 'status', 'champion', 'creatorName'];
 
 export function useDynamoDbLocal(): DynamoDbLocal {
   let container: StartedTestContainer;
@@ -111,6 +116,49 @@ export function useDynamoDbLocal(): DynamoDbLocal {
       }),
     );
     return tableName;
+  };
+
+  local.createTournamentTables = async () => {
+    const id = crypto.randomUUID();
+    const tournaments = `tournaments-${id}`;
+    const venues = `venues-${id}`;
+    const index = (indexName: string, partitionKey: string, extra: string[]) => ({
+      IndexName: indexName,
+      KeySchema: [
+        { AttributeName: partitionKey, KeyType: 'HASH' as const },
+        { AttributeName: 'createdAt', KeyType: 'RANGE' as const },
+      ],
+      Projection: { ProjectionType: 'INCLUDE' as const, NonKeyAttributes: [...TOURNAMENT_SUMMARY_ATTRIBUTES, ...extra] },
+    });
+    await local.client.send(
+      new CreateTableCommand({
+        TableName: tournaments,
+        AttributeDefinitions: [
+          { AttributeName: 'tournamentId', AttributeType: 'S' },
+          { AttributeName: 'feed', AttributeType: 'S' },
+          { AttributeName: 'venueKey', AttributeType: 'S' },
+          { AttributeName: 'createdAt', AttributeType: 'S' },
+        ],
+        KeySchema: [{ AttributeName: 'tournamentId', KeyType: 'HASH' }],
+        GlobalSecondaryIndexes: [index('byCreatedAt', 'feed', ['venueKey']), index('byVenue', 'venueKey', [])],
+        BillingMode: 'PAY_PER_REQUEST',
+      }),
+    );
+    await local.client.send(
+      new CreateTableCommand({
+        TableName: venues,
+        AttributeDefinitions: [
+          { AttributeName: 'scope', AttributeType: 'S' },
+          { AttributeName: 'venueKey', AttributeType: 'S' },
+        ],
+        KeySchema: [
+          { AttributeName: 'scope', KeyType: 'HASH' },
+          { AttributeName: 'venueKey', KeyType: 'RANGE' },
+        ],
+        BillingMode: 'PAY_PER_REQUEST',
+      }),
+    );
+    return { tournaments, venues };
   };
 
   return local;

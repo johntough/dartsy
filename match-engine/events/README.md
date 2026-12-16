@@ -16,3 +16,8 @@ names `match-123`, the match in match-completion-service's sample event: invoke 
 pointing at a queue that exists, as in docker compose.
 `get-round-the-board-history.json` lists alice's finished Round the Board games: invoke match-completion-service's
 `round-the-board-complete.json` first (as `player-sub`, so change the `sub` claim to match).
+
+Tournaments: `create-tournament.json` makes a 5-player draw at The Crown (alice's), which `get-tournament.json` reads
+and `record-tournament-result.json` enters a result in (match 1, the only first-round match with two players, at
+version 1). `list-tournaments.json` and `list-venues.json` list what's there.
+Creating the same tournament again returns it unchanged.

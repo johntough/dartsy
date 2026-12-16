@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import { SQSClient } from '@aws-sdk/client-sqs';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambda';
 import type { z } from 'zod';
@@ -16,6 +17,13 @@ import { RoundTheBoardHistoryService } from './round-the-board-history';
 import { DynamoDbRoundTheBoardHistoryRepository } from './round-the-board-history-repository';
 import { SqsRoundTheBoardPublisher } from './round-the-board-publisher';
 import { type RouteKey, matchRoute } from './routes';
+import {
+  CreateTournamentRequestSchema,
+  RecordResultRequestSchema,
+  RenamePlayerRequestSchema,
+  TournamentService,
+} from './tournament';
+import { DynamoDbTournamentRepository } from './tournament-repository';
 import { DynamoDbUserRepository, createDocumentClient } from './user-repository';
 import { UserService } from './user-service';
 
@@ -35,6 +43,7 @@ export interface Services {
   matchHistoryService: MatchHistoryService;
   roundTheBoardService: RoundTheBoardService;
   roundTheBoardHistoryService: RoundTheBoardHistoryService;
+  tournamentService: TournamentService;
 }
 
 interface Request {
@@ -63,6 +72,14 @@ const routes: Record<RouteKey, Handle> = {
   'GET /user/me/matches/{matchId}': getMatchHistory,
   'POST /practice/roundTheBoard': completeRoundTheBoard,
   'GET /practice/roundTheBoard/history': listRoundTheBoardHistory,
+  'POST /tournaments': createTournament,
+  'GET /tournaments': listTournaments,
+  'GET /tournaments/{tournamentId}': getTournament,
+  'PUT /tournaments/{tournamentId}/matches/{matchIndex}': recordTournamentResult,
+  'PUT /tournaments/{tournamentId}/players/{line}': renameTournamentPlayer,
+  'DELETE /tournaments/{tournamentId}': deleteTournament,
+  'GET /venues': listVenues,
+  'GET /venues/{venueKey}/tournaments': listVenueTournaments,
 };
 
 async function configureMatch({ event, caller }: Request, { matchService }: Services): Promise<HttpResponse> {
@@ -140,6 +157,70 @@ async function listRoundTheBoardHistory(
 ): Promise<HttpResponse> {
   logger.info('GET practice/roundTheBoard/history called');
   return json(200, await roundTheBoardHistoryService.list(caller.subject, event.queryStringParameters?.cursor));
+}
+
+/**
+ * Makes the draw and stores the tournament (spec: tournaments). The creator's name is their profile's, copied in so a
+ * viewer never reads another player's user item.
+ */
+async function createTournament({ event, caller }: Request, { tournamentService, userService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, CreateTournamentRequestSchema);
+  logger.info('POST tournaments called', { tournamentId: request.tournamentId });
+  const creator = await userService.findUser(caller.subject);
+  return json(201, await tournamentService.create(caller.subject, creator?.name ?? UNNAMED_CREATOR, request));
+}
+
+/** Shown as "Run by ..." for a creator with no name in their profile. */
+export const UNNAMED_CREATOR = 'A Dartsy player';
+
+/** Every tournament newest first. ?cursor= is the previous page's. */
+async function listTournaments({ event }: Request, { tournamentService }: Services): Promise<HttpResponse> {
+  logger.info('GET tournaments called');
+  return json(200, await tournamentService.list(event.queryStringParameters?.cursor));
+}
+
+async function getTournament({ caller, params }: Request, { tournamentService }: Services): Promise<HttpResponse> {
+  const tournamentId = params.tournamentId!;
+  logger.info(`GET tournaments/${tournamentId} called`, { tournamentId });
+  return json(200, await tournamentService.find(tournamentId, caller.subject));
+}
+
+async function recordTournamentResult(
+  { event, caller, params }: Request,
+  { tournamentService }: Services,
+): Promise<HttpResponse> {
+  const tournamentId = params.tournamentId!;
+  logger.info(`PUT tournaments/${tournamentId}/matches/${params.matchIndex} called`, { tournamentId });
+  const request = parseBody(event, RecordResultRequestSchema);
+  return json(200, await tournamentService.recordResult(tournamentId, params.matchIndex!, caller.subject, request));
+}
+
+async function renameTournamentPlayer(
+  { event, caller, params }: Request,
+  { tournamentService }: Services,
+): Promise<HttpResponse> {
+  const tournamentId = params.tournamentId!;
+  logger.info(`PUT tournaments/${tournamentId}/players/${params.line} called`, { tournamentId });
+  const request = parseBody(event, RenamePlayerRequestSchema);
+  return json(200, await tournamentService.renamePlayer(tournamentId, params.line!, caller.subject, request));
+}
+
+async function deleteTournament({ caller, params }: Request, { tournamentService }: Services): Promise<HttpResponse> {
+  const tournamentId = params.tournamentId!;
+  logger.info(`DELETE tournaments/${tournamentId} called`, { tournamentId });
+  await tournamentService.delete(tournamentId, caller.subject);
+  return empty(204);
+}
+
+/** Every venue, for the create screen's suggestions and the list's venue search, both matched in the browser (D24, D27). */
+async function listVenues(_: Request, { tournamentService }: Services): Promise<HttpResponse> {
+  logger.info('GET venues called');
+  return json(200, { venues: await tournamentService.venues() });
+}
+
+async function listVenueTournaments({ event, params }: Request, { tournamentService }: Services): Promise<HttpResponse> {
+  logger.info(`GET venues/${params.venueKey}/tournaments called`);
+  return json(200, await tournamentService.listByVenue(params.venueKey!, event.queryStringParameters?.cursor));
 }
 
 /** Creates a handler over the given services. Tests pass services built on fakes; Lambda uses the ones below. */
@@ -233,5 +314,9 @@ export const handler = createHandler({
   roundTheBoardService: new RoundTheBoardService(new SqsRoundTheBoardPublisher(sqs, config.roundTheBoardQueueUrl)),
   roundTheBoardHistoryService: new RoundTheBoardHistoryService(
     new DynamoDbRoundTheBoardHistoryRepository(documentClient, config.roundTheBoardHistoryTableName),
+  ),
+  tournamentService: new TournamentService(
+    new DynamoDbTournamentRepository(documentClient, config.tournamentsTableName, config.venuesTableName),
+    randomInt,
   ),
 });

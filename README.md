@@ -1,7 +1,7 @@
 # darts-app
 
-Dartsy: score darts matches against a friend or a bot, keep your lifetime stats, and practise your doubles going
-Round the Board. Live at
+Dartsy: score darts matches against a friend or a bot, keep your lifetime stats, practise your doubles going
+Round the Board, and run knockout tournaments that every player can follow. Live at
 [www.dartsy.co.uk](https://www.dartsy.co.uk).
 
 ## Architecture
@@ -13,7 +13,7 @@ Everything runs in AWS `eu-west-2` (London).
 | Service | What it's responsible for |
 |---|---|
 | `ui` | The Next.js web app, hosted on Amplify Hosting. It handles sign-in with Cognito, runs the match in the browser (scoring, checkouts, the bot) and keeps the match in local storage, so a refresh doesn't lose it. It saves to match-engine at the end of each leg. Round the Board (doubles 1 to 20, a hit or a miss per dart) also runs in the browser and is sent once, when it's finished. `src/proxy.ts` sets a per-request Content-Security-Policy. |
-| `match-engine` | The HTTP API, a TypeScript Lambda behind an API Gateway HTTP API. A Cognito JWT authorizer checks every request first. It registers users on first sign-in (reading their details from Cognito's userInfo endpoint), stores profiles and in-progress matches in DynamoDB, and returns lifetime stats. When a match finishes, it puts the match on the match-completion queue, and a finished Round the Board game on the round-the-board-complete queue. It lists a player's match history and Round the Board history, read-only. See `specs/match-engine-to-typescript-lambda-mvp.md`. |
+| `match-engine` | The HTTP API, a TypeScript Lambda behind an API Gateway HTTP API. A Cognito JWT authorizer checks every request first. It registers users on first sign-in (reading their details from Cognito's userInfo endpoint), stores profiles and in-progress matches in DynamoDB, and returns lifetime stats. When a match finishes, it puts the match on the match-completion queue, and a finished Round the Board game on the round-the-board-complete queue. It lists a player's match history and Round the Board history, read-only. It makes tournaments' draws, keeps their results and venues, and lists them for every player (`specs/tournaments.md`). See `specs/match-engine-to-typescript-lambda-mvp.md`. |
 | `match-completion-service` | Two TypeScript Lambdas, each triggered by its own SQS FIFO queue. `dartsy-match-completion` adds each completed match to the player's lifetime stats in the users table, and keeps it in their match history. A version check (optimistic locking) stops two updates at once from overwriting each other. `dartsy-round-the-board-completion` (`src/round-the-board-handler.ts`) keeps each finished Round the Board game in the player's history. A message that fails three times moves to its queue's dead-letter queue. See `specs/match-completion-service-to-typescript-lambda.md` and `specs/round-the-board.md`. |
 | `infra` | AWS CDK app with three stacks. `DartsyData` holds the DynamoDB tables (`dartsy-users`, `dartsy-matches`, `dartsy-match-history`, `dartsy-round-the-board-history`) and the two SQS queues and their dead-letter queues; it is only ever deployed by hand. `DartsyMatchEngine` holds the match-engine Lambda and the HTTP API. `DartsyMatchCompletion` holds both match-completion-service Lambdas and their queue triggers. |
 
@@ -66,11 +66,19 @@ Unit tests (`test/*.test.ts`):
 - **`round-the-board-history.test.ts`**: the Round the Board history: newest first, 20 a page, its cursors (a 400 for
   one it didn't hand out), and only ever the caller's games. The repository's contract
   (`round-the-board-history-repository-contract.ts`) runs against the fake and, as an integration test, DynamoDB Local.
+- **`tournament-draw.test.ts`, `tournament-bracket.test.ts`, `venue.test.ts`, `tournament.test.ts`**: tournaments
+  (`specs/tournaments.md`): the draw (byes spread by the seeding template, each player once, at random); the bracket
+  worked out from the draw and results (byes, rounds' names and best of, who's through, the champion); which results
+  are possible, and which can be changed or cleared; renames; venue names and their keys; creating (retried safely),
+  deleting, the lists and a venue's list, with their cursors; and a 409 for a change from an out-of-date copy.
+  The repository's contract (`tournament-repository-contract.ts`) runs against the fake and DynamoDB Local.
 - **`jwt-authorizer.test.ts`, `to-event.test.ts`, `one-at-a-time.test.ts`**: the local gateway that stands in for
   API Gateway in docker compose (JWT checks, event building, CORS, one invocation at a time).
 
 Integration tests (`test/*.integration.test.ts`), against DynamoDB Local:
 
+- **`tournament-repository`**: the contract, plus the transactions that keep a venue's count with its tournaments,
+  and what happens when a table or venue is missing.
 - **`match-repository`, `user-repository`**: the repository contracts, plus what's specific to DynamoDB (the stored
   item, expiry, the conditional save that stops an older copy of a match overwriting a newer one).
 - **`handler`**: the handler wired to the real repositories, as a player signs up, edits their profile and plays a
@@ -80,7 +88,8 @@ The contract test imports match-completion-service's schema, so run `npm ci` in 
 reruns match-engine's checks whenever match-completion-service changes, for the same reason.
 
 Mutation tests (`npm run test:mutation`, config in `stryker.config.json`): Stryker changes the code that decides what
-is saved, rejected and published (`match-rules`, `match-service`, `match-access`, `match-state`, `user-service`) one
+is saved, rejected and published (`match-rules`, `match-service`, `match-access`, `match-state`, `user-service`, and
+tournaments' `tournament`, `tournament-bracket`, `tournament-draw` and `venue`) one
 small change at a time, such as `>` to `>=` or a deleted check, and runs the unit tests against each. Every change
 must make a test fail: the score must be 100%, in CI too. If a change survives, add the test that catches it; if no
 test can (it doesn't change behaviour), disable it where it occurs with a `// Stryker disable next-line` comment that
@@ -137,7 +146,7 @@ npm test
 `npm test` synthesizes every stack and asserts on the CloudFormation templates. Synthesizing builds each Lambda's
 code with that service's own esbuild, so run `npm ci` in `match-engine` and `match-completion-service` first.
 
-- **`data-stack.test.ts`**: the four tables' keys, indexes and TTL (matching `dynamodb/init.sh`), point-in-time
+- **`data-stack.test.ts`**: the tables' keys, indexes and TTL (tournaments' two indexes and what they project) (matching `dynamodb/init.sh`), point-in-time
   recovery on all but matches, and the four FIFO queues' settings and dead-letter rules (matching
   `elasticmq/elasticmq.conf`).
 - **`match-engine-stack.test.ts`**: the function's settings, a route for each entry in `match-engine/src/routes.ts`
@@ -186,6 +195,11 @@ Unit tests (`src/**/*.test.ts`):
 - **`round-the-board.test.ts`, `round-the-board-storage.test.ts`, `dartboard.test.ts`**: Round the Board's rules
   (misses, hits, undo, the 100-dart limit at a double, the success rate), the game kept in local storage, and the
   board's geometry.
+- **`tournament.test.ts`, `tournament-names.test.ts`, `venues.test.ts`, `bracket-layout.test.ts`,
+  `return-to.test.ts`**: tournaments: reading match-engine's responses, which scores are possible, players' names
+  (checked as match-engine checks them, and pasted lists), venues suggested as they're typed (with the same keys as
+  match-engine's), grouping the list by venue, where each match sits in the bracket, and the tournament page a sign-in
+  returns to (only ever a tournament's page on this site).
 - **`countries.test.ts`**: each country's code (saved as a player's location) and flag.
 - **`auth.test.ts`**: the access token on every match-engine request.
 - **`proxy.test.ts`**: the Content-Security-Policy and security headers on every page.
@@ -198,7 +212,8 @@ Unit tests (`src/**/*.test.ts`):
   match-engine's plausibility rules, so a rule can't reject a real game.
 - **`match-responses.contract.test.ts`**: the other direction. match-engine's real handler, over its in-memory test
   fakes, answers the UI's requests, and the responses are read with the UI's readers (`match-responses.ts`): the
-  profile, lifetime stats, and a restored match, which must come back exactly as saved.
+  profile, lifetime stats, and a restored match, which must come back exactly as saved; and tournaments, their
+  results and renames, the lists and venues.
 - **`match-requests.test.ts`, `match-responses.test.ts`**: the same code without match-engine, for the mutation tests.
 
 Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, Amplify and toasts
@@ -213,18 +228,28 @@ Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, 
   player's.
 - **`hooks/use-signed-in-user.test.tsx`**: loading or registering the signed-in user, and following Amplify's events.
 - **`components/*.test.tsx`**: the setup wizard, keypad, score history, checkout dialog, match menu, lifetime stats,
-  the dartboard, the History menu and both histories.
-- **`app/page.test.tsx`**: the whole page with its real hooks: playing a match to the end, against a person or a bot,
-  the match menu, the profile and lifetime stats, logging in and out, Round the Board from start to result, and both
-  histories from the header's History.
+  the dartboard and both histories. For tournaments: creating one (format, venue, players, the draw, retried with the
+  same ID), the venue combobox, the list (grouped by venue, venue search in the browser, Load more, Create), and a
+  tournament as its creator and anyone else sees it: results, walkovers, renames, deleting, sharing, refreshing every
+  minute, and a change from an out-of-date copy.
+- **`components/tournament-page.test.tsx`**: a tournament's shared link, signed in or asked to log in first, and Back
+  from it.
+- **`lib/tabs.test.ts`**: the bottom bar's tabs: which tab a route is under, which routes are full-screen tasks, and
+  where each tab goes back to.
+- **`app/app.test.tsx`**: the whole app with its real hooks, at its routes (`test/app.tsx`, with a fake Next router in
+  `test/fake-router.ts`; `test/routes.test.ts` checks they match `src/app/(app)`): the bottom bar and where each tab
+  returns to, Play's resume cards and stats, playing a match to the end, against a person or a bot, the match menu, a
+  refresh mid-match, the profile, lifetime stats and both histories, logging in and out, Round the Board from start
+  to result, and tournaments (and back to a shared tournament after signing in).
 
 The contract tests import match-engine's code, so run `npm ci` in `match-engine` too. CI reruns the UI's checks when
 match-engine's code changes.
 
 Mutation tests (`npm run test:mutation`, config in `stryker.config.json`), as in match-engine: Stryker changes the
 code that decides the score, what's stored and what's saved (`visit`, `score-edit`, `match-storage`, `match-store`,
-`match-requests`, `match-responses`, the checkout rules in `bot/strategy.ts`, and Round the Board's `round-the-board`,
-`round-the-board-storage` and `dartboard`), and every change must fail a unit
+`match-requests`, `match-responses`, the checkout rules in `bot/strategy.ts`, Round the Board's `round-the-board`,
+`round-the-board-storage` and `dartboard`, tournaments' `tournament`, `tournament-names`, `venues`,
+`bracket-layout` and `return-to`, and the bottom bar's `tabs`), and every change must fail a unit
 test: the score must be 100%, in CI too. Survivors get a test, or a `// Stryker disable next-line` comment saying why
 the change can't alter behaviour. The rest of the bot is left out: its tests are statistical (the calibration in
 `bot/calibration.test.ts`), so a small change barely moves them. So are the hooks and components, whose decisions are
@@ -243,6 +268,9 @@ cover what the tests above can't, and leave the rules to them:
   Amplify's real code, get past it.
 - **`round-the-board.spec.ts`**: Round the Board round all 20 doubles, with the board and buttons in view, a refresh
   part way, and the result; and the game so far, from its menu.
+- **`tournament.spec.ts`**: a tournament made on the device's keyboard at a saved venue, with byes, results, a
+  walkover and a rename through to its champion, then found in the list and through venue search; someone else's, read-only,
+  scrolled sideways to its final; and a shared link opened signed out, through sign-in and back to it.
 - **`accessibility.spec.ts`**: axe's WCAG 2.1 A and AA checks on each screen; a serious or critical problem fails.
 
 The CSP is enforced, as in production, and every test fails on a CSP violation or on a request nothing answered.
@@ -262,7 +290,7 @@ build against the stack in `docker-compose.yaml` (the gateway's JWT authorizer, 
 ElasticMQ and both match-completion-service Lambdas), with the CSP enforced. They check each service's hand-off to the next, which
 no other test does: a first sign-in registers the player; a finished match is saved and reaches the player's lifetime
 stats through the queue; a refresh after a saved leg is checked against the server's copy; a profile change is kept; a finished Round the
-Board game is accepted.
+Board game is accepted; a tournament is drawn, takes a result, survives a reload and is found under its venue.
 CI runs them on every push to `main`, before deploying anything.
 
 `docker-compose.e2e.yaml` signs in through a stand-in for Cognito (`fake-cognito/server.mjs`) instead of the dev user
