@@ -1,0 +1,44 @@
+import { usePathname } from "next/navigation";
+import AppLayout from "@/app/(app)/layout";
+import MatchScreen from "@/components/match-screen";
+import NewMatchScreen from "@/components/new-match-screen";
+import PlayScreen from "@/components/play-screen";
+import PracticeScreen, { RoundTheBoardHistoryScreen, RoundTheBoardScreen } from "@/components/practice-screen";
+import ProfileScreen from "@/components/profile-screen";
+import StatsScreen, { MatchHistoryScreen } from "@/components/stats-screen";
+import TournamentPage from "@/components/tournament-page";
+import TournamentsScreen, { NewTournamentScreen, VenueTournamentsScreen } from "@/components/tournaments-screen";
+
+/**
+ * The app's routes, as src/app/(app)/ has them (routes.test.ts checks they match): what Next would show at each path.
+ * Tests drive the fake router (fake-router.ts); `App` shows the screen for its path inside the app's real layout,
+ * which stays as the screens change, as Next keeps it.
+ */
+export const ROUTES: Record<string, () => React.ReactNode> = {
+  "/": PlayScreen,
+  "/match": MatchScreen,
+  "/new-match": NewMatchScreen,
+  "/practice": PracticeScreen,
+  "/practice/round-the-board": RoundTheBoardScreen,
+  "/practice/history": RoundTheBoardHistoryScreen,
+  "/tournaments": TournamentsScreen,
+  "/tournaments/new": NewTournamentScreen,
+  "/tournaments/venue": VenueTournamentsScreen,
+  "/tournament": TournamentPage,
+  "/stats": StatsScreen,
+  "/stats/matches": MatchHistoryScreen,
+  "/profile": ProfileScreen,
+};
+
+function Screen() {
+  const Route = ROUTES[usePathname()];
+  return Route ? <Route /> : <p>No route</p>;
+}
+
+export function App() {
+  return (
+    <AppLayout>
+      <Screen />
+    </AppLayout>
+  );
+}

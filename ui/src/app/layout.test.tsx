@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import RootLayout, { metadata } from "@/app/layout";
+import RootLayout, { metadata, viewport } from "@/app/layout";
 
 const nextHeaders = vi.hoisted(() => ({ headers: vi.fn(async () => new Headers()) }));
 
@@ -20,5 +20,9 @@ describe("RootLayout", () => {
   it("gives link previews an absolute image URL", () => {
     expect(metadata.metadataBase?.toString()).toBe("https://www.dartsy.co.uk/");
     expect(metadata.openGraph).toMatchObject({ images: [expect.objectContaining({ url: "/images/dart.png" })] });
+  });
+
+  it("fills the screen to its edges, for the bottom bar to pad itself clear of the home indicator", () => {
+    expect(viewport).toEqual({ width: "device-width", initialScale: 1, viewportFit: "cover" });
   });
 });

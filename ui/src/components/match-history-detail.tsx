@@ -54,7 +54,7 @@ export default function MatchHistoryDetail({ match, playerLocation, onBack }: Ma
   const checkout = checkoutCounts(match.legs);
 
   return (
-    <main className="flex min-h-[100dvh] w-full flex-col items-center gap-4 bg-secondary p-2 sm:gap-6 sm:p-4">
+    <div className="flex w-full flex-1 flex-col items-center gap-4 bg-secondary p-2 sm:gap-6 sm:p-4">
       {/* The result is in the match stats below; a screen reader still gets it as the page's heading. */}
       <h1 className="sr-only">
         {resultText(match)} vs {opponent}
@@ -109,7 +109,7 @@ export default function MatchHistoryDetail({ match, playerLocation, onBack }: Ma
           Back to History
         </Button>
       </div>
-    </main>
+    </div>
   );
 }
 

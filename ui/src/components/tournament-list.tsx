@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ChevronRight, Loader2, MapPin, Search, Trophy } from "lucide-react";
+import { ChevronRight, Loader2, MapPin, Plus, Search, Trophy } from "lucide-react";
 import TournamentScreen from "@/components/tournament-screen";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,15 +19,16 @@ export interface VenueChoice {
 interface TournamentListProps {
   onOpenTournament: (tournamentId: string) => void;
   onOpenVenue: (venue: VenueChoice) => void;
-  onBack: () => void;
+  onCreate: () => void;
 }
 
 /**
- * View Tournaments (spec: tournaments, D26, D27): every player's tournaments, live and finished, newest first and
- * grouped by venue, 30 at a time. The search box finds venues, in the browser, from every venue (loaded once when the
- * screen opens): typing reads nothing from match-engine. Tournament names aren't searched.
+ * The Tournaments tab's first screen (spec: tournaments, D26, D27), with Create beside its title: every player's
+ * tournaments, live and finished, newest first and grouped by venue, 30 at a time. The search box finds venues, in the
+ * browser, from every venue (loaded once when the screen opens): typing reads nothing from match-engine. Tournament
+ * names aren't searched.
  */
-export default function TournamentList({ onOpenTournament, onOpenVenue, onBack }: TournamentListProps) {
+export default function TournamentList({ onOpenTournament, onOpenVenue, onCreate }: TournamentListProps) {
   const [query, setQuery] = useState("");
   const [venues, setVenues] = useState<Venue[] | "failed">([]);
 
@@ -45,7 +46,15 @@ export default function TournamentList({ onOpenTournament, onOpenVenue, onBack }
   const counts = new Map(known.map((venue) => [venue.venueKey, venue.tournamentCount]));
 
   return (
-    <TournamentScreen title="Tournaments" backLabel="Back" onBack={onBack}>
+    <TournamentScreen
+      title="Tournaments"
+      action={
+        <Button onClick={onCreate} className="h-12 shrink-0 px-4 text-base">
+          <Plus className="mr-1 h-5 w-5" />
+          Create
+        </Button>
+      }
+    >
       <div className="relative mb-4">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
         <Input

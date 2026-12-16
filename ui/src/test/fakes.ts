@@ -1,9 +1,10 @@
 import { vi } from "vitest";
 import { FakeMatchEngine, MATCH_ENGINE_URL } from "@/test/fake-match-engine";
+import { router } from "@/test/fake-router";
 
 /*
  * Stand-ins for what the hooks and components talk to: match-engine (through @/lib/auth), Amplify's sign-in and Hub,
- * and toasts. A test file mocks those modules with these, e.g.
+ * toasts, and Next's router (fake-router.ts). A test file mocks those modules with these, e.g.
  *
  *   vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
  *
@@ -13,6 +14,7 @@ import { FakeMatchEngine, MATCH_ENGINE_URL } from "@/test/fake-match-engine";
 
 export { ALICE, FakeMatchEngine, MATCH_ENGINE_URL, historyMatch, roundTheBoardHistoryGame } from "@/test/fake-match-engine";
 export { fakeTournament } from "@/test/fake-tournaments";
+export { navigationModule, router } from "@/test/fake-router";
 
 export const api = new FakeMatchEngine();
 
@@ -78,4 +80,5 @@ export function resetFakes(): void {
   amplifyAuthModule.signInWithRedirect.mockReset().mockResolvedValue(undefined);
   amplifyAuthModule.signOut.mockReset().mockResolvedValue(undefined);
   toasts.length = 0;
+  router.reset();
 }

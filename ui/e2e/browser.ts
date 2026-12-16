@@ -135,14 +135,20 @@ export const test = base.extend<BrowserFixtures>({
 
 export { expect };
 
-/** The home screen, signed in. */
+/** Play, the home screen, signed in. */
 export async function openHome(page: Page): Promise<void> {
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Play N01" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "New Match" })).toBeVisible();
+}
+
+/** Taps a tab in the bottom bar. */
+export async function openTab(page: Page, name: "Play" | "Practice" | "Tournaments" | "Stats"): Promise<void> {
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name }).click();
+  await expect(page.getByRole("link", { name, exact: true })).toHaveAttribute("aria-current", "page");
 }
 
 /**
- * Sets up a match from the home screen: best of 1 leg unless `legs` says otherwise. `player2`, for a local match, is
+ * Sets up a match from Play: best of 1 leg unless `legs` says otherwise. `player2`, for a local match, is
  * typed on the keyboard and Enter goes on to the next step; without it player 2 keeps the default name.
  */
 export async function startMatch(
@@ -150,7 +156,7 @@ export async function startMatch(
   opponent: "Play Against Bot" | "Local 2 Player Game",
   { startingScore = "301", legs = 1, player2 }: { startingScore?: string; legs?: number; player2?: string } = {},
 ) {
-  await page.getByRole("button", { name: "Play N01" }).click();
+  await page.getByRole("button", { name: "New Match" }).click();
   await page.getByRole("button", { name: opponent }).click();
   if (player2 === undefined) {
     await page.getByRole("button", { name: "Next" }).click();

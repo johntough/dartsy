@@ -11,7 +11,7 @@ import { APP_URL, COGNITO, MATCH_ENGINE_URL } from "./settings";
  * - network: takes the browser offline and back.
  */
 
-export { enter, expect, openHome, startMatch, winLegAsPlayer1 } from "./browser";
+export { enter, expect, openHome, openTab, startMatch, winLegAsPlayer1 } from "./browser";
 
 /** Takes the browser offline and back. Requests the tests answer fail while it's offline, as real ones would. */
 export interface Network {

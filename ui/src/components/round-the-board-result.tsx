@@ -1,6 +1,6 @@
 "use client";
 
-import { Home, Loader2, RotateCcw } from "lucide-react";
+import { Check, Loader2, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { SaveState } from "@/hooks/use-round-the-board";
@@ -11,15 +11,16 @@ interface RoundTheBoardResultProps {
   saveState: SaveState;
   onRetry: () => void;
   onPlayAgain: () => void;
-  onHome: () => void;
+  onDone: () => void;
 }
 
 /**
  * The finished game (spec: round-the-board, D16): how many darts it took, the success rate, and while it's saving or
- * if the save failed, the save (nothing once it's saved, as with a match). Home is always there: an unsaved game stays on the device and is sent again later. Play
- * Again waits for the save, so it never replaces a game that hasn't been saved.
+ * if the save failed, the save (nothing once it's saved, as with a match). Done, back to Practice, is always there: an
+ * unsaved game stays on the device and is sent again later. Play Again waits for the save, so it never replaces a game
+ * that hasn't been saved.
  */
-export default function RoundTheBoardResult({ game, saveState, onRetry, onPlayAgain, onHome }: RoundTheBoardResultProps) {
+export default function RoundTheBoardResult({ game, saveState, onRetry, onPlayAgain, onDone }: RoundTheBoardResultProps) {
   return (
     <main className="flex min-h-screen w-full flex-col items-center justify-center p-4">
       <Card className="w-full max-w-md text-center">
@@ -53,9 +54,9 @@ export default function RoundTheBoardResult({ game, saveState, onRetry, onPlayAg
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <Button variant="outline" className="h-12 text-base" onClick={onHome}>
-              <Home />
-              Home
+            <Button variant="outline" className="h-12 text-base" onClick={onDone}>
+              <Check />
+              Done
             </Button>
             <Button className="h-12 text-base" onClick={onPlayAgain} disabled={saveState !== "saved"}>
               <RotateCcw />

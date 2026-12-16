@@ -88,7 +88,7 @@ export default function GameHistoryPage({ playerLocation, onBack }: GameHistoryP
   }
 
   return (
-    <div className="flex min-h-[100dvh] w-full flex-col items-center bg-secondary p-2 sm:p-4">
+    <div className="flex w-full flex-1 flex-col items-center bg-secondary p-2 sm:p-4">
       <Card className="w-full max-w-2xl shadow-2xl">
         <CardHeader className="p-4 sm:p-6">
           {/* A Back at the top too: the list can be long, and the other Back is below it. */}

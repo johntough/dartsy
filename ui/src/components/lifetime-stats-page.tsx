@@ -1,14 +1,14 @@
 "use client";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import type { LifetimeStats } from "@/hooks/use-game";
-import { ArrowLeft, BarChart3 } from "lucide-react";
+import { BarChart3 } from "lucide-react";
 import { formatCheckoutPercentage } from "@/lib/doubles";
 
 interface LifetimeStatsPageProps {
   stats: LifetimeStats;
-  onBack: () => void;
+  /** Below the stats: on the Stats tab, the way to the match history. */
+  children?: React.ReactNode;
 }
 
 const StatRow = ({ label, value }: { label: string; value: string | number }) => (
@@ -19,9 +19,10 @@ const StatRow = ({ label, value }: { label: string; value: string | number }) =>
 );
 
 
-export default function LifetimeStatsPage({ stats, onBack }: LifetimeStatsPageProps) {
+/** The Stats tab's first screen: the player's lifetime stats. */
+export default function LifetimeStatsPage({ stats, children }: LifetimeStatsPageProps) {
   return (
-    <div className="flex min-h-[100dvh] w-full flex-col items-center justify-center bg-secondary p-2 sm:p-4">
+    <div className="flex w-full flex-1 flex-col items-center bg-secondary p-2 sm:p-4">
       <Card className="w-full max-w-2xl shadow-2xl">
         <CardHeader className="p-4 sm:p-6">
             <div className="flex justify-between items-start">
@@ -57,12 +58,7 @@ export default function LifetimeStatsPage({ stats, onBack }: LifetimeStatsPagePr
                 <StatRow label="Total Points Scored" value={stats.totalScore} />
               </dl>
             </div>
-             <div className="mt-8 flex justify-center">
-                <Button onClick={onBack} className="h-14 px-8 text-lg">
-                    <ArrowLeft className="mr-2 h-5 w-5" />
-                    Back
-                </Button>
-            </div>
+            {children}
         </CardContent>
       </Card>
     </div>

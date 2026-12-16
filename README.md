@@ -228,14 +228,19 @@ Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, 
   player's.
 - **`hooks/use-signed-in-user.test.tsx`**: loading or registering the signed-in user, and following Amplify's events.
 - **`components/*.test.tsx`**: the setup wizard, keypad, score history, checkout dialog, match menu, lifetime stats,
-  the dartboard, the History menu and both histories. For tournaments: creating one (format, venue, players, the
-  draw, retried with the same ID), the venue combobox, the list (grouped by venue, venue search in the browser, Load more), and a
+  the dartboard and both histories. For tournaments: creating one (format, venue, players, the draw, retried with the
+  same ID), the venue combobox, the list (grouped by venue, venue search in the browser, Load more, Create), and a
   tournament as its creator and anyone else sees it: results, walkovers, renames, deleting, sharing, refreshing every
   minute, and a change from an out-of-date copy.
-- **`app/tournament/page.test.tsx`**: a tournament's shared link, signed in or asked to log in first.
-- **`app/page.test.tsx`**: the whole page with its real hooks: playing a match to the end, against a person or a bot,
-  the match menu, the profile and lifetime stats, logging in and out, Round the Board from start to result, both
-  histories from the header's History, and Tournament Play (and back to a shared tournament after signing in).
+- **`components/tournament-page.test.tsx`**: a tournament's shared link, signed in or asked to log in first, and Back
+  from it.
+- **`lib/tabs.test.ts`**: the bottom bar's tabs: which tab a route is under, which routes are full-screen tasks, and
+  where each tab goes back to.
+- **`app/app.test.tsx`**: the whole app with its real hooks, at its routes (`test/app.tsx`, with a fake Next router in
+  `test/fake-router.ts`; `test/routes.test.ts` checks they match `src/app/(app)`): the bottom bar and where each tab
+  returns to, Play's resume cards and stats, playing a match to the end, against a person or a bot, the match menu, a
+  refresh mid-match, the profile, lifetime stats and both histories, logging in and out, Round the Board from start
+  to result, and tournaments (and back to a shared tournament after signing in).
 
 The contract tests import match-engine's code, so run `npm ci` in `match-engine` too. CI reruns the UI's checks when
 match-engine's code changes.
@@ -243,8 +248,8 @@ match-engine's code changes.
 Mutation tests (`npm run test:mutation`, config in `stryker.config.json`), as in match-engine: Stryker changes the
 code that decides the score, what's stored and what's saved (`visit`, `score-edit`, `match-storage`, `match-store`,
 `match-requests`, `match-responses`, the checkout rules in `bot/strategy.ts`, Round the Board's `round-the-board`,
-`round-the-board-storage` and `dartboard`, and tournaments' `tournament`, `tournament-names`, `venues`,
-`bracket-layout` and `return-to`), and every change must fail a unit
+`round-the-board-storage` and `dartboard`, tournaments' `tournament`, `tournament-names`, `venues`,
+`bracket-layout` and `return-to`, and the bottom bar's `tabs`), and every change must fail a unit
 test: the score must be 100%, in CI too. Survivors get a test, or a `// Stryker disable next-line` comment saying why
 the change can't alter behaviour. The rest of the bot is left out: its tests are statistical (the calibration in
 `bot/calibration.test.ts`), so a small change barely moves them. So are the hooks and components, whose decisions are

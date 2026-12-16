@@ -1,9 +1,8 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import Home from "@/app/page";
-import { navigate } from "@/lib/navigate";
 import { RETURN_TO_KEY } from "@/lib/return-to";
+import { App } from "@/test/app";
 import {
   amplifyAuthModule,
   api,
@@ -11,6 +10,7 @@ import {
   historyMatch,
   resetFakes,
   roundTheBoardHistoryGame,
+  router,
   session,
 } from "@/test/fakes";
 
@@ -18,15 +18,12 @@ vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
 vi.mock("aws-amplify/auth", async () => (await import("@/test/fakes")).amplifyAuthModule);
 vi.mock("aws-amplify/utils", async () => (await import("@/test/fakes")).utilsModule);
 vi.mock("@/hooks/use-toast", async () => (await import("@/test/fakes")).toastModule);
-// Going to a tournament's page is a full page load, which happy-dom can't do: tests see where it would go.
-vi.mock("@/lib/navigate", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/navigate")>()),
-  navigate: vi.fn(),
-}));
+vi.mock("next/navigation", async () => (await import("@/test/fakes")).navigationModule);
 
 /*
- * The app as a user sees it: the page with its real hooks and components, against the fake match-engine. The hooks'
- * own tests cover the rules and failure cases; these check that the screens are wired to them.
+ * The app as a user sees it: its screens, at their routes, with the real hooks and components, against the fake
+ * match-engine and a fake router (test/app.tsx). The hooks' own tests cover the rules and failure cases; these check
+ * that the screens are wired to them and to each other.
  */
 
 beforeEach(() => {
@@ -36,15 +33,25 @@ beforeEach(() => {
 const click = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
 /** The first of the buttons with this name: a history screen has a Back at the top and another at the bottom. */
 const clickFirst = (name: string) => userEvent.click(screen.getAllByRole("button", { name })[0]!);
+const bar = () => screen.getByRole("navigation", { name: "Sections" });
+/** Taps a tab in the bottom bar. */
+const tab = (name: string) => userEvent.click(within(bar()).getByRole("link", { name }));
+const currentTab = () => within(bar()).getByRole("link", { current: "page" }).textContent;
 
-async function signedInHome() {
-  render(<Home />);
-  await screen.findByText("Play N01");
+/** Opens the app at a path, as a link or a refresh would. */
+function openApp(path = "/") {
+  router.reset(path);
+  render(<App />);
 }
 
-/** Sets up a best-of-1 match from the home screen. */
+async function signedInHome() {
+  openApp();
+  await screen.findByRole("button", { name: "New Match" });
+}
+
+/** Sets up a best-of-1 match from Play. */
 async function startMatch(opponent: "Play Against Bot" | "Local 2 Player Game", startingScore = "301") {
-  await click("Play N01");
+  await click("New Match");
   await click(opponent);
   await click("Next");
   await userEvent.click(screen.getByRole("tab", { name: startingScore }));
@@ -53,6 +60,7 @@ async function startMatch(opponent: "Play Against Bot" | "Local 2 Player Game", 
   await userEvent.keyboard("{Home}");
   await click("Start Game");
   await screen.findByRole("button", { name: "Enter score" });
+  expect(router.history).toEqual(["/", "/match"]);
 }
 
 /** Types a score on the keypad and enters it. */
@@ -66,9 +74,10 @@ const legsWon = (name: string) => screen.getByLabelText(new RegExp(`^${name} leg
 describe("the app", () => {
   it("asks a signed-out user to log in, and starts sign-in", async () => {
     session.token = undefined;
-    render(<Home />);
+    openApp();
 
     expect(await screen.findByText("Please log in to start playing.")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation")).toBeNull();
     const [headerLogin, mainLogin] = screen.getAllByRole("button", { name: "Login" });
     await userEvent.click(mainLogin);
     await userEvent.click(headerLogin);
@@ -76,7 +85,7 @@ describe("the app", () => {
     expect(amplifyAuthModule.signInWithRedirect).toHaveBeenCalledTimes(2);
   });
 
-  it("plays a local match to the end: scores, a bust, the checkout, the winner, the stats, then home", async () => {
+  it("plays a local match to the end: scores, a bust, the checkout, the winner, the stats, then Play", async () => {
     await signedInHome();
     await startMatch("Local 2 Player Game");
 
@@ -105,16 +114,44 @@ describe("the app", () => {
     // The bull missed, then the 121 checkout's one dart at a double; Bob had none.
     expect(screen.getByText("Checkout %").parentElement).toHaveTextContent("50.0% (1/2)-");
     await click("Back to Home");
-    expect(screen.getByRole("button", { name: "Play N01" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New Match" })).toBeInTheDocument();
+    expect(router.history).toEqual(["/"]);
+    expect(screen.queryByRole("button", { name: /^Resume Match/ })).toBeNull();
   });
 
-  it("goes back home when setting up a match is cancelled", async () => {
+  it("stays on the setup when the match can't be made, to try again", async () => {
+    api.fail("POST", /configure/, 500);
     await signedInHome();
-    await click("Play N01");
+
+    await click("New Match");
+    await click("Local 2 Player Game");
+    await click("Next");
+    await click("Next");
+    await click("Start Game");
+
+    await waitFor(() => expect(api.requests.some((r) => r.path.endsWith("configure"))).toBe(true));
+    expect(router.history).toEqual(["/", "/new-match"]);
+    expect(screen.getByRole("button", { name: "Start Game" })).toBeInTheDocument();
+  });
+
+  it.each(["/stats", "/practice", "/match", "/tournaments"])("asks to log in at %s when signed out", async (path) => {
+    session.token = undefined;
+    openApp(path);
+
+    expect(await screen.findByText("Please log in to start playing.")).toBeInTheDocument();
+    expect(api.requests).toEqual([]);
+    expect(router.location).toBe(path);
+  });
+
+  it("goes back to Play when setting up a match is cancelled", async () => {
+    await signedInHome();
+    await click("New Match");
+    expect(screen.queryByRole("navigation")).toBeNull();
 
     await click("Cancel");
 
-    expect(screen.getByRole("button", { name: "Play N01" })).toBeInTheDocument();
+    expect(router.history).toEqual(["/"]);
+    expect(screen.getByRole("button", { name: "New Match" })).toBeInTheDocument();
     expect(api.requests.some((r) => r.path.endsWith("configure"))).toBe(false);
   });
 
@@ -204,7 +241,59 @@ describe("the app", () => {
     await click("Menu");
     await click("End Game");
     await click("End game");
-    expect(screen.getByRole("button", { name: "Play N01" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New Match" })).toBeInTheDocument();
+    expect(router.history).toEqual(["/"]);
+  });
+
+  it("keeps a match while away from it: Play offers it to resume", async () => {
+    await signedInHome();
+    await startMatch("Local 2 Player Game");
+    await enter(100);
+
+    act(() => router.back());
+    await click("Resume Match Alice v Player 2 301 · Best of 1 · Legs 0–0 · 201 to 301");
+
+    expect(router.location).toBe("/match");
+    expect(screen.getByText("201")).toBeInTheDocument();
+  });
+
+  it("offers a won match's stats from Play until it's left", async () => {
+    await signedInHome();
+    await startMatch("Local 2 Player Game");
+    await enter(180);
+    await enter(0);
+    await enter(121);
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "3 Darts" }));
+    await screen.findByRole("alertdialog", { name: "Match won by Alice!" });
+
+    act(() => router.back());
+    await click("See the Match Stats Alice v Player 2 Won by Alice, 1–0");
+    const winner = await screen.findByRole("alertdialog", { name: "Match won by Alice!" });
+    await userEvent.click(within(winner).getByRole("button", { name: "View Match Stats" }));
+
+    expect(screen.getByText("Match Statistics")).toBeInTheDocument();
+    await click("Back to Home");
+    expect(router.history).toEqual(["/"]);
+    expect(screen.queryByRole("button", { name: /^See the Match Stats/ })).toBeNull();
+  });
+
+  it("waits for the stored match on a refresh, and shows it", async () => {
+    await signedInHome();
+    await startMatch("Local 2 Player Game");
+    await enter(100);
+    cleanup();
+
+    openApp("/match");
+
+    expect(await screen.findByText("201")).toBeInTheDocument();
+    expect(router.location).toBe("/match");
+  });
+
+  it("goes to Play from the match's page when there's no match", async () => {
+    openApp("/match");
+
+    expect(await screen.findByRole("button", { name: "New Match" })).toBeInTheDocument();
+    expect(router.history).toEqual(["/"]);
   });
 
   it("edits the profile with the device's keyboard and the country list, and saves it trimmed", async () => {
@@ -217,10 +306,12 @@ describe("the app", () => {
     expect(name).toHaveValue("Alix ");
     await userEvent.click(screen.getByRole("combobox", { name: "Location" }));
     await userEvent.click(await screen.findByRole("option", { name: "🇮🇪 Ireland" }));
+    expect(router.location).toBe("/profile");
     await click("Save Profile");
 
     await waitFor(() => expect(api.user).toMatchObject({ name: "Alix", location: "IE" }));
-    expect(screen.getByRole("button", { name: "Alix, Edit profile" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Alix, Edit profile" })).toBeInTheDocument();
+    expect(router.history).toEqual(["/"]);
   });
 
   // The clear button is inside the form: it used to submit it, saving the old name and leaving the page.
@@ -237,53 +328,82 @@ describe("the app", () => {
     await click("Back");
 
     expect(api.requests.some((r) => r.path === "/user/me/profile")).toBe(false);
+    expect(router.history).toEqual(["/"]);
   });
 
-  it("shows the lifetime stats", async () => {
+  it("shows three lifetime stats on Play, each opening the Stats tab", async () => {
+    Object.assign(api.lifetimeStats, { numberOfDartsThrown: 90, totalScore: 1500, doublesHit: 1, dartsAtDouble: 4, oneHundredEightyScores: 2 });
+    await signedInHome();
+
+    const tiles = within(screen.getByRole("region", { name: "Your stats" })).getAllByRole("button");
+    await waitFor(() => expect(tiles.map((t) => t.textContent)).toEqual(["50.003-Dart Average", "25.0%Checkout %", "2180s"]));
+    await userEvent.click(tiles[1]!);
+
+    expect(router.location).toBe("/stats");
+    expect(currentTab()).toBe("Stats");
+  });
+
+  it("shows dashes on Play's tiles for a new player", async () => {
+    await signedInHome();
+    await waitFor(() => expect(api.requests.some((r) => r.path.includes("lifetime"))).toBe(true));
+
+    const tiles = within(screen.getByRole("region", { name: "Your stats" })).getAllByRole("button");
+    expect(tiles.map((t) => t.textContent)).toEqual(["-3-Dart Average", "-Checkout %", "0180s"]);
+  });
+
+  it("shows the lifetime stats on the Stats tab", async () => {
     Object.assign(api.lifetimeStats, { gamesPlayed: 3, gamesWon: 1, highestCheckout: 121, bestLeg: 15, numberOfDartsThrown: 90, totalScore: 1500 });
     await signedInHome();
 
-    await click("Lifetime Stats");
+    await tab("Stats");
 
     const row = (label: string) => screen.getByText(label).parentElement;
     expect(await screen.findByText("Your all-time performance overview.")).toBeInTheDocument();
     expect(row("Games Won")).toHaveTextContent("1 (33.3%)");
     expect(row("Highest Checkout")).toHaveTextContent("121");
     expect(row("Lifetime Average")).toHaveTextContent("50.00");
-    await click("Back");
-    expect(screen.getByRole("button", { name: "Play N01" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
   });
 
-  it("shows the game history from the header's History, and opens a match", async () => {
+  it("shows the game history from the Stats tab, and opens a match", async () => {
     api.history = [historyMatch("m1", "2026-12-10T18:30:00.000Z")];
     await signedInHome();
+    await tab("Stats");
 
-    await click("History");
     await click("Game History");
 
+    expect(router.location).toBe("/stats/matches");
     expect(await screen.findByRole("list", { name: "Completed matches" })).toBeInTheDocument();
     await click(/vs Bob/);
     expect(await screen.findByRole("heading", { name: "Leg 3" })).toBeInTheDocument();
     await clickFirst("Back to History");
     await clickFirst("Back");
-    expect(screen.getByRole("heading", { name: "History" })).toBeInTheDocument();
-    await click("Back");
-    expect(screen.getByRole("button", { name: "Play N01" })).toBeInTheDocument();
+    expect(router.history).toEqual(["/", "/stats"]);
   });
 
-  it("shows the Round the Board history from the header's History, and opens a game", async () => {
+  it("shows the Round the Board history from the Practice tab, and opens a game", async () => {
     api.roundTheBoardHistory = [roundTheBoardHistoryGame("g1", "2026-12-10T18:30:00.000Z")];
     await signedInHome();
+    await tab("Practice");
 
-    await click("History");
     await click("Round The Board History");
 
+    expect(router.location).toBe("/practice/history");
     await userEvent.click(await screen.findByRole("button", { name: /81 darts/ }));
     expect(await screen.findByRole("table", { name: "Darts and success rate at each double" })).toBeInTheDocument();
     await clickFirst("Back to History");
     await clickFirst("Back");
-    await click("Back");
-    expect(screen.getByRole("button", { name: "Play N01" })).toBeInTheDocument();
+    expect(router.history).toEqual(["/", "/practice"]);
+  });
+
+  it("goes back to the start of a tab opened by a link, as there's nothing in the app to go back to", async () => {
+    api.history = [historyMatch("m1", "2026-12-10T18:30:00.000Z")];
+    openApp("/stats/matches");
+
+    await screen.findByRole("list", { name: "Completed matches" });
+    await clickFirst("Back");
+
+    expect(router.history).toEqual(["/stats"]);
   });
 
   it("logs out", async () => {
@@ -296,22 +416,108 @@ describe("the app", () => {
   });
 });
 
-describe("Round the Board", () => {
-  /** Opens Round the Board from the home screen. */
-  async function openRoundTheBoard(name = "Round The Board") {
+describe("the bottom bar", () => {
+  it("has Play, Practice, Tournaments and Stats, as links to their routes, Play showing", async () => {
     await signedInHome();
+
+    const links = within(bar()).getAllByRole("link");
+    expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["Play", "/"],
+      ["Practice", "/practice"],
+      ["Tournaments", "/tournaments"],
+      ["Stats", "/stats"],
+    ]);
+    expect(currentTab()).toBe("Play");
+  });
+
+  it("opens each tab, adding it to the history so Back returns", async () => {
+    await signedInHome();
+
+    await tab("Practice");
+    expect(screen.getByRole("heading", { name: "Round The Board" })).toBeInTheDocument();
+    await tab("Tournaments");
+    expect(await screen.findByRole("heading", { name: "Tournaments" })).toBeInTheDocument();
+    await tab("Stats");
+    expect(currentTab()).toBe("Stats");
+
+    expect(router.history).toEqual(["/", "/practice", "/tournaments", "/stats"]);
+    act(() => router.back());
+    expect(currentTab()).toBe("Tournaments");
+  });
+
+  it("returns to where a tab was, and to its start when it's tapped while showing", async () => {
+    api.tournaments = [fakeTournament()];
+    await signedInHome();
+    await tab("Tournaments");
+    await click(/^The Crown/);
+    expect(router.location).toBe("/tournaments/venue?key=the-crown&name=The+Crown");
+
+    await tab("Play");
+    expect(within(bar()).getByRole("link", { name: "Tournaments" })).toHaveAttribute("href", router.history[2]);
+    await tab("Tournaments");
+    expect(await screen.findByRole("heading", { name: "The Crown" })).toBeInTheDocument();
+
+    await tab("Tournaments");
+    expect(router.location).toBe("/tournaments");
+  });
+
+  it("opens a venue's tournaments from a link without its name, showing its key until they load", async () => {
+    api.tournaments = [fakeTournament()];
+    openApp("/tournaments/venue?key=the-crown");
+
+    expect(await screen.findByRole("heading", { name: "the-crown" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Friday Knockout/ })).toBeInTheDocument();
+  });
+
+  it("finds no tournaments at a venue link without a venue", async () => {
+    openApp("/tournaments/venue");
+
+    expect(await screen.findByRole("navigation", { name: "Sections" })).toBeInTheDocument();
+    expect(currentTab()).toBe("Tournaments");
+  });
+
+  it("isn't on a full-screen task: the match, Round the Board, making a tournament, the profile", async () => {
+    await signedInHome();
+
+    for (const name of ["New Match", /Edit profile$/]) {
+      await click(name);
+      expect(screen.queryByRole("navigation")).toBeNull();
+      act(() => router.back());
+    }
+    await tab("Tournaments");
+    await click("Create");
+    expect(screen.queryByRole("navigation")).toBeNull();
+  });
+
+  it("leaves a link opened with a modifier key to the browser", async () => {
+    await signedInHome();
+
+    fireEvent.click(within(bar()).getByRole("link", { name: "Stats" }), { ctrlKey: true });
+
+    expect(router.location).toBe("/");
+  });
+});
+
+describe("Round the Board", () => {
+  /** Opens Round the Board from the Practice tab. */
+  async function openRoundTheBoard(name = "Start Round The Board") {
+    await signedInHome();
+    await tab("Practice");
     await click(name);
     await screen.findByRole("img", { name: /^Dartboard/ });
+    expect(router.location).toBe("/practice/round-the-board");
+    expect(screen.queryByRole("navigation")).toBeNull();
   }
 
   const target = () => screen.getByText(/^Double \d+$/).textContent;
   const stat = (name: string) => screen.getByText(name).nextElementSibling?.textContent;
 
-  it("offers Play N01 and Round The Board on the home screen", async () => {
+  it("is on the Practice tab, with its history", async () => {
     await signedInHome();
+    await tab("Practice");
 
-    expect(screen.getByRole("button", { name: "Play N01" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Round The Board" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start Round The Board" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Round The Board History" })).toBeInTheDocument();
   });
 
   it("shows the game so far from the menu, up to the double being thrown at, and goes back to it", async () => {
@@ -362,8 +568,9 @@ describe("Round the Board", () => {
       { gameId: expect.any(String), dartsPerDouble: [3, ...Array(19).fill(1)] },
     ]);
 
-    await click("Home");
-    expect(screen.getByRole("button", { name: "Round The Board" })).toBeInTheDocument();
+    await click("Done");
+    expect(screen.getByRole("button", { name: "Start Round The Board" })).toBeInTheDocument();
+    expect(router.history).toEqual(["/", "/practice"]);
   });
 
   it("can't miss a 100th time at a double: that dart has to be the hit", async () => {
@@ -378,14 +585,14 @@ describe("Round the Board", () => {
     expect(screen.getByRole("button", { name: "Miss" })).toBeEnabled();
   });
 
-  it("keeps a game that couldn't be saved: Retry, or Home and resume it later", async () => {
+  it("keeps a game that couldn't be saved: Retry, or Done and resume it later", async () => {
     api.fail("POST", /roundTheBoard/, 500);
     await openRoundTheBoard();
     for (let double = 1; double <= 20; double++) await click("Hit");
 
     expect(await screen.findByText(/Couldn't save this game/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Play Again" })).toBeDisabled();
-    await click("Home");
+    await click("Done");
     await click("Resume Round The Board");
 
     await click("Retry");
@@ -396,7 +603,7 @@ describe("Round the Board", () => {
     expect(target()).toBe("Double 1");
   });
 
-  it("resumes a game in progress after leaving the page", async () => {
+  it("resumes a game in progress after leaving the app", async () => {
     await openRoundTheBoard();
     await click("Hit");
     await click("Miss");
@@ -408,6 +615,50 @@ describe("Round the Board", () => {
     expect(stat("At this double:")).toBe("1");
   });
 
+  it("offers the game in progress on Play, to resume", async () => {
+    await openRoundTheBoard();
+    await click("Hit");
+    act(() => router.back());
+    await tab("Play");
+
+    await click("Resume Round the Board Round the Board Throwing at double 2");
+
+    expect(target()).toBe("Double 2");
+    expect(router.history).toEqual(["/", "/practice", "/", "/practice/round-the-board"]);
+  });
+
+  it("offers a finished game that wasn't saved on Play, to save", async () => {
+    api.fail("POST", /roundTheBoard/, 500);
+    await openRoundTheBoard();
+    for (let double = 1; double <= 20; double++) await click("Hit");
+    await screen.findByText(/Couldn't save this game/);
+    await click("Done");
+    await tab("Play");
+
+    await click("Resume Round the Board Round the Board Finished: not saved yet");
+
+    expect(screen.getByText("Round complete!")).toBeInTheDocument();
+  });
+
+  it("shows the game on a refresh, and Practice when there's none", async () => {
+    await openRoundTheBoard();
+    await click("Hit");
+    cleanup();
+
+    openApp("/practice/round-the-board");
+    await screen.findByRole("img", { name: /^Dartboard/ });
+    expect(target()).toBe("Double 2");
+    await click("Menu");
+    await click("End Game");
+    await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "End game" }));
+    cleanup();
+
+    openApp("/practice/round-the-board");
+
+    expect(await screen.findByRole("button", { name: "Start Round The Board" })).toBeInTheDocument();
+    expect(router.history).toEqual(["/practice"]);
+  });
+
   it("ends the game from the menu, asking first, without saving it", async () => {
     await openRoundTheBoard();
     await click("Hit");
@@ -417,7 +668,8 @@ describe("Round the Board", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "End the game?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "End game" }));
 
-    expect(screen.getByRole("button", { name: "Round The Board" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start Round The Board" })).toBeInTheDocument();
+    expect(router.history).toEqual(["/", "/practice"]);
     expect(api.roundTheBoardGames).toEqual([]);
   });
 
@@ -433,63 +685,50 @@ describe("Round the Board", () => {
   });
 });
 
-describe("Tournament Play", () => {
+describe("Tournaments", () => {
   const ID = "00000000-0000-4000-8000-000000000001";
 
   beforeEach(() => {
-    vi.mocked(navigate).mockReset();
     sessionStorage.clear();
-    window.history.replaceState(null, "", "/");
   });
 
-  it("is on the home screen, signed in only", async () => {
-    session.token = undefined;
-    render(<Home />);
-    await screen.findByText("Please log in to start playing.");
-    expect(screen.queryByRole("button", { name: "Tournament Play" })).toBeNull();
-    cleanup();
-    session.token = "token";
-
-    await signedInHome();
-
-    expect(screen.getByRole("button", { name: "Tournament Play" })).toBeEnabled();
-  });
-
-  it("lists the tournaments, opens one on its own page, and goes back home", async () => {
+  it("lists the tournaments, opens one, and goes back to the list", async () => {
     api.tournaments = [fakeTournament()];
     await signedInHome();
 
-    await click("Tournament Play");
-    await click("View Tournaments");
+    await tab("Tournaments");
     await click(/^Friday Knockout/);
 
-    expect(navigate).toHaveBeenCalledWith(`/tournament?id=${ID}`);
-    await clickFirst("Back");
-    await click("Back");
-    expect(screen.getByText("Play N01")).toBeInTheDocument();
+    expect(router.location).toBe(`/tournament?id=${ID}`);
+    expect(await screen.findByRole("heading", { name: "Friday Knockout" })).toBeInTheDocument();
+    expect(currentTab()).toBe("Tournaments");
+    await clickFirst("Back to Tournaments");
+    expect(router.history).toEqual(["/", "/tournaments"]);
   });
 
   it("shows a venue's tournaments, and goes back to the list", async () => {
     api.tournaments = [fakeTournament()];
     await signedInHome();
-    await click("Tournament Play");
-    await click("View Tournaments");
+    await tab("Tournaments");
 
     await click(/^The Crown/);
     expect(await screen.findByRole("heading", { name: "The Crown" })).toBeInTheDocument();
     await click(/^Friday Knockout/);
-    expect(navigate).toHaveBeenCalledWith(`/tournament?id=${ID}`);
+    expect(router.location).toBe(`/tournament?id=${ID}`);
+    act(() => router.back());
     await clickFirst("Back to Tournaments");
 
     expect(screen.getByRole("heading", { name: "Tournaments" })).toBeInTheDocument();
+    expect(router.history).toEqual(["/", "/tournaments"]);
   });
 
-  it("creates a tournament and opens its draw", async () => {
+  it("creates a tournament and opens its draw in the wizard's place", async () => {
     await signedInHome();
-    await click("Tournament Play");
-    await click("Create Tournament");
+    await tab("Tournaments");
+    await click("Create");
     await click("Cancel");
-    await click("Create Tournament");
+    expect(router.history).toEqual(["/", "/tournaments"]);
+    await click("Create");
 
     await userEvent.type(screen.getByRole("combobox", { name: "Venue" }), "The Bell");
     await click("Next");
@@ -498,30 +737,23 @@ describe("Tournament Play", () => {
     }
     await click("Make Draw");
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith(`/tournament?id=${api.tournaments[0]!.tournamentId}`));
-  });
-
-  it("opens the list when back from a tournament's page", async () => {
-    window.history.replaceState(null, "", "/?view=tournaments");
-
-    render(<Home />);
-
-    expect(await screen.findByRole("heading", { name: "Tournaments" })).toBeInTheDocument();
-    expect(window.location.search).toBe("");
+    await waitFor(() =>
+      expect(router.history).toEqual(["/", "/tournaments", `/tournament?id=${api.tournaments[0]!.tournamentId}`]),
+    );
   });
 
   it("goes back to a shared tournament after signing in from it", async () => {
     sessionStorage.setItem(RETURN_TO_KEY, `/tournament?id=${ID}`);
 
-    await signedInHome();
+    openApp();
 
-    expect(navigate).toHaveBeenCalledWith(`/tournament?id=${ID}`);
+    await waitFor(() => expect(router.history).toEqual([`/tournament?id=${ID}`]));
     expect(sessionStorage.getItem(RETURN_TO_KEY)).toBeNull();
   });
 
-  it("stays home after an ordinary sign-in", async () => {
+  it("stays on Play after an ordinary sign-in", async () => {
     await signedInHome();
 
-    expect(navigate).not.toHaveBeenCalled();
+    expect(router.history).toEqual(["/"]);
   });
 });

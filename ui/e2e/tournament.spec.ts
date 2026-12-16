@@ -1,5 +1,5 @@
 import { fakeTournament } from "../src/test/fake-tournaments";
-import { answer, CORS, expect, openHome, test, tokens } from "./fixtures";
+import { answer, CORS, expect, openHome, openTab, test, tokens } from "./fixtures";
 import { APP_URL, COGNITO } from "./settings";
 
 /*
@@ -15,8 +15,8 @@ test("creates a tournament, enters its results to a champion, and finds it in th
   api.tournaments = [fakeTournament({ tournamentId: ID, name: "Last Week", venueName: "The Rose & Crown", createdAt: "2026-12-01T19:00:00.000Z" })];
   await openHome(page);
 
-  await page.getByRole("button", { name: "Tournament Play" }).click();
-  await page.getByRole("button", { name: "Create Tournament" }).click();
+  await openTab(page, "Tournaments");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await page.getByRole("textbox", { name: "Tournament name" }).fill("Friday Cup");
   await page.getByRole("combobox", { name: "Venue" }).fill("rose");
   await page.getByRole("option", { name: "The Rose & Crown" }).click();
@@ -83,7 +83,7 @@ test("creates a tournament, enters its results to a champion, and finds it in th
   await page.getByRole("searchbox", { name: "Search venues" }).fill("rose");
   await page.getByRole("region", { name: "Venues found" }).getByRole("button", { name: /^The Rose & Crown/ }).click();
   await expect(page.getByRole("heading", { name: "The Rose & Crown" })).toBeVisible();
-  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(2);
 });
 
 test("shows someone else's tournament read-only, scrolling sideways through its rounds", async ({ page, api }) => {

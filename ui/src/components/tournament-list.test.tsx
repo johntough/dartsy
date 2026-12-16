@@ -2,7 +2,6 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import TournamentList, { VenueTournaments } from "@/components/tournament-list";
-import TournamentMenu from "@/components/tournament-menu";
 import { api, fakeTournament, resetFakes } from "@/test/fakes";
 
 vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
@@ -19,7 +18,7 @@ const tournament = (n: number, venueName: string, change: Parameters<typeof fake
   fakeTournament({ tournamentId: id(n), name: `Cup ${n}`, venueName, createdAt: at(n), ...change });
 
 function renderList() {
-  const props = { onOpenTournament: vi.fn(), onOpenVenue: vi.fn(), onBack: vi.fn() };
+  const props = { onOpenTournament: vi.fn(), onOpenVenue: vi.fn(), onCreate: vi.fn() };
   render(<TournamentList {...props} />);
   return props;
 }
@@ -35,21 +34,17 @@ const groups = () =>
 
 const rows = () => screen.getAllByRole("listitem").map((item) => item.textContent);
 
-describe("TournamentMenu", () => {
-  it("offers View and Create, and Back", async () => {
-    const props = { onView: vi.fn(), onCreate: vi.fn(), onBack: vi.fn() };
-    render(<TournamentMenu {...props} />);
-
-    for (const name of ["View Tournaments", "Create Tournament", "Back"]) {
-      await userEvent.click(screen.getByRole("button", { name }));
-    }
-
-    expect([props.onView, props.onCreate, props.onBack].map((fn) => fn.mock.calls.length)).toEqual([1, 1, 1]);
-    expect(screen.getByRole("heading", { name: "Tournament Play" })).toBeInTheDocument();
-  });
-});
-
 describe("TournamentList", () => {
+  it("is the tab's first screen: Create beside the title, and no Back", async () => {
+    const props = renderList();
+
+    await userEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    expect(props.onCreate).toHaveBeenCalledOnce();
+    expect(screen.getByRole("heading", { name: "Tournaments" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Back/ })).not.toBeInTheDocument();
+  });
+
   it("groups the tournaments by venue, newest first, with each venue's count", async () => {
     api.tournaments = [tournament(1, "The Crown"), tournament(2, "The Plough"), tournament(3, "The Crown")];
 

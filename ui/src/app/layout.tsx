@@ -1,4 +1,4 @@
-import type {Metadata} from 'next';
+import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import './globals.css';
 import { Toaster } from "@/components/ui/toaster"
@@ -28,6 +28,13 @@ export const metadata: Metadata = {
     description,
     images: [previewImage],
   },
+};
+
+// To the screen's edges, as a native app is: the bottom bar pads itself clear of the iPhone's home indicator.
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
 };
 
 export default async function RootLayout({
