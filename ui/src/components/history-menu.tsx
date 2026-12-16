@@ -17,7 +17,7 @@ export default function HistoryMenu({ onRoundTheBoardHistory, onGameHistory, onB
     <div className="flex min-h-[100dvh] w-full flex-col items-center bg-secondary p-2 sm:p-4">
       <Card className="w-full max-w-2xl shadow-2xl">
         <CardHeader className="p-4 sm:p-6">
-          <CardTitle className="flex items-center gap-3 text-3xl sm:text-4xl">
+          <CardTitle className="flex items-center gap-3 text-xl sm:text-4xl">
             <History className="h-8 w-8 text-primary sm:h-10 sm:w-10" />
             <h2>History</h2>
           </CardTitle>
