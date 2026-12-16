@@ -34,9 +34,11 @@ test("opens a past match from the header and shows it leg by leg", async ({ page
   }
   await page.getByRole("heading", { name: "Leg 1" }).locator("../..").screenshot({ path: test.info().outputPath("leg-1.png") });
 
-  await page.getByRole("button", { name: "Back to History" }).click();
+  // The Back at the bottom, beneath the legs.
+  await page.getByRole("button", { name: "Back to History" }).last().click();
   await expect(matches).toHaveCount(2);
-  await page.getByRole("button", { name: "Back", exact: true }).click();
+  // The Back at the top of the list, reached without scrolling past it.
+  await page.getByRole("button", { name: "Back", exact: true }).first().click();
   await page.getByRole("button", { name: "Back", exact: true }).click();
   await expect(page.getByRole("button", { name: "Play N01" })).toBeVisible();
 });
@@ -65,7 +67,8 @@ test("opens a past Round the Board game from the header and shows every double",
   await expect(d20).toContainText("20.0%");
   await page.screenshot({ path: test.info().outputPath("round-the-board-game.png"), fullPage: true });
 
-  await page.getByRole("button", { name: "Back to History" }).click();
+  // The Back at the top, above the 20 doubles.
+  await page.getByRole("button", { name: "Back to History" }).first().click();
   await expect(games).toHaveCount(2);
 });
 

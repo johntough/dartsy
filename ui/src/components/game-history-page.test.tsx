@@ -90,11 +90,14 @@ describe("GameHistoryPage", () => {
     await waitFor(() => expect(rows()).toHaveLength(1));
   });
 
-  it("goes back", async () => {
+  // One Back above the list, one below it.
+  it.each([["top", 0], ["bottom", 1]])("goes back from the %s", async (_, index) => {
     const { onBack } = renderPage();
     await screen.findByText(/No matches yet/);
 
-    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    const backs = screen.getAllByRole("button", { name: "Back" });
+    expect(backs).toHaveLength(2);
+    await userEvent.click(backs[index]!);
 
     expect(onBack).toHaveBeenCalledOnce();
   });
@@ -146,10 +149,13 @@ describe("GameHistoryPage", () => {
       expect(within(leg(2)).getByLabelText("261 left")).toBeInTheDocument();
     });
 
-    it("goes back to the list as it was, without loading it again", async () => {
+    // One Back above the match, one below it.
+    it.each([["top", 0], ["bottom", 1]])("goes back to the list as it was, without reloading it, from the %s", async (_, index) => {
       await openFirst();
 
-      await userEvent.click(screen.getByRole("button", { name: "Back to History" }));
+      const backs = screen.getAllByRole("button", { name: "Back to History" });
+      expect(backs).toHaveLength(2);
+      await userEvent.click(backs[index]!);
 
       expect(rows()).toHaveLength(2);
       expect(api.requests.map((r) => r.path)).toEqual(["/user/me/matches", "/user/me/matches/m2"]);
@@ -180,7 +186,7 @@ describe("GameHistoryPage", () => {
       // Only the legs kept count: Bob's, and Alice's last.
       expect(screen.getByText("Checkout %").parentElement).toHaveTextContent("50.0% (1/2)33.3% (1/3)");
 
-      await userEvent.click(screen.getByRole("button", { name: "Back to History" }));
+      await userEvent.click(screen.getAllByRole("button", { name: "Back to History" })[0]!);
       await userEvent.click(rows()[1]);
       expect(await screen.findByText("Leg-by-leg scores weren't recorded for this match.")).toBeInTheDocument();
       expect(screen.queryAllByRole("table")).toHaveLength(0);

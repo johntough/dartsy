@@ -26,6 +26,8 @@ beforeEach(() => {
 });
 
 const click = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
+/** The first of the buttons with this name: a history screen has a Back at the top and another at the bottom. */
+const clickFirst = (name: string) => userEvent.click(screen.getAllByRole("button", { name })[0]!);
 
 async function signedInHome() {
   render(<Home />);
@@ -254,8 +256,8 @@ describe("the app", () => {
     expect(await screen.findByRole("list", { name: "Completed matches" })).toBeInTheDocument();
     await click(/vs Bob/);
     expect(await screen.findByRole("heading", { name: "Leg 3" })).toBeInTheDocument();
-    await click("Back to History");
-    await click("Back");
+    await clickFirst("Back to History");
+    await clickFirst("Back");
     expect(screen.getByRole("heading", { name: "History" })).toBeInTheDocument();
     await click("Back");
     expect(screen.getByRole("button", { name: "Play N01" })).toBeInTheDocument();
@@ -270,8 +272,8 @@ describe("the app", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: /81 darts/ }));
     expect(await screen.findByRole("table", { name: "Darts and success rate at each double" })).toBeInTheDocument();
-    await click("Back to History");
-    await click("Back");
+    await clickFirst("Back to History");
+    await clickFirst("Back");
     await click("Back");
     expect(screen.getByRole("button", { name: "Play N01" })).toBeInTheDocument();
   });

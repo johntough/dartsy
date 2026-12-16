@@ -3,6 +3,7 @@
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import type { ReactNode } from "react";
 import type { PlayerStats, GameAverages } from "@/hooks/use-game";
 import { ArrowLeft, Bot, Home, User } from "lucide-react";
 import { Separator } from "./ui/separator";
@@ -31,6 +32,8 @@ interface MatchStatsProps {
   matchWinner: "player1" | "player2" | null;
   /** The card's title. */
   title?: string;
+  /** A control on the right of the title, such as the history's Back. The title stays centred. */
+  headerAction?: ReactNode;
 }
 
 
@@ -92,6 +95,7 @@ export default function MatchStats({
   onBack,
   matchWinner,
   title = "Match Statistics",
+  headerAction,
 }: MatchStatsProps) {
   const p1 = stats.player1;
   const p2 = stats.player2;
@@ -127,7 +131,16 @@ export default function MatchStats({
   return (
     <Card className="w-[calc(100%-1rem)] max-w-4xl shadow-lg">
       <CardHeader className="p-4 text-center sm:p-6">
-        <CardTitle className="text-2xl sm:text-3xl">{title}</CardTitle>
+        {headerAction ? (
+          // Equal columns either side keep the title in the middle of the card.
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+            <span />
+            <CardTitle className="text-2xl sm:text-3xl">{title}</CardTitle>
+            <div className="flex justify-end">{headerAction}</div>
+          </div>
+        ) : (
+          <CardTitle className="text-2xl sm:text-3xl">{title}</CardTitle>
+        )}
       </CardHeader>
       <CardContent className="px-3 pb-6 sm:px-6">
         <div className="grid grid-cols-2 items-center gap-4 mb-4 sm:mb-6">

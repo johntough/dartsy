@@ -55,12 +55,6 @@ export default function MatchHistoryDetail({ match, playerLocation, onBack }: Ma
 
   return (
     <main className="flex min-h-[100dvh] w-full flex-col items-center gap-4 bg-secondary p-2 sm:gap-6 sm:p-4">
-      <div className="w-[calc(100%-1rem)] max-w-4xl">
-        <Button onClick={onBack} className="h-14 px-8 text-lg">
-          <ArrowLeft className="mr-2 h-5 w-5" />
-          Back to History
-        </Button>
-      </div>
       {/* The result is in the match stats below; a screen reader still gets it as the page's heading. */}
       <h1 className="sr-only">
         {resultText(match)} vs {opponent}
@@ -81,6 +75,13 @@ export default function MatchHistoryDetail({ match, playerLocation, onBack }: Ma
         checkoutPercentages={checkout && { player1: checkout.initiator, player2: checkout.challenged }}
         legsWon={{ player1: match.player.legsWon, player2: match.opponent.legsWon }}
         matchWinner={match.won ? "player1" : "player2"}
+        // The small Back beside the title, as on the other history screens.
+        headerAction={
+          <Button onClick={onBack} variant="outline" size="icon" className="h-12 w-12 shrink-0">
+            <ArrowLeft className="h-6 w-6" />
+            <span className="sr-only">Back to History</span>
+          </Button>
+        }
       />
 
       {match.legs.length < legsPlayed && (
@@ -100,6 +101,14 @@ export default function MatchHistoryDetail({ match, playerLocation, onBack }: Ma
           names={names}
         />
       ))}
+
+      {/* A Back at the bottom too: the legs can be long, and the other Back is above them. */}
+      <div className="flex justify-center pb-2">
+        <Button onClick={onBack} className="h-14 px-8 text-lg">
+          <ArrowLeft className="mr-2 h-5 w-5" />
+          Back to History
+        </Button>
+      </div>
     </main>
   );
 }

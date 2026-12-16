@@ -75,7 +75,7 @@ export default function RoundTheBoardHistoryPage({ onBack }: RoundTheBoardHistor
   }
 
   return (
-    <Screen title="Round The Board History">
+    <Screen title="Round The Board History" backLabel="Back" onBack={onBack}>
       {list.kind === "loading" && (
         <div className="flex justify-center py-8" role="status" aria-label="Loading your games">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -155,7 +155,7 @@ function GameRow({ game, isBest, onOpen }: GameRowProps) {
 /** One game: when it was played, the darts and success rate overall, then each double, 1 to 20, in a list. */
 function RoundTheBoardGameDetail({ game, onBack }: { game: RoundTheBoardHistoryEntry; onBack: () => void }) {
   return (
-    <Screen title={formatCompletedDate(game.completedAt)}>
+    <Screen title={formatCompletedDate(game.completedAt)} backLabel="Back to History" onBack={onBack}>
       <p className="mb-4 text-center text-lg">
         <span className="font-bold">{game.totalDarts}</span> darts,{" "}
         <span className="font-bold">{percentage(DOUBLES, game.totalDarts)}</span> success rate
@@ -166,15 +166,32 @@ function RoundTheBoardGameDetail({ game, onBack }: { game: RoundTheBoardHistoryE
   );
 }
 
-function Screen({ title, children }: { title: string; children: React.ReactNode }) {
+interface ScreenProps {
+  title: string;
+  /** What the Back at the top says to a screen reader: the same as the one at the bottom. */
+  backLabel: string;
+  onBack: () => void;
+  children: React.ReactNode;
+}
+
+/** A Back at the top as well: the list, and a game's 20 doubles, can be long, and the other Back is below them. */
+function Screen({ title, backLabel, onBack, children }: ScreenProps) {
   return (
     <div className="flex min-h-[100dvh] w-full flex-col items-center bg-secondary p-2 sm:p-4">
       <Card className="w-full max-w-2xl shadow-2xl">
         <CardHeader className="p-4 sm:p-6">
-          <CardTitle className="flex items-center gap-3 text-3xl sm:text-4xl">
-            <Target className="h-8 w-8 shrink-0 text-primary sm:h-10 sm:w-10" />
-            <h2>{title}</h2>
-          </CardTitle>
+          {/* text-xl on phones, as on every history screen: beside the Back, "Round The Board History" needs it to
+              stay on one line on a Pixel 7 or an iPhone 15. */}
+          <div className="flex items-center justify-between gap-3">
+            <CardTitle className="flex items-center gap-3 text-xl sm:text-4xl">
+              <Target className="h-8 w-8 shrink-0 text-primary sm:h-10 sm:w-10" />
+              <h2>{title}</h2>
+            </CardTitle>
+            <Button onClick={onBack} variant="outline" size="icon" className="h-12 w-12 shrink-0">
+              <ArrowLeft className="h-6 w-6" />
+              <span className="sr-only">{backLabel}</span>
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="px-2 sm:px-6">{children}</CardContent>
       </Card>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowLeft, History, Loader2 } from "lucide-react";
+import { ArrowLeft, Loader2, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import MatchHistoryDetail from "@/components/match-history-detail";
@@ -91,10 +91,17 @@ export default function GameHistoryPage({ playerLocation, onBack }: GameHistoryP
     <div className="flex min-h-[100dvh] w-full flex-col items-center bg-secondary p-2 sm:p-4">
       <Card className="w-full max-w-2xl shadow-2xl">
         <CardHeader className="p-4 sm:p-6">
-          <CardTitle className="flex items-center gap-3 text-3xl sm:text-4xl">
-            <History className="h-8 w-8 text-primary sm:h-10 sm:w-10" />
-            Game History
-          </CardTitle>
+          {/* A Back at the top too: the list can be long, and the other Back is below it. */}
+          <div className="flex items-center justify-between gap-3">
+            <CardTitle className="flex items-center gap-3 text-xl sm:text-4xl">
+              <Trophy className="h-8 w-8 shrink-0 text-primary sm:h-10 sm:w-10" />
+              Game History
+            </CardTitle>
+            <Button onClick={onBack} variant="outline" size="icon" className="h-12 w-12 shrink-0">
+              <ArrowLeft className="h-6 w-6" />
+              <span className="sr-only">Back</span>
+            </Button>
+          </div>
         </CardHeader>
         <CardContent className="px-2 sm:px-6">
           {list.kind === "loading" && <Loading label="Loading your matches" />}

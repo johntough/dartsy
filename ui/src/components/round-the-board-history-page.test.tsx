@@ -127,11 +127,14 @@ describe("RoundTheBoardHistoryPage", () => {
     await waitFor(() => expect(api.requests).toHaveLength(1));
   });
 
-  it("goes back", async () => {
+  // One Back above the list, one below it.
+  it.each([["top", 0], ["bottom", 1]])("goes back from the %s", async (_, index) => {
     const { onBack } = renderPage();
     await screen.findByText(/No games yet/);
 
-    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    const backs = screen.getAllByRole("button", { name: "Back" });
+    expect(backs).toHaveLength(2);
+    await userEvent.click(backs[index]!);
 
     expect(onBack).toHaveBeenCalledOnce();
   });
@@ -162,10 +165,12 @@ describe("RoundTheBoardHistoryPage", () => {
       expect(api.requests).toHaveLength(1);
     });
 
-    it("goes back to the list as it was", async () => {
+    it.each([["top", 0], ["bottom", 1]])("goes back to the list as it was, from the %s", async (_, index) => {
       await openFirst();
 
-      await userEvent.click(screen.getByRole("button", { name: "Back to History" }));
+      const backs = screen.getAllByRole("button", { name: "Back to History" });
+      expect(backs).toHaveLength(2);
+      await userEvent.click(backs[index]!);
 
       expect(rows()).toHaveLength(2);
       expect(api.requests).toHaveLength(1);
