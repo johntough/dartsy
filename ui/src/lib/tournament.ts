@@ -134,12 +134,6 @@ export function scoreText(result: Result, side: Side): string {
   return String(result[side]);
 }
 
-/** "Best of 5 throughout", or for a by-round format "Best of 3 early, 5 QF, 7 SF, 9 final". */
-export function formatText(format: Format): string {
-  if (format.kind === "fixed") return `Best of ${format.bestOf} throughout`;
-  return `Best of ${format.earlierRounds} early, ${format.quarterFinal} QF, ${format.semiFinal} SF, ${format.final} final`;
-}
-
 /** Where a tournament is shared: this site's tournament page, with its ID. */
 export function tournamentPath(tournamentId: string): string {
   return `/tournament?id=${encodeURIComponent(tournamentId)}`;

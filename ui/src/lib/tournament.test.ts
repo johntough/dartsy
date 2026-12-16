@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  formatText,
   groupByVenue,
   isValidScore,
   legsToWin,
@@ -110,15 +109,6 @@ describe("scores", () => {
     expect(scoreText({ top: 3, bottom: 1 }, "bottom")).toBe("1");
     expect(scoreText({ walkover: "bottom" }, "bottom")).toBe("W/O");
     expect(scoreText({ walkover: "bottom" }, "top")).toBe("–");
-  });
-});
-
-describe("formatText", () => {
-  it("names a fixed format, or each round's best of", () => {
-    expect(formatText({ kind: "fixed", bestOf: 5 })).toBe("Best of 5 throughout");
-    expect(formatText({ kind: "byRound", earlierRounds: 3, quarterFinal: 5, semiFinal: 7, final: 9 })).toBe(
-      "Best of 3 early, 5 QF, 7 SF, 9 final",
-    );
   });
 });
 

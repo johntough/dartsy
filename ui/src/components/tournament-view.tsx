@@ -20,15 +20,13 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { type ChangeOutcome, useTournament } from "@/hooks/use-tournament";
 import { formatCompletedDate } from "@/lib/match-history";
-import { type BracketMatch, type BracketRound, formatText, lineOf, type Tournament, tournamentPath } from "@/lib/tournament";
+import { type BracketMatch, type BracketRound, lineOf, type Tournament, tournamentPath } from "@/lib/tournament";
 
 interface TournamentViewProps {
   tournamentId: string;
   /** Back to the list of tournaments: also where a deleted tournament leaves the creator. */
   onBack: () => void;
 }
-
-const UPDATED_AT = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 
 /**
  * A tournament's draw, for anyone signed in, kept up to date (spec: tournaments, D16, D18, D19, D21). Its creator can
@@ -63,7 +61,6 @@ export default function TournamentView({ tournamentId, onBack }: TournamentViewP
   return (
     <Draw
       tournament={state.tournament}
-      updatedAt={state.updatedAt}
       isSaving={isSaving}
       onBack={onBack}
       onSaveResult={saveResult}
@@ -77,7 +74,6 @@ export default function TournamentView({ tournamentId, onBack }: TournamentViewP
 
 interface DrawProps {
   tournament: Tournament;
-  updatedAt: Date;
   isSaving: boolean;
   onBack: () => void;
   onSaveResult: (matchIndex: number, result: BracketMatch["result"]) => Promise<ChangeOutcome>;
@@ -85,7 +81,7 @@ interface DrawProps {
   onDelete: () => void;
 }
 
-function Draw({ tournament, updatedAt, isSaving, onBack, onSaveResult, onRename, onDelete }: DrawProps) {
+function Draw({ tournament, isSaving, onBack, onSaveResult, onRename, onDelete }: DrawProps) {
   const { toast } = useToast();
   const [selected, setSelected] = useState<{ round: BracketRound; match: BracketMatch } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -129,9 +125,7 @@ function Draw({ tournament, updatedAt, isSaving, onBack, onSaveResult, onRename,
             <User className="h-4 w-4" aria-hidden />
             Run by {tournament.creatorName}
           </li>
-          <li>
-            {tournament.playerCount} players · {formatText(tournament.format)}
-          </li>
+          <li>{tournament.playerCount} players</li>
         </ul>
         <div className="flex flex-wrap items-center gap-3">
           {tournament.status === "inProgress" ? (
@@ -139,9 +133,6 @@ function Draw({ tournament, updatedAt, isSaving, onBack, onSaveResult, onRename,
           ) : (
             <span className="rounded-full bg-muted px-3 py-1 text-sm font-semibold">Complete</span>
           )}
-          <span className="text-sm text-muted-foreground" aria-live="polite">
-            Updated {UPDATED_AT.format(updatedAt)}
-          </span>
           <div className="ml-auto flex gap-2">
             <Button variant="outline" onClick={share} className="h-11">
               <Share2 className="mr-2 h-5 w-5" />

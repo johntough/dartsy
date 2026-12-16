@@ -42,7 +42,8 @@ describe("TournamentView", () => {
       expect(await screen.findByRole("heading", { name: "Friday Knockout" })).toBeInTheDocument();
       expect(screen.getByText("The Crown")).toBeInTheDocument();
       expect(screen.getByText("Run by Bob")).toBeInTheDocument();
-      expect(screen.getByText("5 players · Best of 3 early, 5 QF, 7 SF, 9 final")).toBeInTheDocument();
+      expect(screen.getByText("5 players")).toBeInTheDocument();
+      expect(screen.queryByText(/Updated/)).toBeNull();
       expect(screen.getByText("Live")).toBeInTheDocument();
       expect(screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"))).toEqual([
         "Quarter-finals",

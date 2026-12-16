@@ -24,7 +24,7 @@ export type TournamentState =
   | { kind: "loading" }
   | { kind: "notFound" }
   | { kind: "error" }
-  | { kind: "ready"; tournament: Tournament; updatedAt: Date };
+  | { kind: "ready"; tournament: Tournament };
 
 /**
  * A tournament, kept up to date (spec: tournaments, D12, D16): loaded again every minute while the page is visible
@@ -42,7 +42,7 @@ export function useTournament(tournamentId: string) {
   const show = useCallback((tournament: Tournament) => {
     if (tournament.version < latestVersion.current) return;
     latestVersion.current = tournament.version;
-    setState({ kind: "ready", tournament, updatedAt: new Date() });
+    setState({ kind: "ready", tournament });
   }, []);
 
   const load = useCallback(async () => {
