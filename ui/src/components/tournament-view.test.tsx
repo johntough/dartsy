@@ -118,7 +118,7 @@ describe("TournamentView", () => {
       expect(await screen.findByRole("heading", { name: "Friday Knockout" })).toBeInTheDocument();
     });
 
-    it("loads again every 30 seconds while it's visible, and keeps what it has if that fails", async () => {
+    it("loads again every minute while it's visible, and keeps what it has if that fails", async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       api.tournaments = [fakeTournament()];
       renderView();

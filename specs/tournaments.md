@@ -87,7 +87,7 @@ The draw is made **on the server**, with `crypto.randomInt`, so a creator can't 
 
 ### Updates for viewers: polling, not push
 
-The tournament page polls `GET` every 30 s while it's visible, and when it regains focus (D16). WebSockets would mean a second API, a connections table and fan-out on every write, all for a few seconds' less delay. That's out of scope.
+The tournament page polls `GET` every minute (30 s in the first version) while it's visible, and when it regains focus (D16). WebSockets would mean a second API, a connections table and fan-out on every write, all for a few seconds' less delay. That's out of scope.
 
 ## Decisions
 
@@ -108,7 +108,7 @@ The tournament page polls `GET` every 30 s while it's visible, and when it regai
 | D13 | **Correcting a result.** A played match (scored or walkover) can be edited or **cleared** while **the match its winner went into has no result yet**. If the winner changes, the next match shows the other player, because it's derived. Otherwise the edit is a 400, and the UI says to correct the later match first. | No cascading deletes. Changing or clearing the final returns the tournament to `inProgress`. |
 | D14 | **Byes.** A bye match has no result, never accepts one, and shows the player as through to the next round straight away. It's drawn with a dashed border and an italic "Bye", as in the screenshot. | |
 | D15 | **Shareable route: `/tournament?id=<uuid>`** (`src/app/tournament/page.tsx`), a static route that reads the ID from the query string. | Static, like `/`, in Amplify and in the local Docker image. |
-| D16 | **The tournament page refreshes by polling**: every 30 s while `document.visibilityState === "visible"`, and when the page is focused again. The page shows "Updated HH:MM". The creator's view updates from each `PUT` response. The lists don't poll: they load when opened, and have a refresh button. | |
+| D16 | **The tournament page refreshes by polling**: every 60 s (revised in review from 30 s, halving viewers' reads) while `document.visibilityState === "visible"`, and when the page is focused again. The page shows "Updated HH:MM". The creator's view updates from each `PUT` response. The lists don't poll: they load when opened, and have a refresh button. | |
 | D17 | **Returning after sign-in.** Before `signInWithRedirect`, the tournament page saves its path in `sessionStorage` (`dartsy.returnTo`). After sign-in, `/` sends the user there if the value matches `^/tournament\?id=<uuid>$`, and clears it. | Cognito's callback stays the app root, so no Cognito or Amplify config changes. The strict pattern prevents an open redirect. |
 | D18 | **Share** uses `navigator.share({ title, url })` where it exists, and otherwise copies the link to the clipboard with a toast ("Link copied"). | |
 | D19 | **The bracket view.** There's one column per round, with the round's name and "Best of N" as a sticky heading, scrolling in both directions. Each match is a card with two rows (name, legs). The **winner's row is `bg-primary text-primary-foreground`**, with the score in a badge, and the loser's row is muted. This takes the screenshot's layout in the app's own colours. A card in a later round is **centred between its two feeders**: its top is `(i + ½)·2ʳ·slot − card/2`, from a pure `bracketLayout()`. On a phone each column is about 70 vw wide, so the next round shows at the edge. A **champion banner** appears once the final has a result. Above the bracket: the name, **venue**, date, "Run by …", and Live/Complete. | |
@@ -135,7 +135,7 @@ The tournament page polls `GET` every 30 s while it's visible, and when it regai
 Negligible, as worked out under "How each access pattern is served".
 
 - **A 512-player tournament from draw to final:** about 13k WRU ≈ **$0.02**.
-- **An evening's viewing:** 50 viewers polling every 30 s for 4 hours ≈ 84k RRU ≈ **$0.03**, plus about $0.01 of Lambda time.
+- **An evening's viewing:** 50 viewers polling every minute for 4 hours ≈ 42k RRU (eventually consistent reads of a 512-player tournament) ≈ **$0.015**, plus about $0.005 of Lambda time.
 - **Lists:** about 1 RRU a page; the venue list about 10 RRU a session; searching venues costs nothing more.
 - **Storage:** 10,000 tournaments ≈ 250 MB ≈ $0.07 a month, plus a few MB of indexes.
 - The single-partition keys have orders of magnitude of headroom (see Architecture advice).
@@ -201,6 +201,7 @@ Where the build differs from the decisions above, and why:
 - **One repository.** The venues are read and written by `DynamoDbTournamentRepository`, not a `venue-repository` of their own: creating and deleting a tournament change its venue's count in the same transaction.
 - **Changes replace the item** (`PutItem` with `version = :expected`), rather than `UpdateItem` on one result (D12): a rename and a result both change the bracket, and replacing the whole item keeps one write path. The cost is the same: a write is charged by the item's size either way.
 - **Screens.** The tournament screens follow the history screens (a title with Back beside it, and another Back at the bottom), not the app's header.
+- **Reads.** Viewing reads a tournament eventually consistently (3.5 RRU at 512 players), and refreshes every minute, not every 30 s (D16). The read before a change (a result, a rename, a resent create) is strongly consistent: an eventually consistent one could miss a save made a moment before, and refuse the next with a false 409. That's about 3.5 RRU more per save, around 1,800 RRU for every result of a 512-player tournament.
 - **No name search** (revised in review, D27). The first build searched tournament names on the server with a filtered query of the feed index (`GET /tournaments?q=`), as planned. In review it was dropped: the list's search box matches venues only, in the browser, so typing reads nothing. `nameKey` went with it, from the item and both indexes' projections, and the feed index's read cap went back to 10.
 - **After a conflict** (409), the result or rename dialog closes as the draw reloads, rather than staying open over names that may have changed.
 - **Accessibility.** Small red text uses `text-red-700`, as the theme's destructive red is 3.76:1 on white; the bracket, which scrolls sideways, can be focused and scrolled with the keyboard.

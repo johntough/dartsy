@@ -169,7 +169,11 @@ export interface TournamentKey {
 export interface TournamentRepository {
   /** Stores a new tournament and counts it at its venue, adding the venue if it's new. False if the ID is taken. */
   create(tournament: StoredTournament): Promise<boolean>;
-  find(tournamentId: string): Promise<StoredTournament | undefined>;
+  /**
+   * A tournament by ID. Eventually consistent unless `consistent`: viewing can be a moment behind, at half the cost,
+   * but a change must check the version as it is now, or a save just after another would be refused (a false 409).
+   */
+  find(tournamentId: string, consistent?: boolean): Promise<StoredTournament | undefined>;
   /** Replaces a tournament if its stored version is still `expectedVersion`. False if it isn't (or it's gone). */
   replace(tournament: StoredTournament, expectedVersion: number): Promise<boolean>;
   /** Deletes a tournament and takes it off its venue's count. */
@@ -249,7 +253,8 @@ export class TournamentService {
       logger.info(`Tournament ${tournament.tournamentId} created`, { tournamentId: tournament.tournamentId });
       return toView(tournament, subject);
     }
-    const stored = await this.repository.find(request.tournamentId);
+    // Just written, perhaps by this request's first attempt: read it as it is now.
+    const stored = await this.repository.find(request.tournamentId, true);
     if (stored?.creatorSubject !== subject) {
       throw conflict(`Tournament ${request.tournamentId} already exists`);
     }
@@ -328,10 +333,11 @@ export class TournamentService {
     return this.repository.venues();
   }
 
-  private async load(tournamentId: string): Promise<StoredTournament> {
+  /** `consistent` for a change (see TournamentRepository.find). */
+  private async load(tournamentId: string, consistent = false): Promise<StoredTournament> {
     // Not a UUID can't be a tournament: answered without a read.
     const tournament = TournamentIdSchema.safeParse(tournamentId).success
-      ? await this.repository.find(tournamentId)
+      ? await this.repository.find(tournamentId, consistent)
       : undefined;
     if (tournament === undefined) {
       throw notFound(`No tournament ${tournamentId}`);
@@ -340,7 +346,7 @@ export class TournamentService {
   }
 
   private async loadToChange(tournamentId: string, subject: string, expectedVersion: number): Promise<StoredTournament> {
-    const tournament = await this.load(tournamentId);
+    const tournament = await this.load(tournamentId, true);
     this.requireCreator(tournament, subject);
     if (tournament.version !== expectedVersion) {
       throw conflict(`Tournament ${tournamentId} is at version ${tournament.version}, not ${expectedVersion}`);

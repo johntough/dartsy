@@ -321,6 +321,44 @@ describe('TournamentService', () => {
     });
   });
 
+  describe('reads', () => {
+    const consistency = () => repository.finds.map((read) => read.consistent);
+
+    it('views a tournament with an eventually consistent read: half the cost, and a moment behind at most', async () => {
+      await seed();
+
+      await service.find(ID, 'bob');
+
+      expect(repository.finds).toEqual([{ tournamentId: ID, consistent: false }]);
+    });
+
+    it('reads strongly before a result or a rename, so a save just after another sees its version', async () => {
+      await seed();
+
+      await service.recordResult(ID, '0', 'alice', { result: { top: 3, bottom: 0 }, expectedVersion: 1 });
+      await service.renamePlayer(ID, '0', 'alice', { name: 'Anne', expectedVersion: 2 });
+
+      expect(consistency()).toEqual([true, true]);
+    });
+
+    it('reads strongly to answer a resent create, which it has only just written', async () => {
+      await service.create('alice', 'Alice', createRequest());
+
+      await service.create('alice', 'Alice', createRequest());
+
+      // The first create reads nothing back: only the resend reads, to see whose tournament the ID is.
+      expect(consistency()).toEqual([true]);
+    });
+
+    it('deletes after an eventually consistent read: the creator and venue it needs never change', async () => {
+      await seed();
+
+      await service.delete(ID, 'alice');
+
+      expect(consistency()).toEqual([false]);
+    });
+  });
+
   describe('lists', () => {
     async function seedMany(count: number, change: (n: number) => Partial<StoredTournament> = () => ({})): Promise<void> {
       for (let n = 1; n <= count; n++) {

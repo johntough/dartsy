@@ -11,8 +11,12 @@ import {
   TournamentRequestError,
 } from "@/lib/tournament-requests";
 
-/** How often a tournament on screen is loaded again, so viewers see results as they're entered (D16). */
-export const REFRESH_MS = 30_000;
+/**
+ * How often a tournament on screen is loaded again, so viewers see results as they're entered (D16). A minute: a
+ * result reaches an idle screen within a minute, at half the reads of every 30 seconds. A screen that's picked up or
+ * switched back to loads at once, and the creator's own changes show straight away.
+ */
+export const REFRESH_MS = 60_000;
 
 export type ChangeOutcome = "saved" | "reloaded" | "failed";
 
@@ -23,7 +27,7 @@ export type TournamentState =
   | { kind: "ready"; tournament: Tournament; updatedAt: Date };
 
 /**
- * A tournament, kept up to date (spec: tournaments, D12, D16): loaded again every 30 seconds while the page is visible
+ * A tournament, kept up to date (spec: tournaments, D12, D16): loaded again every minute while the page is visible
  * and whenever it becomes visible again, so a phone left on the draw catches up when it's picked up. The creator's
  * changes return the tournament as changed. A change made from an out-of-date copy (409: another device got there
  * first) loads the tournament again and says so, rather than overwriting the other change.

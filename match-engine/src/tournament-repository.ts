@@ -79,8 +79,10 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
   }
 
   /** Eventually consistent: every change returns the tournament as changed, so nothing reads its own write. */
-  async find(tournamentId: string): Promise<StoredTournament | undefined> {
-    const { Item } = await this.client.send(new GetCommand({ TableName: this.tableName, Key: { tournamentId } }));
+  async find(tournamentId: string, consistent = false): Promise<StoredTournament | undefined> {
+    const { Item } = await this.client.send(
+      new GetCommand({ TableName: this.tableName, Key: { tournamentId }, ConsistentRead: consistent }),
+    );
     return Item === undefined ? undefined : StoredTournamentSchema.parse(Item);
   }
 

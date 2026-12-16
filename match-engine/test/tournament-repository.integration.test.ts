@@ -1,6 +1,6 @@
 import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
 import { DeleteCommand } from '@aws-sdk/lib-dynamodb';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DynamoDbTournamentRepository } from '../src/tournament-repository';
 import { storedTournament } from './fakes';
 import { useDynamoDbLocal } from './dynamodb-local';
@@ -30,6 +30,22 @@ describe('DynamoDbTournamentRepository errors', () => {
 
   it('passes on any failure but an already-deleted tournament when deleting', async () => {
     await expect(missing().delete(storedTournament())).rejects.toThrow();
+  });
+
+  // DynamoDB Local is always consistent, so what's checked is what's asked for.
+  it('reads eventually consistently unless asked to read strongly', async () => {
+    const { tournaments, venues } = await dynamo.createTournamentTables();
+    const repository = new DynamoDbTournamentRepository(dynamo.client, tournaments, venues);
+    const send = vi.spyOn(dynamo.client, 'send');
+
+    await repository.find(storedTournament().tournamentId);
+    await repository.find(storedTournament().tournamentId, true);
+
+    expect(send.mock.calls.map(([command]) => (command.input as { ConsistentRead?: boolean }).ConsistentRead)).toEqual([
+      false,
+      true,
+    ]);
+    send.mockRestore();
   });
 
   it("fails a delete whose venue has gone, rather than make a venue with no name", async () => {

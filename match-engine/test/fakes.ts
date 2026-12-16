@@ -352,7 +352,11 @@ export class FakeTournamentRepository implements TournamentRepository {
     return true;
   }
 
-  async find(id: string): Promise<StoredTournament | undefined> {
+  /** Every find, and whether it asked for a strongly consistent read: the fake is always consistent. */
+  readonly finds: { tournamentId: string; consistent: boolean }[] = [];
+
+  async find(id: string, consistent = false): Promise<StoredTournament | undefined> {
+    this.finds.push({ tournamentId: id, consistent });
     const tournament = this.tournaments.get(id);
     return tournament === undefined ? undefined : structuredClone(tournament);
   }

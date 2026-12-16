@@ -231,7 +231,7 @@ Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, 
   the dartboard, the History menu and both histories. For tournaments: creating one (format, venue, players, the
   draw, retried with the same ID), the venue combobox, the list (grouped by venue, venue search in the browser, Load more), and a
   tournament as its creator and anyone else sees it: results, walkovers, renames, deleting, sharing, refreshing every
-  30 seconds, and a change from an out-of-date copy.
+  minute, and a change from an out-of-date copy.
 - **`app/tournament/page.test.tsx`**: a tournament's shared link, signed in or asked to log in first.
 - **`app/page.test.tsx`**: the whole page with its real hooks: playing a match to the end, against a person or a bot,
   the match menu, the profile and lifetime stats, logging in and out, Round the Board from start to result, both
