@@ -109,11 +109,57 @@ test("a finished Round the Board game is saved, and shown in the player's histor
       // 20 darts can't be beaten, so it's the personal best: kept by the Lambda, read by match-engine, shown in green.
       await expect(page.getByRole("button", { name: /personal best 20 darts/ }).first()).toBeVisible({ timeout: 2_000 });
     } finally {
-      // Back to the home screen whether or not it was there, ready for another go.
-      if (await page.getByRole("button", { name: "Back", exact: true }).isVisible()) {
-        await page.getByRole("button", { name: "Back", exact: true }).click();
-        await page.getByRole("button", { name: "Back", exact: true }).click();
+      // Back to the home screen whether or not it was there, ready for another go. The history has a Back at the top
+      // and the bottom: the first will do.
+      const back = page.getByRole("button", { name: "Back", exact: true }).first();
+      if (await back.isVisible()) {
+        await back.click();
+        await back.click();
       }
     }
   }).toPass({ timeout: 30_000 });
+});
+
+test("a tournament is drawn and stored by match-engine, takes a result, and is found in the list", async ({ page, player }) => {
+  // A venue of this run's own, so the list's group is this test's tournament alone.
+  const venue = `Stack Venue ${player.name}`;
+  await openHome(page);
+  await page.getByRole("button", { name: "Tournament Play" }).click();
+  await page.getByRole("button", { name: "Create Tournament" }).click();
+  await page.getByRole("textbox", { name: "Tournament name" }).fill("Stack Cup");
+  await page.getByRole("combobox", { name: "Venue" }).fill(venue);
+  await page.getByRole("combobox", { name: "Venue" }).press("Escape");
+  await page.getByRole("button", { name: "Next" }).click();
+  const name = page.getByRole("textbox", { name: "Player name" });
+  for (const typed of ["Ann", "Bob", "Cat", "Dan"]) {
+    await name.fill(typed);
+    await name.press("Enter");
+  }
+
+  const create = page.waitForResponse(
+    (response) => response.url() === `${STACK.matchEngine}/tournaments` && response.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "Make Draw" }).click();
+  expect((await create).status()).toBe(201);
+  await expect(page).toHaveURL(/\/tournament\?id=[0-9a-f-]{36}$/);
+  await expect(page.getByRole("heading", { name: "Stack Cup" })).toBeVisible();
+
+  // The draw is random: enter a walkover for whoever is first in the first semi-final.
+  await page.getByRole("button", { name: /^Semi-finals: .* against .*\. Enter result$/ }).first().click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.getByRole("button", { name: "Walkover" }).first().click();
+  const save = page.waitForResponse((response) => /\/tournaments\/[0-9a-f-]+\/matches\/0$/.test(response.url()));
+  await dialog.getByRole("button", { name: "Save Result" }).click();
+  expect((await save).status()).toBe(200);
+  await expect(page.getByRole("button", { name: /^Semi-finals: \S+ W\/O, \S+ –\. Change result$/ })).toBeVisible();
+
+  // Still there after a reload: it's stored, not just shown.
+  await page.reload();
+  await expect(page.getByRole("button", { name: /^Semi-finals: \S+ W\/O/ })).toBeVisible();
+
+  await page.getByRole("button", { name: "Back to Tournaments" }).last().click();
+  await page.getByRole("searchbox", { name: "Search venues or tournaments" }).fill(venue);
+  await page.getByRole("region", { name: "Venues found" }).getByRole("button", { name: new RegExp(`^${venue}`) }).click();
+  await expect(page.getByRole("heading", { name: venue })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Stack Cup.*Live/ })).toBeVisible();
 });
