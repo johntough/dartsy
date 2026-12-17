@@ -352,6 +352,20 @@ describe("the app", () => {
     expect(await screen.findByText("Games Won")).toBeInTheDocument();
   });
 
+  it("opens Stats at its menu from the bar after a tile opened the lifetime stats, and Back", async () => {
+    await signedInHome();
+    const tiles = within(screen.getByRole("region", { name: "Your stats" })).getAllByRole("button");
+    await userEvent.click(tiles[0]!);
+    expect(await screen.findByText("Games Won")).toBeInTheDocument();
+    await clickFirst("Back");
+    expect(router.location).toBe("/");
+
+    expect(within(bar()).getByRole("link", { name: "Stats" })).toHaveAttribute("href", "/stats");
+    await tab("Stats");
+    expect(router.location).toBe("/stats");
+    expect(screen.getByRole("navigation", { name: "Stats" })).toBeInTheDocument();
+  });
+
   it("shows dashes on Play's tiles for a new player", async () => {
     await signedInHome();
     await waitFor(() => expect(api.requests.some((r) => r.path.includes("lifetime"))).toBe(true));
