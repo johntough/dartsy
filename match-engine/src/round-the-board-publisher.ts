@@ -27,9 +27,9 @@ export class SqsRoundTheBoardPublisher implements RoundTheBoardPublisher {
           MessageDeduplicationId: gameId,
         }),
       );
-      logger.info(`Round the Board complete message sent to ${this.queueUrl} for gameId: ${gameId}`, { gameId });
+      logger.info(`Round the Board complete message sent for gameId: ${gameId}`, { gameId });
     } catch (error) {
-      logger.error(`Failed to send Round the Board complete message to ${this.queueUrl} for gameId ${gameId}`, {
+      logger.error(`Failed to send Round the Board complete message for gameId ${gameId}`, {
         gameId,
         error,
       });

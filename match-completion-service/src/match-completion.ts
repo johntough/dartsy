@@ -158,6 +158,9 @@ async function updateUserStats(
     }
 
     logger.info(`Match stats persisted for user: ${subject}`, {
+      // Once per player per match (a retried message with a matchId is skipped above): counts completed matches.
+      event: 'match_completed',
+      matchId,
       subject,
       matchWon: isUserWinner,
       bestLeg: userMatchState.bestLeg,

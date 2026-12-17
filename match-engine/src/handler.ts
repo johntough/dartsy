@@ -84,7 +84,6 @@ const routes: Record<RouteKey, Handle> = {
 
 async function configureMatch({ event, caller }: Request, { matchService }: Services): Promise<HttpResponse> {
   const request = parseBody(event, MatchConfigRequestSchema);
-  logger.info(`POST match/local/configure called by user ${request.initiatorUserName}`);
   const matchId = await matchService.configure(caller.subject, request);
   // The bare ID as text: the UI reads it with response.text().
   return text(201, matchId);
@@ -92,20 +91,17 @@ async function configureMatch({ event, caller }: Request, { matchService }: Serv
 
 async function updateMatchState({ event, caller, params }: Request, { matchService }: Services): Promise<HttpResponse> {
   const matchId = params.matchId!;
-  logger.info(`PUT match/local/${matchId}/updateState called`, { matchId });
   await matchService.updateState(matchId, caller.subject, parseBody(event, MatchStateSchema));
   return empty(204);
 }
 
 async function restoreMatch({ caller, params }: Request, { matchService }: Services): Promise<HttpResponse> {
   const matchId = params.matchId!;
-  logger.info(`GET match/restore/${matchId} called`, { matchId });
   return json(200, await matchService.restore(matchId, caller.subject));
 }
 
 /** Read only: 404 if the caller hasn't registered yet (the UI then calls PUT). */
 async function getMe({ caller }: Request, { userService }: Services): Promise<HttpResponse> {
-  logger.info('GET user/me called');
   const user = await userService.findUser(caller.subject);
   if (user === undefined) {
     throw notFound(`User ${caller.subject} is not registered`);
@@ -115,37 +111,31 @@ async function getMe({ caller }: Request, { userService }: Services): Promise<Ht
 
 /** Registers the caller on first sign-in. Idempotent: returns the existing user if there is one. */
 async function registerMe({ caller }: Request, { userService }: Services): Promise<HttpResponse> {
-  logger.info('PUT user/me called');
   return json(200, await userService.findOrRegister(caller.subject, caller.accessToken));
 }
 
 async function updateProfile({ event, caller }: Request, { userService }: Services): Promise<HttpResponse> {
-  logger.info('PUT user/me/profile called');
   await userService.updateProfile(caller.subject, parseBody(event, ProfileUpdateSchema));
   return empty(204);
 }
 
 async function getLifetimeStats({ caller }: Request, { userService }: Services): Promise<HttpResponse> {
-  logger.info('GET user/me/lifetimeStats called');
   return json(200, await userService.getLifetimeStats(caller.subject));
 }
 
 /** A page of the caller's completed matches, newest first. ?cursor= is the previous page's nextCursor. */
 async function listMatchHistory({ event, caller }: Request, { matchHistoryService }: Services): Promise<HttpResponse> {
-  logger.info('GET user/me/matches called');
   return json(200, await matchHistoryService.list(caller.subject, event.queryStringParameters?.cursor));
 }
 
 /** One of the caller's completed matches, with every leg. */
 async function getMatchHistory({ caller, params }: Request, { matchHistoryService }: Services): Promise<HttpResponse> {
   const matchId = params.matchId!;
-  logger.info(`GET user/me/matches/${matchId} called`, { matchId });
   return json(200, await matchHistoryService.find(caller.subject, matchId));
 }
 
 /** A finished Round the Board game, for the caller's history. 202: it's stored once match-completion has it. */
 async function completeRoundTheBoard({ event, caller }: Request, { roundTheBoardService }: Services): Promise<HttpResponse> {
-  logger.info('POST practice/roundTheBoard called');
   await roundTheBoardService.complete(caller.subject, parseBody(event, RoundTheBoardRequestSchema));
   return empty(202);
 }
@@ -155,7 +145,6 @@ async function listRoundTheBoardHistory(
   { event, caller }: Request,
   { roundTheBoardHistoryService }: Services,
 ): Promise<HttpResponse> {
-  logger.info('GET practice/roundTheBoard/history called');
   return json(200, await roundTheBoardHistoryService.list(caller.subject, event.queryStringParameters?.cursor));
 }
 
@@ -165,7 +154,6 @@ async function listRoundTheBoardHistory(
  */
 async function createTournament({ event, caller }: Request, { tournamentService, userService }: Services): Promise<HttpResponse> {
   const request = parseBody(event, CreateTournamentRequestSchema);
-  logger.info('POST tournaments called', { tournamentId: request.tournamentId });
   const creator = await userService.findUser(caller.subject);
   return json(201, await tournamentService.create(caller.subject, creator?.name ?? UNNAMED_CREATOR, request));
 }
@@ -175,13 +163,11 @@ export const UNNAMED_CREATOR = 'A Dartsy player';
 
 /** Every tournament newest first. ?cursor= is the previous page's. */
 async function listTournaments({ event }: Request, { tournamentService }: Services): Promise<HttpResponse> {
-  logger.info('GET tournaments called');
   return json(200, await tournamentService.list(event.queryStringParameters?.cursor));
 }
 
 async function getTournament({ caller, params }: Request, { tournamentService }: Services): Promise<HttpResponse> {
   const tournamentId = params.tournamentId!;
-  logger.info(`GET tournaments/${tournamentId} called`, { tournamentId });
   return json(200, await tournamentService.find(tournamentId, caller.subject));
 }
 
@@ -190,7 +176,6 @@ async function recordTournamentResult(
   { tournamentService }: Services,
 ): Promise<HttpResponse> {
   const tournamentId = params.tournamentId!;
-  logger.info(`PUT tournaments/${tournamentId}/matches/${params.matchIndex} called`, { tournamentId });
   const request = parseBody(event, RecordResultRequestSchema);
   return json(200, await tournamentService.recordResult(tournamentId, params.matchIndex!, caller.subject, request));
 }
@@ -200,26 +185,22 @@ async function renameTournamentPlayer(
   { tournamentService }: Services,
 ): Promise<HttpResponse> {
   const tournamentId = params.tournamentId!;
-  logger.info(`PUT tournaments/${tournamentId}/players/${params.line} called`, { tournamentId });
   const request = parseBody(event, RenamePlayerRequestSchema);
   return json(200, await tournamentService.renamePlayer(tournamentId, params.line!, caller.subject, request));
 }
 
 async function deleteTournament({ caller, params }: Request, { tournamentService }: Services): Promise<HttpResponse> {
   const tournamentId = params.tournamentId!;
-  logger.info(`DELETE tournaments/${tournamentId} called`, { tournamentId });
   await tournamentService.delete(tournamentId, caller.subject);
   return empty(204);
 }
 
 /** Every venue, for the create screen's suggestions and the list's venue search, both matched in the browser (D24, D27). */
 async function listVenues(_: Request, { tournamentService }: Services): Promise<HttpResponse> {
-  logger.info('GET venues called');
   return json(200, { venues: await tournamentService.venues() });
 }
 
 async function listVenueTournaments({ event, params }: Request, { tournamentService }: Services): Promise<HttpResponse> {
-  logger.info(`GET venues/${params.venueKey}/tournaments called`);
   return json(200, await tournamentService.listByVenue(params.venueKey!, event.queryStringParameters?.cursor));
 }
 
@@ -231,7 +212,11 @@ export function createHandler(services: Services) {
     }
     const method = event.requestContext.http.method;
     const path = event.rawPath;
+    const started = Date.now();
+    // Keys on every line of this request, removed after it so the next invocation starts clean.
+    const keys = ['subject', 'route'];
 
+    let response: HttpResponse;
     try {
       const caller = callerOf(event);
       logger.appendKeys({ subject: caller.subject });
@@ -244,12 +229,21 @@ export function createHandler(services: Services) {
       const params = Object.fromEntries(
         Object.entries(route.params).map(([name, value]) => [name, decodePathSegment(value)]),
       );
-      return await routes[route.routeKey]({ event, caller, params }, services);
+      logger.appendKeys(params);
+      keys.push(...Object.keys(params));
+      response = await routes[route.routeKey]({ event, caller, params }, services);
     } catch (error) {
-      return toErrorResponse(error, method, path);
-    } finally {
-      logger.removeKeys(['subject', 'route']);
+      response = toErrorResponse(error, method, path);
     }
+    // One line per request, for the dashboards: requests, errors and latency by route.
+    logger.info('Request handled', {
+      event: 'request',
+      method,
+      statusCode: response.statusCode,
+      durationMs: Date.now() - started,
+    });
+    logger.removeKeys(keys);
+    return response;
   };
 }
 
