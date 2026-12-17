@@ -1,0 +1,170 @@
+import { Template } from 'aws-cdk-lib/assertions';
+import { describe, expect, it } from 'vitest';
+import { appWithCdkJsonContext } from './app.ts';
+import { MonitoringStack } from '../lib/monitoring-stack.ts';
+
+const template = Template.fromStack(
+  new MonitoringStack(appWithCdkJsonContext(), 'DartsyMonitoring', {
+    env: { account: '111111111111', region: 'eu-west-2' },
+    apiId: 'api123',
+    amplifyAppName: 'dartsy',
+    amplifyEnvironmentName: 'production',
+    userPoolId: 'eu-west-2_pool',
+    appClientId: 'client123',
+  }),
+);
+
+const alarms = () => Object.values(template.findResources('AWS::CloudWatch::Alarm')).map((alarm) => alarm.Properties);
+const alarm = (name: string) => {
+  const found = alarms().filter((properties) => properties.AlarmName === name);
+  expect(found).toHaveLength(1);
+  return found[0]!;
+};
+interface Widget {
+  type: string;
+  properties: { title?: string; query?: string; metrics?: unknown[] };
+}
+/** A dashboard's widgets: its body is JSON joined with the region's token, which stands in here as eu-west-2. */
+const widgets = (name: string): Widget[] => {
+  const dashboards = Object.values(template.findResources('AWS::CloudWatch::Dashboard')).filter(
+    (dashboard) => dashboard.Properties.DashboardName === name,
+  );
+  expect(dashboards).toHaveLength(1);
+  const [, parts] = dashboards[0]!.Properties.DashboardBody['Fn::Join'] as [string, unknown[]];
+  return JSON.parse(parts.map((part) => (typeof part === 'string' ? part : 'eu-west-2')).join('')).widgets;
+};
+const queries = (name: string) => widgets(name).flatMap((widget) => widget.properties.query ?? []);
+const metricsText = (name: string) => JSON.stringify(widgets(name).flatMap((widget) => widget.properties.metrics ?? []));
+
+describe('MonitoringStack', () => {
+  it('has a topic for the alarms, with no subscription (the email is added by hand: the repo is public)', () => {
+    template.hasResourceProperties('AWS::SNS::Topic', { TopicName: 'dartsy-alarms' });
+    template.resourceCountIs('AWS::SNS::Subscription', 0);
+  });
+
+  it('stays within the free tier: 9 standard alarms of one metric each, 2 dashboards', () => {
+    expect(alarms()).toHaveLength(9);
+    for (const properties of alarms()) {
+      expect(properties.Metrics).toBeUndefined();
+      expect(properties.Period).toBe(300);
+    }
+    template.resourceCountIs('AWS::CloudWatch::Dashboard', 2);
+  });
+
+  it('notifies the topic when each alarm fires and when it clears, and treats no data as fine', () => {
+    for (const properties of alarms()) {
+      expect(properties.AlarmActions).toEqual([{ Ref: expect.stringMatching(/^AlarmTopic/) }]);
+      expect(properties.OKActions).toEqual(properties.AlarmActions);
+      expect(properties.TreatMissingData).toBe('notBreaching');
+      expect(properties.EvaluationPeriods).toBe(1);
+      expect(properties.ComparisonOperator).toBe('GreaterThanThreshold');
+    }
+  });
+
+  it.each(['dartsy-match-completion-dlq.fifo', 'dartsy-round-the-board-complete-dlq.fifo'])(
+    'alarms on any message in %s',
+    (queue) => {
+      expect(alarm(`${queue}-has-messages`)).toMatchObject({
+        Namespace: 'AWS/SQS',
+        MetricName: 'ApproximateNumberOfMessagesVisible',
+        Dimensions: [{ Name: 'QueueName', Value: queue }],
+        Statistic: 'Maximum',
+        Threshold: 0,
+      });
+    },
+  );
+
+  it.each(['dartsy-match-completion.fifo', 'dartsy-round-the-board-complete.fifo'])(
+    'alarms when a message has waited on %s over 5 minutes',
+    (queue) => {
+      expect(alarm(`${queue}-message-stuck`)).toMatchObject({
+        MetricName: 'ApproximateAgeOfOldestMessage',
+        Dimensions: [{ Name: 'QueueName', Value: queue }],
+        Threshold: 300,
+      });
+    },
+  );
+
+  it.each(['dartsy-match-engine', 'dartsy-match-completion', 'dartsy-round-the-board-completion'])(
+    'alarms on any error in %s',
+    (name) => {
+      expect(alarm(`${name}-errors`)).toMatchObject({
+        Namespace: 'AWS/Lambda',
+        MetricName: 'Errors',
+        Dimensions: [{ Name: 'FunctionName', Value: name }],
+        Statistic: 'Sum',
+        Threshold: 0,
+      });
+    },
+  );
+
+  it("alarms on any 5xx from the API's $default stage", () => {
+    expect(alarm('dartsy-api-5xx')).toMatchObject({
+      Namespace: 'AWS/ApiGateway',
+      MetricName: '5xx',
+      Dimensions: [
+        { Name: 'ApiId', Value: 'api123' },
+        { Name: 'Stage', Value: '$default' },
+      ],
+      Threshold: 0,
+    });
+  });
+
+  it("alarms on any 5xx from the UI's production environment", () => {
+    expect(alarm('dartsy-web-5xx')).toMatchObject({
+      Namespace: 'AWS/AmplifyGen3',
+      MetricName: 'Web5xxErrors',
+      Dimensions: [
+        { Name: 'AppName', Value: 'dartsy' },
+        { Name: 'EnvironmentName', Value: 'production' },
+      ],
+    });
+  });
+
+  it('builds the Health dashboard on every function, queue and table, and on the request summary lines', () => {
+    const metrics = metricsText('Dartsy-Health');
+    for (const name of [
+      'dartsy-match-engine',
+      'dartsy-match-completion',
+      'dartsy-round-the-board-completion',
+      'dartsy-match-completion.fifo',
+      'dartsy-round-the-board-complete.fifo',
+      'dartsy-match-completion-dlq.fifo',
+      'dartsy-round-the-board-complete-dlq.fifo',
+      'dartsy-users',
+      'dartsy-matches',
+      'dartsy-match-history',
+      'dartsy-round-the-board-history',
+      'dartsy-tournaments',
+      'dartsy-venues',
+    ]) {
+      expect(metrics).toContain(`"${name}"`);
+    }
+    const health = queries('Dartsy-Health');
+    expect(health.filter((query) => query.includes('filter event = "request"'))).toHaveLength(2);
+    expect(health.some((query) => query.includes('filter @type = "REPORT"'))).toBe(true);
+  });
+
+  it('keeps each dashboard within the free tier\'s 50 metrics', () => {
+    for (const name of ['Dartsy-Health', 'Dartsy-Usage']) {
+      const metrics = widgets(name).flatMap((widget) => widget.properties.metrics ?? []);
+      expect(metrics.length).toBeLessThanOrEqual(50);
+    }
+  });
+
+  it.each([
+    ['user_created', '/aws/lambda/dartsy-match-engine'],
+    ['match_started', '/aws/lambda/dartsy-match-engine'],
+    ['tournament_created', '/aws/lambda/dartsy-match-engine'],
+    ['match_completed', '/aws/lambda/dartsy-match-completion'],
+    ['round_the_board_completed', '/aws/lambda/dartsy-round-the-board-completion'],
+  ])('counts %s daily on the Usage dashboard, from %s', (event, logGroup) => {
+    expect(queries('Dartsy-Usage')).toContainEqual(
+      `SOURCE '${logGroup}' | filter event = "${event}"\n| stats count(*) as count by bin(1d)`,
+    );
+  });
+
+  it('counts sign-ins on the Usage dashboard from Cognito', () => {
+    expect(metricsText('Dartsy-Usage')).toContain('"FederationSuccesses"');
+  });
+});
