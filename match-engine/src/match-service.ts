@@ -53,7 +53,7 @@ export class MatchService {
 
     // A new random ID, so there's no stored copy for the save rule to protect.
     await this.matchRepository.save(matchState);
-    logger.info(`New match stored with id: ${matchState.matchId}`, { matchId: matchState.matchId });
+    logger.info(`New match stored with id: ${matchState.matchId}`, { event: 'match_started', matchId: matchState.matchId });
     return matchState.matchId!;
   }
 

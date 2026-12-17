@@ -250,7 +250,10 @@ export class TournamentService {
       version: 1,
     };
     if (await this.repository.create(tournament)) {
-      logger.info(`Tournament ${tournament.tournamentId} created`, { tournamentId: tournament.tournamentId });
+      logger.info(`Tournament ${tournament.tournamentId} created`, {
+        event: 'tournament_created',
+        tournamentId: tournament.tournamentId,
+      });
       return toView(tournament, subject);
     }
     // Just written, perhaps by this request's first attempt: read it as it is now.
@@ -314,7 +317,7 @@ export class TournamentService {
     const tournament = await this.load(tournamentId);
     this.requireCreator(tournament, subject);
     await this.repository.delete(tournament);
-    logger.info(`Tournament ${tournamentId} deleted`, { tournamentId });
+    logger.info(`Tournament ${tournamentId} deleted`, { event: 'tournament_deleted', tournamentId });
   }
 
   /** Every tournament, newest first (D26). */

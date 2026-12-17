@@ -39,7 +39,7 @@ export class UserService {
     const newUser = { idpSubject, email: userInfo.email, name: userInfo.name, roles: ['ROLE_USER'] };
 
     if (await this.userRepository.create(newUser)) {
-      logger.info(`Created new user, Subject: ${idpSubject}, Name: ${newUser.name}`, { subject: idpSubject });
+      logger.info(`Created new user ${idpSubject}`, { event: 'user_created', subject: idpSubject });
       return { ...newUser, location: null, lifetimeStats: null };
     }
 

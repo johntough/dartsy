@@ -110,10 +110,17 @@ export async function persistRoundTheBoard(
     added
       ? `Round the Board game ${item.gameId} added to the history of user ${item.idpSubject}`
       : `Round the Board game ${item.gameId} already in the history of user ${item.idpSubject}; skipping`,
-    { gameId: item.gameId, subject: item.idpSubject, totalDarts: item.totalDarts },
+    {
+      // Only when added, so a retried message isn't counted twice.
+      event: added ? 'round_the_board_completed' : undefined,
+      gameId: item.gameId,
+      subject: item.idpSubject,
+      totalDarts: item.totalDarts,
+    },
   );
   if (await repository.recordBest(item.idpSubject, item.totalDarts)) {
     logger.info(`Round the Board game ${item.gameId} is a personal best for user ${item.idpSubject}`, {
+      event: 'round_the_board_personal_best',
       gameId: item.gameId,
       subject: item.idpSubject,
       totalDarts: item.totalDarts,

@@ -34,9 +34,9 @@ export class SqsMatchCompletionPublisher implements MatchCompletionPublisher {
           MessageDeduplicationId: matchId ?? undefined,
         }),
       );
-      logger.info(`Match complete message sent to ${this.queueUrl} for matchId: ${matchId}`, { matchId });
+      logger.info(`Match complete message sent for matchId: ${matchId}`, { matchId });
     } catch (error) {
-      logger.error(`Failed to send match complete message to ${this.queueUrl} for matchId ${matchId}`, {
+      logger.error(`Failed to send match complete message for matchId ${matchId}`, {
         matchId,
         error,
       });
