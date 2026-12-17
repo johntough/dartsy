@@ -5,9 +5,9 @@ name: CI
 # decides which jobs run; jobs it skips count as passed.
 #
 # On every push to main, once CI result passes (including the full-stack browser tests, which run only there), the
-# service stacks are deployed to AWS, then the UI to Amplify. Amplify doesn't build main itself: its production
-# environment's push trigger is off, so nothing reaches AWS without passing CI. DartsyData (tables and queues) is never
-# deployed from here: it stays a manual `cdk deploy DartsyData`.
+# service stacks and DartsyMonitoring are deployed to AWS, then the UI to Amplify. Amplify doesn't build main itself:
+# its production environment's push trigger is off, so nothing reaches AWS without passing CI. DartsyData (tables and
+# queues) is never deployed from here: it stays a manual `cdk deploy DartsyData`.
 on:
   pull_request:
   push:
@@ -612,7 +612,7 @@ jobs:
           {
             echo "$marker"
             echo "### cdk diff: what merging this PR changes in AWS"
-            echo "Commit \`${SHA:0:7}\`. DartsyMatchCompletion and DartsyMatchEngine deploy on merge; DartsyData changes need a manual \`cdk deploy DartsyData\`."
+            echo "Commit \`${SHA:0:7}\`. DartsyMatchCompletion, DartsyMatchEngine and DartsyMonitoring deploy on merge; DartsyData changes need a manual \`cdk deploy DartsyData\`."
             echo '```'
             head -c 60000 "$RUNNER_TEMP/diff.txt"
             echo '```'
@@ -794,6 +794,44 @@ jobs:
           aws-region: eu-west-2
       # --exclusively: don't also deploy DartsyData, which the stack depends on.
       - run: npx cdk deploy DartsyMatchEngine --exclusively --require-approval never --ci --progress events
+        working-directory: infra
+
+  # Same as above, for the dashboards and alarms. No Lambda code, so only infra's dependencies; nothing waits for it.
+  deploy-monitoring:
+    name: Deploy DartsyMonitoring
+    needs: result
+    # !cancelled() because some of result's needs may have been skipped, which would otherwise skip this job too.
+    if: >-
+      !cancelled()
+      && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.result.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The AWS role trusts only this environment, which only main may use.
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: deploy-production-DartsyMonitoring
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: infra/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: infra
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::982081071683:role/dartsy-github-deploy
+          role-session-name: github-${{ github.run_id }}
+          aws-region: eu-west-2
+      - run: npx cdk deploy DartsyMonitoring --exclusively --require-approval never --ci --progress events
         working-directory: infra
 
   # The UI, once both service stacks are deployed (it calls their API). Amplify builds it (with the production

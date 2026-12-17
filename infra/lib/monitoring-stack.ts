@@ -1,0 +1,448 @@
+import { Duration, Stack, type StackProps } from 'aws-cdk-lib';
+import {
+  Alarm,
+  AlarmStatusWidget,
+  ComparisonOperator,
+  Dashboard,
+  GraphWidget,
+  LogQueryVisualizationType,
+  LogQueryWidget,
+  MathExpression,
+  Metric,
+  SingleValueWidget,
+  TextWidget,
+  TreatMissingData,
+} from 'aws-cdk-lib/aws-cloudwatch';
+import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
+import { Topic } from 'aws-cdk-lib/aws-sns';
+import type { Construct } from 'constructs';
+import {
+  ALARM_TOPIC_NAME,
+  HEALTH_DASHBOARD_NAME,
+  MATCHES_TABLE_NAME,
+  MATCH_COMPLETION_DLQ_NAME,
+  MATCH_COMPLETION_FUNCTION_NAME,
+  MATCH_COMPLETION_QUEUE_NAME,
+  MATCH_ENGINE_FUNCTION_NAME,
+  MATCH_HISTORY_TABLE_NAME,
+  ROUND_THE_BOARD_DLQ_NAME,
+  ROUND_THE_BOARD_FUNCTION_NAME,
+  ROUND_THE_BOARD_HISTORY_TABLE_NAME,
+  ROUND_THE_BOARD_QUEUE_NAME,
+  TOURNAMENTS_TABLE_NAME,
+  USAGE_DASHBOARD_NAME,
+  USERS_TABLE_NAME,
+  VENUES_TABLE_NAME,
+} from './names.ts';
+
+export interface MonitoringStackProps extends StackProps {
+  /** match-engine's HTTP API. Its $default stage is the one served. */
+  apiId: string;
+  /** The Amplify Hosting app and environment serving the UI. */
+  amplifyAppName: string;
+  amplifyEnvironmentName: string;
+  /** The Cognito user pool and the UI's app client, for sign-in counts. */
+  userPoolId: string;
+  appClientId: string;
+}
+
+const FUNCTIONS = [MATCH_ENGINE_FUNCTION_NAME, MATCH_COMPLETION_FUNCTION_NAME, ROUND_THE_BOARD_FUNCTION_NAME];
+const QUEUES = [MATCH_COMPLETION_QUEUE_NAME, ROUND_THE_BOARD_QUEUE_NAME];
+const DEAD_LETTER_QUEUES = [MATCH_COMPLETION_DLQ_NAME, ROUND_THE_BOARD_DLQ_NAME];
+const TABLES = [
+  USERS_TABLE_NAME,
+  MATCHES_TABLE_NAME,
+  MATCH_HISTORY_TABLE_NAME,
+  ROUND_THE_BOARD_HISTORY_TABLE_NAME,
+  TOURNAMENTS_TABLE_NAME,
+  VENUES_TABLE_NAME,
+];
+const LOG_GROUPS = FUNCTIONS.map((name) => `/aws/lambda/${name}`);
+const MATCH_ENGINE_LOG_GROUP = `/aws/lambda/${MATCH_ENGINE_FUNCTION_NAME}`;
+
+/** The functions' timeout (10 s in each service stack), drawn on the duration graph. */
+const FUNCTION_TIMEOUT_MS = 10_000;
+/** How old a message on a main queue may get before it's worth a look: the function normally takes it in seconds. */
+const MAX_QUEUE_AGE_SECONDS = 300;
+
+const PERIOD = Duration.minutes(5);
+
+/**
+ * Two dashboards and the alarms behind them. Health: is anything broken or slow. Usage: how the app
+ * is used, from the services' `event` log keys. Nothing here references the other stacks' resources: metrics are found
+ * by name, so the stack has no exports and deploys on its own.
+ *
+ * Kept within CloudWatch's free tier: 3 dashboards of up to 50 metrics each, and 10 standard alarm metrics (9 used).
+ * Log query widgets are charged per GB scanned each time they load, which at this app's log volume is nothing.
+ *
+ * Alarms notify the dartsy-alarms topic. Its email subscription isn't here (the repo is public): add it once with
+ * `aws sns subscribe ... --protocol email` and confirm the email AWS sends.
+ */
+export class MonitoringStack extends Stack {
+  readonly alarmTopic: Topic;
+
+  constructor(scope: Construct, id: string, props: MonitoringStackProps) {
+    super(scope, id, props);
+
+    this.alarmTopic = new Topic(this, 'AlarmTopic', { topicName: ALARM_TOPIC_NAME, displayName: 'Dartsy alarms' });
+    const notify = new SnsAction(this.alarmTopic);
+
+    // --- Metrics ---
+
+    const api = (metricName: string, statistic: string, label?: string) =>
+      new Metric({
+        namespace: 'AWS/ApiGateway',
+        metricName,
+        dimensionsMap: { ApiId: props.apiId, Stage: '$default' },
+        statistic,
+        period: PERIOD,
+        label,
+      });
+    const apiRequests = api('Count', 'Sum', 'Requests');
+    const api4xx = api('4xx', 'Sum', '4xx');
+    const api5xx = api('5xx', 'Sum', '5xx');
+    const apiLatencyP50 = api('Latency', 'p50', 'Latency p50');
+    const apiLatencyP95 = api('Latency', 'p95', 'Latency p95');
+    const apiIntegrationLatencyP95 = api('IntegrationLatency', 'p95', 'In the Lambda p95');
+
+    const lambda = (functionName: string, metricName: string, statistic: string) =>
+      new Metric({
+        namespace: 'AWS/Lambda',
+        metricName,
+        dimensionsMap: { FunctionName: functionName },
+        statistic,
+        period: PERIOD,
+        label: functionName,
+      });
+    const lambdaErrors = FUNCTIONS.map((name) => lambda(name, 'Errors', 'Sum'));
+
+    const sqs = (queueName: string, metricName: string) =>
+      new Metric({
+        namespace: 'AWS/SQS',
+        metricName,
+        dimensionsMap: { QueueName: queueName },
+        statistic: 'Maximum',
+        period: PERIOD,
+        label: queueName,
+      });
+    const queueAge = QUEUES.map((name) => sqs(name, 'ApproximateAgeOfOldestMessage'));
+    const deadLetters = DEAD_LETTER_QUEUES.map((name) => sqs(name, 'ApproximateNumberOfMessagesVisible'));
+
+    const amplify = (metricName: string, statistic: string, label: string) =>
+      new Metric({
+        namespace: 'AWS/AmplifyGen3',
+        metricName,
+        dimensionsMap: { AppName: props.amplifyAppName, EnvironmentName: props.amplifyEnvironmentName },
+        statistic,
+        period: PERIOD,
+        label,
+      });
+    const web5xx = amplify('Web5xxErrors', 'Sum', '5xx');
+
+    // --- Alarms: one metric each, so each counts once against the free 10 ---
+
+    const alarm = (id: string, alarmName: string, description: string, metric: Metric, threshold: number) => {
+      const created = new Alarm(this, id, {
+        alarmName,
+        alarmDescription: description,
+        // Without the dashboards' label: a labelled metric is rendered as a metric-math alarm, which may not count
+        // as the standard, single-metric kind the free tier covers.
+        metric: new Metric({
+          namespace: metric.namespace,
+          metricName: metric.metricName,
+          dimensionsMap: metric.dimensions as Record<string, string>,
+          statistic: metric.statistic,
+          period: metric.period,
+        }),
+        threshold,
+        comparisonOperator: ComparisonOperator.GREATER_THAN_THRESHOLD,
+        evaluationPeriods: 1,
+        // No data means no traffic (or an idle queue), not a problem.
+        treatMissingData: TreatMissingData.NOT_BREACHING,
+      });
+      created.addAlarmAction(notify);
+      created.addOkAction(notify);
+      return created;
+    };
+
+    const alarms = [
+      ...DEAD_LETTER_QUEUES.map((name, i) =>
+        alarm(
+          `DeadLetters${i}`,
+          `${name}-has-messages`,
+          `A message failed 3 times and was dead-lettered: a completed game wasn't saved. Inspect ${name}, fix, then redrive.`,
+          deadLetters[i]!,
+          0,
+        ),
+      ),
+      ...QUEUES.map((name, i) =>
+        alarm(
+          `QueueAge${i}`,
+          `${name}-message-stuck`,
+          `A message has waited over ${MAX_QUEUE_AGE_SECONDS / 60} minutes on ${name}: its function is failing or not polling.`,
+          queueAge[i]!,
+          MAX_QUEUE_AGE_SECONDS,
+        ),
+      ),
+      ...FUNCTIONS.map((name, i) =>
+        alarm(`LambdaErrors${i}`, `${name}-errors`, `${name} threw. See its log group.`, lambdaErrors[i]!, 0),
+      ),
+      alarm(
+        'Api5xx',
+        'dartsy-api-5xx',
+        'match-engine answered with a 5xx. The Health dashboard\'s "Recent errors" widget has the detail.',
+        api5xx,
+        0,
+      ),
+      alarm('Web5xx', 'dartsy-web-5xx', 'The UI (Amplify Hosting) answered with a 5xx.', web5xx, 0),
+    ];
+
+    // --- Health dashboard ---
+
+    const health = new Dashboard(this, 'HealthDashboard', {
+      dashboardName: HEALTH_DASHBOARD_NAME,
+      defaultInterval: Duration.days(7),
+    });
+
+    health.addWidgets(
+      new SingleValueWidget({
+        title: 'At a glance (for the selected time range)',
+        width: 18,
+        height: 4,
+        setPeriodToTimeRange: true,
+        metrics: [
+          api5xx.with({ label: 'API 5xx' }),
+          new MathExpression({
+            expression: lambdaErrors.map((_, i) => `e${i}`).join(' + '),
+            usingMetrics: Object.fromEntries(lambdaErrors.map((m, i) => [`e${i}`, m])),
+            label: 'Lambda errors',
+            period: PERIOD,
+          }),
+          new MathExpression({
+            expression: `MAX([${deadLetters.map((_, i) => `d${i}`).join(', ')}])`,
+            usingMetrics: Object.fromEntries(deadLetters.map((m, i) => [`d${i}`, m])),
+            label: 'Dead-lettered messages (should be 0)',
+            period: PERIOD,
+          }),
+          apiLatencyP95.with({ label: 'API latency p95 (ms)' }),
+        ],
+      }),
+      new AlarmStatusWidget({ title: 'Alarms', width: 6, height: 4, alarms }),
+    );
+
+    health.addWidgets(
+      new GraphWidget({ title: 'API requests and errors', width: 12, left: [apiRequests], right: [api4xx, api5xx] }),
+      new GraphWidget({
+        title: 'API latency (ms)',
+        width: 12,
+        left: [apiLatencyP50, apiLatencyP95, apiIntegrationLatencyP95],
+      }),
+    );
+
+    health.addWidgets(
+      new LogQueryWidget({
+        title: 'Requests, latency and errors by route',
+        width: 12,
+        height: 7,
+        logGroupNames: [MATCH_ENGINE_LOG_GROUP],
+        view: LogQueryVisualizationType.TABLE,
+        queryLines: [
+          'filter event = "request"',
+          'stats count(*) as requests, pct(durationMs, 50) as p50Ms, pct(durationMs, 95) as p95Ms, max(durationMs) as maxMs by route',
+          'sort requests desc',
+        ],
+      }),
+      new LogQueryWidget({
+        title: 'Error responses by route and status',
+        width: 12,
+        height: 7,
+        logGroupNames: [MATCH_ENGINE_LOG_GROUP],
+        view: LogQueryVisualizationType.TABLE,
+        queryLines: [
+          'filter event = "request" and statusCode >= 400',
+          'stats count(*) as responses by route, statusCode',
+          'sort responses desc',
+        ],
+      }),
+    );
+
+    health.addWidgets(
+      new GraphWidget({
+        title: 'Lambda invocations',
+        width: 6,
+        left: FUNCTIONS.map((name) => lambda(name, 'Invocations', 'Sum')),
+      }),
+      new GraphWidget({ title: 'Lambda errors', width: 6, left: lambdaErrors }),
+      new GraphWidget({
+        title: 'Lambda throttles',
+        width: 6,
+        left: FUNCTIONS.map((name) => lambda(name, 'Throttles', 'Sum')),
+      }),
+      new GraphWidget({
+        title: 'Lambda duration p95 (ms)',
+        width: 6,
+        left: FUNCTIONS.map((name) => lambda(name, 'Duration', 'p95')),
+        leftAnnotations: [{ value: FUNCTION_TIMEOUT_MS, label: 'Timeout' }],
+      }),
+    );
+
+    health.addWidgets(
+      new LogQueryWidget({
+        title: 'Lambda memory and cold starts (from REPORT lines)',
+        width: 12,
+        height: 5,
+        logGroupNames: LOG_GROUPS,
+        view: LogQueryVisualizationType.TABLE,
+        queryLines: [
+          'filter @type = "REPORT"',
+          'stats count(*) as invocations, max(@maxMemoryUsed / 1000 / 1000) as maxMemoryMB, max(@memorySize / 1000 / 1000) as memorySizeMB, count(@initDuration) as coldStarts, avg(@initDuration) as avgInitMs by @log',
+        ],
+      }),
+      new GraphWidget({ title: 'Oldest message on the queues (s)', width: 6, height: 5, left: queueAge }),
+      new GraphWidget({ title: 'Dead-lettered messages', width: 6, height: 5, left: deadLetters }),
+    );
+
+    health.addWidgets(
+      new GraphWidget({
+        title: 'DynamoDB throttles (should be 0)',
+        width: 12,
+        left: TABLES.flatMap((table) =>
+          ['ReadThrottleEvents', 'WriteThrottleEvents'].map(
+            (metricName) =>
+              new Metric({
+                namespace: 'AWS/DynamoDB',
+                metricName,
+                dimensionsMap: { TableName: table },
+                statistic: 'Sum',
+                period: PERIOD,
+                label: `${table} ${metricName.startsWith('Read') ? 'read' : 'write'}`,
+              }),
+          ),
+        ),
+      }),
+      new GraphWidget({
+        title: 'UI (Amplify Hosting) requests, errors and latency',
+        width: 12,
+        left: [amplify('WebRequests', 'Sum', 'Requests')],
+        right: [amplify('Web4xxErrors', 'Sum', '4xx'), web5xx, amplify('WebLatency', 'p95', 'Latency p95 (ms)')],
+      }),
+    );
+
+    health.addWidgets(
+      new LogQueryWidget({
+        title: 'Recent errors and warnings',
+        width: 24,
+        height: 8,
+        logGroupNames: LOG_GROUPS,
+        view: LogQueryVisualizationType.TABLE,
+        queryLines: [
+          'fields @timestamp, @log, level, route, statusCode, message, error.message',
+          'filter level = "ERROR" or level = "WARN"',
+          'sort @timestamp desc',
+          'limit 50',
+        ],
+      }),
+    );
+
+    // --- Usage dashboard: from the `event` keys the services log ---
+
+    const usage = new Dashboard(this, 'UsageDashboard', {
+      dashboardName: USAGE_DASHBOARD_NAME,
+      defaultInterval: Duration.days(30),
+    });
+
+    const daily = (title: string, event: string, logGroup: string) =>
+      new LogQueryWidget({
+        title,
+        width: 8,
+        height: 6,
+        logGroupNames: [logGroup],
+        view: LogQueryVisualizationType.BAR,
+        queryLines: [`filter event = "${event}"`, 'stats count(*) as count by bin(1d)'],
+      });
+    const matchCompletionLogGroup = `/aws/lambda/${MATCH_COMPLETION_FUNCTION_NAME}`;
+    const roundTheBoardLogGroup = `/aws/lambda/${ROUND_THE_BOARD_FUNCTION_NAME}`;
+
+    usage.addWidgets(
+      new TextWidget({
+        width: 24,
+        height: 2,
+        markdown:
+          'Counted from the services\' logs, which are kept **30 days**: nothing older shows here. ' +
+          'Sign-ins come from Cognito\'s metrics and go back further.',
+      }),
+    );
+
+    usage.addWidgets(
+      new LogQueryWidget({
+        title: 'Daily active users',
+        width: 8,
+        height: 6,
+        logGroupNames: [MATCH_ENGINE_LOG_GROUP],
+        view: LogQueryVisualizationType.BAR,
+        queryLines: ['filter event = "request"', 'stats count_distinct(subject) as users by bin(1d)'],
+      }),
+      daily('New users', 'user_created', MATCH_ENGINE_LOG_GROUP),
+      new GraphWidget({
+        title: 'Sign-ins with Google',
+        width: 8,
+        height: 6,
+        left: [
+          new Metric({
+            namespace: 'AWS/Cognito',
+            metricName: 'FederationSuccesses',
+            dimensionsMap: {
+              UserPool: props.userPoolId,
+              UserPoolClient: props.appClientId,
+              IdentityProvider: 'Google',
+            },
+            statistic: 'Sum',
+            period: Duration.days(1),
+            label: 'Sign-ins',
+          }),
+        ],
+      }),
+    );
+
+    usage.addWidgets(
+      daily('Matches started', 'match_started', MATCH_ENGINE_LOG_GROUP),
+      // Once per player per match, so a two-player match counts twice.
+      daily('Matches completed (per player)', 'match_completed', matchCompletionLogGroup),
+      daily('Round the Board games', 'round_the_board_completed', roundTheBoardLogGroup),
+    );
+
+    usage.addWidgets(
+      daily('Tournaments created', 'tournament_created', MATCH_ENGINE_LOG_GROUP),
+      new LogQueryWidget({
+        title: 'Totals for the selected time range',
+        width: 8,
+        height: 6,
+        logGroupNames: LOG_GROUPS,
+        view: LogQueryVisualizationType.TABLE,
+        queryLines: ['filter ispresent(event) and event != "request"', 'stats count(*) as count by event', 'sort count desc'],
+      }),
+      new LogQueryWidget({
+        title: 'Darts thrown, from completed matches',
+        width: 8,
+        height: 6,
+        logGroupNames: [matchCompletionLogGroup],
+        view: LogQueryVisualizationType.TABLE,
+        queryLines: [
+          'filter event = "match_completed"',
+          'stats sum(oneHundredEighty) as oneEighties, sum(oneHundredFortyPlus) as tons140, sum(oneHundredPlus) as tons, sum(totalDartsThrown) as darts, max(highestCheckout) as bestCheckout',
+        ],
+      }),
+    );
+
+    usage.addWidgets(
+      new LogQueryWidget({
+        title: 'Most-used features (requests by route)',
+        width: 24,
+        height: 7,
+        logGroupNames: [MATCH_ENGINE_LOG_GROUP],
+        view: LogQueryVisualizationType.BAR,
+        queryLines: ['filter event = "request"', 'stats count(*) as requests by route', 'sort requests desc'],
+      }),
+    );
+  }
+}

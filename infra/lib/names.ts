@@ -34,3 +34,8 @@ export const TOURNAMENTS_TABLE_NAME = 'dartsy-tournaments';
 export const TOURNAMENTS_BY_CREATED_AT_INDEX_NAME = 'byCreatedAt';
 export const TOURNAMENTS_BY_VENUE_INDEX_NAME = 'byVenue';
 export const VENUES_TABLE_NAME = 'dartsy-venues';
+
+// Monitoring (MonitoringStack): the topic alarms notify, and the two dashboards.
+export const ALARM_TOPIC_NAME = 'dartsy-alarms';
+export const HEALTH_DASHBOARD_NAME = 'Dartsy-Health';
+export const USAGE_DASHBOARD_NAME = 'Dartsy-Usage';
