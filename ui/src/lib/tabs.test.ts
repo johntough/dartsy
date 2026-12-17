@@ -61,8 +61,13 @@ describe("tabs", () => {
       expect(tabHref(tab("tournaments"), "play", locations)).toBe("/tournaments/venue?key=x");
     });
 
+    it("goes to the start of Stats from another tab, wherever Stats was", () => {
+      expect(TABS.filter((t) => t.alwaysStarts).map((t) => t.id)).toEqual(["stats"]);
+      expect(tabHref(tab("stats"), "play", locations)).toBe("/stats");
+    });
+
     it("goes to the start of the tab already showing", () => {
-      expect(tabHref(tab("stats"), "stats", locations)).toBe("/stats");
+      expect(tabHref(tab("tournaments"), "tournaments", locations)).toBe("/tournaments");
     });
   });
 });
