@@ -11,13 +11,19 @@ export interface Tab {
   label: string;
   /** The tab's first screen. */
   root: string;
+  /**
+   * Whether its button always goes to its first screen, never back to where it was: Stats, whose screens are opened
+   * from other tabs too (Play's tiles, Round the Board's View History), so the tab would otherwise return to one of
+   * them, its Back then leaving Stats.
+   */
+  alwaysStarts?: true;
 }
 
 export const TABS: readonly Tab[] = [
   { id: "play", label: "Play", root: "/" },
   { id: "practice", label: "Practice", root: "/practice" },
   { id: "tournaments", label: "Tournaments", root: "/tournaments" },
-  { id: "stats", label: "Stats", root: "/stats" },
+  { id: "stats", label: "Stats", root: "/stats", alwaysStarts: true },
 ];
 
 /** Routes shown full screen, without the bar: tasks a player finishes or leaves, never somewhere a tab returns to. */
@@ -60,8 +66,8 @@ export function visit(locations: TabLocations, location: string): TabLocations {
 
 /**
  * Where a tab's button goes: where that tab was last; or, for the tab already showing, its first screen (tapping the
- * current tab goes back to its start, as native tab bars do).
+ * current tab goes back to its start, as native tab bars do); or, for a tab that always starts, its first screen.
  */
 export function tabHref(tab: Tab, currentTab: TabId, locations: TabLocations): string {
-  return tab.id === currentTab ? tab.root : locations[tab.id];
+  return tab.id === currentTab || tab.alwaysStarts === true ? tab.root : locations[tab.id];
 }
