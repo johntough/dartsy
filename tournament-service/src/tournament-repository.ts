@@ -4,29 +4,29 @@ import {
   GetCommand,
   PutCommand,
   QueryCommand,
-  type QueryCommandInput,
   TransactWriteCommand,
 } from '@aws-sdk/lib-dynamodb';
 import {
   StoredTournamentSchema,
-  type TournamentKey,
+  type ListRange,
   type TournamentRepository,
   type TournamentSummary,
+  startOrder,
   toSummary,
 } from './tournament';
-import type { StoredTournament } from './tournament-bracket';
+import type { StoredTournament, TournamentStatus } from './tournament-bracket';
 import { VENUE_SCOPE, type Venue, toVenue } from './venue';
 
 /*
  * dartsy-tournaments, keyed by tournamentId, one item per tournament; and dartsy-venues, one item per venue under a
- * single partition key (spec: tournaments, D7, D8, D24, D25). Both indexes on the tournaments table project only what
- * a list shows, so a list never reads a bracket.
+ * single partition key (spec: tournaments, D7, D8, D24, D25; tournament-board-scoring, D31). Both indexes on the
+ * tournaments table project only what a list shows, so a list never reads a bracket.
  */
 
-/** Every tournament newest first: partition key feed (always "ALL"), sort key createdAt. */
-export const BY_CREATED_AT_INDEX = 'byCreatedAt';
-/** A venue's tournaments newest first: partition key venueKey, sort key createdAt. */
-export const BY_VENUE_INDEX = 'byVenue';
+/** The tournaments with each status, by start: partition key status, sort key startOrder (see startOrder). */
+export const BY_STATUS_INDEX = 'byStatus';
+/** A venue's tournaments by start: partition key venueKey, sort key startOrder. */
+export const BY_VENUE_STARTS_AT_INDEX = 'byVenueStartsAt';
 
 export class DynamoDbTournamentRepository implements TournamentRepository {
   constructor(
@@ -47,7 +47,7 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
             {
               Put: {
                 TableName: this.tableName,
-                Item: tournament,
+                Item: toItem(tournament),
                 ConditionExpression: 'attribute_not_exists(#tournamentId)',
                 ExpressionAttributeNames: { '#tournamentId': 'tournamentId' },
               },
@@ -91,7 +91,7 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
       await this.client.send(
         new PutCommand({
           TableName: this.tableName,
-          Item: tournament,
+          Item: toItem(tournament),
           ConditionExpression: '#version = :expected',
           ExpressionAttributeNames: { '#version': 'version' },
           ExpressionAttributeValues: { ':expected': expectedVersion },
@@ -139,27 +139,12 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
     }
   }
 
-  async list(after: TournamentKey | undefined, limit: number): Promise<TournamentSummary[]> {
-    const { Items = [] } = await this.client.send(new QueryCommand({ ...this.feedQuery(after), Limit: limit }));
-    return Items.map(toSummary);
+  async listByStatus(status: TournamentStatus, range: ListRange): Promise<TournamentSummary[]> {
+    return this.query(BY_STATUS_INDEX, 'status', status, range);
   }
 
-  async listByVenue(venueKey: string, after: TournamentKey | undefined, limit: number): Promise<TournamentSummary[]> {
-    const { Items = [] } = await this.client.send(
-      new QueryCommand({
-        TableName: this.tableName,
-        IndexName: BY_VENUE_INDEX,
-        KeyConditionExpression: 'venueKey = :venueKey',
-        ExpressionAttributeValues: { ':venueKey': venueKey },
-        ScanIndexForward: false,
-        Limit: limit,
-        // An index's start key names the table's key and the index's.
-        ...(after !== undefined && {
-          ExclusiveStartKey: { tournamentId: after.tournamentId, venueKey, createdAt: after.createdAt },
-        }),
-      }),
-    );
-    return Items.map(toSummary);
+  async listByVenue(venueKey: string, range: ListRange): Promise<TournamentSummary[]> {
+    return this.query(BY_VENUE_STARTS_AT_INDEX, 'venueKey', venueKey, range);
   }
 
   async findVenue(venueKey: string): Promise<Venue | undefined> {
@@ -189,19 +174,33 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
     return venues;
   }
 
-  private feedQuery(after: TournamentKey | undefined): QueryCommandInput {
-    return {
-      TableName: this.tableName,
-      IndexName: BY_CREATED_AT_INDEX,
-      KeyConditionExpression: '#feed = :feed',
-      ExpressionAttributeNames: { '#feed': 'feed' },
-      ExpressionAttributeValues: { ':feed': 'ALL' },
-      ScanIndexForward: false,
-      ...(after !== undefined && {
-        ExclusiveStartKey: { tournamentId: after.tournamentId, feed: 'ALL', createdAt: after.createdAt },
+  /**
+   * Part of one of an index's partitions. Its start is a condition on the sort key rather than an ExclusiveStartKey,
+   * which would have to be within the query's other bounds and name a tournament from this very partition.
+   */
+  private async query(index: string, partition: string, value: string, range: ListRange): Promise<TournamentSummary[]> {
+    const { order, from, limit } = range;
+    const { Items = [] } = await this.client.send(
+      new QueryCommand({
+        TableName: this.tableName,
+        IndexName: index,
+        KeyConditionExpression:
+          '#partition = :partition' +
+          (from === undefined ? '' : ` AND startOrder ${order === 'soonestFirst' ? '>' : '<'} :from`),
+        // status is a reserved word.
+        ExpressionAttributeNames: { '#partition': partition },
+        ExpressionAttributeValues: { ':partition': value, ...(from !== undefined && { ':from': from }) },
+        ScanIndexForward: order === 'soonestFirst',
+        Limit: limit,
       }),
-    };
+    );
+    return Items.map(toSummary);
   }
+}
+
+/** The stored item: the tournament, and its place in the lists, which is only for the indexes. */
+function toItem(tournament: StoredTournament) {
+  return { ...tournament, startOrder: startOrder(tournament) };
 }
 
 /** A transaction cancelled by its first item's condition: the tournament's. */

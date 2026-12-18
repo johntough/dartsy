@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { TournamentRepository } from '../src/tournament';
+import { type TournamentRepository, startOrder } from '../src/tournament';
 import type { StoredTournament } from '../src/tournament-bracket';
-import { storedTournament, tournamentId } from './fakes';
+import { storedTournament, tournamentId, undrawnTournament } from './fakes';
 
 /**
  * The behaviour TournamentService relies on from a TournamentRepository. Run against the in-memory fake (unit,
@@ -18,13 +18,18 @@ export function tournamentRepositoryContract(
       repository = await setUp();
     });
 
-    /** Tournament n, created on day n of December (so a higher n is newer). */
+    /** Tournament n, created and starting on day n of December (so a higher n starts later). */
     const tournament = (n: number, change: Partial<StoredTournament> = {}) =>
       storedTournament({
         tournamentId: tournamentId(n),
-        createdAt: `2026-12-${String(n).padStart(2, '0')}T19:00:00.000Z`,
+        ...at(n),
         ...change,
       });
+    const at = (n: number) => ({
+      createdAt: `2026-12-${String(n).padStart(2, '0')}T12:00:00.000Z`,
+      startsAt: `2026-12-${String(n).padStart(2, '0')}T19:00:00.000Z`,
+    });
+    const place = (n: number) => startOrder(tournament(n));
     const ids = (entries: { tournamentId: string }[]) => entries.map((entry) => entry.tournamentId);
 
     async function createAll(...tournaments: StoredTournament[]): Promise<void> {
@@ -37,6 +42,17 @@ export function tournamentRepositoryContract(
       expect(await repository.create(t)).toBe(true);
 
       expect(await repository.find(t.tournamentId)).toEqual(t);
+    });
+
+    it('stores a tournament before its draw, then with it, the players gone', async () => {
+      const t = undrawnTournament({ tournamentId: tournamentId(1), players: ['Dan', 'Ann', 'Cat', 'Bob'] });
+      await createAll(t);
+      expect(await repository.find(t.tournamentId)).toEqual(t);
+
+      const { players: _, ...rest } = t;
+      const drawn: StoredTournament = { ...rest, lines: ['Ann', 'Bob', 'Cat', 'Dan'], results: [null, null, null], status: 'inProgress', version: 2 };
+      expect(await repository.replace(drawn, 1)).toBe(true);
+      expect(await repository.find(t.tournamentId)).toEqual(drawn);
     });
 
     it('finds nothing for an unknown tournament', async () => {
@@ -59,7 +75,7 @@ export function tournamentRepositoryContract(
         venueKey: 'the-crown',
         displayName: 'The Crown',
         tournamentCount: 2,
-        lastTournamentAt: '2026-12-02T19:00:00.000Z',
+        lastTournamentAt: '2026-12-02T12:00:00.000Z',
       });
       expect(await repository.findVenue('the-plough')).toBeUndefined();
     });
@@ -101,48 +117,86 @@ export function tournamentRepositoryContract(
 
       expect(await repository.find(tournamentId(1))).toBeUndefined();
       expect((await repository.findVenue('the-crown'))?.tournamentCount).toBe(1);
-      expect(ids(await repository.list(undefined, 10))).toEqual([tournamentId(2)]);
+      expect(ids(await repository.listByStatus('inProgress', { order: 'latestFirst', limit: 10 }))).toEqual([tournamentId(2)]);
     });
 
-    it('lists every tournament newest first, at most the limit, carrying on after a given one', async () => {
+    it('lists a status by start, either way, at most the limit, carrying on from a place', async () => {
       await createAll(tournament(2), tournament(5), tournament(1), tournament(4), tournament(3));
-      const key = (n: number) => ({ tournamentId: tournamentId(n), createdAt: tournament(n).createdAt });
+      const latest = (limit: number, from?: string) => repository.listByStatus('inProgress', { order: 'latestFirst', from, limit });
+      const soonest = (limit: number, from?: string) => repository.listByStatus('inProgress', { order: 'soonestFirst', from, limit });
 
-      expect(ids(await repository.list(undefined, 10))).toEqual([5, 4, 3, 2, 1].map(tournamentId));
-      expect(ids(await repository.list(undefined, 2))).toEqual([5, 4].map(tournamentId));
-      expect(ids(await repository.list(key(4), 2))).toEqual([3, 2].map(tournamentId));
-      expect(ids(await repository.list(key(2), 2))).toEqual([tournamentId(1)]);
+      expect(ids(await latest(10))).toEqual([5, 4, 3, 2, 1].map(tournamentId));
+      expect(ids(await latest(2))).toEqual([5, 4].map(tournamentId));
+      expect(ids(await latest(2, place(4)))).toEqual([3, 2].map(tournamentId));
+      expect(ids(await latest(2, place(2)))).toEqual([tournamentId(1)]);
+      expect(ids(await soonest(10))).toEqual([1, 2, 3, 4, 5].map(tournamentId));
+      expect(ids(await soonest(2, place(2)))).toEqual([3, 4].map(tournamentId));
+      // A place no tournament has, as one deleted since, or drawn since, would leave.
+      expect(ids(await soonest(10, `${tournament(3).startsAt}$`))).toEqual([4, 5].map(tournamentId));
+    });
+
+    it('orders tournaments that start at the same moment by ID, so paging misses and repeats none', async () => {
+      const { startsAt } = tournament(1);
+      await createAll(...[3, 1, 4, 2].map((n) => tournament(n, { startsAt })));
+      const next = async (order: 'soonestFirst' | 'latestFirst', from?: string) =>
+        ids(await repository.listByStatus('inProgress', { order, from, limit: 2 }));
+
+      expect(await next('soonestFirst')).toEqual([1, 2].map(tournamentId));
+      expect(await next('soonestFirst', startOrder({ startsAt, tournamentId: tournamentId(2) }))).toEqual([3, 4].map(tournamentId));
+      expect(await next('latestFirst')).toEqual([4, 3].map(tournamentId));
+      expect(await next('latestFirst', startOrder({ startsAt, tournamentId: tournamentId(3) }))).toEqual([2, 1].map(tournamentId));
+    });
+
+    it('moves a tournament to another list when its status changes, and within one when its start does', async () => {
+      const undrawn = (n: number) => undrawnTournament({ tournamentId: tournamentId(n), ...at(n) });
+      await createAll(undrawn(1), undrawn(2));
+      const list = async (status: 'upcoming' | 'inProgress') => ids(await repository.listByStatus(status, { order: 'soonestFirst', limit: 10 }));
+
+      await repository.replace({ ...undrawn(1), startsAt: at(3).startsAt, version: 2 }, 1);
+      expect(await list('upcoming')).toEqual([2, 1].map(tournamentId));
+
+      await repository.replace(tournament(2, { version: 2 }), 1);
+      expect(await list('upcoming')).toEqual([tournamentId(1)]);
+      expect(await list('inProgress')).toEqual([tournamentId(2)]);
     });
 
     it('lists each tournament as a summary, with its champion once it has one', async () => {
       await createAll(tournament(1), tournament(2, { status: 'complete', champion: 'Cat' }));
+      const finished = {
+        tournamentId: tournamentId(2),
+        name: 'Friday Knockout',
+        venueKey: 'the-crown',
+        venueName: 'The Crown',
+        creatorName: 'Alice',
+        startsAt: '2026-12-02T19:00:00.000Z',
+        playerCount: 4,
+        status: 'complete',
+        champion: 'Cat',
+      };
 
-      expect(await repository.list(undefined, 10)).toEqual([
-        {
-          tournamentId: tournamentId(2),
-          name: 'Friday Knockout',
-          venueKey: 'the-crown',
-          venueName: 'The Crown',
-          creatorName: 'Alice',
-          createdAt: '2026-12-02T19:00:00.000Z',
-          playerCount: 4,
-          status: 'complete',
-          champion: 'Cat',
-        },
-        expect.objectContaining({ tournamentId: tournamentId(1), status: 'inProgress', champion: null }),
+      expect(await repository.listByStatus('complete', { order: 'latestFirst', limit: 10 })).toEqual([finished]);
+      expect(await repository.listByVenue('the-crown', { order: 'latestFirst', limit: 10 })).toEqual([
+        finished,
+        { ...finished, ...{ tournamentId: tournamentId(1), startsAt: at(1).startsAt, status: 'inProgress', champion: null } },
       ]);
     });
 
-    it("lists a venue's tournaments newest first, and only that venue's", async () => {
+    it("lists a venue's tournaments, of any status, and only that venue's", async () => {
       const plough = { venueKey: 'the-plough', venueName: 'The Plough' };
-      await createAll(tournament(1), tournament(2, plough), tournament(3), tournament(4, plough), tournament(5));
-      const key = (n: number) => ({ tournamentId: tournamentId(n), createdAt: tournament(n).createdAt });
+      await createAll(
+        undrawnTournament({ tournamentId: tournamentId(1), ...at(1) }),
+        tournament(2, plough),
+        tournament(3, { status: 'complete', champion: 'Ann' }),
+        tournament(4, plough),
+        tournament(5),
+      );
+      const list = async (venueKey: string, limit: number, from?: string) =>
+        ids(await repository.listByVenue(venueKey, { order: 'latestFirst', from, limit }));
 
-      expect(ids(await repository.listByVenue('the-crown', undefined, 10))).toEqual([5, 3, 1].map(tournamentId));
-      expect(ids(await repository.listByVenue('the-plough', undefined, 1))).toEqual([tournamentId(4)]);
-      expect(ids(await repository.listByVenue('the-plough', key(4), 10))).toEqual([tournamentId(2)]);
-      expect(await repository.listByVenue('nowhere', undefined, 10)).toEqual([]);
+      expect(await list('the-crown', 10)).toEqual([5, 3, 1].map(tournamentId));
+      expect(await list('the-plough', 1)).toEqual([tournamentId(4)]);
+      expect(await list('the-plough', 10, place(4))).toEqual([tournamentId(2)]);
+      expect(await list('nowhere', 10)).toEqual([]);
     });
-
   });
 }

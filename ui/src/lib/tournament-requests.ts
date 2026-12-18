@@ -9,9 +9,10 @@ import {
   type TournamentPage,
   type Venue,
 } from "@/lib/tournament";
+import type { Phase } from "@/lib/tournament-time";
 
 /*
- * Tournaments through match-engine (spec: tournaments, D9). Every call throws on failure; a TournamentRequestError
+ * Tournaments through match-engine's API (spec: tournaments, D9; tournament-board-scoring, D27-D32). Every call throws on failure; a TournamentRequestError
  * says which status it failed with, so a screen can tell a deleted tournament (404) or a change made elsewhere first
  * (409) from match-engine being down.
  */
@@ -31,9 +32,14 @@ export interface CreateTournamentRequest {
   tournamentId: string;
   name: string;
   venueName: string;
+  /** An instant in UTC. */
+  startsAt: string;
   format: Format;
   players: string[];
 }
+
+/** What can be changed before the draw (D30). */
+export type TournamentEdit = Pick<CreateTournamentRequest, "startsAt" | "players">;
 
 async function send(path: string, init: RequestInit, what: string): Promise<Response> {
   const response = await authFetch(`${MATCH_ENGINE_URL}${path}`, init);
@@ -48,16 +54,35 @@ const asJson = (method: string, body: unknown): RequestInit => ({
 });
 
 const tournamentUrl = (tournamentId: string) => `/tournaments/${encodeURIComponent(tournamentId)}`;
-const cursorQuery = (cursor: string | null) => (cursor === null ? "" : `cursor=${encodeURIComponent(cursor)}`);
+const query = (parameters: Record<string, string | null>) => {
+  const given = Object.entries(parameters).filter((entry): entry is [string, string] => entry[1] !== null);
+  return given.length === 0 ? "" : `?${new URLSearchParams(given)}`;
+};
 
-/** Makes the draw and stores the tournament. */
+/** Stores the tournament, not drawn yet. */
 export async function createTournament(request: CreateTournamentRequest): Promise<Tournament> {
-  const response = await send("/tournaments", asJson("POST", request), "make the draw");
+  const response = await send("/tournaments", asJson("POST", request), "create the tournament");
   return readTournament(await response.json());
 }
 
 export async function fetchTournament(tournamentId: string): Promise<Tournament> {
   const response = await send(tournamentUrl(tournamentId), {}, "load the tournament");
+  return readTournament(await response.json());
+}
+
+/** Changes the start and players before the draw, made from `version` of the tournament. */
+export async function editTournament(tournamentId: string, edit: TournamentEdit, version: number): Promise<Tournament> {
+  const response = await send(
+    tournamentUrl(tournamentId),
+    asJson("PUT", { ...edit, expectedVersion: version }),
+    "save the tournament",
+  );
+  return readTournament(await response.json());
+}
+
+/** Makes the draw for `version` of the tournament: once only. */
+export async function makeDraw(tournamentId: string, version: number): Promise<Tournament> {
+  const response = await send(`${tournamentUrl(tournamentId)}/draw`, asJson("POST", { expectedVersion: version }), "make the draw");
   return readTournament(await response.json());
 }
 
@@ -90,18 +115,16 @@ export async function deleteTournament(tournamentId: string): Promise<void> {
   await send(tournamentUrl(tournamentId), { method: "DELETE" }, "delete the tournament");
 }
 
-/** Every tournament, newest first: the first page, or the one after `cursor`. */
-export async function fetchTournaments(cursor: string | null): Promise<TournamentPage> {
-  const query = cursorQuery(cursor);
-  const response = await send(`/tournaments${query && `?${query}`}`, {}, "load the tournaments");
+/** A tab of the list: the first page, or the one after `cursor`. */
+export async function fetchTournaments(tab: Phase, cursor: string | null): Promise<TournamentPage> {
+  const response = await send(`/tournaments${query({ tab, cursor })}`, {}, "load the tournaments");
   return readTournamentPage(await response.json());
 }
 
-/** A venue's tournaments, newest first: the first page, or the one after `cursor`. */
+/** A venue's tournaments, latest start first: the first page, or the one after `cursor`. */
 export async function fetchVenueTournaments(venueKey: string, cursor: string | null): Promise<TournamentPage> {
-  const query = cursorQuery(cursor);
   const response = await send(
-    `/venues/${encodeURIComponent(venueKey)}/tournaments${query && `?${query}`}`,
+    `/venues/${encodeURIComponent(venueKey)}/tournaments${query({ cursor })}`,
     {},
     "load the venue's tournaments",
   );

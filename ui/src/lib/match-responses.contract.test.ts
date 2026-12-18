@@ -12,7 +12,8 @@ import { normaliseRestored } from "@/lib/match-storage";
 import { DOUBLES, hit, miss, newGame, roundTheBoardRequest, totalDarts } from "@/lib/round-the-board";
 import { applyVisit } from "@/lib/visit";
 import { groupByVenue, lineOf, readTournament, readTournamentPage, readVenues, type Result } from "@/lib/tournament";
-import type { CreateTournamentRequest } from "@/lib/tournament-requests";
+import type { CreateTournamentRequest, TournamentEdit } from "@/lib/tournament-requests";
+import { type Phase, phaseOf, toStartsAt } from "@/lib/tournament-time";
 import { exactVenue, normaliseKey } from "@/lib/venues";
 
 /*
@@ -91,12 +92,13 @@ beforeEach(() => {
 });
 
 /** Calls the API as the signed-in player; returns the body of a successful response, parsed if it's JSON. */
-async function call(method: string, path: string, body?: unknown): Promise<unknown> {
-  const options = { subject: profile.idpSubject, body };
+async function call(method: string, url: string, body?: unknown): Promise<unknown> {
+  const [path, query] = url.split("?") as [string, string?];
+  const options = { subject: profile.idpSubject, body, ...(query && { query: Object.fromEntries(new URLSearchParams(query)) }) };
   const response = /^\/(tournaments|venues)/.test(path)
     ? await tournamentHandler(tournamentEvent(method, path, options))
     : await handler(apiEvent(method, path, options));
-  expect(response.statusCode, `${method} ${path}`).toBeLessThan(300);
+  expect(response.statusCode, `${method} ${url}`).toBeLessThan(300);
   const isJson = response.headers?.["content-type"] === "application/json";
   return isJson ? JSON.parse(response.body!) : response.body;
 }
@@ -251,19 +253,43 @@ describe("match-engine's responses, read by the UI", () => {
 
 describe("tournament-service's responses, read by the UI", () => {
   const ID = "00000000-0000-4000-8000-000000000001";
+  /** An hour from now or ago, as the wizard makes it from its date and time. */
+  const startsAt = (hours = 1) => {
+    const start = new Date(Date.now() + hours * 60 * 60 * 1000);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return toStartsAt({
+      date: `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`,
+      time: `${pad(start.getHours())}:${pad(start.getMinutes())}`,
+    })!;
+  };
+  const makeDraw = (expectedVersion = 1) => call("POST", `/tournaments/${ID}/draw`, { expectedVersion });
   const create = () =>
     call("POST", "/tournaments", {
       tournamentId: ID,
       name: "Friday Knockout",
       venueName: "The Rose & Crown",
+      startsAt: startsAt(),
       format: { kind: "byRound", earlierRounds: 3, quarterFinal: 3, semiFinal: 5, final: 7 },
       players: ["Ann", "Bob", "Cat", "Dan", "Eve"],
     } satisfies CreateTournamentRequest);
 
-  it("POST /tournaments and GET /tournaments/{id}: the draw, with byes and rounds", async () => {
+  it("POST and PUT /tournaments, before the draw: the start and players, no rounds", async () => {
     const created = readTournament(await create());
 
-    expect(created).toMatchObject({ tournamentId: ID, venueName: "The Rose & Crown", isCreator: true, status: "inProgress" });
+    expect(created).toMatchObject({ tournamentId: ID, venueName: "The Rose & Crown", isCreator: true, status: "upcoming", rounds: [] });
+    expect(created.players).toEqual(["Ann", "Bob", "Cat", "Dan", "Eve"]);
+    expect(readTournament(await call("GET", `/tournaments/${ID}`))).toEqual(created);
+
+    const edit: TournamentEdit = { startsAt: startsAt(48), players: ["Ann", "Bob", "Cat", "Fay"] };
+    const edited = readTournament(await call("PUT", `/tournaments/${ID}`, { ...edit, expectedVersion: created.version }));
+    expect(edited).toMatchObject({ ...edit, playerCount: 4, version: 2 });
+  });
+
+  it("POST .../draw: the draw, with byes and rounds", async () => {
+    await create();
+    const created = readTournament(await makeDraw());
+
+    expect(created).toMatchObject({ isCreator: true, status: "inProgress", players: [] });
     expect(created.rounds.map((round) => [round.name, round.bestOf])).toEqual([
       ["Quarter-finals", 3],
       ["Semi-finals", 5],
@@ -274,7 +300,8 @@ describe("tournament-service's responses, read by the UI", () => {
   });
 
   it("PUT .../matches and .../players: a score, a walkover, a rename, and the champion", async () => {
-    let tournament = readTournament(await create());
+    await create();
+    let tournament = readTournament(await makeDraw());
     const record = async (index: number, result: Result) =>
       readTournament(await call("PUT", `/tournaments/${ID}/matches/${index}`, { result, expectedVersion: tournament.version }));
 
@@ -286,7 +313,7 @@ describe("tournament-service's responses, read by the UI", () => {
     );
     tournament = await record(6, { top: 4, bottom: 1 });
 
-    expect(tournament).toMatchObject({ status: "complete", champion: "Rob", version: 6 });
+    expect(tournament).toMatchObject({ status: "complete", champion: "Rob", version: 7 });
     expect(tournament.rounds[2]!.matches[0]).toEqual({
       index: 6,
       top: "Rob",
@@ -300,7 +327,14 @@ describe("tournament-service's responses, read by the UI", () => {
   it("GET /tournaments and GET /venues/{key}/tournaments: summaries, grouped by venue", async () => {
     await create();
 
-    const page = readTournamentPage(await call("GET", "/tournaments"));
+    const tab = async (name: Phase) => readTournamentPage(await call("GET", `/tournaments?tab=${name}`)).tournaments;
+    const page = { tournaments: await tab("upcoming") };
+    // The UI calls it what the server lists it under, drawn or not.
+    expect(page.tournaments.map((found) => phaseOf(found, new Date()))).toEqual(["upcoming"]);
+    const early = readTournament(await makeDraw());
+    expect(phaseOf(early, new Date())).toBe("upcoming");
+    expect(await tab("upcoming")).toHaveLength(1);
+    expect([await tab("live"), await tab("results")]).toEqual([[], []]);
     expect(page.tournaments).toEqual([expect.objectContaining({ tournamentId: ID, venueKey: "the-rose-and-crown", champion: null })]);
     expect(groupByVenue(page.tournaments).map((group) => group.venueName)).toEqual(["The Rose & Crown"]);
     expect(readTournamentPage(await call("GET", "/venues/the-rose-and-crown/tournaments")).tournaments).toHaveLength(1);

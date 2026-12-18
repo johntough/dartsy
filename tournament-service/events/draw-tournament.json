@@ -1,0 +1,47 @@
+{
+  "version": "2.0",
+  "routeKey": "POST /tournaments/{tournamentId}/draw",
+  "rawPath": "/tournaments/7c9e6679-7425-40de-944b-e07fc1f90ae7/draw",
+  "rawQueryString": "",
+  "headers": {
+    "authorization": "Bearer replace-with-an-access-token",
+    "content-type": "application/json"
+  },
+  "requestContext": {
+    "accountId": "000000000000",
+    "apiId": "local",
+    "domainName": "localhost",
+    "domainPrefix": "localhost",
+    "http": {
+      "method": "POST",
+      "path": "/tournaments/7c9e6679-7425-40de-944b-e07fc1f90ae7/draw",
+      "protocol": "HTTP/1.1",
+      "sourceIp": "127.0.0.1",
+      "userAgent": "curl"
+    },
+    "requestId": "sample-request",
+    "routeKey": "POST /tournaments/{tournamentId}/draw",
+    "stage": "$default",
+    "time": "05/Dec/2026:12:00:00 +0000",
+    "timeEpoch": 1796472000000,
+    "authorizer": {
+      "principalId": "",
+      "integrationLatency": 0,
+      "jwt": {
+        "claims": {
+          "sub": "alice",
+          "token_use": "access",
+          "client_id": "local-client"
+        },
+        "scopes": [
+          "openid"
+        ]
+      }
+    }
+  },
+  "isBase64Encoded": false,
+  "body": "{\"expectedVersion\":1}",
+  "pathParameters": {
+    "tournamentId": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+  }
+}

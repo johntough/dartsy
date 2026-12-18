@@ -12,8 +12,8 @@ import {
   ROUND_THE_BOARD_HISTORY_INDEX_NAME,
   ROUND_THE_BOARD_HISTORY_TABLE_NAME,
   ROUND_THE_BOARD_QUEUE_NAME,
-  TOURNAMENTS_BY_CREATED_AT_INDEX_NAME,
-  TOURNAMENTS_BY_VENUE_INDEX_NAME,
+  TOURNAMENTS_BY_STATUS_INDEX_NAME,
+  TOURNAMENTS_BY_VENUE_STARTS_AT_INDEX_NAME,
   TOURNAMENTS_TABLE_NAME,
   USERS_TABLE_NAME,
   VENUES_TABLE_NAME,
@@ -40,11 +40,11 @@ const billing = Billing.onDemand({
 const TOURNAMENTS_MAX_REQUEST_UNITS_PER_SECOND = 100;
 
 /**
- * What the tournament indexes project: the fields a list shows, about 200 bytes a tournament, never the bracket. An
- * index projects its own keys anyway, and DynamoDB refuses a key in this list, so byVenue leaves out venueKey.
+ * What both tournament indexes project: the fields a list shows, about 200 bytes a tournament, never the bracket. An
+ * index projects its own keys anyway, and DynamoDB refuses a key in this list, so each index adds the other's.
  * tournament-service/test/dynamodb-local.ts and dynamodb/init.sh project the same.
  */
-const TOURNAMENT_SUMMARY_ATTRIBUTES = ['name', 'venueName', 'playerCount', 'status', 'champion', 'creatorName'];
+const TOURNAMENT_SUMMARY_ATTRIBUTES = ['name', 'venueName', 'startsAt', 'playerCount', 'champion', 'creatorName'];
 
 /**
  * The stateful resources: the DynamoDB tables, and the match-completion and Round the Board queues.
@@ -188,30 +188,34 @@ export class DataStack extends Stack {
       removalPolicy: RemovalPolicy.RETAIN,
     });
 
-    this.tournamentsTable = new TableV2(this, 'TournamentsTable', {
+    // Its second table, with other indexes: the first, 'TournamentsTable', held only test data and was deleted by hand
+    // (D31 of tournament-board-scoring). A new construct ID, so that CloudFormation creates this one.
+    this.tournamentsTable = new TableV2(this, 'ScheduledTournamentsTable', {
       tableName: TOURNAMENTS_TABLE_NAME,
       // One item per tournament: the draw and every result, read and changed whole (D7).
       partitionKey: { name: 'tournamentId', type: AttributeType.STRING },
       // Unlike the local indexes above, these can be changed or added to later. Their caps are their own: a list page
-      // reads about 6 KB, and they're only written when a tournament is created, finished or deleted.
+      // reads about 6 KB, and they're only written when what a list shows changes: a tournament created, edited, drawn,
+      // finished or deleted. Both sort by startOrder, "<startsAt>#<tournamentId>", as an index gives no order to
+      // tournaments that start at the same moment, so a list couldn't be paged (tournament-service's startOrder).
       globalSecondaryIndexes: [
         {
-          // Every tournament newest first: feed is always "ALL" (D8, D26, D27).
-          indexName: TOURNAMENTS_BY_CREATED_AT_INDEX_NAME,
-          partitionKey: { name: 'feed', type: AttributeType.STRING },
-          sortKey: { name: 'createdAt', type: AttributeType.STRING },
+          // The list's tabs: the tournaments with each status, by start (D32 of tournament-board-scoring).
+          indexName: TOURNAMENTS_BY_STATUS_INDEX_NAME,
+          partitionKey: { name: 'status', type: AttributeType.STRING },
+          sortKey: { name: 'startOrder', type: AttributeType.STRING },
           projectionType: ProjectionType.INCLUDE,
           nonKeyAttributes: [...TOURNAMENT_SUMMARY_ATTRIBUTES, 'venueKey'],
           maxReadRequestUnits: MAX_REQUEST_UNITS_PER_SECOND,
           maxWriteRequestUnits: MAX_REQUEST_UNITS_PER_SECOND,
         },
         {
-          // A venue's tournaments newest first.
-          indexName: TOURNAMENTS_BY_VENUE_INDEX_NAME,
+          // A venue's tournaments, by start.
+          indexName: TOURNAMENTS_BY_VENUE_STARTS_AT_INDEX_NAME,
           partitionKey: { name: 'venueKey', type: AttributeType.STRING },
-          sortKey: { name: 'createdAt', type: AttributeType.STRING },
+          sortKey: { name: 'startOrder', type: AttributeType.STRING },
           projectionType: ProjectionType.INCLUDE,
-          nonKeyAttributes: TOURNAMENT_SUMMARY_ATTRIBUTES,
+          nonKeyAttributes: [...TOURNAMENT_SUMMARY_ATTRIBUTES, 'status'],
           maxReadRequestUnits: MAX_REQUEST_UNITS_PER_SECOND,
           maxWriteRequestUnits: MAX_REQUEST_UNITS_PER_SECOND,
         },

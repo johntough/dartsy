@@ -41,6 +41,7 @@ async function create(subject: string) {
       tournamentId: ID,
       name: 'Friday Knockout',
       venueName: 'The Crown',
+      startsAt: new Date().toISOString(),
       format: { kind: 'fixed', bestOf: 3 },
       players: ['Ann', 'Bob', 'Cat', 'Dan'],
     },
@@ -50,20 +51,29 @@ async function create(subject: string) {
 }
 
 describe('running a tournament', () => {
-  it("is made under the creator's profile name, takes a result, is listed at its venue, and is deleted", async () => {
+  it("is made under the creator's profile name, edited, drawn, takes a result, is listed at its venue, and is deleted", async () => {
     // As match-engine registers a player.
     await dynamo.client.send(
       new PutCommand({ TableName: usersTable, Item: { idpSubject: 'alice', email: 'alice@example.com', name: 'Alice', version: 1 } }),
     );
 
     expect(await create('alice')).toMatchObject({ creatorName: 'Alice', isCreator: true, version: 1 });
-    const result = { result: { top: 2, bottom: 0 }, expectedVersion: 1 };
+    const list = async (tab: string) => bodyOf(await call('GET', '/tournaments', { query: { tab } })).tournaments;
+    expect(await list('upcoming')).toHaveLength(1);
+    const edit = { startsAt: new Date(Date.now() - 60_000).toISOString(), players: ['Ann', 'Bob', 'Cat', 'Eve'], expectedVersion: 1 };
+    expect((await call('PUT', `/tournaments/${ID}`, { body: edit })).statusCode).toBe(200);
+    const draw = await call('POST', `/tournaments/${ID}/draw`, { body: { expectedVersion: 2 } });
+    expect(bodyOf(draw)).toMatchObject({ status: 'inProgress', players: [], version: 3 });
+    expect(await list('upcoming')).toEqual([]);
+    expect(await list('live')).toEqual([expect.objectContaining({ tournamentId: ID, startsAt: edit.startsAt })]);
+
+    const result = { result: { top: 2, bottom: 0 }, expectedVersion: 3 };
     expect((await call('PUT', `/tournaments/${ID}/matches/0`, { body: result })).statusCode).toBe(200);
-    expect(bodyOf(await call('GET', `/tournaments/${ID}`, { subject: 'bob' }))).toMatchObject({ version: 2, isCreator: false });
+    expect(bodyOf(await call('GET', `/tournaments/${ID}`, { subject: 'bob' }))).toMatchObject({ version: 4, isCreator: false });
     expect(bodyOf(await call('GET', '/venues/the-crown/tournaments')).tournaments).toHaveLength(1);
 
     expect((await call('DELETE', `/tournaments/${ID}`)).statusCode).toBe(204);
-    expect(bodyOf(await call('GET', '/tournaments')).tournaments).toEqual([]);
+    expect(await list('live')).toEqual([]);
   });
 
   it.each([

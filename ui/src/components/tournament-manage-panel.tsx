@@ -1,0 +1,116 @@
+"use client";
+
+import { useState } from "react";
+import { Pencil, Shuffle, Trash2 } from "lucide-react";
+import TournamentEditDialog from "@/components/tournament-edit-dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import type { ChangeOutcome } from "@/hooks/use-tournament";
+import type { Tournament } from "@/lib/tournament";
+import type { TournamentEdit } from "@/lib/tournament-requests";
+
+interface TournamentManagePanelProps {
+  tournament: Tournament;
+  isSaving: boolean;
+  onMakeDraw: () => Promise<ChangeOutcome>;
+  /** `from` is the copy the change was made from: one changed elsewhere since is refused. */
+  onEdit: (from: Tournament, edit: TournamentEdit) => Promise<ChangeOutcome>;
+  onDelete: () => void;
+}
+
+/**
+ * What only a tournament's organiser can do (spec: tournament-board-scoring, D17, D28, D30): make the draw and edit it
+ * before then, and delete it at any time. Never shown to anyone else, and tournament-service refuses anyone else.
+ */
+export default function TournamentManagePanel({ tournament, isSaving, onMakeDraw, onEdit, onDelete }: TournamentManagePanelProps) {
+  const [confirming, setConfirming] = useState<"draw" | "delete" | null>(null);
+  const [editing, setEditing] = useState<Tournament | null>(null);
+  const isDrawn = tournament.status !== "upcoming";
+  const close = (open: boolean) => !open && setConfirming(null);
+
+  return (
+    <section aria-labelledby="manageTournament" className="rounded-md border p-3">
+      <h3 id="manageTournament" className="mb-2 font-semibold">
+        Manage Tournament
+      </h3>
+      <div className="flex flex-wrap gap-2">
+        {!isDrawn && (
+          <>
+            <Button onClick={() => setConfirming("draw")} disabled={isSaving} className="h-12 px-5 text-base">
+              <Shuffle className="mr-2 h-5 w-5" />
+              Make the Draw
+            </Button>
+            <Button variant="outline" onClick={() => setEditing(tournament)} disabled={isSaving} className="h-12 text-base">
+              <Pencil className="mr-2 h-5 w-5" />
+              Edit
+            </Button>
+          </>
+        )}
+        <Button
+          variant="outline"
+          onClick={() => setConfirming("delete")}
+          disabled={isSaving}
+          className="h-12 text-base text-red-700"
+        >
+          <Trash2 className="mr-2 h-5 w-5" />
+          Delete
+        </Button>
+      </div>
+
+      {editing !== null && (
+        <TournamentEditDialog
+          tournament={editing}
+          isSaving={isSaving}
+          onSave={async (edit) => {
+            if ((await onEdit(editing, edit)) !== "failed") setEditing(null);
+          }}
+          onClose={() => setEditing(null)}
+        />
+      )}
+
+      {/* Closes by itself if the draw is made on another device. */}
+      <AlertDialog open={confirming === "draw" && !isDrawn} onOpenChange={close}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Make the draw?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {tournament.playerCount} players will be drawn at random. Players can&apos;t be added or removed afterwards.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="h-12">Not Yet</AlertDialogCancel>
+            <AlertDialogAction className="h-12" onClick={() => void onMakeDraw()}>
+              Make the Draw
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={confirming === "delete"} onOpenChange={close}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {tournament.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {isDrawn ? "The draw and every result go for everyone." : "It goes for everyone."} This can&apos;t be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="h-12">Keep It</AlertDialogCancel>
+            <AlertDialogAction className="h-12 bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={onDelete}>
+              Delete Tournament
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  );
+}

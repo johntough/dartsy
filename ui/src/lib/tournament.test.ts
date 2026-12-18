@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatLines,
   groupByVenue,
   isValidScore,
   legsToWin,
@@ -14,7 +15,7 @@ import {
   tournamentPath,
   type TournamentSummary,
 } from "@/lib/tournament";
-import { fakeTournament, view } from "@/test/fake-tournaments";
+import { fakeTournament, undrawnTournament, view } from "@/test/fake-tournaments";
 
 const tournament = (change: Parameters<typeof fakeTournament>[0] = {}) => view(fakeTournament(change), "sub-bob");
 
@@ -24,7 +25,7 @@ const summary = (n: number, venueKey: string, venueName = venueKey): TournamentS
   venueKey,
   venueName,
   creatorName: "Bob",
-  createdAt: `2026-12-0${n}T19:00:00.000Z`,
+  startsAt: `2026-12-0${n}T19:00:00.000Z`,
   playerCount: 8,
   status: "inProgress",
   champion: null,
@@ -50,8 +51,18 @@ describe("readTournament", () => {
     expect(readTournament(finished)).toMatchObject({ format, status: "complete", champion: "Ann" });
   });
 
+  it("reads one that isn't drawn: its players, and no rounds", () => {
+    const undrawn = view(undrawnTournament(), "sub-bob");
+
+    expect(readTournament(undrawn)).toEqual(undrawn);
+    expect(undrawn).toMatchObject({ status: "upcoming", players: ["Dan", "Ann", "Cat", "Bob"], rounds: [] });
+    expect(() => readTournament({ ...undrawn, rounds: tournament().rounds })).toThrow();
+  });
+
   it.each([
-    ["no rounds", { rounds: [] }],
+    ["no rounds, though it's drawn", { rounds: [] }],
+    ["no players list", { players: undefined }],
+    ["no start", { startsAt: undefined }],
     ["an unknown status", { status: "paused" }],
     ["an unknown format", { format: { kind: "league", bestOf: 3 } }],
     ["no version", { version: undefined }],
@@ -83,6 +94,22 @@ describe("readTournamentPage and readVenues", () => {
     expect(readVenues({ venues: [venue] })).toEqual([venue]);
     expect(() => readVenues({ venues: [{ ...venue, venueKey: "" }] })).toThrow();
     expect(() => readVenues([venue])).toThrow();
+  });
+});
+
+describe("formatLines", () => {
+  const byRound = { kind: "byRound", earlierRounds: 3, quarterFinal: 5, semiFinal: 7, final: 9 } as const;
+
+  it("is one best of when it's the same throughout", () => {
+    expect(formatLines({ kind: "fixed", bestOf: 5 }, 64)).toEqual(["Best of 5"]);
+  });
+
+  it("has only the stages that many players will play", () => {
+    const last = ["Semi-finals: best of 7", "Final: best of 9"];
+    expect(formatLines(byRound, 4)).toEqual(last);
+    expect(formatLines(byRound, 5)).toEqual(["Quarter-finals: best of 5", ...last]);
+    expect(formatLines(byRound, 8)).toEqual(["Quarter-finals: best of 5", ...last]);
+    expect(formatLines(byRound, 9)).toEqual(["Earlier rounds: best of 3", "Quarter-finals: best of 5", ...last]);
   });
 });
 

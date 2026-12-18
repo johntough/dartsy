@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect, openHome, openTab, startMatch, test, winLegAsPlayer1 } from "./fixtures";
+import { dateLimits } from "../src/lib/tournament-time";
 import { STACK } from "./settings";
 
 /*
@@ -110,7 +111,7 @@ test("a finished Round the Board game is saved, and shown in the player's histor
   }).toPass({ timeout: 30_000 });
 });
 
-test("a tournament is drawn and stored by tournament-service, takes a result, and is found in the list", async ({ page, player }) => {
+test("a tournament is stored and drawn by tournament-service, takes a result, and is found in the list", async ({ page, player }) => {
   // A venue of this run's own, so the list's group is this test's tournament alone.
   const venue = `Stack Venue ${player.name}`;
   await openHome(page);
@@ -119,6 +120,9 @@ test("a tournament is drawn and stored by tournament-service, takes a result, an
   await page.getByRole("textbox", { name: "Tournament name" }).fill("Stack Cup");
   await page.getByRole("combobox", { name: "Venue" }).fill(venue);
   await page.getByRole("combobox", { name: "Venue" }).press("Escape");
+  // This morning: it's live once it's drawn.
+  await page.getByLabel("Date").fill(dateLimits(new Date()).min);
+  await page.getByLabel("Time").fill("00:00");
   await page.getByRole("button", { name: "Next" }).click();
   const name = page.getByRole("textbox", { name: "Player name" });
   for (const typed of ["Ann", "Bob", "Cat", "Dan"]) {
@@ -129,10 +133,25 @@ test("a tournament is drawn and stored by tournament-service, takes a result, an
   const create = page.waitForResponse(
     (response) => response.url() === `${STACK.matchEngine}/tournaments` && response.request().method() === "POST",
   );
-  await page.getByRole("button", { name: "Make Draw" }).click();
+  await page.getByRole("button", { name: "Create Tournament" }).click();
   expect((await create).status()).toBe(201);
   await expect(page).toHaveURL(/\/tournament\?id=[0-9a-f-]{36}$/);
   await expect(page.getByRole("heading", { name: "Stack Cup" })).toBeVisible();
+
+  // Not drawn yet: listed under Upcoming, then changed, then drawn.
+  await page.getByRole("button", { name: "Back to Tournaments" }).last().click();
+  await page.getByRole("tab", { name: "Upcoming" }).click();
+  await page.getByRole("region", { name: venue }).getByRole("button", { name: /^Stack Cup.*Upcoming/ }).click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Remove Dan" }).click();
+  await name.fill("Eve");
+  await name.press("Enter");
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByRole("list", { name: "Players (4)" }).getByText("Eve")).toBeVisible();
+  const draw = page.waitForResponse((response) => /\/tournaments\/[0-9a-f-]+\/draw$/.test(response.url()) && response.request().method() === "POST");
+  await page.getByRole("button", { name: "Make the Draw" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Make the Draw" }).click();
+  expect((await draw).status()).toBe(200);
 
   // The draw is random: enter a walkover for whoever is first in the first semi-final.
   await page.getByRole("button", { name: /^Semi-finals: .* against .*\. Enter result$/ }).first().click();

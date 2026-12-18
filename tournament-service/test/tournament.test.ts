@@ -3,6 +3,8 @@ import { HttpError } from '@dartsy/shared/http';
 import {
   CreateTournamentRequestSchema,
   type CreateTournamentRequest,
+  DrawRequestSchema,
+  EditTournamentRequestSchema,
   PAGE_SIZE,
   RecordResultRequestSchema,
   RenamePlayerRequestSchema,
@@ -10,13 +12,17 @@ import {
   TournamentService,
   decodeCursor,
   encodeCursor,
+  startOrder,
   toSummary,
 } from '../src/tournament';
 import type { StoredTournament } from '../src/tournament-bracket';
-import { FakeTournamentRepository, fixedRng, storedTournament, tournamentId } from './fakes';
+import { FakeTournamentRepository, fixedRng, storedTournament, tournamentId, undrawnTournament } from './fakes';
 
 const NOW = new Date('2026-12-16T20:00:00.000Z');
 const ID = tournamentId(1);
+const HOUR = 60 * 60 * 1000;
+/** The time `hours` from now, as a tournament's start. */
+const inHours = (hours: number) => new Date(NOW.getTime() + hours * HOUR).toISOString();
 
 async function rejection(promise: Promise<unknown>): Promise<HttpError> {
   try {
@@ -33,6 +39,7 @@ function createRequest(change: Partial<CreateTournamentRequest> = {}): CreateTou
     tournamentId: ID,
     name: 'Friday Knockout',
     venueName: 'The Crown',
+    startsAt: '2026-12-18T19:30:00.000Z',
     format: { kind: 'fixed', bestOf: 5 },
     players: ['Ann', 'Bob', 'Cat', 'Dan', 'Eve'],
     ...change,
@@ -57,23 +64,24 @@ describe('TournamentService', () => {
   }
 
   describe('create', () => {
-    it('makes the draw and stores the tournament, at version 1 with no results', async () => {
+    it('stores the tournament for its date and time, at version 1, without a draw', async () => {
       await service.create('alice', 'Alice', createRequest());
 
       expect(repository.tournaments.get(ID)).toEqual({
         tournamentId: ID,
-        feed: 'ALL',
         creatorSubject: 'alice',
         creatorName: 'Alice',
         name: 'Friday Knockout',
         venueKey: 'the-crown',
         venueName: 'The Crown',
         createdAt: '2026-12-16T20:00:00.000Z',
+        startsAt: '2026-12-18T19:30:00.000Z',
         format: { kind: 'fixed', bestOf: 5 },
-        lines: ['Ann', null, 'Bob', 'Cat', 'Dan', null, 'Eve', null],
-        results: [null, null, null, null, null, null, null],
+        players: ['Ann', 'Bob', 'Cat', 'Dan', 'Eve'],
+        lines: [],
+        results: [],
         playerCount: 5,
-        status: 'inProgress',
+        status: 'upcoming',
         version: 1,
       });
     });
@@ -94,25 +102,30 @@ describe('TournamentService', () => {
 
     it('dates the tournament by the system clock by default', async () => {
       const before = Date.now();
-      await new TournamentService(repository, () => 0).create('alice', 'Alice', createRequest());
+      await new TournamentService(repository, () => 0).create('alice', 'Alice', createRequest({ startsAt: new Date().toISOString() }));
 
       const createdAt = Date.parse(repository.tournaments.get(ID)!.createdAt);
       expect(createdAt).toBeGreaterThanOrEqual(before);
       expect(createdAt).toBeLessThanOrEqual(Date.now());
     });
 
-    it('draws with the rng it was given', async () => {
-      service = new TournamentService(repository, fixedRng(1, 0, 1), () => NOW);
-      await service.create('alice', 'Alice', createRequest({ players: ['Ann', 'Bob', 'Cat', 'Dan'] }));
+    it('takes a start from 24 hours ago to 367 days ahead, to the millisecond', async () => {
+      const at = (ms: number) => new Date(NOW.getTime() + ms).toISOString();
+      const create = (n: number, startsAt: string) => service.create('alice', 'Alice', createRequest({ tournamentId: tournamentId(n), startsAt }));
 
-      expect(repository.tournaments.get(ID)?.lines).toEqual(['Cat', 'Dan', 'Ann', 'Bob']);
+      await create(1, at(-24 * HOUR));
+      await create(2, at(367 * 24 * HOUR));
+      expect((await rejection(create(3, at(-24 * HOUR - 1)))).statusCode).toBe(400);
+      expect((await rejection(create(4, at(367 * 24 * HOUR + 1)))).statusCode).toBe(400);
+      expect([...repository.tournaments.keys()]).toEqual([1, 2].map(tournamentId));
     });
 
     it('returns the tournament as its creator sees it', async () => {
       const view = await service.create('alice', 'Alice', createRequest());
 
-      expect(view).toMatchObject({ tournamentId: ID, isCreator: true, version: 1, status: 'inProgress', champion: null });
-      expect(view.rounds.map((round) => round.name)).toEqual(['Quarter-finals', 'Semi-finals', 'Final']);
+      expect(view).toMatchObject({ tournamentId: ID, isCreator: true, version: 1, status: 'upcoming', champion: null });
+      expect(view.players).toEqual(['Ann', 'Bob', 'Cat', 'Dan', 'Eve']);
+      expect(view.rounds).toEqual([]);
     });
 
     it("files it under an existing venue's first spelling", async () => {
@@ -124,13 +137,14 @@ describe('TournamentService', () => {
       expect(repository.venueItems.get('the-rose-and-crown')?.tournamentCount).toBe(2);
     });
 
-    it('returns the stored tournament for a resend, without a second draw', async () => {
-      const first = await service.create('alice', 'Alice', createRequest());
+    it('returns the stored tournament for a resend, even one that arrives after the draw', async () => {
+      await service.create('alice', 'Alice', createRequest());
+      const drawn = await service.draw(ID, 'alice', { expectedVersion: 1 });
       service = new TournamentService(repository, () => 0, () => new Date('2026-12-17T00:00:00.000Z'));
 
       const again = await service.create('alice', 'Alice', createRequest());
 
-      expect(again).toEqual(first);
+      expect(again).toEqual(drawn);
       expect(repository.venueItems.get('the-crown')?.tournamentCount).toBe(1);
     });
 
@@ -157,6 +171,115 @@ describe('TournamentService', () => {
       };
       expect((await rejection(service.find('not-a-uuid', 'alice'))).statusCode).toBe(404);
     });
+  });
+
+  describe('edit', () => {
+    const change = { startsAt: inHours(50), players: ['Ann', 'Bob', 'Cat', 'Fay', 'Gus', 'Hal'], expectedVersion: 1 };
+
+    it('replaces the start and the players before the draw, at the next version, and nothing else', async () => {
+      const before = undrawnTournament({ tournamentId: ID });
+      await seed(before);
+
+      const view = await service.edit(ID, 'alice', change);
+
+      expect(view).toMatchObject({ startsAt: inHours(50), players: change.players, playerCount: 6, status: 'upcoming', version: 2 });
+      expect(repository.tournaments.get(ID)).toEqual({
+        ...before,
+        startsAt: inHours(50),
+        players: change.players,
+        playerCount: 6,
+        version: 2,
+      });
+    });
+
+    it('is a 400 once the draw has been made', async () => {
+      await seed();
+
+      expect((await rejection(service.edit(ID, 'alice', change))).statusCode).toBe(400);
+      expect(repository.tournaments.get(ID)).toEqual(storedTournament());
+    });
+
+    it("is a 400 for a new start out of range, but keeps one that's passed", async () => {
+      const passed = inHours(-100);
+      await seed(undrawnTournament({ startsAt: passed }));
+
+      expect((await rejection(service.edit(ID, 'alice', { ...change, startsAt: inHours(-99) }))).statusCode).toBe(400);
+      expect(await service.edit(ID, 'alice', { ...change, startsAt: passed })).toMatchObject({ startsAt: passed, playerCount: 6 });
+    });
+
+    it('is a 403 for anyone but the creator, and a 409 from an older version', async () => {
+      await seed(undrawnTournament({ version: 2 }));
+
+      expect((await rejection(service.edit(ID, 'bob', { ...change, expectedVersion: 2 }))).statusCode).toBe(403);
+      expect((await rejection(service.edit(ID, 'alice', change))).statusCode).toBe(409);
+    });
+  });
+
+  describe('draw', () => {
+    it('puts every player in the bracket once, with byes, and starts the tournament', async () => {
+      await seed(undrawnTournament({ players: ['Ann', 'Bob', 'Cat', 'Dan', 'Eve'] }));
+
+      const view = await service.draw(ID, 'alice', { expectedVersion: 1 });
+
+      expect(view).toMatchObject({ status: 'inProgress', players: [], playerCount: 5, version: 2 });
+      expect(view.rounds.map((round) => round.name)).toEqual(['Quarter-finals', 'Semi-finals', 'Final']);
+      const stored = repository.tournaments.get(ID)!;
+      expect(stored.lines).toEqual(['Ann', null, 'Bob', 'Cat', 'Dan', null, 'Eve', null]);
+      expect(stored.results).toEqual([null, null, null, null, null, null, null]);
+      expect(stored).not.toHaveProperty('players');
+      expect(stored.status).toBe('inProgress');
+    });
+
+    it('draws with the rng it was given', async () => {
+      service = new TournamentService(repository, fixedRng(1, 0, 1), () => NOW);
+      await seed(undrawnTournament());
+
+      await service.draw(ID, 'alice', { expectedVersion: 1 });
+
+      expect(repository.tournaments.get(ID)?.lines).toEqual(['Cat', 'Dan', 'Ann', 'Bob']);
+    });
+
+    it('can be made long before the start, or after it', async () => {
+      await seed(undrawnTournament({ startsAt: inHours(1000) }));
+      await seed(undrawnTournament({ tournamentId: tournamentId(2), startsAt: inHours(-1000) }));
+
+      expect(await service.draw(ID, 'alice', { expectedVersion: 1 })).toMatchObject({ status: 'inProgress' });
+      expect(await service.draw(tournamentId(2), 'alice', { expectedVersion: 1 })).toMatchObject({ status: 'inProgress' });
+    });
+
+    it('is made once: a resend is a 409, a second draw a 400, and the first is kept', async () => {
+      await seed(undrawnTournament());
+      await service.draw(ID, 'alice', { expectedVersion: 1 });
+      service = new TournamentService(repository, () => 0, () => NOW);
+
+      expect((await rejection(service.draw(ID, 'alice', { expectedVersion: 1 }))).statusCode).toBe(409);
+      expect((await rejection(service.draw(ID, 'alice', { expectedVersion: 2 }))).statusCode).toBe(400);
+      expect(repository.tournaments.get(ID)).toMatchObject({ lines: ['Ann', 'Bob', 'Cat', 'Dan'], version: 2 });
+    });
+
+    it('is made by only one of two devices at once', async () => {
+      await seed(undrawnTournament());
+
+      const draws = await Promise.allSettled([1, 2].map(() => service.draw(ID, 'alice', { expectedVersion: 1 })));
+
+      expect(draws.map((draw) => draw.status).sort()).toEqual(['fulfilled', 'rejected']);
+      expect(draws.find((draw) => draw.status === 'rejected')!.reason.statusCode).toBe(409);
+      expect(repository.tournaments.get(ID)?.version).toBe(2);
+    });
+
+    it('is a 403 for anyone but the creator, and a 404 for an unknown tournament', async () => {
+      await seed(undrawnTournament());
+
+      expect((await rejection(service.draw(ID, 'bob', { expectedVersion: 1 }))).statusCode).toBe(403);
+      expect((await rejection(service.draw(tournamentId(9), 'alice', { expectedVersion: 1 }))).statusCode).toBe(404);
+    });
+  });
+
+  it('is a 400 to enter a result or rename by line before the draw', async () => {
+    await seed(undrawnTournament());
+
+    expect((await rejection(service.recordResult(ID, '0', 'alice', { result: { walkover: 'top' }, expectedVersion: 1 }))).statusCode).toBe(400);
+    expect((await rejection(service.renamePlayer(ID, '0', 'alice', { name: 'Zed', expectedVersion: 1 }))).statusCode).toBe(400);
   });
 
   describe('recordResult', () => {
@@ -332,13 +455,15 @@ describe('TournamentService', () => {
       expect(repository.finds).toEqual([{ tournamentId: ID, consistent: false }]);
     });
 
-    it('reads strongly before a result or a rename, so a save just after another sees its version', async () => {
-      await seed();
+    it('reads strongly before any change, so a save just after another sees its version', async () => {
+      await seed(undrawnTournament());
 
-      await service.recordResult(ID, '0', 'alice', { result: { top: 3, bottom: 0 }, expectedVersion: 1 });
-      await service.renamePlayer(ID, '0', 'alice', { name: 'Anne', expectedVersion: 2 });
+      await service.edit(ID, 'alice', { startsAt: inHours(1), players: ['Ann', 'Bob', 'Cat', 'Dan'], expectedVersion: 1 });
+      await service.draw(ID, 'alice', { expectedVersion: 2 });
+      await service.recordResult(ID, '0', 'alice', { result: { top: 3, bottom: 0 }, expectedVersion: 3 });
+      await service.renamePlayer(ID, '0', 'alice', { name: 'Anne', expectedVersion: 4 });
 
-      expect(consistency()).toEqual([true, true]);
+      expect(consistency()).toEqual([true, true, true, true]);
     });
 
     it('reads strongly to answer a resent create, which it has only just written', async () => {
@@ -360,68 +485,147 @@ describe('TournamentService', () => {
   });
 
   describe('lists', () => {
-    async function seedMany(count: number, change: (n: number) => Partial<StoredTournament> = () => ({})): Promise<void> {
-      for (let n = 1; n <= count; n++) {
-        await repository.create(
-          storedTournament({
-            tournamentId: tournamentId(n),
-            createdAt: `2026-12-01T19:${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}.000Z`,
-            ...change(n),
-          }),
-        );
-      }
+    const numbers = (page: { tournaments: { tournamentId: string }[] }) => page.tournaments.map((t) => Number(t.tournamentId.slice(-12)));
+    /** Stores tournament n, with a start. */
+    const drawn = (n: number, startsAt: string, change: Partial<StoredTournament> = {}) =>
+      repository.create(storedTournament({ tournamentId: tournamentId(n), startsAt, ...change }));
+    const undrawn = (n: number, startsAt: string) => repository.create(undrawnTournament({ tournamentId: tournamentId(n), startsAt }));
+    const finished = (n: number, startsAt: string) => drawn(n, startsAt, { status: 'complete', champion: 'Ann' });
+    /** Every page of a list, following the cursors. */
+    async function allPages(load: (cursor: string | undefined) => ReturnType<TournamentService['list']>): Promise<number[][]> {
+      const pages: number[][] = [];
+      let cursor: string | undefined;
+      do {
+        const found = await load(cursor);
+        pages.push(numbers(found));
+        cursor = found.nextCursor ?? undefined;
+      } while (cursor !== undefined);
+      return pages;
     }
-    const ids = (page: { tournaments: { tournamentId: string }[] }) => page.tournaments.map((t) => t.tournamentId);
+    const countTo = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
 
     it('pages 30 at a time', () => {
       expect(PAGE_SIZE).toBe(30);
     });
 
-    it('lists every tournament newest first, with no cursor on the last page', async () => {
-      await seedMany(3);
+    it('puts each tournament in its tab: by its status, and whether its start has come', async () => {
+      await undrawn(1, inHours(5));
+      await undrawn(2, inHours(-5));
+      await drawn(3, inHours(5));
+      await drawn(4, inHours(-5));
+      await finished(5, inHours(-5));
+      await finished(6, inHours(5));
 
-      expect(await service.list(undefined)).toEqual({
-        tournaments: [3, 2, 1].map((n) => expect.objectContaining({ tournamentId: tournamentId(n) })),
-        nextCursor: null,
-      });
+      expect(numbers(await service.list('live', undefined))).toEqual([4]);
+      expect(numbers(await service.list('upcoming', undefined))).toEqual([2, 1, 3]);
+      expect(numbers(await service.list('results', undefined))).toEqual([6, 5]);
+    });
+
+    it('moves a drawn tournament from Upcoming to Live at the moment it starts', async () => {
+      await drawn(1, inHours(0));
+      await drawn(2, new Date(NOW.getTime() + 1).toISOString());
+
+      expect(numbers(await service.list('live', undefined))).toEqual([1]);
+      expect(numbers(await service.list('upcoming', undefined))).toEqual([2]);
+    });
+
+    it("drops an undrawn tournament from Upcoming 24 hours after its start, but not from its venue's page", async () => {
+      await undrawn(1, new Date(NOW.getTime() - 24 * HOUR).toISOString());
+      await undrawn(2, new Date(NOW.getTime() - 24 * HOUR + 1).toISOString());
+
+      expect(numbers(await service.list('upcoming', undefined))).toEqual([2]);
+      expect(numbers(await service.list('live', undefined))).toEqual([]);
+      expect(numbers(await service.listByVenue('the-crown', undefined))).toEqual([2, 1]);
+    });
+
+    it('lists Live and Results latest start first, and Upcoming soonest first', async () => {
+      for (const n of [2, 1, 3]) {
+        await drawn(n, inHours(-n));
+        await finished(10 + n, inHours(-n));
+        await (n === 2 ? drawn(20 + n, inHours(n)) : undrawn(20 + n, inHours(n)));
+      }
+
+      expect(numbers(await service.list('live', undefined))).toEqual([1, 2, 3]);
+      expect(numbers(await service.list('results', undefined))).toEqual([11, 12, 13]);
+      expect(numbers(await service.list('upcoming', undefined))).toEqual([21, 22, 23]);
+    });
+
+    it('follows a tournament through the tabs: drawn, finished, and back when the final is cleared', async () => {
+      await undrawn(1, inHours(-1));
+      const tabs = async () => {
+        const found = await Promise.all(['live', 'upcoming', 'results'].map((tab) => service.list(tab, undefined)));
+        return found.map((page) => page.tournaments.length);
+      };
+      expect(await tabs()).toEqual([0, 1, 0]);
+
+      await service.draw(ID, 'alice', { expectedVersion: 1 });
+      expect(await tabs()).toEqual([1, 0, 0]);
+
+      for (const index of [0, 1, 2]) {
+        await service.recordResult(ID, String(index), 'alice', { result: { walkover: 'top' }, expectedVersion: index + 2 });
+      }
+      expect(await tabs()).toEqual([0, 0, 1]);
+
+      await service.recordResult(ID, '2', 'alice', { result: null, expectedVersion: 5 });
+      expect(await tabs()).toEqual([1, 0, 0]);
+    });
+
+    it.each(['live', 'results'])('pages %s from where the last page ended, with no cursor on the last', async (tab) => {
+      for (const n of countTo(35)) await (tab === 'live' ? drawn : finished)(n, inHours(-n));
+
+      const first = await service.list(tab, undefined);
+      expect(decodeCursor(first.nextCursor!)).toEqual({ startsAt: inHours(-30), tournamentId: tournamentId(30) });
+      expect(await allPages((cursor) => service.list(tab, cursor))).toEqual([countTo(30), [31, 32, 33, 34, 35]]);
     });
 
     it('has no cursor on a page of exactly 30', async () => {
-      await seedMany(30);
+      for (const n of countTo(30)) await finished(n, inHours(-n));
 
-      const page = await service.list(undefined);
-
-      expect(page.tournaments).toHaveLength(30);
-      expect(page.nextCursor).toBeNull();
+      expect(await allPages((cursor) => service.list('results', cursor))).toEqual([countTo(30)]);
     });
 
-    it('gives a cursor after 30 that carries on from the 30th', async () => {
-      await seedMany(35);
+    it("pages across Upcoming's two queries with none missed or repeated", async () => {
+      for (const n of countTo(70)) await (n % 3 === 0 ? drawn : undrawn)(n, inHours(n));
 
-      const first = await service.list(undefined);
-      expect(first.tournaments).toHaveLength(30);
-      expect(decodeCursor(first.nextCursor!).tournamentId).toBe(tournamentId(6));
-
-      const second = await service.list(first.nextCursor!);
-      expect(ids(second)).toEqual([5, 4, 3, 2, 1].map(tournamentId));
-      expect(second.nextCursor).toBeNull();
+      expect((await allPages((cursor) => service.list('upcoming', cursor))).flat()).toEqual(countTo(70));
     });
 
-    it("lists a venue's tournaments, paged the same way", async () => {
-      await seedMany(33, (n) => (n % 2 === 0 ? { venueKey: 'the-plough' } : {}));
+    it('pages Upcoming across tournaments that all start at the same time', async () => {
+      for (const n of countTo(70)) await (n % 2 === 0 ? drawn : undrawn)(n, inHours(3));
 
-      const page = await service.listByVenue('the-plough', undefined);
-      expect(ids(page)).toEqual([32, 30, 28, 26, 24, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2].map(tournamentId));
-      expect(page.nextCursor).toBeNull();
+      const pages = await allPages((cursor) => service.list('upcoming', cursor));
+      expect(pages.map((page) => page.length)).toEqual([30, 30, 10]);
+      expect(pages.flat()).toEqual(countTo(70));
+    });
 
-      await seedMany(70, (n) => ({ tournamentId: tournamentId(100 + n), venueKey: 'the-plough' }));
-      const full = await service.listByVenue('the-plough', undefined);
-      expect(full.tournaments).toHaveLength(30);
-      expect(ids(await service.listByVenue('the-plough', full.nextCursor!))[0]).toBe(tournamentId(140));
+    it('pages Upcoming after an undrawn tournament whose start has passed, without listing a live one', async () => {
+      for (const n of countTo(30)) await undrawn(n, inHours(-2));
+      await drawn(31, inHours(-1));
+      await drawn(32, inHours(1));
+
+      expect(await allPages((cursor) => service.list('upcoming', cursor))).toEqual([countTo(30), [32]]);
+    });
+
+    it("lists a venue's tournaments of every kind, latest start first, paged the same way", async () => {
+      await undrawn(1, inHours(5));
+      await finished(2, inHours(-5));
+      await drawn(3, inHours(1));
+      await drawn(4, inHours(2), { venueKey: 'the-plough' });
+      expect(numbers(await service.listByVenue('the-crown', undefined))).toEqual([1, 3, 2]);
+      expect(await service.listByVenue('nowhere', undefined)).toEqual({ tournaments: [], nextCursor: null });
+
+      for (const n of countTo(33)) await drawn(100 + n, inHours(-n), { venueKey: 'the-bell' });
+      const pages = await allPages((cursor) => service.listByVenue('the-bell', cursor));
+      expect(pages.map((page) => page.length)).toEqual([30, 3]);
+      expect(pages.flat()).toEqual(countTo(33).map((n) => 100 + n));
+    });
+
+    it.each([undefined, '', 'all', 'Live'])('is a 400 for tab %j', async (tab) => {
+      expect((await rejection(service.list(tab, undefined))).statusCode).toBe(400);
     });
 
     it('is a 400 for a cursor it never handed out', async () => {
-      expect((await rejection(service.list('nonsense'))).statusCode).toBe(400);
+      expect((await rejection(service.list('live', 'nonsense'))).statusCode).toBe(400);
       expect((await rejection(service.listByVenue('the-crown', 'e30'))).statusCode).toBe(400);
     });
 
@@ -429,15 +633,23 @@ describe('TournamentService', () => {
       await seed();
 
       expect(await service.venues()).toEqual([
-        { venueKey: 'the-crown', displayName: 'The Crown', tournamentCount: 1, lastTournamentAt: '2026-12-01T19:00:00.000Z' },
+        { venueKey: 'the-crown', displayName: 'The Crown', tournamentCount: 1, lastTournamentAt: '2026-12-01T12:00:00.000Z' },
       ]);
     });
   });
 });
 
+describe('startOrder', () => {
+  it('orders by start, then by ID', () => {
+    const place = (startsAt: string, n: number) => startOrder({ startsAt, tournamentId: tournamentId(n) });
+    const inOrder = [place(inHours(1), 2), place(inHours(1), 3), place(inHours(2), 1)];
+    expect([...inOrder].reverse().sort()).toEqual(inOrder);
+  });
+});
+
 describe('cursors', () => {
   it('round-trip a key, and name nothing else', () => {
-    const key = { createdAt: '2026-12-01T19:00:00.000Z', tournamentId: ID };
+    const key = { startsAt: '2026-12-01T19:00:00.000Z', tournamentId: ID };
     const cursor = encodeCursor({ ...key, extra: 'x' } as typeof key);
 
     expect(decodeCursor(cursor)).toEqual(key);
@@ -447,15 +659,16 @@ describe('cursors', () => {
   it.each([
     ['not base64 JSON', 'nonsense'],
     ['an empty object', Buffer.from('{}').toString('base64url')],
-    ['an empty createdAt', Buffer.from(JSON.stringify({ createdAt: '', tournamentId: ID })).toString('base64url')],
-    ['an empty tournamentId', Buffer.from(JSON.stringify({ createdAt: 'x', tournamentId: '' })).toString('base64url')],
+    ['an empty startsAt', Buffer.from(JSON.stringify({ startsAt: '', tournamentId: ID })).toString('base64url')],
+    ['an empty tournamentId', Buffer.from(JSON.stringify({ startsAt: 'x', tournamentId: '' })).toString('base64url')],
   ])('throw a 400 for %s', (_, cursor) => {
     expect(() => decodeCursor(cursor)).toThrow(HttpError);
   });
 });
 
 describe('StoredTournamentSchema', () => {
-  it('reads a tournament in progress or complete, and nothing else', () => {
+  it('reads a tournament not drawn, in progress or complete, and nothing else', () => {
+    expect(StoredTournamentSchema.parse(undrawnTournament())).toEqual(undrawnTournament());
     expect(StoredTournamentSchema.parse(storedTournament())).toEqual(storedTournament());
     expect(StoredTournamentSchema.parse(storedTournament({ status: 'complete', champion: 'Ann' })).status).toBe('complete');
     expect(StoredTournamentSchema.safeParse({ ...storedTournament(), status: 'paused' }).success).toBe(false);
@@ -471,7 +684,7 @@ describe('toSummary', () => {
       venueKey: 'the-crown',
       venueName: 'The Crown',
       creatorName: 'Alice',
-      createdAt: '2026-12-01T19:00:00.000Z',
+      startsAt: '2026-12-01T19:00:00.000Z',
       playerCount: 4,
       status: 'inProgress',
       champion: null,
@@ -492,6 +705,30 @@ describe('request schemas', () => {
 
   it('needs a UUID', () => {
     expect(accepts(valid({ tournamentId: 'abc' }))).toBe(false);
+  });
+
+  it('needs a start, as an instant in UTC, and keeps it in one form so that starts sort as text', () => {
+    expect(accepts(valid({ startsAt: undefined }))).toBe(false);
+    expect(accepts(valid({ startsAt: '2026-12-18' }))).toBe(false);
+    expect(accepts(valid({ startsAt: '2026-12-18T19:30' }))).toBe(false);
+    expect(accepts(valid({ startsAt: '2026-12-18T19:30:00+01:00' }))).toBe(false);
+    expect(accepts(valid({ startsAt: '2026-02-30T19:30:00Z' }))).toBe(false);
+    expect(CreateTournamentRequestSchema.parse(valid({ startsAt: '2026-12-18T19:30:00Z' })).startsAt).toBe('2026-12-18T19:30:00.000Z');
+    expect(CreateTournamentRequestSchema.parse(valid({ startsAt: '2026-12-18T19:30:00.1Z' })).startsAt).toBe('2026-12-18T19:30:00.100Z');
+  });
+
+  it('takes a start, players and version to edit, under the same rules, and a version to draw', () => {
+    const edit = { startsAt: '2026-12-18T19:30:00Z', players: [' Ann ', 'Bob', 'Cat', 'Dan'], expectedVersion: 1 };
+    expect(EditTournamentRequestSchema.parse(edit)).toEqual({
+      startsAt: '2026-12-18T19:30:00.000Z',
+      players: ['Ann', 'Bob', 'Cat', 'Dan'],
+      expectedVersion: 1,
+    });
+    expect(EditTournamentRequestSchema.safeParse({ ...edit, players: players(3) }).success).toBe(false);
+    expect(EditTournamentRequestSchema.safeParse({ ...edit, startsAt: 'soon' }).success).toBe(false);
+    expect(EditTournamentRequestSchema.safeParse({ ...edit, expectedVersion: 0 }).success).toBe(false);
+    expect(DrawRequestSchema.parse({ expectedVersion: 3 })).toEqual({ expectedVersion: 3 });
+    expect(DrawRequestSchema.safeParse({}).success).toBe(false);
   });
 
   it('takes 4 to 512 players', () => {

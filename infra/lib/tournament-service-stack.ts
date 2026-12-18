@@ -6,8 +6,8 @@ import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { Construct } from 'constructs';
 import { ROUTE_KEYS } from '../../tournament-service/src/routes.ts';
 import {
-  TOURNAMENTS_BY_CREATED_AT_INDEX_NAME,
-  TOURNAMENTS_BY_VENUE_INDEX_NAME,
+  TOURNAMENTS_BY_STATUS_INDEX_NAME,
+  TOURNAMENTS_BY_VENUE_STARTS_AT_INDEX_NAME,
   TOURNAMENTS_TABLE_NAME,
   TOURNAMENT_SERVICE_FUNCTION_NAME,
   USERS_TABLE_NAME,
@@ -78,8 +78,8 @@ export class TournamentServiceStack extends Stack {
               sid: 'ListTournaments',
               actions: ['dynamodb:Query'],
               resources: [
-                tableArn(`${TOURNAMENTS_TABLE_NAME}/index/${TOURNAMENTS_BY_CREATED_AT_INDEX_NAME}`),
-                tableArn(`${TOURNAMENTS_TABLE_NAME}/index/${TOURNAMENTS_BY_VENUE_INDEX_NAME}`),
+                tableArn(`${TOURNAMENTS_TABLE_NAME}/index/${TOURNAMENTS_BY_STATUS_INDEX_NAME}`),
+                tableArn(`${TOURNAMENTS_TABLE_NAME}/index/${TOURNAMENTS_BY_VENUE_STARTS_AT_INDEX_NAME}`),
               ],
             }),
             // GET /venues (Query), the venue's first spelling (GetItem), and its count on create and delete (UpdateItem).

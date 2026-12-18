@@ -40,7 +40,7 @@
     }
   },
   "isBase64Encoded": false,
-  "body": "{\"result\":{\"top\":3,\"bottom\":1},\"expectedVersion\":1}",
+  "body": "{\"result\":{\"top\":3,\"bottom\":1},\"expectedVersion\":2}",
   "pathParameters": {
     "tournamentId": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
     "matchIndex": "1"

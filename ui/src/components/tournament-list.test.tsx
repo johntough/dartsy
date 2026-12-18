@@ -1,8 +1,10 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
 import TournamentList, { VenueTournaments } from "@/components/tournament-list";
-import { api, fakeTournament, resetFakes } from "@/test/fakes";
+import type { Phase } from "@/lib/tournament-time";
+import { api, fakeTournament, FUTURE, resetFakes, undrawnTournament } from "@/test/fakes";
 
 vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
 
@@ -13,15 +15,25 @@ beforeEach(() => {
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const at = (day: number) => `2026-12-${String(day).padStart(2, "0")}T19:00:00.000Z`;
 
-/** Tournament n, on day n, at a venue. */
+/** Tournament n, drawn, and started on day n, at a venue. */
 const tournament = (n: number, venueName: string, change: Parameters<typeof fakeTournament>[0] = {}) =>
-  fakeTournament({ tournamentId: id(n), name: `Cup ${n}`, venueName, createdAt: at(n), ...change });
+  fakeTournament({ tournamentId: id(n), name: `Cup ${n}`, venueName, startsAt: at(n), ...change });
+/** As someone won it: Cat beat Ann in the final. */
+const WON = [{ top: 2, bottom: 0 }, { top: 2, bottom: 0 }, { top: 0, bottom: 2 }];
 
-function renderList() {
+function renderList(firstTab: Phase | null = null) {
   const props = { onOpenTournament: vi.fn(), onOpenVenue: vi.fn(), onCreate: vi.fn() };
-  render(<TournamentList {...props} />);
+  function List() {
+    const [tab, setTab] = useState(firstTab);
+    return <TournamentList tab={tab} onTab={setTab} {...props} />;
+  }
+  render(<List />);
   return props;
 }
+
+const chooseTab = (name: string) => userEvent.click(screen.getByRole("tab", { name }));
+const currentTab = () => screen.getByRole("tab", { selected: true }).textContent;
+const listsLoaded = () => api.requests.filter((request) => request.path.startsWith("/tournaments")).map((request) => request.path);
 
 const groups = () =>
   screen
@@ -45,7 +57,7 @@ describe("TournamentList", () => {
     expect(screen.queryByRole("button", { name: /Back/ })).not.toBeInTheDocument();
   });
 
-  it("groups the tournaments by venue, newest first, with each venue's count", async () => {
+  it("groups the tournaments by venue, latest first, with each venue's count", async () => {
     api.tournaments = [tournament(1, "The Crown"), tournament(2, "The Plough"), tournament(3, "The Crown")];
 
     renderList();
@@ -61,15 +73,24 @@ describe("TournamentList", () => {
     expect(screen.getByText("1 tournament")).toBeInTheDocument();
   });
 
-  it("shows each tournament's date, players, and Live or its champion", async () => {
-    const won = [{ top: 2, bottom: 0 }, { top: 2, bottom: 0 }, { top: 0, bottom: 2 }];
-    api.tournaments = [tournament(1, "The Crown", { results: won }), tournament(2, "The Crown")];
+  it("shows each tab's tournaments: their start, players, and Live, Upcoming or their champion", async () => {
+    api.tournaments = [
+      tournament(1, "The Crown", { results: WON }),
+      tournament(2, "The Crown"),
+      tournament(3, "The Crown", { startsAt: FUTURE }),
+      undrawnTournament({ tournamentId: id(4), name: "Cup 4", startsAt: FUTURE, players: ["Ann", "Bob", "Cat", "Dan", "Eve"] }),
+    ];
 
     renderList();
+    await waitFor(() => expect(rows()).toEqual([expect.stringMatching(/^Cup 2Live.*2 Dec, 2026, \d\d:\d\d · 4 players$/)]));
 
+    await chooseTab("Results");
+    await waitFor(() => expect(rows()).toEqual([expect.stringMatching(/^Cup 1Won by Cat.*1 Dec, 2026, \d\d:\d\d · 4 players$/)]));
+
+    await chooseTab("Upcoming");
     await waitFor(() => expect(rows()).toHaveLength(2));
-    expect(rows()[0]).toMatch(/^Cup 2Live.*2 Dec, 2026 · 4 players$/);
-    expect(rows()[1]).toMatch(/^Cup 1Won by Cat.*1 Dec, 2026 · 4 players$/);
+    expect(rows()[0]).toMatch(/^Cup 3Upcoming.*2099.* · 4 players$/);
+    expect(rows()[1]).toMatch(/^Cup 4Upcoming.*2099.* · 5 players$/);
   });
 
   it("opens a tournament, and a venue from its heading", async () => {
@@ -83,10 +104,54 @@ describe("TournamentList", () => {
     expect(onOpenVenue).toHaveBeenCalledWith({ venueKey: "the-crown", venueName: "The Crown" });
   });
 
-  it("says when there are no tournaments yet", async () => {
-    renderList();
+  describe("tabs", () => {
+    it("opens on Live, and loads only the open tab", async () => {
+      api.tournaments = [tournament(1, "The Crown"), tournament(2, "The Crown", { results: WON })];
+      renderList();
 
-    expect(await screen.findByText(/No tournaments yet/)).toBeInTheDocument();
+      await waitFor(() => expect(rows()).toHaveLength(1));
+      expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Live", "Upcoming", "Results"]);
+      expect(currentTab()).toBe("Live");
+      expect(listsLoaded()).toEqual(["/tournaments?tab=live"]);
+
+      await chooseTab("Results");
+      await waitFor(() => expect(rows()[0]).toMatch(/^Cup 2/));
+      expect(listsLoaded()).toEqual(["/tournaments?tab=live", "/tournaments?tab=results"]);
+    });
+
+    it("opens on Upcoming when nothing is live, soonest first, and Live can still be chosen", async () => {
+      api.tournaments = [2, 1].map((n) => undrawnTournament({ tournamentId: id(n), name: `Cup ${n}`, startsAt: `2099-12-0${n}T19:00:00.000Z` }));
+      renderList();
+
+      await waitFor(() => expect(rows().map((row) => row!.slice(0, 5))).toEqual(["Cup 1", "Cup 2"]));
+      expect(currentTab()).toBe("Upcoming");
+
+      await chooseTab("Live");
+      expect(await screen.findByText("No tournaments are being played right now.")).toBeInTheDocument();
+      expect(currentTab()).toBe("Live");
+    });
+
+    it("stays on a tab that was chosen, though it's empty", async () => {
+      api.tournaments = [tournament(1, "The Crown")];
+      renderList("results");
+
+      expect(await screen.findByText("No finished tournaments yet.")).toBeInTheDocument();
+      expect(listsLoaded()).toEqual(["/tournaments?tab=results"]);
+    });
+
+    it("says when there are no tournaments at all", async () => {
+      renderList();
+
+      expect(await screen.findByText(/^No upcoming tournaments/)).toBeInTheDocument();
+    });
+
+    it("stays on Live, to try again, when it can't be loaded", async () => {
+      api.fail("GET", /tab=live/, 500);
+      renderList();
+
+      expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+      expect(currentTab()).toBe("Live");
+    });
   });
 
   it("loads more, 30 at a time, and says when more couldn't be loaded", async () => {
@@ -95,7 +160,7 @@ describe("TournamentList", () => {
     renderList();
     await waitFor(() => expect(rows()).toHaveLength(2));
 
-    api.fail("GET", /^\/tournaments\?cursor=2$/, 500);
+    api.fail("GET", /^\/tournaments\?tab=live&cursor=2$/, 500);
     await userEvent.click(screen.getByRole("button", { name: "Load more" }));
     expect(await screen.findByText("More tournaments couldn't be loaded.")).toBeInTheDocument();
 
@@ -109,7 +174,7 @@ describe("TournamentList", () => {
 
   it("offers to try again when the list can't be loaded", async () => {
     api.tournaments = [tournament(1, "The Crown")];
-    api.fail("GET", /^\/tournaments$/, "network");
+    api.fail("GET", /^\/tournaments\?tab=live$/, "network");
     renderList();
 
     await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
@@ -202,13 +267,18 @@ describe("TournamentList", () => {
 });
 
 describe("VenueTournaments", () => {
-  it("lists a venue's tournaments, newest first, and goes back", async () => {
-    api.tournaments = [tournament(1, "The Crown"), tournament(2, "The Plough"), tournament(3, "The Crown")];
+  it("lists a venue's tournaments of every kind, latest start first, and goes back", async () => {
+    api.tournaments = [
+      tournament(1, "The Crown", { results: WON }),
+      tournament(2, "The Plough"),
+      tournament(3, "The Crown"),
+      undrawnTournament({ tournamentId: id(4), name: "Cup 4" }),
+    ];
     const props = { onOpenTournament: vi.fn(), onBack: vi.fn() };
     render(<VenueTournaments venue={{ venueKey: "the-crown", venueName: "The Crown" }} {...props} />);
 
-    await waitFor(() => expect(rows()).toHaveLength(2));
-    expect(rows().map((row) => row!.slice(0, 5))).toEqual(["Cup 3", "Cup 1"]);
+    await waitFor(() => expect(rows()).toHaveLength(3));
+    expect(rows().map((row) => row!.slice(0, 8))).toEqual(["Cup 4Upc", "Cup 3Liv", "Cup 1Won"]);
     expect(screen.getByRole("heading", { name: "The Crown" })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: /^Cup 1/ }));

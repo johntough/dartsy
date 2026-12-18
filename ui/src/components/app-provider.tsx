@@ -15,7 +15,7 @@ interface AppContextValue {
   tabLocations: TabLocations;
   /** Goes to a screen, adding it to the history. */
   open: (href: string) => void;
-  /** Goes to a screen in place of this one: Back then skips this one (a finished match, a made draw). */
+  /** Goes to a screen in place of this one: Back then skips this one (a finished match, a created tournament). */
   swap: (href: string) => void;
   /** Back, as the browser's: or, when this is the first screen the app showed, to `fallback`. */
   back: (fallback: string) => void;

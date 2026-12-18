@@ -1,7 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { historyMatch, roundTheBoardHistoryGame } from "../src/test/fake-match-engine";
-import { fakeTournament } from "../src/test/fake-tournaments";
+import { dateLimits } from "../src/lib/tournament-time";
+import { fakeTournament, undrawnTournament } from "../src/test/fake-tournaments";
 import { enter, expect, openHome, openTab, test } from "./fixtures";
 
 /*
@@ -152,22 +153,33 @@ test("the tournament screens", async ({ page, api }) => {
       tournamentId: "00000000-0000-4000-8000-000000000002",
       creatorSubject: "sub-alice",
       name: "Saturday Cup",
-      createdAt: "2026-12-12T19:00:00.000Z",
+      startsAt: "2026-12-12T19:00:00.000Z",
       players: ["Ann", "Bob", "Cat", "Dan", "Eve"],
     }),
+    undrawnTournament({ tournamentId: "00000000-0000-4000-8000-000000000003", creatorSubject: "sub-alice", name: "Sunday Cup" }),
   ];
   await openHome(page);
 
   await openTab(page, "Tournaments");
+  await expect(page.getByRole("button", { name: /^Saturday Cup/ })).toBeVisible();
+  await expectNoViolations(page, "the tournament list: live");
+  await page.getByRole("tab", { name: "Upcoming" }).click();
+  await expect(page.getByRole("button", { name: /^Sunday Cup/ })).toBeVisible();
+  await expectNoViolations(page, "the tournament list: upcoming");
+  await page.getByRole("tab", { name: "Results" }).click();
   await expect(page.getByRole("button", { name: /^Friday Knockout/ })).toBeVisible();
-  await expectNoViolations(page, "the tournament list");
+  await expectNoViolations(page, "the tournament list: results");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await page.getByRole("combobox", { name: "Venue" }).fill("cr");
   await expect(page.getByRole("option", { name: "The Crown" })).toBeVisible();
   await expectNoViolations(page, "create: name, venue and format");
   await page.getByRole("combobox", { name: "Venue" }).press("Escape");
   await page.getByRole("switch", { name: "Keep format throughout tournament" }).click();
-  await expectNoViolations(page, "create: format by round");
+  await page.getByLabel("Time").fill("19:30");
+  await page.getByLabel("Date").fill("2020-01-01");
+  await expect(page.getByText("Choose today or a later date")).toBeVisible();
+  await expectNoViolations(page, "create: format by round, and a date that has passed");
+  await page.getByLabel("Date").fill(dateLimits(new Date()).max);
   await page.getByRole("combobox", { name: "Venue" }).fill("The Crown");
   await page.getByRole("button", { name: "Next" }).click();
   const player = page.getByRole("textbox", { name: "Player name" });
@@ -183,6 +195,15 @@ test("the tournament screens", async ({ page, api }) => {
   await page.getByRole("button", { name: /^Friday Knockout/ }).click();
   await expect(page.getByText("Dan wins!")).toBeVisible();
   await expectNoViolations(page, "a finished tournament, read-only");
+
+  await page.goto("/tournament?id=00000000-0000-4000-8000-000000000003");
+  await expect(page.getByText("The draw hasn't been made yet.")).toBeVisible();
+  await expectNoViolations(page, "a tournament before its draw");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expectNoViolations(page, "editing a tournament");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Make the Draw" }).click();
+  await expectNoViolations(page, "making the draw");
 
   await page.goto("/tournament?id=00000000-0000-4000-8000-000000000002");
   await page.getByRole("button", { name: /^Quarter-finals: Bob against Cat/ }).click();

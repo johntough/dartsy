@@ -16,7 +16,7 @@ import {
   toView,
   winnerSide,
 } from '../src/tournament-bracket';
-import { storedTournament } from './fakes';
+import { storedTournament, undrawnTournament } from './fakes';
 
 /** 5 players in an 8-line draw, as makeDraw lays them out: byes on lines 1, 5 and 7. */
 const FIVE = ['Ann', null, 'Bob', 'Cat', 'Dan', null, 'Eve', null];
@@ -186,6 +186,11 @@ describe('canChangeResult', () => {
 });
 
 describe('outcome', () => {
+  it('is upcoming before the draw', () => {
+    expect(bracketMatches([], [])).toEqual([]);
+    expect(outcome([])).toEqual({ status: 'upcoming', champion: null });
+  });
+
   it('is in progress, with no champion, until the final has a result', () => {
     expect(outcome(bracketMatches(['Ann', 'Bob', 'Cat', 'Dan'], [score(3, 2), score(0, 3), null]))).toEqual({
       status: 'inProgress',
@@ -220,12 +225,14 @@ describe('toView', () => {
       venueName: 'The Crown',
       creatorName: 'Alice',
       isCreator: true,
-      createdAt: '2026-12-01T19:00:00.000Z',
+      createdAt: '2026-12-01T12:00:00.000Z',
+      startsAt: '2026-12-01T19:00:00.000Z',
       format: tournament.format,
       playerCount: 5,
       status: 'inProgress',
       champion: null,
       version: 4,
+      players: [],
       rounds: [
         { name: 'Quarter-finals', bestOf: 5, matches: bracketMatches(FIVE, none(7)).slice(0, 4) },
         { name: 'Semi-finals', bestOf: 7, matches: bracketMatches(FIVE, none(7)).slice(4, 6) },
@@ -233,6 +240,13 @@ describe('toView', () => {
       ],
     });
     expect(JSON.stringify(view)).not.toContain('creatorSubject');
+  });
+
+  it('gives the players, in the order entered, and no rounds before the draw', () => {
+    const view = toView(undrawnTournament({ players: ['Dan', 'Ann', 'Cat', 'Bob', 'Eve'] }), 'bob');
+
+    expect(view).toMatchObject({ status: 'upcoming', champion: null, playerCount: 5, players: ['Dan', 'Ann', 'Cat', 'Bob', 'Eve'] });
+    expect(view.rounds).toEqual([]);
   });
 
   it('tells anyone else they did not create it', () => {

@@ -5,9 +5,10 @@ import { ChevronRight, Loader2, MapPin, Plus, Search, Trophy } from "lucide-reac
 import TournamentScreen from "@/components/tournament-screen";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatCompletedDate } from "@/lib/match-history";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { groupByVenue, type TournamentPage, type TournamentSummary, type Venue } from "@/lib/tournament";
 import { fetchTournaments, fetchVenueTournaments, fetchVenues } from "@/lib/tournament-requests";
+import { formatStart, type Phase, phaseOf } from "@/lib/tournament-time";
 import { matchVenues, VENUE_NAME_MAX_LENGTH } from "@/lib/venues";
 
 /** A venue to open: from the list's group headings, or from search. */
@@ -17,20 +18,31 @@ export interface VenueChoice {
 }
 
 interface TournamentListProps {
+  /** The tab that was chosen, or null when none has been: then Live, or Upcoming if nothing is live. */
+  tab: Phase | null;
+  onTab: (tab: Phase) => void;
   onOpenTournament: (tournamentId: string) => void;
   onOpenVenue: (venue: VenueChoice) => void;
   onCreate: () => void;
 }
 
+const TABS: { tab: Phase; label: string }[] = [
+  { tab: "live", label: "Live" },
+  { tab: "upcoming", label: "Upcoming" },
+  { tab: "results", label: "Results" },
+];
+
 /**
  * The Tournaments tab's first screen (spec: tournaments, D26, D27), with Create beside its title: every player's
- * tournaments, live and finished, newest first and grouped by venue, 30 at a time. The search box finds venues, in the
- * browser, from every venue (loaded once when the screen opens): typing reads nothing from match-engine. Tournament
- * names aren't searched.
+ * tournaments, in tabs for those live, upcoming and finished (tournament-board-scoring, D32), grouped by venue, 30 at a
+ * time. Only the open tab is loaded. The search box finds venues, in the browser, from every venue (loaded once when the
+ * screen opens): typing reads nothing from match-engine. Tournament names aren't searched.
  */
-export default function TournamentList({ onOpenTournament, onOpenVenue, onCreate }: TournamentListProps) {
+export default function TournamentList({ tab, onTab, onOpenTournament, onOpenVenue, onCreate }: TournamentListProps) {
   const [query, setQuery] = useState("");
   const [venues, setVenues] = useState<Venue[] | "failed">([]);
+  const [nothingLive, setNothingLive] = useState(false);
+  const shown = tab ?? (nothingLive ? "upcoming" : "live");
 
   useEffect(() => {
     fetchVenues().then(setVenues, (error) => {
@@ -96,31 +108,45 @@ export default function TournamentList({ onOpenTournament, onOpenVenue, onCreate
 
       {/* Hidden while searching, not removed: clearing the search shows it again without loading it again. */}
       <div hidden={isSearching}>
-        <PagedTournaments
-          load={fetchTournaments}
-          what="all"
-          render={(tournaments) => (
-            <div className="space-y-6">
-              {groupByVenue(tournaments).map((group) => (
-                <section key={group.venueKey} aria-label={group.venueName}>
-                  <button
-                    type="button"
-                    onClick={() => onOpenVenue({ venueKey: group.venueKey, venueName: group.venueName })}
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-muted/50 focus-visible:bg-muted/50"
-                  >
-                    <MapPin className="h-5 w-5 shrink-0 text-primary" />
-                    <h3 className="flex-1 truncate text-lg font-semibold">{group.venueName}</h3>
-                    {counts.has(group.venueKey) && (
-                      <span className="text-sm text-muted-foreground">{tournamentCount(counts.get(group.venueKey)!)}</span>
-                    )}
-                    <ChevronRight className="h-5 w-5 text-muted-foreground" />
-                  </button>
-                  <TournamentRows tournaments={group.tournaments} onOpen={onOpenTournament} />
-                </section>
-              ))}
-            </div>
-          )}
-        />
+        <Tabs value={shown} onValueChange={(value) => onTab(value as Phase)}>
+          <TabsList className="mb-4 grid h-12 w-full grid-cols-3">
+            {TABS.map(({ tab: value, label }) => (
+              <TabsTrigger key={value} value={value} className="h-full text-base">
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <TabsContent value={shown}>
+            <PagedTournaments
+              // A fresh list for each tab.
+              key={shown}
+              load={(cursor) => fetchTournaments(shown, cursor)}
+              what={shown}
+              onNone={tab === null ? () => setNothingLive(true) : undefined}
+              render={(tournaments) => (
+                <div className="space-y-6">
+                  {groupByVenue(tournaments).map((group) => (
+                    <section key={group.venueKey} aria-label={group.venueName}>
+                      <button
+                        type="button"
+                        onClick={() => onOpenVenue({ venueKey: group.venueKey, venueName: group.venueName })}
+                        className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-muted/50 focus-visible:bg-muted/50"
+                      >
+                        <MapPin className="h-5 w-5 shrink-0 text-primary" />
+                        <h3 className="flex-1 truncate text-lg font-semibold">{group.venueName}</h3>
+                        {counts.has(group.venueKey) && (
+                          <span className="text-sm text-muted-foreground">{tournamentCount(counts.get(group.venueKey)!)}</span>
+                        )}
+                        <ChevronRight className="h-5 w-5 text-muted-foreground" />
+                      </button>
+                      <TournamentRows tournaments={group.tournaments} onOpen={onOpenTournament} />
+                    </section>
+                  ))}
+                </div>
+              )}
+            />
+          </TabsContent>
+        </Tabs>
       </div>
     </TournamentScreen>
   );
@@ -132,7 +158,7 @@ interface VenueTournamentsProps {
   onBack: () => void;
 }
 
-/** One venue's tournaments, newest first, 30 at a time. */
+/** One venue's tournaments, live, upcoming and finished together, latest start first, 30 at a time. */
 export function VenueTournaments({ venue, onOpenTournament, onBack }: VenueTournamentsProps) {
   return (
     <TournamentScreen title={venue.venueName} backLabel="Back to Tournaments" onBack={onBack}>
@@ -152,19 +178,23 @@ type ListState =
   | { kind: "error" }
   | { kind: "ready"; tournaments: TournamentSummary[]; nextCursor: string | null };
 
-const EMPTY: Record<"all" | "venue", string> = {
-  all: "No tournaments yet. Tournaments anyone creates will appear here.",
+const EMPTY: Record<Phase | "venue", string> = {
+  live: "No tournaments are being played right now.",
+  upcoming: "No upcoming tournaments. Tournaments anyone creates will appear here.",
+  results: "No finished tournaments yet.",
   venue: "No tournaments at this venue.",
 };
 
 interface PagedTournamentsProps {
   load: (cursor: string | null) => Promise<TournamentPage>;
   what: keyof typeof EMPTY;
+  /** Called if there turn out to be none at all. */
+  onNone?: () => void;
   render: (tournaments: TournamentSummary[]) => React.ReactNode;
 }
 
 /** A list of tournaments a page at a time: loading, the error with Try again, the empty list, and Load more. */
-function PagedTournaments({ load, what, render }: PagedTournamentsProps) {
+function PagedTournaments({ load, what, onNone, render }: PagedTournamentsProps) {
   const [list, setList] = useState<ListState>({ kind: "loading" });
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [moreFailed, setMoreFailed] = useState(false);
@@ -173,7 +203,11 @@ function PagedTournaments({ load, what, render }: PagedTournamentsProps) {
   useEffect(() => {
     let current = true;
     load(null).then(
-      (page) => current && setList({ kind: "ready", ...page }),
+      (page) => {
+        if (!current) return;
+        setList({ kind: "ready", ...page });
+        if (page.tournaments.length === 0) onNone?.();
+      },
       (error) => {
         console.error("Couldn't load the tournaments", error);
         if (current) setList({ kind: "error" });
@@ -245,7 +279,7 @@ function PagedTournaments({ load, what, render }: PagedTournamentsProps) {
   );
 }
 
-/** Each tournament: its name and date, its players, and Live or its champion. Selecting one opens its draw. */
+/** Each tournament: its name, date and time, its players, and Live, Upcoming or its champion. Selecting one opens it. */
 function TournamentRows({ tournaments, onOpen }: { tournaments: TournamentSummary[]; onOpen: (id: string) => void }) {
   return (
     <ul className="divide-y" aria-label="Tournaments">
@@ -259,7 +293,7 @@ function TournamentRows({ tournaments, onOpen }: { tournaments: TournamentSummar
             <span className="truncate text-lg font-semibold">{tournament.name}</span>
             <StatusText tournament={tournament} />
             <span className="text-sm text-muted-foreground">
-              {formatCompletedDate(tournament.createdAt)} · {tournament.playerCount} players
+              {formatStart(tournament.startsAt)} · {tournament.playerCount} players
             </span>
           </button>
         </li>
@@ -269,10 +303,14 @@ function TournamentRows({ tournaments, onOpen }: { tournaments: TournamentSummar
 }
 
 function StatusText({ tournament }: { tournament: TournamentSummary }) {
-  if (tournament.status === "inProgress") {
+  const phase = phaseOf(tournament, new Date());
+  if (phase === "live") {
     return (
       <span className="row-span-2 rounded-full bg-red-600 px-3 py-1 text-sm font-semibold text-white">Live</span>
     );
+  }
+  if (phase === "upcoming") {
+    return <span className="row-span-2 rounded-full bg-muted px-3 py-1 text-sm font-semibold">Upcoming</span>;
   }
   return (
     <span className="row-span-2 flex max-w-40 items-center gap-1 text-sm">

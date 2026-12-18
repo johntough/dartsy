@@ -5,14 +5,17 @@ import { useToast } from "@/hooks/use-toast";
 import type { Result, Tournament } from "@/lib/tournament";
 import {
   deleteTournament,
+  editTournament,
   fetchTournament,
+  makeDraw,
   recordResult,
   renamePlayer,
+  type TournamentEdit,
   TournamentRequestError,
 } from "@/lib/tournament-requests";
 
 /**
- * How often a tournament on screen is loaded again, so viewers see results as they're entered (D16). A minute: a
+ * How often a tournament on screen is loaded again, so viewers see the draw and results as they're made (D16). A minute: a
  * result reaches an idle screen within a minute, at half the reads of every 30 seconds. A screen that's picked up or
  * switched back to loads at once, and the creator's own changes show straight away.
  */
@@ -83,7 +86,7 @@ export function useTournament(tournamentId: string) {
 
   /**
    * Runs a change: "saved", "reloaded" when another change got there first (what was being changed may have changed,
-   * so it's shown again rather than left open), or "failed", to try again.
+   * so it's shown again rather than left open), or "failed", to try again. It's made from the version showing.
    */
   const change = async (what: string, send: (version: number) => Promise<Tournament>): Promise<ChangeOutcome> => {
     if (state.kind !== "ready") return "failed";
@@ -94,7 +97,7 @@ export function useTournament(tournamentId: string) {
     } catch (error) {
       console.error(`Couldn't ${what}`, error);
       if (error instanceof TournamentRequestError && error.status === 409) {
-        toast({ title: "This Draw Was Updated Elsewhere", description: "It's been reloaded: check it and try again." });
+        toast({ title: "This Tournament Was Updated Elsewhere", description: "It's been reloaded: check it and try again." });
         await load();
         return "reloaded";
       }
@@ -113,6 +116,13 @@ export function useTournament(tournamentId: string) {
       change(result === null ? "Clear the Result" : "Save the Result", (version) =>
         recordResult(tournamentId, matchIndex, result, version),
       ),
+    makeDraw: () => change("Make the Draw", (version) => makeDraw(tournamentId, version)),
+    /**
+     * From the copy the edit was started from, not the one showing now: an edit sends every player, so one made
+     * elsewhere since would be lost.
+     */
+    edit: (from: Tournament, edit: TournamentEdit) =>
+      change("Save the Tournament", () => editTournament(tournamentId, edit, from.version)),
     rename: (line: number, name: string) =>
       change("Rename the Player", (version) => renamePlayer(tournamentId, line, name, version)),
     remove: async (): Promise<boolean> => {

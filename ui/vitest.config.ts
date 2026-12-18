@@ -1,6 +1,10 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
+// One time zone wherever the tests run (CI is in UTC), and one whose clocks change: tournaments' starts are typed and
+// shown in local time. Here, before any worker starts, as a test can't change it in a worker thread (Stryker's are).
+process.env.TZ = "Europe/London";
+
 export default defineConfig({
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },
