@@ -133,6 +133,34 @@ describe("starting a match", () => {
     expect(api.matches.get("m1")?.matchStatus).toBe("COMPLETED");
     expect(stored()?.match.matchId).toBe("m2");
   });
+
+  it("starts with an empty keypad, whatever was typed but not entered when the last match was ended", async () => {
+    const game = await signIn();
+    await start(game);
+    for (const digit of "45") act(() => game.current.handleNumberPress(digit));
+    expect(game.current.inputValue).toBe("45");
+    act(() => game.current.startNewMatch());
+
+    await start(game);
+
+    expect(game.current.inputValue).toBe("");
+    act(() => game.current.handleSubmit());
+    expect(game.current.legHistory).toEqual({ player1: [], player2: [] });
+  });
+
+  it("doesn't carry over a checkout still waiting for its darts when the last match was ended", async () => {
+    const game = await signIn();
+    await start(game);
+    enter(game, 180);
+    enter(game, 60);
+    enter(game, 121);
+    expect(game.current.isCheckoutPending).toBe(true);
+    act(() => game.current.startNewMatch());
+
+    await start(game);
+
+    expect(game.current).toMatchObject({ isCheckoutPending: false, inputValue: "" });
+  });
 });
 
 describe("entering scores", () => {
