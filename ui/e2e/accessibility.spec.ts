@@ -90,6 +90,8 @@ test("Play, setup, game, match stats, lifetime stats and profile screens", async
   await expectNoViolations(page, "lifetime stats");
 
   await page.getByRole("button", { name: "Edit profile" }).click();
+  // Until it's open, the title checked for is still the last screen's.
+  await expect(page.getByText("Your Profile")).toBeVisible();
   await expectNoViolations(page, "profile");
 });
 
