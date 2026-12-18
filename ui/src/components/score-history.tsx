@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { LegHistory, Player } from "@/hooks/use-game";
+import type { LegHistory, Player } from "@/hooks/use-scorer";
 
 interface ScoreHistoryProps {
   history: LegHistory;

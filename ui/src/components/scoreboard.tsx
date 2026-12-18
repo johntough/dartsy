@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { Bot, Crown, Target, User } from "lucide-react";
-import type { GameAverages, Player } from "@/hooks/use-game";
+import type { GameAverages, Player } from "@/hooks/use-scorer";
 import { ALL_COUNTRIES } from "@/lib/countries";
 import { cn } from "@/lib/utils";
 import FirstThrowerDialog from "./first-thrower-dialog";

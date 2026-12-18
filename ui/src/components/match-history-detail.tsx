@@ -4,7 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import MatchStats from "@/components/match-stats";
-import type { PlayerStats } from "@/hooks/use-game";
+import type { PlayerStats } from "@/hooks/use-scorer";
 import {
   checkoutCounts,
   legRounds,
