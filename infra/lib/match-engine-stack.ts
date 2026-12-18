@@ -22,8 +22,8 @@ import { serviceCode } from './service-code.ts';
 
 /**
  * The routes with their own throttle (spec: tournament-board-scoring, D14); every other has the stage's default, which
- * API Gateway applies to each route separately. Everyone watching a tournament polls its bracket every 20 seconds, so 5
- * a second is about 100 viewers. Pairing is rare, and open to anyone, so it gets less.
+ * API Gateway applies to each route separately. Everyone watching a tournament polls its bracket every 30 seconds, so 5
+ * a second is about 150 viewers. Pairing is rare, and open to anyone, so it gets less.
  *
  * CloudFormation passes these on as they are, so the names are its own. Each route must already exist, so
  * DartsyTournamentService deploys before this stack.

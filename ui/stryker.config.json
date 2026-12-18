@@ -40,6 +40,8 @@
     "src/lib/dartboard.ts",
     "src/lib/bot/strategy.ts",
     "src/lib/tournament.ts",
+    "src/lib/tournament-boards.ts",
+    "src/lib/pairing-code.ts",
     "src/lib/tournament-names.ts",
     "src/lib/tournament-time.ts",
     "src/lib/venues.ts",

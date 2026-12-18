@@ -252,6 +252,9 @@ Unit tests (`src/**/*.test.ts`):
   match-engine's), starts typed and shown in local time either side of a clock change, which dates can be chosen, which
   tab a tournament belongs in, grouping the list by venue, where each match sits in the bracket, and the tournament page a sign-in
   returns to (only ever a tournament's page on this site).
+- **`tournament-boards.test.ts`, `pairing-code.test.ts`**: tournaments scored on boards: what each match's card says,
+  which matches can be moved where and which results are locked, when a board was last seen, and reading the winner's
+  stats; and the QR code that pairs a board, read back with a QR reader.
 - **`countries.test.ts`**: each country's code (saved as a player's location) and flag.
 - **`auth.test.ts`**: the access token on every match-engine request.
 - **`proxy.test.ts`**: the Content-Security-Policy and security headers on every page.
@@ -286,6 +289,8 @@ Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, 
   the same ID), the venue combobox, the list (its tabs, grouped by venue, venue search in the browser, Load more,
   Create), and a tournament as its creator and anyone else sees it: the summary before the draw, editing it, making the
   draw, results, walkovers, renames, deleting, sharing, refreshing every minute, and a change from an out-of-date copy.
+  Scored on boards (`tournament-boards.test.tsx`): refreshing every 30 seconds, a match's sheet and stats, holding,
+  moving and abandoning matches, the boards and pairing them, and the winner's stats.
 - **`components/tournament-page.test.tsx`**: a tournament's shared link, signed in or asked to log in first, and Back
   from it.
 - **`lib/tabs.test.ts`**: the bottom bar's tabs: which tab a route is under, which routes are full-screen tasks, and
@@ -304,7 +309,7 @@ The contract tests import the services' code, so run `npm ci` in `match-engine`,
 Mutation tests (`npm run test:mutation`, config in `stryker.config.json`), as in match-engine: Stryker changes the
 code that decides the score, what's stored and what's saved (`visit`, `score-edit`, `match-storage`, `match-store`,
 `match-sync`, `match-requests`, `match-responses`, the checkout rules in `bot/strategy.ts`, Round the Board's `round-the-board`,
-`round-the-board-storage` and `dartboard`, tournaments' `tournament`, `tournament-names`, `tournament-time`, `venues`,
+`round-the-board-storage` and `dartboard`, tournaments' `tournament`, `tournament-boards`, `pairing-code`, `tournament-names`, `tournament-time`, `venues`,
 `bracket-layout` and `return-to`, and the bottom bar's `tabs` and screens' Back,
 `trail`), and every change must fail a unit test: the score must be 100%, in CI too. Survivors get a test, or a `// Stryker disable next-line` comment saying why
 the change can't alter behaviour. The rest of the bot is left out: its tests are statistical (the calibration in
@@ -325,7 +330,7 @@ cover what the tests above can't, and leave the rules to them:
 - **`round-the-board.spec.ts`**: Round the Board round all 20 doubles, with the board and buttons in view, a refresh
   part way, and the result; and the game so far, from its menu.
 - **`tournament.spec.ts`**: a tournament made on the device's keyboard at a saved venue, edited and drawn, with byes,
-  results, a walkover and a rename through to its champion, then found in the list and through venue search; someone
+  results, a walkover and a rename through to its champion, then found in the list and through venue search; one scored on boards, with a board paired, a match held and another's stats; someone
   else's, read-only, before its draw and after it, scrolled sideways to its final; and a shared link opened signed out, through sign-in and back to it.
 - **`accessibility.spec.ts`**: axe's WCAG 2.1 A and AA checks on each screen; a serious or critical problem fails.
 - **`fades.spec.ts`**: scores and dialogs fade in once, even if something changes meanwhile (Safari repeated the fade).
@@ -348,7 +353,7 @@ DynamoDB Local, ElasticMQ and both match-completion-service Lambdas), with the C
 hand-off to the next, which no other test does: a first sign-in registers the player; a finished match is saved and
 reaches the player's lifetime stats through the queue; a refresh after a saved leg is checked against the server's
 copy; a profile change is kept; a finished Round the Board game is accepted; a tournament is listed as upcoming, edited, drawn, takes
-a result, survives a reload and is found under its venue. CI runs them on every push to `main`, before deploying anything.
+a result, survives a reload and is found under its venue; and a match scored by a paired device shows in its organiser's app. CI runs them on every push to `main`, before deploying anything.
 
 `docker-compose.e2e.yaml` signs in through a stand-in for Cognito (`fake-cognito/server.mjs`) instead of the dev user
 pool, so it needs no AWS account or `.env`. It signs tokens with a key made when it starts; the gateway checks them

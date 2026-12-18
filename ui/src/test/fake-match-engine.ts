@@ -1,8 +1,19 @@
 import { newMatch } from "@/lib/match-requests";
 import type { Result } from "@/lib/tournament";
+import type { Destination } from "@/lib/tournament-boards";
 import type { CreateTournamentRequest, TournamentEdit } from "@/lib/tournament-requests";
 import { normaliseKey } from "@/lib/venues";
-import { type FakeTournament, drawInOrder, inTab, latestFirst, summary, venuesOf, view } from "@/test/fake-tournaments";
+import {
+  type FakeTournament,
+  drawInOrder,
+  fillBoards,
+  inTab,
+  latestFirst,
+  moveInSchedule,
+  summary,
+  venuesOf,
+  view,
+} from "@/test/fake-tournaments";
 import type {
   LifetimeStats,
   MatchConfigRequest,
@@ -62,6 +73,8 @@ export class FakeMatchEngine {
   tournaments: FakeTournament[] = [];
   /** Tournaments in a page of a list; the real one has 30. */
   tournamentPageSize = 30;
+  /** How many codes to pair a board have been made. */
+  pairings = 0;
   /** Every request received, in order. */
   requests: Request[] = [];
   private faults: Fault[] = [];
@@ -222,6 +235,7 @@ export class FakeMatchEngine {
         startsAt: request.startsAt,
         format: request.format,
         players: request.players,
+        ...(request.scoring && { scoring: request.scoring }),
         lines: [],
         results: [],
         version: 1,
@@ -233,12 +247,34 @@ export class FakeMatchEngine {
     const tournament = this.tournaments.find((stored) => stored.tournamentId === segments[1]);
     if (segments[0] !== "tournaments" || tournament === undefined) return json({ message: "Not Found" }, 404);
     if (method === "GET" && segments.length === 2) return json(view(tournament, caller));
+    if (method === "GET" && segments[2] === "champion") {
+      return tournament.championStats ? json(tournament.championStats) : json({ message: "Not Found" }, 404);
+    }
+    if (method === "GET" && segments[2] === "matches" && segments[4] === "stats") {
+      const stats = tournament.stats?.[Number(segments[3])];
+      return stats ? json(stats) : json({ message: "Not Found" }, 404);
+    }
     if (tournament.creatorSubject !== caller) return json({ message: "Forbidden" }, 403);
+    if (segments[2] === "boards" && segments[4] === "pairing") {
+      const board = Number(segments[3]);
+      if (method === "DELETE") {
+        delete tournament.paired?.[board];
+        return new Response(null, { status: 204 });
+      }
+      const pairing = `${tournament.tournamentId}.${board}.code-${++this.pairings}`;
+      return json({ pairing, expiresAt: new Date(Date.now() + 120_000).toISOString() }, 201);
+    }
     if (method === "DELETE" && segments.length === 2) {
       this.tournaments = this.tournaments.filter((stored) => stored !== tournament);
       return new Response(null, { status: 204 });
     }
-    const change = body as { expectedVersion: number; result?: Result | null; name?: string } & Partial<TournamentEdit>;
+    const change = body as {
+      expectedVersion: number;
+      result?: Result | null;
+      name?: string;
+      to?: Destination;
+      boardCount?: number;
+    } & Partial<TournamentEdit>;
     if (change.expectedVersion !== tournament.version) return json({ message: "Conflict" }, 409);
     if (method === "PUT" && segments.length === 2) {
       if (tournament.players === undefined) return json({ message: "Bad Request" }, 400);
@@ -248,13 +284,24 @@ export class FakeMatchEngine {
       tournament.lines = drawInOrder(tournament.players);
       tournament.results = Array(tournament.lines.length - 1).fill(null);
       delete tournament.players;
+    } else if (method === "PUT" && segments[2] === "boards") {
+      tournament.scoring!.boardCount = change.boardCount!;
+    } else if (method === "PUT" && segments[4] === "schedule") {
+      moveInSchedule(tournament, Number(segments[3]), change.to!);
     } else if (method === "PUT" && segments[2] === "matches") {
-      tournament.results[Number(segments[3])] = change.result!;
+      const index = Number(segments[3]);
+      tournament.results[index] = change.result!;
+      // A result entered over one a board scored takes its stats with it.
+      if (tournament.stats && index in tournament.stats) {
+        delete tournament.stats[index];
+        tournament.corrected = [...(tournament.corrected ?? []), index];
+      }
     } else if (method === "PUT" && segments[2] === "players") {
       tournament.lines[Number(segments[3])] = change.name!;
     } else {
       return json({ message: `No route for ${method} ${path}` }, 500);
     }
+    fillBoards(tournament);
     tournament.version++;
     return json(view(tournament, caller));
   }

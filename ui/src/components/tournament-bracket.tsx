@@ -2,21 +2,25 @@
 
 import { bracketHeight, CARD_HEIGHT, cardTop } from "@/lib/bracket-layout";
 import { type BracketMatch, type BracketRound, scoreText, type Side } from "@/lib/tournament";
+import { matchStatus } from "@/lib/tournament-boards";
 import { cn } from "@/lib/utils";
 
 interface TournamentBracketProps {
   rounds: BracketRound[];
-  /** Set for the creator: a match with both players opens its result. */
-  onSelectMatch?: (round: BracketRound, match: BracketMatch) => void;
+  /** Set if a match with both players can be opened: by its creator, or by anyone if it's scored on boards. */
+  onSelectMatch?: (match: BracketMatch) => void;
+  /** What opening one does, for a screen reader: its result to enter or change, or the match itself. */
+  opens?: "result" | "match";
 }
 
 /**
  * The draw (spec: tournaments, D14, D19): a column per round, each card centred between the two matches that feed it,
  * scrolling both ways. The winner's row is filled in the primary colour, with the score in a badge; a bye is a dashed
  * card with "Bye" in italics. On a phone each column is most of the screen's width, so the next round shows at the
- * edge as a cue to scroll.
+ * edge as a cue to scroll. In a tournament scored on boards, a line under the players says which board a match is on
+ * (tournament-board-scoring, D15).
  */
-export default function TournamentBracket({ rounds, onSelectMatch }: TournamentBracketProps) {
+export default function TournamentBracket({ rounds, onSelectMatch, opens = "result" }: TournamentBracketProps) {
   const height = bracketHeight(rounds[0]!.matches.length);
   return (
     // Focusable, so the draw can be scrolled with the keyboard when it's wider than the screen.
@@ -43,9 +47,10 @@ export default function TournamentBracket({ rounds, onSelectMatch }: TournamentB
                   <MatchCard
                     round={round}
                     match={match}
+                    opens={opens}
                     onSelect={
                       onSelectMatch && (match.state === "ready" || match.state === "played")
-                        ? () => onSelectMatch(round, match)
+                        ? () => onSelectMatch(match)
                         : undefined
                     }
                   />
@@ -65,16 +70,42 @@ export function matchLabel(round: BracketRound, match: BracketMatch): string {
   const top = name("top");
   const bottom = name("bottom");
   if (match.state === "bye") return `${round.name}: ${match[match.winner!]} has a bye`;
-  if (match.result === null) return `${round.name}: ${top} against ${bottom}`;
-  return `${round.name}: ${top} ${scoreText(match.result, "top")}, ${bottom} ${scoreText(match.result, "bottom")}`;
+  const status = matchStatus(match);
+  const after = status === null ? "" : `. ${status.replace(" · ", " on ")}`;
+  const score = match.result ?? liveLegs(match);
+  if (score === null) return `${round.name}: ${top} against ${bottom}${after}`;
+  return `${round.name}: ${top} ${scoreText(score, "top")}, ${bottom} ${scoreText(score, "bottom")}${after}`;
 }
 
-function MatchCard({ round, match, onSelect }: { round: BracketRound; match: BracketMatch; onSelect?: () => void }) {
+/** The legs won so far in a match being played. */
+const liveLegs = ({ schedule }: BracketMatch) => (schedule?.state === "live" ? (schedule.legs ?? null) : null);
+
+const STATUS_STYLE = { live: "bg-red-600 text-white", waiting: "bg-muted text-foreground", held: "bg-amber-200 text-amber-950" };
+
+interface MatchCardProps {
+  round: BracketRound;
+  match: BracketMatch;
+  opens: "result" | "match";
+  onSelect?: () => void;
+}
+
+function MatchCard({ round, match, opens, onSelect }: MatchCardProps) {
+  const status = matchStatus(match);
   const isBye = match.state === "bye";
   const rows = (
     <>
       <PlayerRow match={match} side="top" />
       <PlayerRow match={match} side="bottom" />
+      {status !== null && (
+        <p
+          className={cn(
+            "shrink-0 truncate px-3 text-xs font-semibold leading-5",
+            match.schedule === null ? "bg-muted text-foreground" : STATUS_STYLE[match.schedule.state],
+          )}
+        >
+          {status}
+        </p>
+      )}
     </>
   );
   const frame = cn(
@@ -92,7 +123,7 @@ function MatchCard({ round, match, onSelect }: { round: BracketRound; match: Bra
     <button
       type="button"
       onClick={onSelect}
-      aria-label={`${matchLabel(round, match)}. ${match.state === "played" ? "Change result" : "Enter result"}`}
+      aria-label={`${matchLabel(round, match)}. ${opens === "match" ? "View match" : match.state === "played" ? "Change result" : "Enter result"}`}
       className={cn(frame, "hover:border-primary focus-visible:border-primary focus-visible:outline-hidden")}
     >
       {rows}
@@ -105,6 +136,7 @@ function PlayerRow({ match, side }: { match: BracketMatch; side: Side }) {
   const isWinner = match.winner === side && match.state !== "bye";
   const isLoser = match.state === "played" && match.winner !== side;
   const isByeSlot = match.state === "bye" && name === null;
+  const score = match.result ?? liveLegs(match);
   return (
     <div
       className={cn(
@@ -117,14 +149,14 @@ function PlayerRow({ match, side }: { match: BracketMatch; side: Side }) {
       <span className={cn("truncate text-base", isWinner && "font-semibold", (isByeSlot || name === null) && "italic text-muted-foreground")}>
         {name ?? (isByeSlot ? "Bye" : "—")}
       </span>
-      {match.result !== null && (
+      {score !== null && (
         <span
           className={cn(
             "min-w-8 rounded px-1.5 text-center font-mono text-base font-bold",
             isWinner ? "bg-primary-foreground text-primary" : "",
           )}
         >
-          {scoreText(match.result, side)}
+          {scoreText(score, side)}
         </span>
       )}
     </div>

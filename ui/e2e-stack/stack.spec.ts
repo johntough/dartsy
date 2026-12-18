@@ -173,7 +173,7 @@ test("a tournament is stored and drawn by tournament-service, takes a result, an
   await expect(page.getByRole("button", { name: /^Stack Cup.*Live/ })).toBeVisible();
 });
 
-// Through the API alone until board mode has its screens. What only the stack shows: the gateway lets a device through
+// The device's side is through the API alone until board mode has its screens; its organiser's side is the app's. What only the stack shows: the gateway lets a device through
 // without a sign-in, to a function that checks it, and every write is one the real tables accept.
 test("a device paired to a board scores a match without signing in, and the bracket has its result", async ({ page, request }) => {
   const signedIn = page.waitForRequest((sent) => sent.headers().authorization?.startsWith("Bearer ") ?? false);
@@ -221,6 +221,23 @@ test("a device paired to a board scores a match without signing in, and the brac
   expect(await (await call("GET", `${tournament}/matches/0/stats`, organiser)).json()).toMatchObject({ won: true, legs: [{}] });
   expect(await (await call("GET", "/board", device)).json()).toMatchObject({ state: "next", match: { matchIndex: 1 } });
 
-  expect((await call("DELETE", tournament, organiser)).status()).toBe(204);
+  // Its organiser sees the device, the match's stats, where the next match is, and can make a code for another device.
+  await page.goto(`/tournament?id=${tournamentId}`);
+  await expect(page.getByText("Paired. Seen just now")).toBeVisible();
+  await page.getByRole("button", { name: /^Semi-finals: \S+ 1, \S+ 0\. View match$/ }).click();
+  await page.getByRole("button", { name: "View Stats" }).click();
+  await page.getByRole("button", { name: "Back to Tournament" }).last().click();
+  await page.getByRole("button", { name: /Waiting on Board 1\. View match$/ }).click();
+  await page.getByRole("button", { name: "Put on Hold" }).click();
+  await expect(page.getByRole("button", { name: /On hold\. View match$/ })).toBeVisible();
+  await page.getByRole("button", { name: "Re-pair Board 1" }).click();
+  await expect(page.getByRole("img", { name: "QR code to pair Board 1" })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Unpair Board 1" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Unpair" }).click();
+  await expect(page.getByText("Not paired")).toBeVisible();
   expect((await call("GET", "/board", device)).status()).toBe(401);
+
+  expect((await call("DELETE", tournament, organiser)).status()).toBe(204);
+  expect((await call("GET", tournament, organiser)).status()).toBe(404);
 });

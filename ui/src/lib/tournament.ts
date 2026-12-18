@@ -10,6 +10,9 @@ import { z } from "@/lib/zod";
 export const MIN_PLAYERS = 4;
 export const MAX_PLAYERS = 512;
 export const TOURNAMENT_NAME_MAX_LENGTH = 40;
+/** What a scored tournament can start from, as in Play mode, and how many boards it can have. */
+export const STARTING_SCORES = [301, 501, 801, 1001] as const;
+export const MAX_BOARDS = 8;
 
 export type Side = "top" | "bottom";
 
@@ -42,6 +45,18 @@ const FormatSchema = z.discriminatedUnion("kind", [
 /** upcoming until the draw is made; complete once the final has a result. lib/tournament-time.ts says which is live. */
 const StatusSchema = z.enum(["upcoming", "inProgress", "complete"]);
 
+/** Where a match without a result is: on a board, waiting or being played, or on hold. */
+const ScheduleSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("waiting"), board: z.number() }),
+  z.object({
+    state: z.literal("live"),
+    board: z.number(),
+    /** Legs won so far. Absent for a moment as a match starts. */
+    legs: z.object({ top: z.number(), bottom: z.number() }).optional(),
+  }),
+  z.object({ state: z.literal("held") }),
+]);
+
 const MatchSchema = z.object({
   index: z.number(),
   /** The player, or null: a bye in a `bye` match, not yet known in a `waiting` one. */
@@ -50,6 +65,12 @@ const MatchSchema = z.object({
   result: ResultSchema.nullable(),
   winner: SideSchema.nullable(),
   state: z.enum(["bye", "waiting", "ready", "played"]),
+  // The rest is sent for a scored tournament only (tournament-board-scoring, D8).
+  schedule: ScheduleSchema.nullable().default(null),
+  /** Its result replaced one a board scored, so its stats are gone (D11). */
+  corrected: z.boolean().default(false),
+  /** Scored on a board, so it has stats (D6). */
+  hasStats: z.boolean().default(false),
 });
 
 export type BracketMatch = z.infer<typeof MatchSchema>;
@@ -57,6 +78,16 @@ export type BracketMatch = z.infer<typeof MatchSchema>;
 const RoundSchema = z.object({ name: z.string(), bestOf: z.number(), matches: z.array(MatchSchema) });
 
 export type BracketRound = z.infer<typeof RoundSchema>;
+
+/** A board as its organiser sees it. The times are null until a device is paired. */
+const BoardSchema = z.object({
+  board: z.number(),
+  paired: z.boolean(),
+  pairedAt: z.string().nullable(),
+  lastSeenAt: z.string().nullable(),
+});
+
+export type Board = z.infer<typeof BoardSchema>;
 
 const TournamentSchema = z
   .object({
@@ -76,6 +107,10 @@ const TournamentSchema = z
     players: z.array(z.string()),
     /** Empty before the draw. */
     rounds: z.array(RoundSchema),
+    /** Null for a draw-only tournament. */
+    scoring: z.object({ startingScore: z.number(), boardCount: z.number() }).nullable(),
+    /** A scored tournament's, for its creator only: the open boards, and a closed one still playing its last match. */
+    boards: z.array(BoardSchema).optional(),
   })
   .refine(({ status, rounds }) => (status === "upcoming") === (rounds.length === 0), {
     message: "A tournament has rounds once it's drawn, and none before",
@@ -137,6 +172,11 @@ export function formatLines(format: Format, playerCount: number): string[] {
     `Semi-finals: best of ${format.semiFinal}`,
     `Final: best of ${format.final}`,
   ];
+}
+
+/** How a scored tournament is played: "501, scored on 4 boards". */
+export function scoringText({ startingScore, boardCount }: NonNullable<Tournament["scoring"]>): string {
+  return `${startingScore}, scored on ${boardCount} ${boardCount === 1 ? "board" : "boards"}`;
 }
 
 /** The legs it takes to win a best of: 4 for a best of 7. */

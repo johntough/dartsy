@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Pencil, Shuffle, Trash2 } from "lucide-react";
+import TournamentBoardsPanel from "@/components/tournament-boards-panel";
 import TournamentEditDialog from "@/components/tournament-edit-dialog";
 import {
   AlertDialog,
@@ -25,13 +26,25 @@ interface TournamentManagePanelProps {
   /** `from` is the copy the change was made from: one changed elsewhere since is refused. */
   onEdit: (from: Tournament, edit: TournamentEdit) => Promise<ChangeOutcome>;
   onDelete: () => void;
+  onSetBoardCount: (boardCount: number) => void;
+  onUnpair: (board: number) => void;
+  onRefresh: () => void;
 }
 
 /**
  * What only a tournament's organiser can do (spec: tournament-board-scoring, D17, D28, D30): make the draw and edit it
- * before then, and delete it at any time. Never shown to anyone else, and tournament-service refuses anyone else.
+ * before then, delete it at any time, and run the boards of a scored one until it's finished. Never shown to anyone else, and tournament-service refuses anyone else.
  */
-export default function TournamentManagePanel({ tournament, isSaving, onMakeDraw, onEdit, onDelete }: TournamentManagePanelProps) {
+export default function TournamentManagePanel({
+  tournament,
+  isSaving,
+  onMakeDraw,
+  onEdit,
+  onDelete,
+  onSetBoardCount,
+  onUnpair,
+  onRefresh,
+}: TournamentManagePanelProps) {
   const [confirming, setConfirming] = useState<"draw" | "delete" | null>(null);
   const [editing, setEditing] = useState<Tournament | null>(null);
   const isDrawn = tournament.status !== "upcoming";
@@ -65,6 +78,18 @@ export default function TournamentManagePanel({ tournament, isSaving, onMakeDraw
           Delete
         </Button>
       </div>
+
+      {tournament.scoring !== null && tournament.boards !== undefined && tournament.status !== "complete" && (
+        <TournamentBoardsPanel
+          tournament={tournament}
+          boards={tournament.boards}
+          boardCount={tournament.scoring.boardCount}
+          isSaving={isSaving}
+          onSetBoardCount={onSetBoardCount}
+          onUnpair={onUnpair}
+          onRefresh={onRefresh}
+        />
+      )}
 
       {editing !== null && (
         <TournamentEditDialog

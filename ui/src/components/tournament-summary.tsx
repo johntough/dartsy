@@ -1,4 +1,4 @@
-import { formatLines, type Tournament } from "@/lib/tournament";
+import { formatLines, scoringText, type Tournament } from "@/lib/tournament";
 import { alphabetical } from "@/lib/tournament-names";
 
 /**
@@ -17,6 +17,7 @@ export default function TournamentSummary({ tournament }: { tournament: Tourname
           {formatLines(tournament.format, tournament.playerCount).map((line) => (
             <li key={line}>{line}</li>
           ))}
+          {tournament.scoring !== null && <li>{scoringText(tournament.scoring)}</li>}
         </ul>
       </section>
       <section aria-labelledby="summaryPlayers">

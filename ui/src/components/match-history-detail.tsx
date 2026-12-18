@@ -22,6 +22,8 @@ interface MatchHistoryDetailProps {
   /** The signed-in player's location now: their flag for a match started before they set one. */
   playerLocation: string | null;
   onBack: () => void;
+  /** What both Backs say. */
+  backLabel?: string;
 }
 
 const toStats = (player: HistoryPlayer): PlayerStats => ({
@@ -44,7 +46,12 @@ const toStats = (player: HistoryPlayer): PlayerStats => ({
  * A completed match from the history: the result, the match stats both players got, and every leg visit by visit,
  * the player on the left and the opponent on the right, as on the scoreboard.
  */
-export default function MatchHistoryDetail({ match, playerLocation, onBack }: MatchHistoryDetailProps) {
+export default function MatchHistoryDetail({
+  match,
+  playerLocation,
+  onBack,
+  backLabel = "Back to History",
+}: MatchHistoryDetailProps) {
   const me = playerName(match.player, "You");
   const opponent = playerName(match.opponent, "Opponent");
   const names: Record<LegSide, string> = { initiator: me, challenged: opponent };
@@ -79,7 +86,7 @@ export default function MatchHistoryDetail({ match, playerLocation, onBack }: Ma
         headerAction={
           <Button onClick={onBack} variant="outline" size="icon" className="h-12 w-12 shrink-0">
             <ArrowLeft className="h-6 w-6" />
-            <span className="sr-only">Back to History</span>
+            <span className="sr-only">{backLabel}</span>
           </Button>
         }
       />
@@ -106,7 +113,7 @@ export default function MatchHistoryDetail({ match, playerLocation, onBack }: Ma
       <div className="flex justify-center pb-2">
         <Button onClick={onBack} className="h-14 px-8 text-lg">
           <ArrowLeft className="mr-2 h-5 w-5" />
-          Back to History
+          {backLabel}
         </Button>
       </div>
     </div>

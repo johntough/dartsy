@@ -5,12 +5,15 @@ import {
   isValidScore,
   legsToWin,
   lineOf,
+  MAX_BOARDS,
   MAX_PLAYERS,
   MIN_PLAYERS,
   readTournament,
   readTournamentPage,
   readVenues,
   scoreText,
+  scoringText,
+  STARTING_SCORES,
   TOURNAMENT_NAME_MAX_LENGTH,
   tournamentPath,
   type TournamentSummary,
@@ -34,6 +37,14 @@ const summary = (n: number, venueKey: string, venueName = venueKey): TournamentS
 describe("limits", () => {
   it("match match-engine's", () => {
     expect([MIN_PLAYERS, MAX_PLAYERS, TOURNAMENT_NAME_MAX_LENGTH]).toEqual([4, 512, 40]);
+    expect([MAX_BOARDS, STARTING_SCORES]).toEqual([8, [301, 501, 801, 1001]]);
+  });
+});
+
+describe("scoringText", () => {
+  it("says the starting score and the boards", () => {
+    expect(scoringText({ startingScore: 501, boardCount: 4 })).toBe("501, scored on 4 boards");
+    expect(scoringText({ startingScore: 301, boardCount: 1 })).toBe("301, scored on 1 board");
   });
 });
 
@@ -49,6 +60,30 @@ describe("readTournament", () => {
     const finished = tournament({ format, results: [{ top: 2, bottom: 0 }, { top: 0, bottom: 2 }, { top: 2, bottom: 1 }] });
 
     expect(readTournament(finished)).toMatchObject({ format, status: "complete", champion: "Ann" });
+  });
+
+  it("reads a tournament scored on boards: where each match is, and its boards for its creator only", () => {
+    const stored = fakeTournament({
+      scoring: { startingScore: 501, boardCount: 2 },
+      schedule: { 0: { state: "live", board: 1, legs: { top: 1, bottom: 0 } }, 1: { state: "held" } },
+    });
+
+    const mine = readTournament(JSON.parse(JSON.stringify(view(stored, "sub-bob"))));
+    expect(mine).toEqual(view(stored, "sub-bob"));
+    expect(mine.rounds[0]!.matches.map(({ schedule }) => schedule?.state)).toEqual(["live", "held"]);
+    expect(mine.boards).toHaveLength(2);
+    expect(readTournament(view(stored, "sub-alice")).boards).toBeUndefined();
+  });
+
+  it("reads a draw-only tournament's matches, which say nothing about boards", () => {
+    const sent = tournament();
+    const rounds = sent.rounds.map((round) => ({
+      ...round,
+      matches: round.matches.map(({ index, top, bottom, result, winner, state }) => ({ index, top, bottom, result, winner, state })),
+    }));
+
+    expect(readTournament({ ...sent, rounds })).toEqual(sent);
+    expect(sent.rounds[0]!.matches[0]).toMatchObject({ schedule: null, corrected: false, hasStats: false });
   });
 
   it("reads one that isn't drawn: its players, and no rounds", () => {
