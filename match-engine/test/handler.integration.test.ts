@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createHandler } from '../src/handler';
-import type { HttpResponse } from '../src/http';
+import type { HttpResponse } from '@dartsy/shared/http';
 import { MatchHistoryService } from '../src/match-history';
 import { DynamoDbMatchHistoryRepository } from '../src/match-history-repository';
 import { DynamoDbMatchRepository } from '../src/match-repository';
@@ -8,8 +8,6 @@ import { MatchService } from '../src/match-service';
 import { RoundTheBoardService } from '../src/round-the-board';
 import { RoundTheBoardHistoryService } from '../src/round-the-board-history';
 import { DynamoDbRoundTheBoardHistoryRepository } from '../src/round-the-board-history-repository';
-import { TournamentService } from '../src/tournament';
-import { DynamoDbTournamentRepository } from '../src/tournament-repository';
 import { DynamoDbUserRepository, EMPTY_LIFETIME_STATS } from '../src/user-repository';
 import { UserService } from '../src/user-service';
 import { useDynamoDbLocal } from './dynamodb-local';
@@ -42,14 +40,8 @@ beforeEach(async () => {
     roundTheBoardHistoryService: new RoundTheBoardHistoryService(
       new DynamoDbRoundTheBoardHistoryRepository(dynamo.client, await dynamo.createRoundTheBoardHistoryTable()),
     ),
-    tournamentService: await tournamentService(),
   });
 });
-
-async function tournamentService(): Promise<TournamentService> {
-  const { tournaments, venues } = await dynamo.createTournamentTables();
-  return new TournamentService(new DynamoDbTournamentRepository(dynamo.client, tournaments, venues), () => 0);
-}
 
 function call(method: string, path: string, options?: EventOptions): Promise<HttpResponse> {
   return handler(apiEvent(method, path, options));

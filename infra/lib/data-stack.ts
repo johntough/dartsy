@@ -42,7 +42,7 @@ const TOURNAMENTS_MAX_REQUEST_UNITS_PER_SECOND = 100;
 /**
  * What the tournament indexes project: the fields a list shows, about 200 bytes a tournament, never the bracket. An
  * index projects its own keys anyway, and DynamoDB refuses a key in this list, so byVenue leaves out venueKey.
- * match-engine/test/dynamodb-local.ts and dynamodb/init.sh project the same.
+ * tournament-service/test/dynamodb-local.ts and dynamodb/init.sh project the same.
  */
 const TOURNAMENT_SUMMARY_ATTRIBUTES = ['name', 'venueName', 'playerCount', 'status', 'champion', 'creatorName'];
 
@@ -70,9 +70,9 @@ export class DataStack extends Stack {
   readonly roundTheBoardQueue: Queue;
   /** Round the Board games that failed to be stored three times. */
   readonly roundTheBoardDeadLetterQueue: Queue;
-  /** Every knockout tournament, one item each. Read and written by match-engine only (spec: tournaments). */
+  /** Every knockout tournament, one item each. Read and written by tournament-service only (spec: tournaments). */
   readonly tournamentsTable: TableV2;
-  /** The venues tournaments are played at, one item each. Read and written by match-engine only. */
+  /** The venues tournaments are played at, one item each. Read and written by tournament-service only. */
   readonly venuesTable: TableV2;
 
   constructor(scope: Construct, id: string, props: StackProps) {

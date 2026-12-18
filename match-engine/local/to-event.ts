@@ -4,7 +4,7 @@
  * image.
  */
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
-import type { RouteMatch } from '../src/routes';
+import type { RouteMatch } from '@dartsy/shared/routes';
 import type { EventClaims } from './jwt-authorizer';
 
 export interface IncomingRequest {

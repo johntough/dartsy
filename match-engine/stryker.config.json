@@ -26,16 +26,10 @@
   "mutate": [
     "src/match-access.ts",
     "src/match-history.ts",
-    "src/match-rules.ts",
     "src/match-service.ts",
-    "src/match-state.ts",
     "src/round-the-board.ts",
     "src/round-the-board-history.ts",
-    "src/tournament.ts",
-    "src/tournament-bracket.ts",
-    "src/tournament-draw.ts",
-    "src/user-service.ts",
-    "src/venue.ts"
+    "src/user-service.ts"
   ],
   "mutator": {
     "excludedMutations": [

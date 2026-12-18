@@ -1,0 +1,37 @@
+{
+  "name": "@dartsy/shared",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Code match-engine and tournament-service both use: the match and its rules, and the HTTP API's requests, routes, callers and responses.",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "exports": {
+    "./testing/*": "./testing/*.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:mutation": "stryker run"
+  },
+  "devDependencies": {
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
+    "@types/aws-lambda": "8.10.164",
+    "@types/node": "26.6.11",
+    "@vitest/coverage-v8": "5.1.2",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "overrides": {
+    "typed-rest-client": {
+      "qs": "6.17.1"
+    }
+  }
+}

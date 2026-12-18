@@ -3,12 +3,15 @@ import { DataStack } from '../lib/data-stack.ts';
 import { MatchCompletionStack } from '../lib/match-completion-stack.ts';
 import { MatchEngineStack } from '../lib/match-engine-stack.ts';
 import { MonitoringStack } from '../lib/monitoring-stack.ts';
+import { TournamentServiceStack } from '../lib/tournament-service-stack.ts';
 
 // Everything lives in London, next to the Cognito user pool (dartsy-dev, eu-west-2_WxOPJ2KgQ) and the UK userbase.
 // Pinned rather than taken from the CLI profile, so a deploy can never land in another account or region.
 const env = { account: '982081071683', region: 'eu-west-2' };
 const userPoolId = 'eu-west-2_WxOPJ2KgQ';
 const appClientId = '16c24g79tss1u1gaabckq36rts';
+// DartsyMatchEngine's HTTP API: made by hand and imported, so its ID is fixed.
+const apiId = '7976nd67z3';
 
 const app = new App();
 
@@ -40,18 +43,26 @@ const matchEngine = new MatchEngineStack(app, 'DartsyMatchEngine', {
 });
 matchEngine.addStackDependency(data);
 
+const tournamentService = new TournamentServiceStack(app, 'DartsyTournamentService', {
+  env,
+  description: "Dartsy tournament-service Lambda: tournaments and venues, on match-engine's HTTP API",
+  apiId,
+  userPoolId,
+  appClientId,
+});
+tournamentService.addStackDependency(data);
+
 // Dashboards and alarms. Metrics are found by name, so it references no other stack and can deploy at any time.
 const monitoring = new MonitoringStack(app, 'DartsyMonitoring', {
   env,
   description: 'Dartsy dashboards (Health, Usage) and alarms, notifying the dartsy-alarms SNS topic',
-  // match-engine's HTTP API: made by hand and imported, so its ID is fixed.
-  apiId: '7976nd67z3',
+  apiId,
   amplifyAppName: 'dartsy',
   amplifyEnvironmentName: 'production',
   userPoolId,
   appClientId,
 });
 
-for (const stack of [data, matchCompletion, matchEngine, monitoring]) {
+for (const stack of [data, matchCompletion, matchEngine, tournamentService, monitoring]) {
   Tags.of(stack).add('project', 'dartsy');
 }

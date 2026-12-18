@@ -1,7 +1,7 @@
 import { Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { ROUTE_KEYS } from '../../match-engine/src/routes.ts';
-import { MatchEngineStack, routeConstructId } from '../lib/match-engine-stack.ts';
+import { MatchEngineStack } from '../lib/match-engine-stack.ts';
 import { appWithCdkJsonContext } from './app.ts';
 
 // Synthesising runs match-engine's build (build.mjs), so its dependencies must be installed.
@@ -38,8 +38,6 @@ describe('MatchEngineStack', () => {
           DYNAMODB_MATCHES_TABLE: 'dartsy-matches',
           DYNAMODB_MATCH_HISTORY_TABLE: 'dartsy-match-history',
           DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: 'dartsy-round-the-board-history',
-          DYNAMODB_TOURNAMENTS_TABLE: 'dartsy-tournaments',
-          DYNAMODB_VENUES_TABLE: 'dartsy-venues',
           MATCH_COMPLETION_QUEUE_URL: 'https://sqs.eu-west-2.amazonaws.com/111111111111/dartsy-match-completion.fifo',
           ROUND_THE_BOARD_QUEUE_URL: 'https://sqs.eu-west-2.amazonaws.com/111111111111/dartsy-round-the-board-complete.fifo',
           COGNITO_DOMAIN: 'example.auth.eu-west-2.amazoncognito.com',
@@ -73,11 +71,6 @@ describe('MatchEngineStack', () => {
     for (const route of all('AWS::ApiGatewayV2::Route')) {
       expect(route.Properties.RouteKey).not.toMatch(/^(ANY|OPTIONS) |\+\}|^\$default$/);
     }
-  });
-
-  it('gives each route a readable construct ID', () => {
-    expect(routeConstructId('PUT /match/local/{matchId}/updateState')).toBe('RoutePutMatchLocalMatchIdUpdateState');
-    expect(routeConstructId('GET /user/me')).toBe('RouteGetUserMe');
   });
 
   it('accepts only tokens from the user pool, for the UI app client', () => {
@@ -137,7 +130,7 @@ describe('MatchEngineStack', () => {
     expect(role.Properties.ManagedPolicyArns).toBeUndefined();
   });
 
-  it('grants reads and registration on users, edits of name and location only, matches, reads of match history, the queues, tournaments and venues, and its own logs', () => {
+  it('grants reads and registration on users, edits of name and location only, matches, reads of match history, the queues, and its own logs, with nothing on tournaments or venues', () => {
     const [policy] = only('AWS::IAM::Role').Properties.Policies;
     const users = 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-users';
     expect(policy.PolicyName).toBe('match-engine');
@@ -193,27 +186,6 @@ describe('MatchEngineStack', () => {
         Effect: 'Allow',
         Action: 'sqs:SendMessage',
         Resource: 'arn:aws:sqs:eu-west-2:111111111111:dartsy-round-the-board-complete.fifo',
-      },
-      {
-        Sid: 'ReadAndWriteTournaments',
-        Effect: 'Allow',
-        Action: ['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem'],
-        Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-tournaments',
-      },
-      {
-        Sid: 'ListTournaments',
-        Effect: 'Allow',
-        Action: 'dynamodb:Query',
-        Resource: [
-          'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-tournaments/index/byCreatedAt',
-          'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-tournaments/index/byVenue',
-        ],
-      },
-      {
-        Sid: 'ReadAndCountVenues',
-        Effect: 'Allow',
-        Action: ['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:UpdateItem'],
-        Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-venues',
       },
       {
         Sid: 'WriteOwnLogs',

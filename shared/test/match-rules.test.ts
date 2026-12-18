@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { HttpError } from '../src/http';
 import { implausibility, legsToWin, requirePlausible } from '../src/match-rules';
 import { type MatchState, MatchStateSchema } from '../src/match-state';
-import { fixtureJson } from './fakes';
+import { fixtureJson } from '../testing/fixtures';
 
 /*
  * Each rule on its own. That real games pass every rule is checked from the UI's side, which plays simulated matches
@@ -355,6 +355,12 @@ describe('implausibility: the legs recorded', () => {
     expect(implausibility(everyDart)).toBeUndefined();
   });
 
+  it("doesn't compare totals with the legs before any leg is played", () => {
+    const noLegYet = fixtureJson('stored-match.json');
+    Object.assign(noLegYet.initiatorUserMatchState, { totalMatchScore: 60, totalMatchDartsThrown: 3, scores: [] });
+    expect(implausibility(MatchStateSchema.parse(noLegYet))).toBeUndefined();
+  });
+
   it("doesn't add up darts at a double when a leg was recorded without them (in progress when the checkout % began)", () => {
     const olderLegWithout = withLegs((json) => {
       delete json.legs[0].dartsAtDouble;
@@ -365,6 +371,10 @@ describe('implausibility: the legs recorded', () => {
 });
 
 describe('requirePlausible', () => {
+  it('lets a playable match through', () => {
+    expect(() => requirePlausible('m1', completed())).not.toThrow();
+  });
+
   it('is a 400 naming the reason', () => {
     const error = (() => {
       try {

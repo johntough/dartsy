@@ -14,12 +14,9 @@ import {
   ROUND_THE_BOARD_HISTORY_INDEX_NAME,
   ROUND_THE_BOARD_HISTORY_TABLE_NAME,
   ROUND_THE_BOARD_QUEUE_NAME,
-  TOURNAMENTS_BY_CREATED_AT_INDEX_NAME,
-  TOURNAMENTS_BY_VENUE_INDEX_NAME,
-  TOURNAMENTS_TABLE_NAME,
   USERS_TABLE_NAME,
-  VENUES_TABLE_NAME,
 } from './names.ts';
+import { routeConstructId } from './route-construct-id.ts';
 import { serviceCode } from './service-code.ts';
 
 export interface MatchEngineStackProps extends StackProps {
@@ -34,7 +31,8 @@ export interface MatchEngineStackProps extends StackProps {
 }
 
 /**
- * match-engine behind an API Gateway HTTP API: users, local matches and score saves.
+ * match-engine behind an API Gateway HTTP API: users, local matches and score saves. The API is this stack's, with its
+ * stage and CORS; tournament-service adds its own routes to it (TournamentServiceStack).
  *
  * First built by hand with the AWS CLI and adopted with `cdk import`, so every property here matches what was
  * created. As in MatchCompletionStack, permissions are one inline policy on the role and everything is retained. The
@@ -138,28 +136,6 @@ export class MatchEngineStack extends Stack {
               actions: ['sqs:SendMessage'],
               resources: [roundTheBoardQueueArn],
             }),
-            // Tournaments (spec: tournaments). match-engine is their only reader and writer. Any signed-in caller may
-            // read any tournament; the code allows changes and deletes by its creator only, which IAM can't see. A
-            // create or delete is a TransactWriteItems, authorised by the Put, Update and Delete inside it.
-            new PolicyStatement({
-              sid: 'ReadAndWriteTournaments',
-              actions: ['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem'],
-              resources: [tableArn(TOURNAMENTS_TABLE_NAME)],
-            }),
-            new PolicyStatement({
-              sid: 'ListTournaments',
-              actions: ['dynamodb:Query'],
-              resources: [
-                tableArn(`${TOURNAMENTS_TABLE_NAME}/index/${TOURNAMENTS_BY_CREATED_AT_INDEX_NAME}`),
-                tableArn(`${TOURNAMENTS_TABLE_NAME}/index/${TOURNAMENTS_BY_VENUE_INDEX_NAME}`),
-              ],
-            }),
-            // GET /venues (Query), the venue's first spelling (GetItem), and its count on create and delete (UpdateItem).
-            new PolicyStatement({
-              sid: 'ReadAndCountVenues',
-              actions: ['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:UpdateItem'],
-              resources: [tableArn(VENUES_TABLE_NAME)],
-            }),
             new PolicyStatement({
               sid: 'WriteOwnLogs',
               actions: ['logs:CreateLogStream', 'logs:PutLogEvents'],
@@ -192,8 +168,6 @@ export class MatchEngineStack extends Stack {
         DYNAMODB_MATCHES_TABLE: MATCHES_TABLE_NAME,
         DYNAMODB_MATCH_HISTORY_TABLE: MATCH_HISTORY_TABLE_NAME,
         DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: ROUND_THE_BOARD_HISTORY_TABLE_NAME,
-        DYNAMODB_TOURNAMENTS_TABLE: TOURNAMENTS_TABLE_NAME,
-        DYNAMODB_VENUES_TABLE: VENUES_TABLE_NAME,
         // The JS SDK needs the queue's URL, not its name.
         MATCH_COMPLETION_QUEUE_URL: `https://sqs.${this.region}.amazonaws.com/${this.account}/${MATCH_COMPLETION_QUEUE_NAME}`,
         ROUND_THE_BOARD_QUEUE_URL: `https://sqs.${this.region}.amazonaws.com/${this.account}/${ROUND_THE_BOARD_QUEUE_NAME}`,
@@ -276,11 +250,4 @@ export class MatchEngineStack extends Stack {
     permission.node.addDependency(this.function);
     permission.applyRemovalPolicy(RemovalPolicy.RETAIN);
   }
-}
-
-/** A construct ID for a route key, e.g. "PUT /match/local/{matchId}/updateState" -> "RoutePutMatchLocalMatchIdUpdateState". */
-export function routeConstructId(routeKey: string): string {
-  const [method, path] = routeKey.split(' ') as [string, string];
-  const capitalise = (word: string) => word[0]!.toUpperCase() + word.slice(1);
-  return `Route${capitalise(method.toLowerCase())}${path.split(/[^A-Za-z0-9]+/).filter(Boolean).map(capitalise).join('')}`;
 }

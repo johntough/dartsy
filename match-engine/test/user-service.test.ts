@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { HttpError } from '../src/http';
+import { HttpError } from '@dartsy/shared/http';
 import { EMPTY_LIFETIME_STATS, type StoredUser } from '../src/user-repository';
 import { UserService } from '../src/user-service';
 import { FakeUserInfoClient, FakeUserRepository } from './fakes';

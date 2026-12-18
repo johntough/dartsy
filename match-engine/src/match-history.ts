@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { logger } from './config';
-import { badRequest, notFound } from './http';
-import { LegSchema, javaBoolean, javaInt, javaString } from './match-state';
+import { badRequest, notFound } from '@dartsy/shared/http';
+import { LegSchema, javaBoolean, javaInt, javaString } from '@dartsy/shared/match-state';
 
 /*
  * A player's completed matches (spec: game-history). match-completion-service writes one item per match to the match

@@ -2,7 +2,7 @@ import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import { type DynamoDBDocumentClient, GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { type Clock, systemClock } from './config';
 import type { MatchRepository } from './match-service';
-import { type MatchState, MatchStateSchema, type MatchStatus, legsPlayed } from './match-state';
+import { type MatchState, MatchStateSchema, type MatchStatus, legsPlayed } from '@dartsy/shared/match-state';
 
 /** How long a match is kept after its last save: long enough to finish a match, then to restore its result screen. */
 export const ACTIVE_TTL_SECONDS = 24 * 60 * 60;

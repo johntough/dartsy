@@ -1,0 +1,171 @@
+import { ArnFormat, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
+import { CfnAuthorizer, CfnIntegration, CfnRoute } from 'aws-cdk-lib/aws-apigatewayv2';
+import { PolicyDocument, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
+import { Architecture, CfnPermission, Function, Runtime } from 'aws-cdk-lib/aws-lambda';
+import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
+import type { Construct } from 'constructs';
+import { ROUTE_KEYS } from '../../tournament-service/src/routes.ts';
+import {
+  TOURNAMENTS_BY_CREATED_AT_INDEX_NAME,
+  TOURNAMENTS_BY_VENUE_INDEX_NAME,
+  TOURNAMENTS_TABLE_NAME,
+  TOURNAMENT_SERVICE_FUNCTION_NAME,
+  USERS_TABLE_NAME,
+  VENUES_TABLE_NAME,
+} from './names.ts';
+import { routeConstructId } from './route-construct-id.ts';
+import { serviceCode } from './service-code.ts';
+
+export interface TournamentServiceStackProps extends StackProps {
+  /** The HTTP API to add routes to: match-engine's (MatchEngineStack), whose stage, CORS and throttle apply to them. */
+  apiId: string;
+  /** The Cognito user pool whose access tokens the API accepts. */
+  userPoolId: string;
+  /** The UI's app client: the authorizer's audience. Tokens for any other client are rejected. */
+  appClientId: string;
+}
+
+/**
+ * tournament-service: tournaments and venues (spec: tournament-board-scoring, D35), on match-engine's HTTP API.
+ *
+ * The API is found by its ID, as DartsyMonitoring does, so no CloudFormation export ties the two stacks together. An API
+ * can't hold the same route twice, and routes are retained when a stack drops them: one that moves here from another
+ * stack has to be deleted from the API by hand before this is deployed (D36).
+ */
+export class TournamentServiceStack extends Stack {
+  readonly function: Function;
+
+  constructor(scope: Construct, id: string, props: TournamentServiceStackProps) {
+    super(scope, id, props);
+
+    const tableArn = (name: string) => this.formatArn({ service: 'dynamodb', resource: 'table', resourceName: name });
+
+    const logGroupName = `/aws/lambda/${TOURNAMENT_SERVICE_FUNCTION_NAME}`;
+    const logGroup = new LogGroup(this, 'LogGroup', {
+      logGroupName,
+      retention: RetentionDays.ONE_MONTH,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    const role = new Role(this, 'Role', {
+      roleName: `${TOURNAMENT_SERVICE_FUNCTION_NAME}-role`,
+      // No aws:SourceArn / aws:SourceAccount conditions: see MatchCompletionStack.
+      assumedBy: new ServicePrincipal('lambda.amazonaws.com'),
+      inlinePolicies: {
+        'tournament-service': new PolicyDocument({
+          statements: [
+            // A new tournament's "Run by ...": the name and nothing else (tournament-service/src/creator-names.ts
+            // projects just these two), so this function can't read emails or stats. The Null check stops a GetItem
+            // without a projection, which returns the whole item, from passing ForAllValues vacuously.
+            new PolicyStatement({
+              sid: 'ReadOnlyUsersNames',
+              actions: ['dynamodb:GetItem'],
+              resources: [tableArn(USERS_TABLE_NAME)],
+              conditions: {
+                'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['idpSubject', 'name'] },
+                Null: { 'dynamodb:Attributes': 'false' },
+              },
+            }),
+            // Tournaments (spec: tournaments). This function is their only reader and writer. Any signed-in caller may
+            // read any tournament; the code allows changes and deletes by its creator only, which IAM can't see. A
+            // create or delete is a TransactWriteItems, authorised by the Put, Update and Delete inside it.
+            new PolicyStatement({
+              sid: 'ReadAndWriteTournaments',
+              actions: ['dynamodb:DeleteItem', 'dynamodb:GetItem', 'dynamodb:PutItem'],
+              resources: [tableArn(TOURNAMENTS_TABLE_NAME)],
+            }),
+            new PolicyStatement({
+              sid: 'ListTournaments',
+              actions: ['dynamodb:Query'],
+              resources: [
+                tableArn(`${TOURNAMENTS_TABLE_NAME}/index/${TOURNAMENTS_BY_CREATED_AT_INDEX_NAME}`),
+                tableArn(`${TOURNAMENTS_TABLE_NAME}/index/${TOURNAMENTS_BY_VENUE_INDEX_NAME}`),
+              ],
+            }),
+            // GET /venues (Query), the venue's first spelling (GetItem), and its count on create and delete (UpdateItem).
+            new PolicyStatement({
+              sid: 'ReadAndCountVenues',
+              actions: ['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:UpdateItem'],
+              resources: [tableArn(VENUES_TABLE_NAME)],
+            }),
+            new PolicyStatement({
+              sid: 'WriteOwnLogs',
+              actions: ['logs:CreateLogStream', 'logs:PutLogEvents'],
+              resources: [
+                this.formatArn({
+                  service: 'logs',
+                  resource: 'log-group',
+                  resourceName: `${logGroupName}:*`,
+                  arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+                }),
+              ],
+            }),
+          ],
+        }),
+      },
+    });
+    role.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    this.function = new Function(this, 'Function', {
+      functionName: TOURNAMENT_SERVICE_FUNCTION_NAME,
+      runtime: Runtime.NODEJS_26_X,
+      architecture: Architecture.ARM_64,
+      handler: 'handler.handler',
+      code: serviceCode('tournament-service'),
+      memorySize: 256,
+      timeout: Duration.seconds(10),
+      environment: {
+        DYNAMODB_USERS_TABLE: USERS_TABLE_NAME,
+        DYNAMODB_TOURNAMENTS_TABLE: TOURNAMENTS_TABLE_NAME,
+        DYNAMODB_VENUES_TABLE: VENUES_TABLE_NAME,
+        NODE_OPTIONS: '--enable-source-maps',
+      },
+      role,
+      logGroup,
+    });
+    this.function.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    // The same checks as match-engine's authorizer (MatchEngineStack). Its own, so neither stack depends on the other.
+    const authorizer = new CfnAuthorizer(this, 'Authorizer', {
+      apiId: props.apiId,
+      name: 'cognito-tournament-service',
+      authorizerType: 'JWT',
+      identitySource: ['$request.header.Authorization'],
+      jwtConfiguration: {
+        audience: [props.appClientId],
+        issuer: `https://cognito-idp.${this.region}.amazonaws.com/${props.userPoolId}`,
+      },
+    });
+    authorizer.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    const integration = new CfnIntegration(this, 'Integration', {
+      apiId: props.apiId,
+      integrationType: 'AWS_PROXY',
+      integrationUri: this.function.functionArn,
+      payloadFormatVersion: '2.0',
+    });
+    integration.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    // Lets this API, and only this API, invoke the function: any stage, method and path.
+    const permission = new CfnPermission(this, 'ApiInvokePermission', {
+      functionName: this.function.functionName,
+      action: 'lambda:InvokeFunction',
+      principal: 'apigateway.amazonaws.com',
+      sourceArn: this.formatArn({ service: 'execute-api', resource: props.apiId, resourceName: '*/*/*' }),
+    });
+    permission.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    for (const routeKey of ROUTE_KEYS) {
+      const route = new CfnRoute(this, routeConstructId(routeKey), {
+        apiId: props.apiId,
+        routeKey,
+        target: `integrations/${integration.ref}`,
+        authorizationType: 'JWT',
+        authorizerId: authorizer.ref,
+      });
+      // The stage deploys a route as soon as it's made, so the function has to be callable by then.
+      route.addDependency(permission);
+      route.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    }
+  }
+}

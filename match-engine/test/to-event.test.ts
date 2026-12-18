@@ -1,3 +1,4 @@
+import { routeMatcher } from '@dartsy/shared/routes';
 import { describe, expect, it } from 'vitest';
 import {
   type CorsSettings,
@@ -8,7 +9,9 @@ import {
   toEvent,
   withCors,
 } from '../local/to-event';
-import { matchRoute } from '../src/routes';
+import { ROUTE_KEYS } from '../src/routes';
+
+const matchRoute = routeMatcher(ROUTE_KEYS);
 
 const NOW = new Date('2026-12-05T12:34:56Z');
 const UPDATE_STATE = matchRoute('PUT', '/match/local/m%201/updateState')!;

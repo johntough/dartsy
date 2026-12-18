@@ -42,8 +42,8 @@ describe('MonitoringStack', () => {
     template.resourceCountIs('AWS::SNS::Subscription', 0);
   });
 
-  it('stays within the free tier: 9 standard alarms of one metric each, 2 dashboards', () => {
-    expect(alarms()).toHaveLength(9);
+  it('stays within the free tier: 8 standard alarms of one metric each, 2 dashboards', () => {
+    expect(alarms()).toHaveLength(8);
     for (const properties of alarms()) {
       expect(properties.Metrics).toBeUndefined();
       expect(properties.Period).toBe(300);
@@ -85,7 +85,7 @@ describe('MonitoringStack', () => {
     },
   );
 
-  it.each(['dartsy-match-engine', 'dartsy-match-completion', 'dartsy-round-the-board-completion'])(
+  it.each(['dartsy-match-completion', 'dartsy-round-the-board-completion'])(
     'alarms on any error in %s',
     (name) => {
       expect(alarm(`${name}-errors`)).toMatchObject({
@@ -97,6 +97,21 @@ describe('MonitoringStack', () => {
       });
     },
   );
+
+  // Renumbered, CloudFormation would create each alarm under a name still in use, then delete it.
+  it('keeps the two errors alarms on the construct IDs they were first deployed with', () => {
+    const name = (id: string) =>
+      Object.entries(template.findResources('AWS::CloudWatch::Alarm')).find(([logicalId]) => logicalId.startsWith(id))?.[1]
+        .Properties.AlarmName;
+    expect(name('LambdaErrors0')).toBeUndefined();
+    expect(name('LambdaErrors1')).toBe('dartsy-match-completion-errors');
+    expect(name('LambdaErrors2')).toBe('dartsy-round-the-board-completion-errors');
+  });
+
+  it("leaves the API's two functions to the 5xx alarm, which names both", () => {
+    expect(alarms().map((properties) => properties.AlarmName)).not.toContain('dartsy-match-engine-errors');
+    expect(alarm('dartsy-api-5xx').AlarmDescription).toMatch(/match-engine or tournament-service/);
+  });
 
   it("alarms on any 5xx from the API's $default stage", () => {
     expect(alarm('dartsy-api-5xx')).toMatchObject({
@@ -125,6 +140,7 @@ describe('MonitoringStack', () => {
     const metrics = metricsText('Dartsy-Health');
     for (const name of [
       'dartsy-match-engine',
+      'dartsy-tournament-service',
       'dartsy-match-completion',
       'dartsy-round-the-board-completion',
       'dartsy-match-completion.fifo',
@@ -143,6 +159,10 @@ describe('MonitoringStack', () => {
     const health = queries('Dartsy-Health');
     expect(health.filter((query) => query.includes('filter event = "request"'))).toHaveLength(2);
     expect(health.some((query) => query.includes('filter @type = "REPORT"'))).toBe(true);
+    for (const query of [...health, ...queries('Dartsy-Usage')].filter((q) => /event = "request"|level = "ERROR"/.test(q))) {
+      expect(query).toContain("'/aws/lambda/dartsy-match-engine'");
+      expect(query).toContain("'/aws/lambda/dartsy-tournament-service'");
+    }
   });
 
   it('keeps each dashboard within the free tier\'s 50 metrics', () => {
@@ -155,7 +175,7 @@ describe('MonitoringStack', () => {
   it.each([
     ['user_created', '/aws/lambda/dartsy-match-engine'],
     ['match_started', '/aws/lambda/dartsy-match-engine'],
-    ['tournament_created', '/aws/lambda/dartsy-match-engine'],
+    ['tournament_created', '/aws/lambda/dartsy-tournament-service'],
     ['match_completed', '/aws/lambda/dartsy-match-completion'],
     ['round_the_board_completed', '/aws/lambda/dartsy-round-the-board-completion'],
   ])('counts %s daily on the Usage dashboard, from %s', (event, logGroup) => {
