@@ -40,5 +40,5 @@
     }
   },
   "isBase64Encoded": false,
-  "body": "{\"tournamentId\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\"name\":\"Friday Knockout\",\"venueName\":\"The Crown\",\"format\":{\"kind\":\"fixed\",\"bestOf\":5},\"players\":[\"Ann\",\"Bob\",\"Cat\",\"Dan\",\"Eve\"]}"
+  "body": "{\"tournamentId\":\"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\"name\":\"Friday Knockout\",\"venueName\":\"The Crown\",\"startsAt\":\"2026-12-31T19:30:00.000Z\",\"format\":{\"kind\":\"fixed\",\"bestOf\":5},\"players\":[\"Ann\",\"Bob\",\"Cat\",\"Dan\",\"Eve\"]}"
 }

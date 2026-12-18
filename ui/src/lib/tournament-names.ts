@@ -22,6 +22,11 @@ export function nameProblem(name: string, others: readonly string[]): string | n
   return null;
 }
 
+/** Names from A to Z, ignoring case, so one is easy to find and the list doesn't look like a draw (D29). */
+export function alphabetical(names: readonly string[]): string[] {
+  return [...names].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base", numeric: true }));
+}
+
 export interface AddedNames {
   /** The list with every name that could be added. */
   names: string[];

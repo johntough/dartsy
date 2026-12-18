@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dateLimits } from "@/lib/tournament-time";
 import { RETURN_TO_KEY } from "@/lib/return-to";
 import { App } from "@/test/app";
 import {
@@ -789,7 +790,21 @@ describe("Tournaments", () => {
     expect(router.history).toEqual(["/", "/tournaments"]);
   });
 
-  it("creates a tournament and opens its draw in the wizard's place", async () => {
+  it("comes back from a tournament to the list's tab it was opened from", async () => {
+    api.tournaments = [fakeTournament({ results: [{ top: 2, bottom: 0 }, { top: 2, bottom: 0 }, { top: 0, bottom: 2 }] })];
+    await signedInHome();
+    await tab("Tournaments");
+
+    await userEvent.click(screen.getByRole("tab", { name: "Results" }));
+    expect(router.history).toEqual(["/", "/tournaments?tab=results"]);
+    await click(/^Friday Knockout/);
+    await clickFirst("Back to Tournaments");
+
+    expect(screen.getByRole("tab", { selected: true })).toHaveTextContent("Results");
+    expect(await screen.findByRole("button", { name: /^Friday Knockout/ })).toBeInTheDocument();
+  });
+
+  it("creates a tournament and opens its page in the wizard's place", async () => {
     await signedInHome();
     await tab("Tournaments");
     await click("Create");
@@ -798,11 +813,13 @@ describe("Tournaments", () => {
     await click("Create");
 
     await userEvent.type(screen.getByRole("combobox", { name: "Venue" }), "The Bell");
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: dateLimits(new Date()).max } });
+    fireEvent.change(screen.getByLabelText("Time"), { target: { value: "19:30" } });
     await click("Next");
     for (const name of ["Ann", "Bob", "Cat", "Dan"]) {
       await userEvent.type(screen.getByRole("textbox", { name: "Player name" }), `${name}{Enter}`);
     }
-    await click("Make Draw");
+    await click("Create Tournament");
 
     await waitFor(() =>
       expect(router.history).toEqual(["/", "/tournaments", `/tournament?id=${api.tournaments[0]!.tournamentId}`]),

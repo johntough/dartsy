@@ -8,6 +8,8 @@ import { type CreatorNames, DynamoDbCreatorNames } from './creator-names';
 import type { RouteKey } from './routes';
 import {
   CreateTournamentRequestSchema,
+  DrawRequestSchema,
+  EditTournamentRequestSchema,
   RecordResultRequestSchema,
   RenamePlayerRequestSchema,
   TournamentService,
@@ -30,6 +32,8 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
   'POST /tournaments': createTournament,
   'GET /tournaments': listTournaments,
   'GET /tournaments/{tournamentId}': getTournament,
+  'PUT /tournaments/{tournamentId}': editTournament,
+  'POST /tournaments/{tournamentId}/draw': drawTournament,
   'PUT /tournaments/{tournamentId}/matches/{matchIndex}': recordTournamentResult,
   'PUT /tournaments/{tournamentId}/players/{line}': renameTournamentPlayer,
   'DELETE /tournaments/{tournamentId}': deleteTournament,
@@ -38,8 +42,8 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
 };
 
 /**
- * Makes the draw and stores the tournament (spec: tournaments). The creator's name is their profile's, copied in so a
- * viewer never reads another player's user item.
+ * Stores a tournament, not drawn yet (spec: tournament-board-scoring, D28). The creator's name is their profile's,
+ * copied in so a viewer never reads another player's user item.
  */
 async function createTournament({ event, caller }: ApiRequest, { tournamentService, creatorNames }: Services): Promise<HttpResponse> {
   const request = parseBody(event, CreateTournamentRequestSchema);
@@ -50,14 +54,26 @@ async function createTournament({ event, caller }: ApiRequest, { tournamentServi
 /** Shown as "Run by ..." for a creator with no name in their profile. */
 export const UNNAMED_CREATOR = 'A Dartsy player';
 
-/** Every tournament newest first. ?cursor= is the previous page's. */
+/** One tab of the list: ?tab=live, upcoming or results (D32). ?cursor= is the previous page's. */
 async function listTournaments({ event }: ApiRequest, { tournamentService }: Services): Promise<HttpResponse> {
-  return json(200, await tournamentService.list(event.queryStringParameters?.cursor));
+  return json(200, await tournamentService.list(event.queryStringParameters?.tab, event.queryStringParameters?.cursor));
 }
 
 async function getTournament({ caller, params }: ApiRequest, { tournamentService }: Services): Promise<HttpResponse> {
   const tournamentId = params.tournamentId!;
   return json(200, await tournamentService.find(tournamentId, caller.subject));
+}
+
+/** Changes the date, time and players, before the draw (D30). */
+async function editTournament({ event, caller, params }: ApiRequest, { tournamentService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, EditTournamentRequestSchema);
+  return json(200, await tournamentService.edit(params.tournamentId!, caller.subject, request));
+}
+
+/** Makes the draw, once (D28). */
+async function drawTournament({ event, caller, params }: ApiRequest, { tournamentService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, DrawRequestSchema);
+  return json(200, await tournamentService.draw(params.tournamentId!, caller.subject, request));
 }
 
 async function recordTournamentResult(

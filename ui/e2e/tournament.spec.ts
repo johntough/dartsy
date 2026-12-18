@@ -1,4 +1,5 @@
-import { fakeTournament } from "../src/test/fake-tournaments";
+import { dateLimits } from "../src/lib/tournament-time";
+import { fakeTournament, undrawnTournament } from "../src/test/fake-tournaments";
 import { answer, CORS, expect, openHome, openTab, test, tokens } from "./fixtures";
 import { APP_URL, COGNITO } from "./settings";
 
@@ -10,9 +11,9 @@ import { APP_URL, COGNITO } from "./settings";
 
 const ID = "00000000-0000-4000-8000-0000000000b0";
 
-test("creates a tournament, enters its results to a champion, and finds it in the list", async ({ page, api }) => {
+test("creates a tournament, makes its draw, enters its results to a champion, and finds it in the list", async ({ page, api }) => {
   // Another tournament at the same venue, typed differently, to be grouped with it.
-  api.tournaments = [fakeTournament({ tournamentId: ID, name: "Last Week", venueName: "The Rose & Crown", createdAt: "2026-12-01T19:00:00.000Z" })];
+  api.tournaments = [fakeTournament({ tournamentId: ID, name: "Last Week", venueName: "The Rose & Crown", startsAt: "2026-12-01T19:00:00.000Z", results: [{ walkover: "top" }, { walkover: "top" }, { walkover: "top" }] })];
   await openHome(page);
 
   await openTab(page, "Tournaments");
@@ -20,6 +21,10 @@ test("creates a tournament, enters its results to a champion, and finds it in th
   await page.getByRole("textbox", { name: "Tournament name" }).fill("Friday Cup");
   await page.getByRole("combobox", { name: "Venue" }).fill("rose");
   await page.getByRole("option", { name: "The Rose & Crown" }).click();
+  // Today, so that it's live once it's drawn.
+  await page.getByLabel("Date").fill(dateLimits(new Date()).min);
+  await page.getByLabel("Time").fill("00:00");
+  await page.screenshot({ path: test.info().outputPath("details.png") });
   await page.getByRole("button", { name: "Next" }).click();
 
   // On the device's keyboard: Enter adds each name and keeps the keyboard up.
@@ -31,11 +36,27 @@ test("creates a tournament, enters its results to a champion, and finds it in th
   await expect(player).toBeFocused();
   await expect(page.getByText(/^5 players/)).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("players.png") });
-  await page.getByRole("button", { name: "Make Draw" }).click();
+  await page.getByRole("button", { name: "Create Tournament" }).click();
 
-  // The draw, on its own page: 5 players in a bracket of 8, so 3 byes.
+  // Its own page: a summary until the draw is made.
   await expect(page).toHaveURL(/\/tournament\?id=[0-9a-f-]{36}$/);
   await expect(page.getByRole("heading", { name: "Friday Cup" })).toBeVisible();
+  await expect(page.getByText("The draw hasn't been made yet.")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("summary.png") });
+
+  // A late entry. The dialog's buttons stay in view whatever the number of players.
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Remove Eve" }).click();
+  await player.fill("Evie");
+  await player.press("Enter");
+  await expect(page.getByRole("button", { name: "Save Changes" })).toBeInViewport();
+  await page.screenshot({ path: test.info().outputPath("edit.png") });
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByRole("list", { name: "Players (5)" }).getByText("Evie")).toBeVisible();
+
+  // The draw: 5 players in a bracket of 8, so 3 byes.
+  await page.getByRole("button", { name: "Make the Draw" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Make the Draw" }).click();
   const quarters = page.getByRole("region", { name: "Quarter-finals" });
   await expect(quarters.getByText("Bye")).toHaveCount(3);
   await page.screenshot({ path: test.info().outputPath("draw.png") });
@@ -59,25 +80,27 @@ test("creates a tournament, enters its results to a champion, and finds it in th
   await page.getByRole("button", { name: "Save Name" }).click();
   await expect(page.getByRole("alertdialog")).toBeHidden();
   await result(/^Semi-finals: Ann against Catherine\. Enter result$/, (dialog) => legs(dialog, "Catherine", 3));
-  await result(/^Semi-finals: Dan against Eve\. Enter result$/, (dialog) =>
+  await result(/^Semi-finals: Dan against Evie\. Enter result$/, (dialog) =>
     dialog.getByRole("button", { name: "Walkover" }).last().click(),
   );
-  await result(/^Final: Catherine against Eve\. Enter result$/, async (dialog) => {
+  await result(/^Final: Catherine against Evie\. Enter result$/, async (dialog) => {
     // Best of 5: first to 3.
     await legs(dialog, "Catherine", 2);
-    await legs(dialog, "Eve", 3);
+    await legs(dialog, "Evie", 3);
   });
 
-  await expect(page.getByText("Eve wins!")).toBeVisible();
+  await expect(page.getByText("Evie wins!")).toBeVisible();
   await expect(page.getByText("Complete")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("champion.png"), fullPage: true });
 
   // Back to the list, where it's grouped with the venue's other tournament.
   await page.getByRole("button", { name: "Back to Tournaments" }).last().click();
+  await page.getByRole("tab", { name: "Results" }).click();
   const venue = page.getByRole("region", { name: "The Rose & Crown" });
   await expect(venue.getByRole("listitem")).toHaveCount(2);
   await expect(venue.getByRole("listitem").first()).toContainText("Friday Cup");
-  await expect(venue.getByRole("listitem").first()).toContainText("Eve");
+  await expect(venue.getByRole("listitem").first()).toContainText("Evie");
+  await page.screenshot({ path: test.info().outputPath("results.png") });
 
   // Venues are found as they're typed; tournament names aren't searched.
   await page.getByRole("searchbox", { name: "Search venues" }).fill("rose");
@@ -101,6 +124,17 @@ test("shows someone else's tournament read-only, scrolling sideways through its 
   await final.scrollIntoViewIfNeeded();
   await expect(final.getByRole("heading", { name: "Final" })).toBeInViewport();
   await page.screenshot({ path: test.info().outputPath("read-only.png") });
+});
+
+test("shows someone else's tournament before its draw, with nothing to change", async ({ page, api }) => {
+  const players = Array.from({ length: 24 }, (_, i) => `Player ${i + 1}`);
+  api.tournaments = [undrawnTournament({ tournamentId: ID, players })];
+
+  await page.goto(`/tournament?id=${ID}`);
+
+  await expect(page.getByText("The draw hasn't been made yet.")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Players (24)" }).getByRole("listitem")).toHaveCount(24);
+  for (const name of ["Make the Draw", "Edit", "Delete"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
 });
 
 test.describe("signed out", () => {

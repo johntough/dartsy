@@ -1,6 +1,6 @@
 import type { CreatorNames } from '../src/creator-names';
-import { type TournamentKey, type TournamentRepository, type TournamentSummary, toSummary } from '../src/tournament';
-import type { StoredTournament } from '../src/tournament-bracket';
+import { type ListRange, type TournamentRepository, type TournamentSummary, startOrder, toSummary } from '../src/tournament';
+import type { StoredTournament, TournamentStatus } from '../src/tournament-bracket';
 import type { Rng } from '../src/tournament-draw';
 import type { Venue } from '../src/venue';
 
@@ -13,17 +13,17 @@ export class FakeCreatorNames implements CreatorNames {
   }
 }
 
-/** A tournament as stored, with optional changes: 4 players, no results, Alice's, at The Crown. */
+/** A tournament as stored, with optional changes: 4 players, drawn, no results, Alice's, at The Crown. */
 export function storedTournament(change: Partial<StoredTournament> = {}): StoredTournament {
   return {
     tournamentId: '00000000-0000-4000-8000-000000000001',
-    feed: 'ALL',
     creatorSubject: 'alice',
     creatorName: 'Alice',
     name: 'Friday Knockout',
     venueKey: 'the-crown',
     venueName: 'The Crown',
-    createdAt: '2026-12-01T19:00:00.000Z',
+    createdAt: '2026-12-01T12:00:00.000Z',
+    startsAt: '2026-12-01T19:00:00.000Z',
     format: { kind: 'fixed', bestOf: 5 },
     lines: ['Ann', 'Bob', 'Cat', 'Dan'],
     results: [null, null, null],
@@ -32,6 +32,12 @@ export function storedTournament(change: Partial<StoredTournament> = {}): Stored
     version: 1,
     ...change,
   };
+}
+
+/** The same before its draw. */
+export function undrawnTournament(change: Partial<StoredTournament> = {}): StoredTournament {
+  const players = change.players ?? ['Ann', 'Bob', 'Cat', 'Dan'];
+  return storedTournament({ players, playerCount: players.length, lines: [], results: [], status: 'upcoming', ...change });
 }
 
 /** A tournament ID for test number `n`. */
@@ -80,13 +86,12 @@ export class FakeTournamentRepository implements TournamentRepository {
     venue.tournamentCount--;
   }
 
-  async list(after: TournamentKey | undefined, limit: number): Promise<TournamentSummary[]> {
-    return this.after(this.newestFirst(), after).slice(0, limit).map(toSummary);
+  async listByStatus(status: TournamentStatus, range: ListRange): Promise<TournamentSummary[]> {
+    return this.range((tournament) => tournament.status === status, range);
   }
 
-  async listByVenue(venueKey: string, after: TournamentKey | undefined, limit: number): Promise<TournamentSummary[]> {
-    const atVenue = this.newestFirst().filter((tournament) => tournament.venueKey === venueKey);
-    return this.after(atVenue, after).slice(0, limit).map(toSummary);
+  async listByVenue(venueKey: string, range: ListRange): Promise<TournamentSummary[]> {
+    return this.range((tournament) => tournament.venueKey === venueKey, range);
   }
 
   async findVenue(venueKey: string): Promise<Venue | undefined> {
@@ -100,16 +105,14 @@ export class FakeTournamentRepository implements TournamentRepository {
       .map((venue) => ({ ...venue }));
   }
 
-  private newestFirst(): StoredTournament[] {
-    return [...this.tournaments.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }
-
-  private after(tournaments: StoredTournament[], after: TournamentKey | undefined): StoredTournament[] {
-    if (after === undefined) return tournaments;
-    // As DynamoDB: carry on after the key, whether or not that tournament still exists.
-    return tournaments.filter(
-      (t) => t.createdAt < after.createdAt || (t.createdAt === after.createdAt && t.tournamentId < after.tournamentId),
-    );
+  private range(matches: (tournament: StoredTournament) => boolean, { order, from, limit }: ListRange): TournamentSummary[] {
+    const direction = order === 'soonestFirst' ? 1 : -1;
+    const compare = (a: string, b: string) => (a < b ? -direction : a > b ? direction : 0);
+    return [...this.tournaments.values()]
+      .filter((tournament) => matches(tournament) && (from === undefined || compare(startOrder(tournament), from) > 0))
+      .sort((a, b) => compare(startOrder(a), startOrder(b)))
+      .slice(0, limit)
+      .map(toSummary);
   }
 }
 

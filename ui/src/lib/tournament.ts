@@ -1,10 +1,10 @@
 import { z } from "@/lib/zod";
 
 /*
- * Knockout tournaments as match-engine sends them (spec: tournaments, D11), read with schemas that list exactly the
+ * Knockout tournaments as tournament-service sends them (spec: tournaments, D11), read with schemas that list exactly the
  * fields the screens use: a field the server stops sending fails here, not as undefined on screen. The server works
  * out the bracket - who's in each match, who went through - so the UI only draws it, and never decides who's through
- * itself. tournament.contract.test.ts reads match-engine's real responses with these.
+ * itself. match-responses.contract.test.ts reads tournament-service's real responses with these.
  */
 
 export const MIN_PLAYERS = 4;
@@ -39,7 +39,8 @@ const FormatSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
-const StatusSchema = z.enum(["inProgress", "complete"]);
+/** upcoming until the draw is made; complete once the final has a result. lib/tournament-time.ts says which is live. */
+const StatusSchema = z.enum(["upcoming", "inProgress", "complete"]);
 
 const MatchSchema = z.object({
   index: z.number(),
@@ -57,21 +58,28 @@ const RoundSchema = z.object({ name: z.string(), bestOf: z.number(), matches: z.
 
 export type BracketRound = z.infer<typeof RoundSchema>;
 
-const TournamentSchema = z.object({
-  tournamentId: z.string().min(1),
-  name: z.string(),
-  venueKey: z.string(),
-  venueName: z.string(),
-  creatorName: z.string(),
-  isCreator: z.boolean(),
-  createdAt: z.string(),
-  format: FormatSchema,
-  playerCount: z.number(),
-  status: StatusSchema,
-  champion: z.string().nullable(),
-  version: z.number(),
-  rounds: z.array(RoundSchema).min(1),
-});
+const TournamentSchema = z
+  .object({
+    tournamentId: z.string().min(1),
+    name: z.string(),
+    venueKey: z.string(),
+    venueName: z.string(),
+    creatorName: z.string(),
+    isCreator: z.boolean(),
+    startsAt: z.string(),
+    format: FormatSchema,
+    playerCount: z.number(),
+    status: StatusSchema,
+    champion: z.string().nullable(),
+    version: z.number(),
+    /** Before the draw, in the order entered. Empty once it's made. */
+    players: z.array(z.string()),
+    /** Empty before the draw. */
+    rounds: z.array(RoundSchema),
+  })
+  .refine(({ status, rounds }) => (status === "upcoming") === (rounds.length === 0), {
+    message: "A tournament has rounds once it's drawn, and none before",
+  });
 
 export type Tournament = z.infer<typeof TournamentSchema>;
 
@@ -81,7 +89,7 @@ const SummarySchema = z.object({
   venueKey: z.string(),
   venueName: z.string(),
   creatorName: z.string(),
-  createdAt: z.string(),
+  startsAt: z.string(),
   playerCount: z.number(),
   status: StatusSchema,
   champion: z.string().nullable(),
@@ -102,12 +110,12 @@ const VenueSchema = z.object({
 
 export type Venue = z.infer<typeof VenueSchema>;
 
-/** A tournament with its bracket: GET /tournaments/{id}, and what POST and PUT return. Throws if it isn't one. */
+/** A tournament, with its bracket once drawn: GET /tournaments/{id}, and what POST and PUT return. Throws if it isn't one. */
 export function readTournament(json: unknown): Tournament {
   return TournamentSchema.parse(json);
 }
 
-/** A page of tournaments, newest first: GET /tournaments and GET /venues/{key}/tournaments. Throws if it isn't one. */
+/** A page of tournaments, in the order to show them: GET /tournaments and GET /venues/{key}/tournaments. Throws if it isn't one. */
 export function readTournamentPage(json: unknown): TournamentPage {
   return PageSchema.parse(json);
 }
@@ -115,6 +123,20 @@ export function readTournamentPage(json: unknown): TournamentPage {
 /** GET /venues. Throws if it isn't a list of venues. */
 export function readVenues(json: unknown): Venue[] {
   return z.object({ venues: z.array(VenueSchema) }).parse(json).venues;
+}
+
+/**
+ * A format as the summary before the draw shows it (D29): one "Best of" for a fixed format; for one that varies, each
+ * stage this many players will reach.
+ */
+export function formatLines(format: Format, playerCount: number): string[] {
+  if (format.kind === "fixed") return [`Best of ${format.bestOf}`];
+  return [
+    ...(playerCount > 8 ? [`Earlier rounds: best of ${format.earlierRounds}`] : []),
+    ...(playerCount > 4 ? [`Quarter-finals: best of ${format.quarterFinal}`] : []),
+    `Semi-finals: best of ${format.semiFinal}`,
+    `Final: best of ${format.final}`,
+  ];
 }
 
 /** The legs it takes to win a best of: 4 for a best of 7. */
@@ -141,7 +163,7 @@ export function tournamentPath(tournamentId: string): string {
 
 /**
  * The line in the draw a player was drawn on, to rename them (D28): the server addresses a player by line, and the
- * first round has every player, each name once. Null for a name that isn't in the draw.
+ * first round has every player, each name once. Null for a name that isn't in the draw. Only once it's drawn.
  */
 export function lineOf(tournament: Tournament, name: string): number | null {
   for (const match of tournament.rounds[0]!.matches) {
@@ -160,8 +182,8 @@ export interface VenueGroup {
 
 /**
  * Tournaments grouped by venue (D26): a group for each venue, in the order of its first tournament in the list, and
- * each group's tournaments in list order. The lists are newest first, so the venue with the latest tournament comes
- * first, and its newest tournament heads it.
+ * each group's tournaments in list order. So the venue of the next tournament heads Upcoming, and of the latest, Live
+ * and Results.
  */
 export function groupByVenue(tournaments: readonly TournamentSummary[]): VenueGroup[] {
   const groups = new Map<string, VenueGroup>();

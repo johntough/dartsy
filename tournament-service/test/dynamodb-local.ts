@@ -15,8 +15,8 @@ export interface DynamoDbLocal {
   createTournamentTables(): Promise<{ tournaments: string; venues: string }>;
 }
 
-/** What the tournament indexes project besides their keys (infra/lib/data-stack.ts): the fields a list shows. */
-const TOURNAMENT_SUMMARY_ATTRIBUTES = ['name', 'venueName', 'playerCount', 'status', 'champion', 'creatorName'];
+/** What both tournament indexes project besides their keys (infra/lib/data-stack.ts): the fields a list shows. */
+const TOURNAMENT_SUMMARY_ATTRIBUTES = ['name', 'venueName', 'startsAt', 'playerCount', 'champion', 'creatorName'];
 
 export function useDynamoDbLocal(): DynamoDbLocal {
   let container: StartedTestContainer;
@@ -62,7 +62,7 @@ export function useDynamoDbLocal(): DynamoDbLocal {
       IndexName: indexName,
       KeySchema: [
         { AttributeName: partitionKey, KeyType: 'HASH' as const },
-        { AttributeName: 'createdAt', KeyType: 'RANGE' as const },
+        { AttributeName: 'startOrder', KeyType: 'RANGE' as const },
       ],
       Projection: { ProjectionType: 'INCLUDE' as const, NonKeyAttributes: [...TOURNAMENT_SUMMARY_ATTRIBUTES, ...extra] },
     });
@@ -71,12 +71,15 @@ export function useDynamoDbLocal(): DynamoDbLocal {
         TableName: tournaments,
         AttributeDefinitions: [
           { AttributeName: 'tournamentId', AttributeType: 'S' },
-          { AttributeName: 'feed', AttributeType: 'S' },
+          { AttributeName: 'status', AttributeType: 'S' },
           { AttributeName: 'venueKey', AttributeType: 'S' },
-          { AttributeName: 'createdAt', AttributeType: 'S' },
+          { AttributeName: 'startOrder', AttributeType: 'S' },
         ],
         KeySchema: [{ AttributeName: 'tournamentId', KeyType: 'HASH' }],
-        GlobalSecondaryIndexes: [index('byCreatedAt', 'feed', ['venueKey']), index('byVenue', 'venueKey', [])],
+        GlobalSecondaryIndexes: [
+          index('byStatus', 'status', ['venueKey']),
+          index('byVenueStartsAt', 'venueKey', ['status']),
+        ],
         BillingMode: 'PAY_PER_REQUEST',
       }),
     );

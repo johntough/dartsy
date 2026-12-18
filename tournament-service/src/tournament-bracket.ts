@@ -18,21 +18,28 @@ export type Side = 'top' | 'bottom';
 /** Legs each player won, or a walkover naming the player who goes through. */
 export type Result = { top: number; bottom: number } | { walkover: Side };
 
-export type TournamentStatus = 'inProgress' | 'complete';
+/**
+ * - upcoming: the draw hasn't been made (spec: tournament-board-scoring, D28).
+ * - inProgress: it's drawn, and the final has no result.
+ * - complete: the final has a result.
+ */
+export type TournamentStatus = 'upcoming' | 'inProgress' | 'complete';
 
 /** A tournament as stored in dartsy-tournaments (D7). */
 export interface StoredTournament {
   tournamentId: string;
-  /** Always "ALL": the byCreatedAt index's partition key, so one Query lists every tournament. */
-  feed: 'ALL';
   creatorSubject: string;
   creatorName: string;
   name: string;
   venueKey: string;
   venueName: string;
   createdAt: string;
+  /** When it's due to start: a UTC instant, always as Date.toISOString writes it, so it sorts as text (D27). */
+  startsAt: string;
   format: Format;
-  /** Every line of the bracket, top to bottom: a player's name, or null for a bye. */
+  /** The players in the order entered, until the draw is made; then they're in `lines`, and this is gone (D28). */
+  players?: string[];
+  /** Every line of the bracket, top to bottom: a player's name, or null for a bye. Empty until the draw is made. */
   lines: (string | null)[];
   /** Each match's result, by match number. Always null for a bye. */
   results: (Result | null)[];
@@ -130,7 +137,9 @@ function winnerName(match: BracketMatch): string | null {
   return match.winner === null ? null : match[match.winner];
 }
 
-/** Every match of the bracket, by number: who's in it, its result, who goes through, and its state. */
+/**
+ * Every match of the bracket, by number: who's in it, its result, who goes through, and its state. None before the draw.
+ */
 export function bracketMatches(lines: readonly (string | null)[], results: readonly (Result | null)[]): BracketMatch[] {
   const size = lines.length;
   const matches: BracketMatch[] = [];
@@ -168,8 +177,9 @@ export function canChangeResult(matches: readonly BracketMatch[], index: number)
   return next === null || matches[next]!.result === null;
 }
 
-/** complete once the final has a result, with its winner as champion. */
+/** upcoming until there's a draw; complete once the final has a result, with its winner as champion. */
 export function outcome(matches: readonly BracketMatch[]): { status: TournamentStatus; champion: string | null } {
+  if (matches.length === 0) return { status: 'upcoming', champion: null };
   const champion = winnerName(matches[matches.length - 1]!);
   return { status: champion === null ? 'inProgress' : 'complete', champion };
 }
@@ -190,17 +200,21 @@ export interface TournamentView {
   /** Whether the caller made it, and so may change it. The creator's subject is never returned (D10). */
   isCreator: boolean;
   createdAt: string;
+  startsAt: string;
   format: Format;
   playerCount: number;
   status: TournamentStatus;
   champion: string | null;
   version: number;
+  /** The players before the draw, in the order entered. Empty once it's made: they're in the rounds (D29). */
+  players: string[];
+  /** Empty before the draw. */
   rounds: BracketRound[];
 }
 
 export function toView(tournament: StoredTournament, callerSubject: string): TournamentView {
   const size = tournament.lines.length;
-  const rounds = roundCount(size);
+  const rounds = size === 0 ? 0 : roundCount(size);
   const matches = bracketMatches(tournament.lines, tournament.results);
   return {
     tournamentId: tournament.tournamentId,
@@ -210,10 +224,12 @@ export function toView(tournament: StoredTournament, callerSubject: string): Tou
     creatorName: tournament.creatorName,
     isCreator: tournament.creatorSubject === callerSubject,
     createdAt: tournament.createdAt,
+    startsAt: tournament.startsAt,
     format: tournament.format,
     playerCount: tournament.playerCount,
     ...outcome(matches),
     version: tournament.version,
+    players: tournament.players ?? [],
     rounds: Array.from({ length: rounds }, (_, round) => ({
       name: roundName(round, rounds),
       bestOf: bestOfForRound(tournament.format, round, rounds),

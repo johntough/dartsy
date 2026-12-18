@@ -75,26 +75,27 @@ else
   echo "Created table round-the-board-history (idpSubject, gameId; index byCompletedAt)"
 fi
 
-# Tournaments: one item per tournament, and two global indexes listing them newest first, all of them (feed is always
-# "ALL") and by venue. Venues: one item per venue under one partition key. Mirrors infra/lib/data-stack.ts.
+# Tournaments: one item per tournament, and two global indexes listing them by start (startOrder is
+# "<startsAt>#<tournamentId>"), by status and by venue. Venues: one item per venue under one partition key. Mirrors
+# infra/lib/data-stack.ts.
 if ddb describe-table --table-name tournaments >/dev/null 2>&1; then
   echo "Table tournaments already exists"
 else
-  # An index projects its own keys, and a key can't be listed, so byVenue leaves out venueKey.
-  summary='name,venueName,playerCount,status,champion,creatorName'
+  # An index projects its own keys, and a key can't be listed, so each index adds the other's.
+  summary='name,venueName,startsAt,playerCount,champion,creatorName'
   ddb create-table \
     --table-name tournaments \
     --attribute-definitions \
       AttributeName=tournamentId,AttributeType=S \
-      AttributeName=feed,AttributeType=S \
+      AttributeName=status,AttributeType=S \
       AttributeName=venueKey,AttributeType=S \
-      AttributeName=createdAt,AttributeType=S \
+      AttributeName=startOrder,AttributeType=S \
     --key-schema AttributeName=tournamentId,KeyType=HASH \
     --global-secondary-indexes \
-      "IndexName=byCreatedAt,KeySchema=[{AttributeName=feed,KeyType=HASH},{AttributeName=createdAt,KeyType=RANGE}],Projection={ProjectionType=INCLUDE,NonKeyAttributes=[$summary,venueKey]}" \
-      "IndexName=byVenue,KeySchema=[{AttributeName=venueKey,KeyType=HASH},{AttributeName=createdAt,KeyType=RANGE}],Projection={ProjectionType=INCLUDE,NonKeyAttributes=[$summary]}" \
+      "IndexName=byStatus,KeySchema=[{AttributeName=status,KeyType=HASH},{AttributeName=startOrder,KeyType=RANGE}],Projection={ProjectionType=INCLUDE,NonKeyAttributes=[$summary,venueKey]}" \
+      "IndexName=byVenueStartsAt,KeySchema=[{AttributeName=venueKey,KeyType=HASH},{AttributeName=startOrder,KeyType=RANGE}],Projection={ProjectionType=INCLUDE,NonKeyAttributes=[$summary,status]}" \
     --billing-mode PAY_PER_REQUEST >/dev/null
-  echo "Created table tournaments (tournamentId; indexes byCreatedAt, byVenue)"
+  echo "Created table tournaments (tournamentId; indexes byStatus, byVenueStartsAt)"
 fi
 
 if ddb describe-table --table-name venues >/dev/null 2>&1; then

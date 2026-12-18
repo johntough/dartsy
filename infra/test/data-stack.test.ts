@@ -122,7 +122,7 @@ describe('DataStack', () => {
   describe('tournaments', () => {
     const tournaments = () => table('dartsy-tournaments');
     // Same as tournament-service/test/dynamodb-local.ts and dynamodb/init.sh.
-    const summary = ['name', 'venueName', 'playerCount', 'status', 'champion', 'creatorName'];
+    const summary = ['name', 'venueName', 'startsAt', 'playerCount', 'champion', 'creatorName'];
 
     // Same keys as dynamodb/init.sh and tournament-service/src/tournament-repository.ts.
     it('is keyed on tournamentId, on demand, and can never be deleted by a deploy', () => {
@@ -140,27 +140,27 @@ describe('DataStack', () => {
       expect(tournaments().Properties.Replicas[0].ReadOnDemandThroughputSettings).toEqual({ MaxReadRequestUnits: 100 });
     });
 
-    // match-engine queries the indexes by these names (src/tournament-repository.ts).
-    it('lists every tournament, and each venue\'s, newest first, projecting only what a list shows', () => {
+    // tournament-service queries the indexes by these names (src/tournament-repository.ts).
+    it('lists the tournaments with each status, and at each venue, by start, projecting only what a list shows', () => {
       const indexes = tournaments().Properties.GlobalSecondaryIndexes;
       expect(indexes).toEqual([
         {
-          IndexName: 'byCreatedAt',
+          IndexName: 'byStatus',
           KeySchema: [
-            { AttributeName: 'feed', KeyType: 'HASH' },
-            { AttributeName: 'createdAt', KeyType: 'RANGE' },
+            { AttributeName: 'status', KeyType: 'HASH' },
+            { AttributeName: 'startOrder', KeyType: 'RANGE' },
           ],
           Projection: { ProjectionType: 'INCLUDE', NonKeyAttributes: [...summary, 'venueKey'] },
           WriteOnDemandThroughputSettings: { MaxWriteRequestUnits: 10 },
         },
         {
-          IndexName: 'byVenue',
+          IndexName: 'byVenueStartsAt',
           KeySchema: [
             { AttributeName: 'venueKey', KeyType: 'HASH' },
-            { AttributeName: 'createdAt', KeyType: 'RANGE' },
+            { AttributeName: 'startOrder', KeyType: 'RANGE' },
           ],
-          // Its own key, venueKey, is projected without being listed.
-          Projection: { ProjectionType: 'INCLUDE', NonKeyAttributes: summary },
+          // Each index's own key is projected without being listed.
+          Projection: { ProjectionType: 'INCLUDE', NonKeyAttributes: [...summary, 'status'] },
           WriteOnDemandThroughputSettings: { MaxWriteRequestUnits: 10 },
         },
       ]);
@@ -168,8 +168,8 @@ describe('DataStack', () => {
 
     it('caps reads of both indexes at 10 request units a second (a list page is about 1)', () => {
       expect(tournaments().Properties.Replicas[0].GlobalSecondaryIndexes).toEqual([
-        { IndexName: 'byCreatedAt', ReadOnDemandThroughputSettings: { MaxReadRequestUnits: 10 } },
-        { IndexName: 'byVenue', ReadOnDemandThroughputSettings: { MaxReadRequestUnits: 10 } },
+        { IndexName: 'byStatus', ReadOnDemandThroughputSettings: { MaxReadRequestUnits: 10 } },
+        { IndexName: 'byVenueStartsAt', ReadOnDemandThroughputSettings: { MaxReadRequestUnits: 10 } },
       ]);
     });
 

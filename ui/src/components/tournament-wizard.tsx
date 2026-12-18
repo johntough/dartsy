@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Plus, Trophy, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Trophy } from "lucide-react";
+import TournamentPlayersInput from "@/components/tournament-players-input";
+import TournamentStartInput from "@/components/tournament-start-input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -10,21 +12,19 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import VenueCombobox from "@/components/venue-combobox";
 import { useToast } from "@/hooks/use-toast";
-import { NAME_INPUT_PROPS } from "@/lib/name-input";
 import {
   type Format,
-  MAX_PLAYERS,
   MIN_PLAYERS,
   TOURNAMENT_NAME_MAX_LENGTH,
   type Tournament,
   type Venue,
 } from "@/lib/tournament";
-import { addNames } from "@/lib/tournament-names";
 import { createTournament, fetchVenues } from "@/lib/tournament-requests";
+import { dateProblem, type StartInputs, toStartsAt } from "@/lib/tournament-time";
 import { canAddVenue, exactVenue } from "@/lib/venues";
 
 interface TournamentWizardProps {
-  /** Called with the tournament once the draw is made. */
+  /** Called with the tournament once it's stored. */
   onCreated: (tournament: Tournament) => void;
   onCancel: () => void;
 }
@@ -37,9 +37,10 @@ function defaultName(): string {
 }
 
 /**
- * Making a tournament (spec: tournaments, D1-D4, D24): its name, venue and format, then its players, then the draw,
- * which match-engine makes. Going back from the players keeps them. The tournament's ID is made when the wizard opens,
- * so if the draw's request fails after it was stored, trying again returns the same draw rather than a second one.
+ * Making a tournament (spec: tournaments, D1-D4, D24; tournament-board-scoring, D27, D28): its name, venue, date, time
+ * and format, then its players. The draw comes later, from the tournament's own page. Going back from the players keeps
+ * them. The tournament's ID is made when the wizard opens, so if the request fails after it was stored, trying again
+ * returns the same tournament rather than making a second one.
  */
 export default function TournamentWizard({ onCreated, onCancel }: TournamentWizardProps) {
   const { toast } = useToast();
@@ -48,14 +49,13 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
   const [name, setName] = useState(defaultName);
   const [venueName, setVenueName] = useState("");
   const [venues, setVenues] = useState<Venue[] | null>(null);
+  // Both empty to start with, so they're always a choice (D27).
+  const [start, setStart] = useState<StartInputs>({ date: "", time: "" });
   const [keepFormat, setKeepFormat] = useState(true);
   const [bestOf, setBestOf] = useState(DEFAULT_BEST_OF);
   const [rounds, setRounds] = useState({ earlierRounds: 3, quarterFinal: 5, semiFinal: 7, final: 9 });
   const [players, setPlayers] = useState<string[]>([]);
-  const [typed, setTyped] = useState("");
-  const [refused, setRefused] = useState<{ name: string; problem: string }[]>([]);
-  const [isDrawing, setIsDrawing] = useState(false);
-  const nameInput = useRef<HTMLInputElement>(null);
+  const [isCreating, setIsCreating] = useState(false);
 
   useEffect(() => {
     let current = true;
@@ -74,21 +74,15 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
 
   const trimmedName = name.trim();
   const venueChosen = venueName.trim() !== "" && (exactVenue(venues ?? [], venueName) !== undefined || canAddVenue(venues ?? [], venueName));
-  const canGoOn = trimmedName !== "" && venueChosen;
+  const startProblem = dateProblem(start.date, new Date());
+  const startsAt = toStartsAt(start);
+  const canGoOn = trimmedName !== "" && venueChosen && startsAt !== null && startProblem === null;
 
   const format: Format = keepFormat ? { kind: "fixed", bestOf } : { kind: "byRound", ...rounds };
 
-  const add = (input: string) => {
-    const result = addNames(players, input);
-    setPlayers(result.names);
-    setRefused(result.refused);
-    if (result.refused.length === 0) setTyped("");
-    // The keyboard stays up for the next name (D4).
-    nameInput.current?.focus();
-  };
-
-  const makeDraw = async () => {
-    setIsDrawing(true);
+  const create = async () => {
+    if (startsAt === null) return;
+    setIsCreating(true);
     try {
       const venue = exactVenue(venues ?? [], venueName);
       onCreated(
@@ -96,14 +90,15 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
           tournamentId,
           name: trimmedName,
           venueName: venue?.displayName ?? venueName.trim(),
+          startsAt,
           format,
           players,
         }),
       );
     } catch (error) {
-      console.error("Couldn't make the draw", error);
-      toast({ title: "Couldn't Make the Draw", description: "Please try again.", variant: "destructive" });
-      setIsDrawing(false);
+      console.error("Couldn't create the tournament", error);
+      toast({ title: "Couldn't Create the Tournament", description: "Please try again.", variant: "destructive" });
+      setIsCreating(false);
     }
   };
 
@@ -118,7 +113,7 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
             </div>
             <CardTitle className="text-center text-3xl sm:text-4xl">Create Tournament</CardTitle>
             <CardDescription className="text-center text-base sm:text-lg">
-              {step === 1 ? "Step 1 of 2: Name, Venue and Format" : "Step 2 of 2: Players"}
+              {step === 1 ? "Step 1 of 2: Name, Venue, Date and Format" : "Step 2 of 2: Players"}
             </CardDescription>
           </CardHeader>
           <CardContent className="px-4 sm:px-8">
@@ -139,6 +134,7 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
                   />
                 </div>
                 <VenueCombobox venues={venues} value={venueName} onChange={setVenueName} />
+                <TournamentStartInput value={start} onChange={setStart} problem={startProblem} />
                 <div className="flex items-center justify-between gap-4 rounded-md border p-4">
                   <Label htmlFor="keepFormat" className="text-lg">
                     Keep format throughout tournament
@@ -173,77 +169,17 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
                 <p className="text-sm text-muted-foreground">Tournaments are visible to all Dartsy players.</p>
               </div>
             ) : (
-              <div className="space-y-4">
-                <form
-                  className="flex gap-2"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    add(typed);
-                  }}
-                >
-                  <Label htmlFor="playerName" className="sr-only">
-                    Player name
-                  </Label>
-                  <Input
-                    ref={nameInput}
-                    id="playerName"
-                    value={typed}
-                    placeholder="Player name"
-                    onChange={(event) => setTyped(event.target.value)}
-                    onPaste={(event) => {
-                      const pasted = event.clipboardData.getData("text");
-                      if (/[\r\n\t]/.test(pasted)) {
-                        event.preventDefault();
-                        add(pasted);
-                      }
-                    }}
-                    {...NAME_INPUT_PROPS}
-                    enterKeyHint="enter"
-                    className="h-14 text-xl"
-                  />
-                  <Button type="submit" className="h-14 shrink-0 px-5 text-lg" disabled={typed.trim() === ""}>
-                    <Plus className="mr-1 h-5 w-5" />
-                    Add
-                  </Button>
-                </form>
-                {refused.length > 0 && (
-                  <ul className="space-y-1 text-sm text-red-700" aria-live="polite">
-                    {refused.map(({ name: refusedName, problem }) => (
-                      <li key={refusedName}>{problem}</li>
-                    ))}
-                  </ul>
-                )}
-                <p className="text-muted-foreground" aria-live="polite">
-                  {players.length} {players.length === 1 ? "player" : "players"} ({MIN_PLAYERS}–{MAX_PLAYERS}). Paste a
-                  list to add several at once.
-                </p>
-                <ul className="divide-y rounded-md border" aria-label="Players">
-                  {[...players].reverse().map((player) => (
-                    <li key={player} className="flex items-center justify-between gap-2 px-3 py-1">
-                      <span className="truncate text-lg">{player}</span>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-11 w-11 shrink-0"
-                        aria-label={`Remove ${player}`}
-                        onClick={() => setPlayers(players.filter((other) => other !== player))}
-                      >
-                        <X className="h-5 w-5" />
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+              <TournamentPlayersInput players={players} onChange={setPlayers} />
             )}
           </CardContent>
         </div>
         <div className="shrink-0 bg-background">
-          <CardFooter className="flex justify-between border-t p-4 sm:p-6">
+          <CardFooter className="flex justify-between gap-3 border-t p-4 sm:p-6">
             <Button
               variant="outline"
               onClick={step === 1 ? onCancel : () => setStep(1)}
-              disabled={isDrawing}
-              className="h-14 px-8 text-lg"
+              disabled={isCreating}
+              className="h-14 px-5 text-lg sm:px-8"
             >
               {step === 1 ? "Cancel" : "Back"}
             </Button>
@@ -252,8 +188,12 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
                 Next
               </Button>
             ) : (
-              <Button onClick={makeDraw} disabled={players.length < MIN_PLAYERS || isDrawing} className="h-14 px-8 text-lg">
-                {isDrawing ? "Drawing…" : "Make Draw"}
+              <Button
+                onClick={create}
+                disabled={players.length < MIN_PLAYERS || isCreating}
+                className="h-14 px-5 text-lg sm:px-8"
+              >
+                {isCreating ? "Creating…" : "Create Tournament"}
               </Button>
             )}
           </CardFooter>

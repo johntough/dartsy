@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addNames, nameProblem } from "@/lib/tournament-names";
+import { addNames, alphabetical, nameProblem } from "@/lib/tournament-names";
 
 const many = (count: number) => Array.from({ length: count }, (_, i) => `Player ${i + 1}`);
 
@@ -32,6 +32,15 @@ describe("nameProblem", () => {
 
   it("counts a name of 24 characters after trimming", () => {
     expect(nameProblem(` ${"x".repeat(24)} `, [])).toBeNull();
+  });
+});
+
+describe("alphabetical", () => {
+  it("sorts a copy from A to Z, ignoring case and accents, and numbers by size", () => {
+    const names = ["bob", "Player 10", "Émile", "Ann", "Player 9", "Fay", "Dan"];
+
+    expect(alphabetical(names)).toEqual(["Ann", "bob", "Dan", "Émile", "Fay", "Player 9", "Player 10"]);
+    expect(names[0]).toBe("bob");
   });
 });
 

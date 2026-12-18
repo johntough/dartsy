@@ -50,6 +50,7 @@ describe('tournaments', () => {
     tournamentId: ID,
     name: 'Friday Knockout',
     venueName: 'The Crown',
+    startsAt: '2026-12-18T19:30:00.000Z',
     format: { kind: 'fixed', bestOf: 3 },
     players: ['Ann', 'Bob', 'Cat', 'Dan'],
   };
@@ -61,14 +62,19 @@ describe('tournaments', () => {
     return bodyOf(response);
   }
 
-  it('POST /tournaments makes the draw, run by the caller under their profile name', async () => {
+  /** Created and drawn: at version 2. */
+  async function draw(): Promise<any> {
+    await create();
+    const response = await call('POST', `/tournaments/${ID}/draw`, { body: { expectedVersion: 1 } });
+    expect(response.statusCode).toBe(200);
+    return bodyOf(response);
+  }
+
+  it('POST /tournaments stores it undrawn, run by the caller under their profile name', async () => {
     const tournament = await create();
 
-    expect(tournament).toMatchObject({ tournamentId: ID, creatorName: 'Alice', isCreator: true, version: 1 });
-    expect(tournament.rounds[0].matches.map((match: any) => [match.top, match.bottom])).toEqual([
-      ['Ann', 'Bob'],
-      ['Cat', 'Dan'],
-    ]);
+    expect(tournament).toMatchObject({ tournamentId: ID, creatorName: 'Alice', isCreator: true, status: 'upcoming', version: 1 });
+    expect(tournament).toMatchObject({ startsAt: CREATE.startsAt, players: CREATE.players, rounds: [] });
     expect(tournaments.tournaments.get(ID)?.creatorSubject).toBe('alice');
   });
 
@@ -79,9 +85,9 @@ describe('tournaments', () => {
   });
 
   it('POST /tournaments is a 400 for an invalid tournament', async () => {
-    const response = await call('POST', '/tournaments', { body: { ...CREATE, players: ['Ann', 'Bob', 'Cat'] } });
-
-    expect(response.statusCode).toBe(400);
+    for (const change of [{ players: ['Ann', 'Bob', 'Cat'] }, { startsAt: undefined }, { startsAt: '2026-12-01T19:30:00.000Z' }]) {
+      expect((await call('POST', '/tournaments', { body: { ...CREATE, ...change } })).statusCode).toBe(400);
+    }
     expect(tournaments.tournaments.size).toBe(0);
   });
 
@@ -96,26 +102,57 @@ describe('tournaments', () => {
     expect((await call('GET', '/tournaments/00000000-0000-4000-8000-000000000009')).statusCode).toBe(404);
   });
 
-  it('PUT .../matches/{matchIndex} records a result for the creator only', async () => {
+  it('PUT /tournaments/{tournamentId} changes the start and players for the creator only, until the draw', async () => {
     await create();
-    const body = { result: { top: 2, bottom: 0 }, expectedVersion: 1 };
+    const body = { startsAt: '2026-12-19T19:30:00.000Z', players: ['Ann', 'Bob', 'Cat', 'Dan', 'Eve'], expectedVersion: 1 };
+
+    expect((await call('PUT', `/tournaments/${ID}`, { subject: 'bob', body })).statusCode).toBe(403);
+    const response = await call('PUT', `/tournaments/${ID}`, { body });
+    expect(response.statusCode).toBe(200);
+    expect(bodyOf(response)).toMatchObject({ startsAt: body.startsAt, players: body.players, version: 2 });
+    expect((await call('PUT', `/tournaments/${ID}`, { body })).statusCode).toBe(409);
+    expect((await call('PUT', `/tournaments/${ID}`, { body: { ...body, players: [], expectedVersion: 2 } })).statusCode).toBe(400);
+    await call('POST', `/tournaments/${ID}/draw`, { body: { expectedVersion: 2 } });
+    expect((await call('PUT', `/tournaments/${ID}`, { body: { ...body, expectedVersion: 3 } })).statusCode).toBe(400);
+  });
+
+  it('POST .../draw makes the draw for the creator only, once', async () => {
+    await create();
+    const body = { expectedVersion: 1 };
+
+    expect((await call('POST', `/tournaments/${ID}/draw`, { subject: 'bob', body })).statusCode).toBe(403);
+    expect((await call('POST', `/tournaments/${ID}/draw`, { body: {} })).statusCode).toBe(400);
+    const response = await call('POST', `/tournaments/${ID}/draw`, { body });
+    expect(response.statusCode).toBe(200);
+    const drawn = bodyOf(response);
+    expect(drawn).toMatchObject({ status: 'inProgress', players: [], version: 2 });
+    expect(drawn.rounds[0].matches.map((match: any) => [match.top, match.bottom])).toEqual([
+      ['Ann', 'Bob'],
+      ['Cat', 'Dan'],
+    ]);
+    expect((await call('POST', `/tournaments/${ID}/draw`, { body })).statusCode).toBe(409);
+  });
+
+  it('PUT .../matches/{matchIndex} records a result for the creator only', async () => {
+    await draw();
+    const body = { result: { top: 2, bottom: 0 }, expectedVersion: 2 };
 
     expect((await call('PUT', `/tournaments/${ID}/matches/0`, { subject: 'bob', body })).statusCode).toBe(403);
     const response = await call('PUT', `/tournaments/${ID}/matches/0`, { body });
     expect(response.statusCode).toBe(200);
     expect(bodyOf(response).rounds[1].matches[0].top).toBe('Ann');
     expect((await call('PUT', `/tournaments/${ID}/matches/0`, { body })).statusCode).toBe(409);
-    expect((await call('PUT', `/tournaments/${ID}/matches/1`, { body: { result: { top: 1 }, expectedVersion: 2 } })).statusCode).toBe(400);
+    expect((await call('PUT', `/tournaments/${ID}/matches/1`, { body: { result: { top: 1 }, expectedVersion: 3 } })).statusCode).toBe(400);
   });
 
   it('PUT .../players/{line} renames a player for the creator only', async () => {
-    await create();
+    await draw();
 
-    expect((await call('PUT', `/tournaments/${ID}/players/1`, { subject: 'bob', body: { name: 'Rob', expectedVersion: 1 } })).statusCode).toBe(403);
-    const response = await call('PUT', `/tournaments/${ID}/players/1`, { body: { name: 'Rob', expectedVersion: 1 } });
+    expect((await call('PUT', `/tournaments/${ID}/players/1`, { subject: 'bob', body: { name: 'Rob', expectedVersion: 2 } })).statusCode).toBe(403);
+    const response = await call('PUT', `/tournaments/${ID}/players/1`, { body: { name: 'Rob', expectedVersion: 2 } });
     expect(response.statusCode).toBe(200);
     expect(bodyOf(response).rounds[0].matches[0].bottom).toBe('Rob');
-    expect((await call('PUT', `/tournaments/${ID}/players/1`, { body: { name: '', expectedVersion: 2 } })).statusCode).toBe(400);
+    expect((await call('PUT', `/tournaments/${ID}/players/1`, { body: { name: '', expectedVersion: 3 } })).statusCode).toBe(400);
   });
 
   it('DELETE /tournaments/{tournamentId} deletes for the creator only', async () => {
@@ -128,12 +165,14 @@ describe('tournaments', () => {
     expect((await call('GET', `/tournaments/${ID}`)).statusCode).toBe(404);
   });
 
-  it('GET /tournaments lists every tournament', async () => {
+  it('GET /tournaments lists a tab', async () => {
     await create();
 
-    const list = bodyOf(await call('GET', '/tournaments', { subject: 'bob' }));
+    const list = bodyOf(await call('GET', '/tournaments', { subject: 'bob', query: { tab: 'upcoming' } }));
     expect(list).toEqual({ tournaments: [expect.objectContaining({ tournamentId: ID, venueName: 'The Crown' })], nextCursor: null });
-    expect((await call('GET', '/tournaments', { query: { cursor: 'nonsense' } })).statusCode).toBe(400);
+    expect(bodyOf(await call('GET', '/tournaments', { query: { tab: 'live' } })).tournaments).toEqual([]);
+    expect((await call('GET', '/tournaments')).statusCode).toBe(400);
+    expect((await call('GET', '/tournaments', { query: { tab: 'live', cursor: 'nonsense' } })).statusCode).toBe(400);
   });
 
   it('GET /venues lists every venue, and GET /venues/{venueKey}/tournaments its tournaments', async () => {

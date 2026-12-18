@@ -5,6 +5,7 @@ import {
   type Format,
   type Result,
   type StoredTournament,
+  type TournamentStatus,
   type TournamentView,
   bestOfForRound,
   bracketMatches,
@@ -20,14 +21,27 @@ import { PRINTABLE, type Venue, VenueNameSchema, normaliseKey } from './venue';
 
 /*
  * Knockout tournaments (spec: tournaments). Any signed-in player can read any tournament; only its creator can change
- * it. The draw is made here, never in the browser, so it's the server's random draw (D5). Each tournament is one item,
- * changed by replacing it on condition that its version is the one the change was made from (D12).
+ * it. A tournament is created for a date and time, without a draw; its creator can edit it until they make the draw
+ * (spec: tournament-board-scoring, D27-D32). The draw is made here, never in the browser, so it's the server's random
+ * draw (D5). Each tournament is one item, changed by replacing it on condition that its version is the one the change
+ * was made from (D12).
  */
 
 export const NAME_MAX_LENGTH = 24;
 export const TOURNAMENT_NAME_MAX_LENGTH = 40;
 /** Tournaments in a page of a list. */
 export const PAGE_SIZE = 30;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** How long ago a tournament can start and still be entered: as it starts, or just after (D27). */
+export const START_GRACE_MS = DAY_MS;
+/**
+ * How far ahead a tournament can start: a year (D27). The extra two days cover a leap year, and any time of day in any
+ * time zone on this date next year, the last the UI offers.
+ */
+export const START_LIMIT_MS = 367 * DAY_MS;
+/** How long after its start a tournament that was never drawn stays in the Upcoming tab (D32). */
+export const UNDRAWN_LISTED_MS = DAY_MS;
 
 /** "Bye" marks the empty slot, so it can't be a player's name. */
 const isNotBye = (name: string) => name.toLowerCase() !== 'bye';
@@ -72,23 +86,44 @@ export const ResultSchema = z.union([
 /** True if no two names are the same, ignoring case. */
 const allDifferent = (names: string[]) => new Set(names.map((name) => name.toLowerCase())).size === names.length;
 
+/** Every player, before the draw. */
+const PlayersSchema = z
+  .array(PlayerNameSchema)
+  .min(MIN_PLAYERS)
+  .max(MAX_PLAYERS)
+  .refine(allDifferent, { message: 'Player names must all be different' });
+
+/** An instant in UTC, rewritten as Date.toISOString has it, so that stored times sort as text. */
+const StartsAtSchema = z.iso.datetime().transform((instant) => new Date(instant).toISOString());
+
 /** POST /tournaments. The creator is always the caller, never the body. */
 export const CreateTournamentRequestSchema = z.object({
   /** Made by the browser, so a resent create makes one tournament (D9). */
   tournamentId: z.uuid(),
   name: TournamentNameSchema,
   venueName: VenueNameSchema,
+  startsAt: StartsAtSchema,
   format: FormatSchema,
-  players: z
-    .array(PlayerNameSchema)
-    .min(MIN_PLAYERS)
-    .max(MAX_PLAYERS)
-    .refine(allDifferent, { message: 'Player names must all be different' }),
+  players: PlayersSchema,
 });
 
 export type CreateTournamentRequest = z.infer<typeof CreateTournamentRequestSchema>;
 
 const VersionSchema = z.number().int().min(1);
+
+/** PUT /tournaments/{tournamentId}: the date, time and players, before the draw (D30). */
+export const EditTournamentRequestSchema = z.object({
+  startsAt: StartsAtSchema,
+  players: PlayersSchema,
+  expectedVersion: VersionSchema,
+});
+
+export type EditTournamentRequest = z.infer<typeof EditTournamentRequestSchema>;
+
+/** POST /tournaments/{tournamentId}/draw. */
+export const DrawRequestSchema = z.object({ expectedVersion: VersionSchema });
+
+export type DrawRequest = z.infer<typeof DrawRequestSchema>;
 
 /** PUT /tournaments/{tournamentId}/matches/{matchIndex}: a result, or null to clear one. */
 export const RecordResultRequestSchema = z.object({ result: ResultSchema.nullable(), expectedVersion: VersionSchema });
@@ -100,21 +135,24 @@ export const RenamePlayerRequestSchema = z.object({ name: PlayerNameSchema, expe
 
 export type RenamePlayerRequest = z.infer<typeof RenamePlayerRequestSchema>;
 
+const StatusSchema = z.enum(['upcoming', 'inProgress', 'complete']);
+
 /** A stored item, checked when it's read: a corrupt item fails loudly rather than drawing a wrong bracket. */
 export const StoredTournamentSchema = z.object({
   tournamentId: z.string(),
-  feed: z.literal('ALL'),
   creatorSubject: z.string(),
   creatorName: z.string(),
   name: z.string(),
   venueKey: z.string(),
   venueName: z.string(),
   createdAt: z.string(),
+  startsAt: z.string(),
   format: FormatSchema,
+  players: z.array(z.string()).optional(),
   lines: z.array(z.string().nullable()),
   results: z.array(ResultSchema.nullable()),
   playerCount: z.number().int(),
-  status: z.enum(['inProgress', 'complete']),
+  status: StatusSchema,
   champion: z.string().optional(),
   version: z.number().int(),
 }) satisfies z.ZodType<StoredTournament>;
@@ -126,9 +164,9 @@ export interface TournamentSummary {
   venueKey: string;
   venueName: string;
   creatorName: string;
-  createdAt: string;
+  startsAt: string;
   playerCount: number;
-  status: 'inProgress' | 'complete';
+  status: TournamentStatus;
   champion: string | null;
 }
 
@@ -138,9 +176,9 @@ const SummarySchema = z.object({
   venueKey: z.string(),
   venueName: z.string(),
   creatorName: z.string(),
-  createdAt: z.string(),
+  startsAt: z.string(),
   playerCount: z.number().int(),
-  status: z.enum(['inProgress', 'complete']),
+  status: StatusSchema,
   champion: z.string().nullable(),
 });
 
@@ -153,18 +191,41 @@ export function toSummary(item: { [key: string]: unknown } | StoredTournament): 
     venueKey: fields.venueKey,
     venueName: fields.venueName,
     creatorName: fields.creatorName,
-    createdAt: fields.createdAt,
+    startsAt: fields.startsAt,
     playerCount: fields.playerCount,
     status: fields.status,
     champion: fields.champion ?? null,
   });
 }
 
-/** Where a page of a list ends: the index's sort key and the table's key of its last tournament. */
+/** Where a page of a list ends: its last tournament's start and ID. */
 export interface TournamentKey {
-  createdAt: string;
+  startsAt: string;
   tournamentId: string;
 }
+
+/**
+ * A tournament's place in every list: by its start, then its ID. Many start at the same moment (7 pm), and an index
+ * gives no order to items whose sort keys are equal, so the ID is part of the key: then every list has one order, and
+ * a page carries on exactly where the last one ended, even one merged from two queries (D32).
+ */
+export function startOrder({ startsAt, tournamentId }: TournamentKey): string {
+  return `${startsAt}#${tournamentId}`;
+}
+
+/** The place after every tournament starting at `instant` and before any later one: "$" is the character after "#". */
+function endOf(instant: number): string {
+  return `${new Date(instant).toISOString()}$`;
+}
+
+/** Part of a list: at most `limit` tournaments past the place `from` (a startOrder), going the way of `order`. */
+export interface ListRange {
+  order: 'soonestFirst' | 'latestFirst';
+  from?: string | undefined;
+  limit: number;
+}
+
+const TabSchema = z.enum(['live', 'upcoming', 'results']);
 
 export interface TournamentRepository {
   /** Stores a new tournament and counts it at its venue, adding the venue if it's new. False if the ID is taken. */
@@ -178,10 +239,10 @@ export interface TournamentRepository {
   replace(tournament: StoredTournament, expectedVersion: number): Promise<boolean>;
   /** Deletes a tournament and takes it off its venue's count. */
   delete(tournament: StoredTournament): Promise<void>;
-  /** Every tournament newest first, after `after` if given: at most `limit`. */
-  list(after: TournamentKey | undefined, limit: number): Promise<TournamentSummary[]>;
-  /** A venue's tournaments newest first, after `after` if given: at most `limit`. */
-  listByVenue(venueKey: string, after: TournamentKey | undefined, limit: number): Promise<TournamentSummary[]>;
+  /** The tournaments with a status, by start. */
+  listByStatus(status: TournamentStatus, range: ListRange): Promise<TournamentSummary[]>;
+  /** A venue's tournaments, whatever their status, by start. */
+  listByVenue(venueKey: string, range: ListRange): Promise<TournamentSummary[]>;
   /** A venue, by its key. */
   findVenue(venueKey: string): Promise<Venue | undefined>;
   /** Every venue. */
@@ -194,10 +255,10 @@ export interface TournamentPage {
   nextCursor: string | null;
 }
 
-const CursorSchema = z.object({ createdAt: z.string().min(1), tournamentId: z.string().min(1) });
+const CursorSchema = z.object({ startsAt: z.string().min(1), tournamentId: z.string().min(1) });
 
 export function encodeCursor(key: TournamentKey): string {
-  return Buffer.from(JSON.stringify({ createdAt: key.createdAt, tournamentId: key.tournamentId })).toString('base64url');
+  return Buffer.from(JSON.stringify({ startsAt: key.startsAt, tournamentId: key.tournamentId })).toString('base64url');
 }
 
 /** The key a cursor names. Throws 400 for anything this service didn't hand out. */
@@ -226,27 +287,28 @@ export class TournamentService {
   ) {}
 
   /**
-   * Makes the draw and stores the tournament. A resend of the same create returns the tournament it made, rather than
-   * a second draw. The venue's first spelling is kept: a tournament at "the crown" goes under "The Crown".
+   * Stores the tournament, not drawn yet (D28). A resend of the same create returns the tournament it made, rather
+   * than making a second. The venue's first spelling is kept: a tournament at "the crown" goes under "The Crown".
    */
   async create(subject: string, creatorName: string, request: CreateTournamentRequest): Promise<TournamentView> {
+    this.requireStartInRange(request.startsAt);
     const venueKey = normaliseKey(request.venueName);
     const venue = await this.repository.findVenue(venueKey);
-    const lines = makeDraw(request.players, this.rng);
     const tournament: StoredTournament = {
       tournamentId: request.tournamentId,
-      feed: 'ALL',
       creatorSubject: subject,
       creatorName,
       name: request.name,
       venueKey,
       venueName: venue?.displayName ?? request.venueName,
       createdAt: this.clock().toISOString(),
+      startsAt: request.startsAt,
       format: request.format,
-      lines,
-      results: Array(lines.length - 1).fill(null),
+      players: request.players,
+      lines: [],
+      results: [],
       playerCount: request.players.length,
-      status: 'inProgress',
+      status: 'upcoming',
       version: 1,
     };
     if (await this.repository.create(tournament)) {
@@ -267,6 +329,31 @@ export class TournamentService {
   /** Any signed-in caller may read any tournament (D10). */
   async find(tournamentId: string, subject: string): Promise<TournamentView> {
     return toView(await this.load(tournamentId), subject);
+  }
+
+  /** Changes the date, time and players before the draw (D30). The creator only. */
+  async edit(tournamentId: string, subject: string, request: EditTournamentRequest): Promise<TournamentView> {
+    const tournament = await this.loadToChange(tournamentId, subject, request.expectedVersion);
+    this.undrawnPlayers(tournament);
+    // A start that isn't being changed may have passed: a player can still drop out before a late draw.
+    if (request.startsAt !== tournament.startsAt) this.requireStartInRange(request.startsAt);
+    const { startsAt, players } = request;
+    const view = await this.save(tournament, { ...tournament, startsAt, players, playerCount: players.length }, subject);
+    logger.info(`Tournament ${tournamentId} edited`, { event: 'tournament_edited', tournamentId });
+    return view;
+  }
+
+  /**
+   * Makes the draw (D28), at any time before or after the start. Once only: a second request names the version before
+   * the draw, so it's a 409, and the first draw is kept. The creator only.
+   */
+  async draw(tournamentId: string, subject: string, request: DrawRequest): Promise<TournamentView> {
+    const tournament = await this.loadToChange(tournamentId, subject, request.expectedVersion);
+    const lines = makeDraw(this.undrawnPlayers(tournament), this.rng);
+    const { players: _, ...rest } = tournament;
+    const view = await this.save(tournament, { ...rest, lines, results: Array(lines.length - 1).fill(null) }, subject);
+    logger.info(`Tournament ${tournamentId} drawn`, { event: 'tournament_drawn', tournamentId });
+    return view;
   }
 
   /** Enters, changes (D12, D13, D29) or, with a null result, clears a match's result. The creator only. */
@@ -320,16 +407,42 @@ export class TournamentService {
     logger.info(`Tournament ${tournamentId} deleted`, { event: 'tournament_deleted', tournamentId });
   }
 
-  /** Every tournament, newest first (D26). */
-  async list(cursor: string | undefined): Promise<TournamentPage> {
-    const after = cursor === undefined ? undefined : decodeCursor(cursor);
-    return page(await this.repository.list(after, PAGE_SIZE + 1));
+  /**
+   * A tab of the list (D32). Live: drawn, its start reached, not finished; latest start first. Upcoming: not drawn, or
+   * drawn but not due to start yet; soonest first. Results: finished; latest start first.
+   */
+  async list(tab: string | undefined, cursor: string | undefined): Promise<TournamentPage> {
+    const parsed = TabSchema.safeParse(tab);
+    if (!parsed.success) throw badRequest(`No tab ${tab}`);
+    const from = cursor === undefined ? undefined : startOrder(decodeCursor(cursor));
+    const now = this.clock().getTime();
+    switch (parsed.data) {
+      case 'live':
+        return page(await this.repository.listByStatus('inProgress', latestFirst(earlier(endOf(now), from))));
+      case 'upcoming':
+        return page(await this.upcoming(from, now));
+      case 'results':
+        return page(await this.repository.listByStatus('complete', latestFirst(from)));
+    }
   }
 
-  /** One venue's tournaments, newest first. An unknown venue has none. */
+  /**
+   * Two queries, merged by start: the undrawn, and those drawn before their start. An undrawn one is dropped a day
+   * after its start, or abandoned ones would head the list for good.
+   */
+  private async upcoming(from: string | undefined, now: number): Promise<TournamentSummary[]> {
+    const [undrawn, drawn] = await Promise.all([
+      this.repository.listByStatus('upcoming', soonestFirst(later(endOf(now - UNDRAWN_LISTED_MS), from))),
+      this.repository.listByStatus('inProgress', soonestFirst(later(endOf(now), from))),
+    ]);
+    // Stryker disable next-line EqualityOperator: no two tournaments have the same place, so <= is the same.
+    return [...undrawn, ...drawn].sort((a, b) => (startOrder(a) < startOrder(b) ? -1 : 1));
+  }
+
+  /** One venue's tournaments, latest start first. An unknown venue has none. */
   async listByVenue(venueKey: string, cursor: string | undefined): Promise<TournamentPage> {
-    const after = cursor === undefined ? undefined : decodeCursor(cursor);
-    return page(await this.repository.listByVenue(venueKey, after, PAGE_SIZE + 1));
+    const from = cursor === undefined ? undefined : startOrder(decodeCursor(cursor));
+    return page(await this.repository.listByVenue(venueKey, latestFirst(from)));
   }
 
   venues(): Promise<Venue[]> {
@@ -363,7 +476,22 @@ export class TournamentService {
     }
   }
 
-  /** A match number or line from the path: a whole number below `count`. */
+  /** The players, if the draw hasn't been made. */
+  private undrawnPlayers(tournament: StoredTournament): string[] {
+    if (tournament.players === undefined) {
+      throw badRequest(`The draw for tournament ${tournament.tournamentId} has been made`);
+    }
+    return tournament.players;
+  }
+
+  private requireStartInRange(startsAt: string): void {
+    const ahead = Date.parse(startsAt) - this.clock().getTime();
+    if (ahead < -START_GRACE_MS || ahead > START_LIMIT_MS) {
+      throw badRequest(`A tournament can't start at ${startsAt}`);
+    }
+  }
+
+  /** A match number or line from the path: a whole number below `count`, so none before the draw. */
   private index(value: string, count: number, what: string): number {
     const parsed = IndexSchema.safeParse(value);
     if (!parsed.success || parsed.data >= count) {
@@ -389,7 +517,15 @@ export class TournamentService {
   }
 }
 
-/** A page from one more than a page's worth, so the last page has no cursor. */
+const latestFirst = (from: string | undefined): ListRange => ({ order: 'latestFirst', from, limit: PAGE_SIZE + 1 });
+const soonestFirst = (from: string): ListRange => ({ order: 'soonestFirst', from, limit: PAGE_SIZE + 1 });
+
+/** The earlier in the list's order, as text, of its own bound and where the page starts, if it does. */
+const earlier = (bound: string, from = bound) => [bound, from].sort()[0]!;
+/** The later of the two. */
+const later = (bound: string, from = bound) => [bound, from].sort()[1]!;
+
+/** A page from at least one more than a page's worth, so the last page has no cursor. */
 function page(found: TournamentSummary[]): TournamentPage {
   const tournaments = found.slice(0, PAGE_SIZE);
   return {

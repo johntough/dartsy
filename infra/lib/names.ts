@@ -33,8 +33,8 @@ export const ROUND_THE_BOARD_FUNCTION_NAME = 'dartsy-round-the-board-completion'
 // Tournaments (spec: tournaments). Created by CDK. tournament-service queries the indexes by these names
 // (tournament-service/src/tournament-repository.ts): keep the two in step by hand.
 export const TOURNAMENTS_TABLE_NAME = 'dartsy-tournaments';
-export const TOURNAMENTS_BY_CREATED_AT_INDEX_NAME = 'byCreatedAt';
-export const TOURNAMENTS_BY_VENUE_INDEX_NAME = 'byVenue';
+export const TOURNAMENTS_BY_STATUS_INDEX_NAME = 'byStatus';
+export const TOURNAMENTS_BY_VENUE_STARTS_AT_INDEX_NAME = 'byVenueStartsAt';
 export const VENUES_TABLE_NAME = 'dartsy-venues';
 
 // Monitoring (MonitoringStack): the topic alarms notify, and the two dashboards.

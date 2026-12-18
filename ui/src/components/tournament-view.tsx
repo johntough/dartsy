@@ -1,26 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarDays, Loader2, MapPin, Share2, Trash2, Trophy, User } from "lucide-react";
+import { CalendarDays, Loader2, MapPin, Share2, Trophy, User } from "lucide-react";
 import RenamePlayerDialog from "@/components/rename-player-dialog";
 import TournamentBracket from "@/components/tournament-bracket";
+import TournamentManagePanel from "@/components/tournament-manage-panel";
 import TournamentResultDialog from "@/components/tournament-result-dialog";
 import TournamentScreen from "@/components/tournament-screen";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import TournamentSummary from "@/components/tournament-summary";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { type ChangeOutcome, useTournament } from "@/hooks/use-tournament";
-import { formatCompletedDate } from "@/lib/match-history";
 import { type BracketMatch, type BracketRound, lineOf, type Tournament, tournamentPath } from "@/lib/tournament";
+import type { TournamentEdit } from "@/lib/tournament-requests";
+import { formatStart, type Phase, phaseOf } from "@/lib/tournament-time";
 
 interface TournamentViewProps {
   tournamentId: string;
@@ -29,11 +22,12 @@ interface TournamentViewProps {
 }
 
 /**
- * A tournament's draw, for anyone signed in, kept up to date (spec: tournaments, D16, D18, D19, D21). Its creator can
- * enter results, rename players and delete it; everyone else sees it read-only.
+ * A tournament, for anyone signed in, kept up to date (spec: tournaments, D16, D18, D19, D21): a summary until its draw
+ * is made, then its bracket (tournament-board-scoring, D29). Its creator has a panel to manage it, and can enter results
+ * and rename players; everyone else sees it read-only.
  */
 export default function TournamentView({ tournamentId, onBack }: TournamentViewProps) {
-  const { state, isSaving, retry, saveResult, rename, remove } = useTournament(tournamentId);
+  const { state, isSaving, retry, makeDraw, edit, saveResult, rename, remove } = useTournament(tournamentId);
 
   if (state.kind !== "ready") {
     return (
@@ -59,10 +53,12 @@ export default function TournamentView({ tournamentId, onBack }: TournamentViewP
   }
 
   return (
-    <Draw
+    <Details
       tournament={state.tournament}
       isSaving={isSaving}
       onBack={onBack}
+      onMakeDraw={makeDraw}
+      onEdit={edit}
       onSaveResult={saveResult}
       onRename={rename}
       onDelete={async () => {
@@ -72,22 +68,33 @@ export default function TournamentView({ tournamentId, onBack }: TournamentViewP
   );
 }
 
-interface DrawProps {
+interface DetailsProps {
   tournament: Tournament;
   isSaving: boolean;
   onBack: () => void;
+  onMakeDraw: () => Promise<ChangeOutcome>;
+  onEdit: (from: Tournament, edit: TournamentEdit) => Promise<ChangeOutcome>;
   onSaveResult: (matchIndex: number, result: BracketMatch["result"]) => Promise<ChangeOutcome>;
   onRename: (line: number, name: string) => Promise<ChangeOutcome>;
   onDelete: () => void;
 }
 
-function Draw({ tournament, isSaving, onBack, onSaveResult, onRename, onDelete }: DrawProps) {
+const STATUS: Record<Phase, { label: string; className: string }> = {
+  live: { label: "Live", className: "bg-red-600 text-white" },
+  upcoming: { label: "Upcoming", className: "bg-muted" },
+  results: { label: "Complete", className: "bg-muted" },
+};
+
+function Details({ tournament, isSaving, onBack, onMakeDraw, onEdit, onSaveResult, onRename, onDelete }: DetailsProps) {
   const { toast } = useToast();
   const [selected, setSelected] = useState<{ round: BracketRound; match: BracketMatch } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
 
-  const players = tournament.rounds[0]!.matches.flatMap((match) => [match.top, match.bottom]).filter((name) => name !== null);
+  const isDrawn = tournament.status !== "upcoming";
+  const drawnPlayers = (tournament.rounds[0]?.matches ?? [])
+    .flatMap((match) => [match.top, match.bottom])
+    .filter((name) => name !== null);
+  const status = STATUS[phaseOf(tournament, new Date())];
 
   const share = async () => {
     const url = new URL(tournamentPath(tournament.tournamentId), window.location.origin).toString();
@@ -119,7 +126,8 @@ function Draw({ tournament, isSaving, onBack, onSaveResult, onRename, onDelete }
           </li>
           <li className="flex items-center gap-1.5">
             <CalendarDays className="h-4 w-4" aria-hidden />
-            {formatCompletedDate(tournament.createdAt)}
+            <span className="sr-only">Starts: </span>
+            {formatStart(tournament.startsAt)}
           </li>
           <li className="flex items-center gap-1.5">
             <User className="h-4 w-4" aria-hidden />
@@ -128,24 +136,21 @@ function Draw({ tournament, isSaving, onBack, onSaveResult, onRename, onDelete }
           <li>{tournament.playerCount} players</li>
         </ul>
         <div className="flex flex-wrap items-center gap-3">
-          {tournament.status === "inProgress" ? (
-            <span className="rounded-full bg-red-600 px-3 py-1 text-sm font-semibold text-white">Live</span>
-          ) : (
-            <span className="rounded-full bg-muted px-3 py-1 text-sm font-semibold">Complete</span>
-          )}
-          <div className="ml-auto flex gap-2">
-            <Button variant="outline" onClick={share} className="h-11">
-              <Share2 className="mr-2 h-5 w-5" />
-              Share
-            </Button>
-            {tournament.isCreator && (
-              <Button variant="outline" onClick={() => setIsConfirmingDelete(true)} className="h-11 text-red-700">
-                <Trash2 className="mr-2 h-5 w-5" />
-                Delete
-              </Button>
-            )}
-          </div>
+          <span className={`rounded-full px-3 py-1 text-sm font-semibold ${status.className}`}>{status.label}</span>
+          <Button variant="outline" onClick={share} className="ml-auto h-11">
+            <Share2 className="mr-2 h-5 w-5" />
+            Share
+          </Button>
         </div>
+        {tournament.isCreator && (
+          <TournamentManagePanel
+            tournament={tournament}
+            isSaving={isSaving}
+            onMakeDraw={onMakeDraw}
+            onEdit={onEdit}
+            onDelete={onDelete}
+          />
+        )}
         {tournament.champion !== null && (
           <div className="flex items-center justify-center gap-3 rounded-md bg-primary p-4 text-primary-foreground">
             <Trophy className="h-8 w-8 shrink-0" aria-hidden />
@@ -160,10 +165,14 @@ function Draw({ tournament, isSaving, onBack, onSaveResult, onRename, onDelete }
         )}
       </div>
 
-      <TournamentBracket
-        rounds={tournament.rounds}
-        onSelectMatch={tournament.isCreator ? (round, match) => setSelected({ round, match }) : undefined}
-      />
+      {isDrawn ? (
+        <TournamentBracket
+          rounds={tournament.rounds}
+          onSelectMatch={tournament.isCreator ? (round, match) => setSelected({ round, match }) : undefined}
+        />
+      ) : (
+        <TournamentSummary tournament={tournament} />
+      )}
 
       {selected !== null && renaming === null && (
         <TournamentResultDialog
@@ -183,7 +192,7 @@ function Draw({ tournament, isSaving, onBack, onSaveResult, onRename, onDelete }
       {renaming !== null && (
         <RenamePlayerDialog
           name={renaming}
-          others={players.filter((player) => player !== renaming)}
+          others={drawnPlayers.filter((player) => player !== renaming)}
           isSaving={isSaving}
           onSave={async (name) => {
             const line = lineOf(tournament, renaming);
@@ -196,23 +205,6 @@ function Draw({ tournament, isSaving, onBack, onSaveResult, onRename, onDelete }
           onClose={() => setRenaming(null)}
         />
       )}
-
-      <AlertDialog open={isConfirmingDelete} onOpenChange={setIsConfirmingDelete}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete {tournament.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The draw and every result go for everyone. This can&apos;t be undone.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="h-12">Keep It</AlertDialogCancel>
-            <AlertDialogAction className="h-12 bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={onDelete}>
-              Delete Tournament
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </TournamentScreen>
   );
 }

@@ -2,9 +2,12 @@
   "version": "2.0",
   "routeKey": "GET /tournaments",
   "rawPath": "/tournaments",
-  "rawQueryString": "",
+  "rawQueryString": "tab=upcoming",
   "headers": {
     "authorization": "Bearer replace-with-an-access-token"
+  },
+  "queryStringParameters": {
+    "tab": "upcoming"
   },
   "requestContext": {
     "accountId": "000000000000",

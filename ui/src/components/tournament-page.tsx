@@ -16,7 +16,7 @@ type Visitor = "checking" | "signedOut" | "signedIn";
 
 /**
  * A tournament's own page, the link that's shared: /tournament?id=<uuid> (spec: tournaments, D15, D17), under the
- * Tournaments tab. Anyone signed in sees the draw. Anyone else is asked to sign in first, here rather than on the
+ * Tournaments tab. Anyone signed in sees it. Anyone else is asked to sign in first, here rather than on the
  * general welcome: Cognito returns them to Play, which sends them back here.
  */
 export default function TournamentPage() {
