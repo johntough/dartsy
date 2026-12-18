@@ -3,23 +3,32 @@ import type { Page } from "@playwright/test";
 import { historyMatch, roundTheBoardHistoryGame } from "../src/test/fake-match-engine";
 import { dateLimits } from "../src/lib/tournament-time";
 import { fakeTournament, undrawnTournament } from "../src/test/fake-tournaments";
-import { enter, expect, openHome, openTab, test } from "./fixtures";
+import { enter, expect, openHome, openTab, test, winLegAsPlayer1 } from "./fixtures";
 
 /*
  * axe's automated checks (WCAG 2.1 A and AA) on each screen. They catch what can be checked by machine (names, roles,
  * contrast, structure), about a third of what matters; the rest needs a person with a screen reader.
  */
 
-async function expectNoViolations(page: Page, screen: string) {
+async function expectNoViolations(page: Page, screen: string, title = "Dartsy") {
   // Next puts the page's <title> back a moment after moving to another screen.
-  await expect(page).toHaveTitle("Dartsy");
+  await expect(page).toHaveTitle(title);
   // Midway through a fade-in, text is too faint to pass: check what's left once it settles. Looping animations (a
-  // pulse) never finish, so they're left out.
-  await page.waitForFunction(() =>
-    document
-      .getAnimations()
-      .every((animation) => animation.playState !== "running" || animation.effect?.getTiming().iterations === Infinity),
-  );
+  // pulse) never finish, so they're left out. On a busy machine WebKit can say a fade has finished before it has drawn
+  // the end of it, and axe would read the faint styles from the last frame drawn: so wait for the next frame too.
+  // (Not waitForFunction, which takes an async function's promise as true.)
+  await page.evaluate(async () => {
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const isSettled = () =>
+      document
+        .getAnimations()
+        .every((animation) => animation.playState !== "running" || animation.effect?.getTiming().iterations === Infinity);
+    do {
+      while (!isSettled()) await frame();
+      await frame();
+      await frame();
+    } while (!isSettled());
+  });
   const { violations } = await new AxeBuilder({ page })
     // Without this, axe fetches the page's stylesheets itself, which the CSP blocks (and the test counts). Before
     // withTags: options() replaces the options withTags sets.
@@ -312,4 +321,42 @@ test("the screens of a tournament scored on boards", async ({ page, api }) => {
   await expect(page.getByRole("slider", { name: "Number of boards" })).toBeVisible();
   await expectNoViolations(page, "create: scored on boards");
   await page.screenshot({ path: test.info().outputPath("wizard.png"), fullPage: true });
+});
+
+test("board mode's screens", async ({ page, api }) => {
+  const cup = fakeTournament({ scoring: { startingScore: 301, boardCount: 1 }, format: { kind: "fixed", bestOf: 1 } });
+  api.tournaments = [cup];
+  const check = (screen: string) => expectNoViolations(page, screen, "Dartsy Board");
+  const title = (name: string) => page.getByRole("heading", { name });
+
+  await page.goto("/board");
+  await expect(title("This device isn't paired")).toBeVisible();
+  await check("a device that isn't paired");
+  // A new page each time: going to a link that differs only after the # stays on the same one.
+  await page.goto("about:blank");
+  await page.goto("/board#pair=used");
+  await expect(title("This code can't be used")).toBeVisible();
+  await check("a code that's been used");
+  await page.goto("about:blank");
+  await page.goto(`/board#pair=${api.offerPairing(cup, 1)}`);
+  await expect(title("Ann v Bob")).toBeVisible();
+  await check("a board's next match");
+  await page.getByRole("button", { name: "Lock this device to its board" }).click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await check("how to lock the device");
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Start Match" }).click();
+  await expect(page.getByRole("alertdialog", { name: "Who throws first?" })).toBeVisible();
+  await check("who throws first");
+  await page.getByRole("button", { name: "Ann" }).click();
+  await expect(page.getByRole("button", { name: "Enter score" })).toBeVisible();
+  await check("scoring on a board");
+  await winLegAsPlayer1(page);
+  await page.getByRole("button", { name: "View Match Stats" }).click();
+  await expect(page.getByRole("button", { name: "Next Match" })).toBeVisible();
+  await check("a board's match stats");
+  cup.schedule = { 1: { state: "held" } };
+  await page.getByRole("button", { name: "Next Match" }).click();
+  await expect(title("Waiting for the next match…")).toBeVisible();
+  await check("a board waiting");
 });

@@ -14,8 +14,9 @@ export interface MatchStore {
  * browsing modes, a full quota). The match is saved to the server from what's stored, so without the copy its legs
  * would never reach the server; with it, the game and its saves carry on, and only restoring after a refresh is lost.
  * Once a write fails, the copy is used until one succeeds: what storage still holds is out of date.
+ * A tournament's board keeps its match under a `key` of its own (board-device.ts).
  */
-export function createMatchStore(storage: () => Storage = () => localStorage): MatchStore {
+export function createMatchStore(storage: () => Storage = () => localStorage, key = MATCH_STORAGE_KEY): MatchStore {
   let copy: StoredMatch | undefined;
   let useCopy = false;
 
@@ -25,14 +26,14 @@ export function createMatchStore(storage: () => Storage = () => localStorage): M
     load(ownerSubject) {
       if (useCopy) return fromCopy(ownerSubject);
       try {
-        const raw = storage().getItem(MATCH_STORAGE_KEY);
+        const raw = storage().getItem(key);
         const entry = readStoredMatch(raw, ownerSubject);
         // Unreadable, old or another user's: never restorable, so don't keep it.
         // Stryker disable next-line ConditionalExpression: with nothing stored, removing it changes nothing (only the
         // warning would mislead).
         if (raw !== null && entry === undefined && ownerSubject !== "") {
           console.warn("Discarding a stored match that can't be restored for this user", raw);
-          storage().removeItem(MATCH_STORAGE_KEY);
+          storage().removeItem(key);
         }
         return entry;
       } catch (error) {
@@ -43,7 +44,7 @@ export function createMatchStore(storage: () => Storage = () => localStorage): M
     write(entry) {
       copy = entry;
       try {
-        storage().setItem(MATCH_STORAGE_KEY, JSON.stringify(entry));
+        storage().setItem(key, JSON.stringify(entry));
         useCopy = false;
       } catch (error) {
         console.error("Could not store the match", error);
@@ -53,7 +54,7 @@ export function createMatchStore(storage: () => Storage = () => localStorage): M
     remove() {
       copy = undefined;
       try {
-        storage().removeItem(MATCH_STORAGE_KEY);
+        storage().removeItem(key);
         storage().removeItem(LEGACY_MATCH_ID_KEY);
         useCopy = false;
       } catch (error) {

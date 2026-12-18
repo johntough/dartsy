@@ -2,7 +2,6 @@ import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import './globals.css';
 import { Toaster } from "@/components/ui/toaster"
-import AmplifyProvider from "@/components/amplify-provider";
 
 const title = 'Dartsy';
 const description = 'The ultimate darts scoring app.';
@@ -54,9 +53,7 @@ export default async function RootLayout({
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
       </head>
       <body className="font-sans antialiased">
-        <AmplifyProvider>
-          {children}
-        </AmplifyProvider>
+        {children}
         <Toaster />
       </body>
     </html>

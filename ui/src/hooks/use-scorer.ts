@@ -286,6 +286,8 @@ export function useScorer(sync: MatchSync, owner: string) {
     setMatchData(null);
     setMatchWinner(null);
     setWinner(null);
+    // Still open if a board's organiser stopped the match as it was won.
+    setIsMatchWinnerDialogOpen(false);
     setIsStatsVisible(false);
     setDoublesQuestion(null);
     setEditTarget(null);

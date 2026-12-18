@@ -23,6 +23,7 @@ import {
 } from "@/lib/tournament-boards";
 import type { CreateTournamentRequest, TournamentEdit } from "@/lib/tournament-requests";
 import { type Phase, phaseOf, toStartsAt } from "@/lib/tournament-time";
+import { boardNumber, boardOf, matchIndexOf, readBoardView, readToken, toBoard } from "@/lib/board-device";
 import { exactVenue, normaliseKey } from "@/lib/venues";
 
 /*
@@ -405,6 +406,71 @@ describe("tournament-service's responses, read by the UI", () => {
     expect(places(await move(1, "hold"))).toEqual(["Waiting · Board 2", "On hold"]);
     await call("DELETE", `/tournaments/${ID}/boards/1/pairing`);
     expect((await get()).boards![0]).toMatchObject({ paired: false, pairedAt: null });
+  });
+
+  it("a board's device: what it shows, and a match scored on it to the end", async () => {
+    const show = async (token: string) => readBoardView(await device("GET", "/board", undefined, token));
+    await call("POST", "/tournaments", {
+      tournamentId: ID,
+      name: "Friday Knockout",
+      venueName: "The Crown",
+      startsAt: startsAt(),
+      format: { kind: "fixed", bestOf: 3 },
+      players: ["Ann", "Bob", "Cat", "Dan"],
+      scoring: { startingScore: 501, boardCount: 2 },
+    } satisfies CreateTournamentRequest);
+    const pairing = readPairing(await call("POST", `/tournaments/${ID}/boards/1/pairing`));
+    const boardToken = readToken(await device("POST", "/boards/pair", { pairing }));
+    expect([boardOf(boardToken), boardNumber(boardToken)]).toEqual([`${ID}.1`, "1"]);
+    const token = `Board ${boardToken}`;
+    expect(await show(token)).toEqual({ tournamentName: "Friday Knockout", board: 1, state: "notDrawn" });
+    await makeDraw();
+    expect(await show(token)).toEqual({
+      tournamentName: "Friday Knockout",
+      board: 1,
+      state: "next",
+      match: { matchIndex: 0, top: "Ann", bottom: "Bob", round: "Semi-finals", bestOf: 3, startingScore: 501 },
+    });
+
+    // Scored by the app's own rules, from the match the server starts. Bob throws first and Ann wins the first leg.
+    const started = readBoardView(await device("POST", "/board/matches/0/start", { firstThrower: "bottom" }, token));
+    if (started.state !== "live") throw new Error("Not started");
+    let match = started.matchState;
+    expect(match.currentTurnPlayerSubject).toBe("user2_subject");
+    const turn = () => (match.currentTurnPlayerSubject === "user1_subject" ? "player1" : "player2");
+    const winLeg = (winner: "player1" | "player2") => {
+      const scores = [180, 180, 141];
+      while (scores.length > 0) {
+        const player = turn();
+        if (player !== winner) match = applyVisit(match, player, { kind: "score", score: 60, dartsAtDouble: 0 });
+        else {
+          const score = scores.shift()!;
+          match = applyVisit(match, player, scores.length > 0 ? { kind: "score", score, dartsAtDouble: 0 } : { kind: "checkout", score, darts: 3, dartsAtDouble: 1 });
+        }
+      }
+    };
+    const save = () => device("PUT", `/board/matches/${matchIndexOf(match.matchId)}`, toBoard(match), token);
+    winLeg("player1");
+    await save();
+    // Another device would carry on from here: the next leg, with Ann to start it.
+    const resumed = await show(token);
+    if (resumed.state !== "live") throw new Error("Not live");
+    expect(resumed.matchState).toEqual(normaliseRestored(match));
+    expect(resumed.matchState.currentLegStarterPlayerSubject).toBe("user1_subject");
+
+    match = resumed.matchState;
+    winLeg("player1");
+    match = { ...match, matchStatus: "COMPLETED" };
+    await save();
+    await save();
+    expect((await get()).rounds[0]!.matches[0]).toMatchObject({ result: { top: 2, bottom: 0 }, winner: "top" });
+
+    // The other match is on Board 2, and the final isn't ready. On a closed board, nothing.
+    expect(await show(token)).toEqual({ tournamentName: "Friday Knockout", board: 1, state: "waiting" });
+    for (const index of [1, 2]) {
+      await call("PUT", `/tournaments/${ID}/matches/${index}`, { result: { walkover: "top" }, expectedVersion: (await get()).version });
+    }
+    expect((await show(token)).state).toBe("allComplete");
   });
 
   it("GET .../champion: the winner's matches, and their scoring where a board recorded it", async () => {

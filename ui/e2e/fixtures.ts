@@ -85,7 +85,7 @@ export const test = checked.extend<{ signedIn: boolean; network: Network; api: F
         if (network.isOffline) return route.abort("internetdisconnected");
         const request = route.request();
         try {
-          await fulfil(route, await api.fetch(request.url(), { method: request.method(), body: request.postData() ?? undefined }));
+          await fulfil(route, await api.fetch(request.url(), { method: request.method(), headers: request.headers(), body: request.postData() ?? undefined }));
         } catch {
           // A fault the test asked for (api.fail(..., "network")).
           await route.abort("failed");

@@ -1,15 +1,18 @@
 import { newMatch } from "@/lib/match-requests";
-import type { Result } from "@/lib/tournament";
+import type { Result, Side } from "@/lib/tournament";
 import type { Destination } from "@/lib/tournament-boards";
 import type { CreateTournamentRequest, TournamentEdit } from "@/lib/tournament-requests";
 import { normaliseKey } from "@/lib/venues";
 import {
   type FakeTournament,
+  boardView,
   drawInOrder,
   fillBoards,
   inTab,
   latestFirst,
   moveInSchedule,
+  saveOnBoard,
+  startOnBoard,
   summary,
   venuesOf,
   view,
@@ -34,7 +37,7 @@ export const MATCH_ENGINE_URL = "https://match-engine.test";
 
 export const ALICE: PlayerProfile = { idpSubject: "sub-alice", name: "Alice", email: "alice@example.com", location: "GB" };
 
-type Request = { method: string; path: string; body: unknown };
+type Request = { method: string; path: string; body: unknown; authorization?: string };
 type Fault = { method: string; path: RegExp; result: number | "network" | Promise<void> };
 
 const json = (body: unknown, status = 200) =>
@@ -73,8 +76,9 @@ export class FakeMatchEngine {
   tournaments: FakeTournament[] = [];
   /** Tournaments in a page of a list; the real one has 30. */
   tournamentPageSize = 30;
-  /** How many codes to pair a board have been made. */
+  /** How many codes to pair a board have been made, and those not used yet. */
   pairings = 0;
+  codes: string[] = [];
   /** Every request received, in order. */
   requests: Request[] = [];
   private faults: Fault[] = [];
@@ -101,7 +105,8 @@ export class FakeMatchEngine {
     const method = init.method ?? "GET";
     const path = String(input).replace(MATCH_ENGINE_URL, "");
     const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
-    this.requests.push({ method, path, body });
+    const authorization = new Headers(init.headers).get("authorization") ?? undefined;
+    this.requests.push({ method, path, body, ...(authorization && { authorization }) });
 
     const fault = this.faults.findIndex((f) => f.method === method && f.path.test(path));
     if (fault !== -1) {
@@ -110,7 +115,7 @@ export class FakeMatchEngine {
       if (typeof result === "number") return json({ message: "fault" }, result);
       await result;
     }
-    return this.answer(method, path, body);
+    return /^\/boards?(\/|$)/.test(path) ? this.answerDevice(method, path, body, authorization) : this.answer(method, path, body);
   }
 
   private answer(method: string, path: string, body: unknown): Response {
@@ -196,6 +201,44 @@ export class FakeMatchEngine {
     return json({ message: `No route for ${route}` }, 500);
   }
 
+  /** A code to pair a board with, as its organiser's screen shows. */
+  offerPairing({ tournamentId }: FakeTournament, board: number): string {
+    const code = `${tournamentId}.${board}.code-${++this.pairings}`;
+    this.codes.push(code);
+    return code;
+  }
+
+  /** The routes of the devices that score boards, which send a board's token rather than a user's. */
+  private answerDevice(method: string, path: string, body: unknown, authorization = ""): Response {
+    const unauthorized = json({ message: "Unauthorized" }, 401);
+    const find = (id: string) => this.tournaments.find(({ tournamentId }) => tournamentId === id);
+    const now = new Date().toISOString();
+    if (path === "/boards/pair") {
+      const { pairing } = body as { pairing: string };
+      const [id, board] = pairing.split(".");
+      const tournament = find(id!);
+      if (!this.codes.includes(pairing) || tournament === undefined) return unauthorized;
+      this.codes = this.codes.filter((code) => code !== pairing);
+      const token = `${id}.${board}.token-${pairing.split("-").at(-1)}`;
+      (tournament.tokens ??= {})[Number(board)] = token;
+      (tournament.paired ??= {})[Number(board)] = { pairedAt: now, lastSeenAt: now };
+      return json({ token });
+    }
+    const token = authorization.replace(/^Board /, "");
+    const [id, number] = token.split(".");
+    const board = Number(number);
+    const tournament = find(id!);
+    if (tournament?.tokens?.[board] !== token) return unauthorized;
+    const index = Number(path.split("/")[3]);
+    const conflict = json({ message: "Conflict" }, 409);
+    if (method === "GET") return json(boardView(tournament, board));
+    if (method === "PUT") {
+      return saveOnBoard(tournament, board, index, body as MatchData) ? new Response(null, { status: 204 }) : conflict;
+    }
+    const { firstThrower } = body as { firstThrower: Side };
+    return startOnBoard(tournament, board, index, firstThrower) ? json(boardView(tournament, board)) : conflict;
+  }
+
   private answerTournaments(method: string, path: string, body: unknown): Response {
     const url = new URL(path, MATCH_ENGINE_URL);
     const segments = url.pathname.split("/").slice(1).map(decodeURIComponent);
@@ -259,9 +302,10 @@ export class FakeMatchEngine {
       const board = Number(segments[3]);
       if (method === "DELETE") {
         delete tournament.paired?.[board];
+        delete tournament.tokens?.[board];
         return new Response(null, { status: 204 });
       }
-      const pairing = `${tournament.tournamentId}.${board}.code-${++this.pairings}`;
+      const pairing = this.offerPairing(tournament, board);
       return json({ pairing, expiresAt: new Date(Date.now() + 120_000).toISOString() }, 201);
     }
     if (method === "DELETE" && segments.length === 2) {

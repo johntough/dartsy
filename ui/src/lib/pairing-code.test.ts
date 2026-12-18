@@ -1,6 +1,6 @@
 import jsQR from "jsqr";
 import { describe, expect, it } from "vitest";
-import { pairingLink, qrPath } from "@/lib/pairing-code";
+import { pairingFromHash, pairingLink, qrPath } from "@/lib/pairing-code";
 
 const PAIRING = "00000000-0000-4000-8000-000000000001.8.abcdefghijklmnopqrstuv";
 
@@ -9,6 +9,16 @@ describe("pairingLink", () => {
     const link = pairingLink("https://www.dartsy.co.uk", PAIRING);
     expect(link).toBe(`https://www.dartsy.co.uk/board#pair=${PAIRING}`);
     expect(new URL(link).pathname + new URL(link).search).toBe("/board");
+  });
+});
+
+describe("pairingFromHash", () => {
+  it("reads the code back from the link's fragment", () => {
+    expect(pairingFromHash(new URL(pairingLink("https://www.dartsy.co.uk", PAIRING)).hash)).toBe(PAIRING);
+  });
+
+  it.each(["", "#", "#pair=", "#other=x", "#xx#pair=x", "pair=x"])("finds none in %o", (hash) => {
+    expect(pairingFromHash(hash)).toBeUndefined();
   });
 });
 

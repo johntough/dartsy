@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import type { ReactNode } from "react";
 import type { PlayerStats, GameAverages } from "@/hooks/use-scorer";
-import { ArrowLeft, Bot, Home, User } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, Home, User } from "lucide-react";
 import { Separator } from "./ui/separator";
 import { cn } from "@/lib/utils";
 import { ALL_COUNTRIES } from "@/lib/countries";
@@ -30,6 +30,8 @@ interface MatchStatsProps {
   /** Without it, no back button: the screen showing the stats has its own. */
   onBack?: () => void;
   matchWinner: "player1" | "player2" | null;
+  /** The button that leaves a match that's been won. */
+  leaveLabel?: string;
   /** The card's title. */
   title?: string;
   /** A control on the right of the title, such as the history's Back. The title stays centred. */
@@ -94,6 +96,7 @@ export default function MatchStats({
   legsWon,
   onBack,
   matchWinner,
+  leaveLabel,
   title = "Match Statistics",
   headerAction,
 }: MatchStatsProps) {
@@ -233,8 +236,9 @@ export default function MatchStats({
             <div className="flex justify-center">
                {matchWinner ? (
                  <Button onClick={onBack} className="h-14 px-8 text-lg">
-                  <Home className="mr-2 h-5 w-5" />
-                  Back to Home
+                  {leaveLabel === undefined && <Home className="mr-2 h-5 w-5" />}
+                  {leaveLabel ?? "Back to Home"}
+                  {leaveLabel !== undefined && <ArrowRight className="ml-2 h-5 w-5" />}
                 </Button>
                ) : (
                 <Button onClick={onBack} className="h-14 px-8 text-lg">

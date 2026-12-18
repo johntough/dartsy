@@ -42,6 +42,8 @@
     "src/lib/tournament.ts",
     "src/lib/tournament-boards.ts",
     "src/lib/pairing-code.ts",
+    "src/lib/board-device.ts",
+    "src/lib/board-client.ts",
     "src/lib/tournament-names.ts",
     "src/lib/tournament-time.ts",
     "src/lib/venues.ts",
