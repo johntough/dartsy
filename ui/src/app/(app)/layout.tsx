@@ -1,6 +1,14 @@
+import AmplifyProvider from "@/components/amplify-provider";
 import AppProvider from "@/components/app-provider";
 
-/** Every screen of the app, sharing its state: a layout stays as the screens within it change. */
+/**
+ * Every screen of the app, sharing its state: a layout stays as the screens within it change. Sign-in is set up here
+ * and not for every page, as a tournament's board (/board) has nothing to do with it.
+ */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
-  return <AppProvider>{children}</AppProvider>;
+  return (
+    <AmplifyProvider>
+      <AppProvider>{children}</AppProvider>
+    </AmplifyProvider>
+  );
 }

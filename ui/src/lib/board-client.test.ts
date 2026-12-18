@@ -1,0 +1,207 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type BoardClient, createBoardClient, type Lost, pairBoard } from "@/lib/board-client";
+import { toScorer } from "@/lib/board-device";
+import { MATCH_ENGINE_URL } from "@/lib/config";
+import { newMatch } from "@/lib/match-requests";
+
+const TOKEN = "t-1.3.secret";
+const VIEW = { tournamentName: "Friday Knockout", board: 3, state: "waiting" };
+const match = newMatch("t-1:4:9", { idpSubject: "top", name: "Ann", location: "none" }, { initialScore: 501, legs: 3, player2Name: "Bob", player2Subject: "bottom" });
+const LIVE = {
+  ...VIEW,
+  state: "live",
+  match: { matchIndex: 4, top: "Ann", bottom: "Bob", round: "Final", bestOf: 3, startingScore: 501 },
+  matchState: { ...match, currentLegStarterPlayerSubject: "top", currentTurnPlayerSubject: "top" },
+};
+
+const fetchMock = vi.fn<typeof fetch>();
+const answer = (status: number, body?: unknown) =>
+  fetchMock.mockImplementation(async () => new Response(body === undefined ? null : JSON.stringify(body), { status }));
+
+let client: BoardClient;
+let lost: Lost[];
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  client = createBoardClient();
+  client.use(TOKEN);
+  lost = [];
+  client.listen((reason) => lost.push(reason));
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  fetchMock.mockReset();
+  vi.restoreAllMocks();
+});
+
+const REFUSALS = [
+  [400, "invalid"],
+  [401, "unpaired"],
+  [409, "refused"],
+  [429, "unavailable"],
+  [500, "unavailable"],
+] as const;
+
+describe("pairBoard", () => {
+  it("swaps the code for a token, sending no token of its own", async () => {
+    answer(200, { token: TOKEN });
+
+    expect(await pairBoard("t-1.3.code")).toEqual({ kind: "ok", value: TOKEN });
+    expect(fetchMock).toHaveBeenCalledWith(`${MATCH_ENGINE_URL}/boards/pair`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: '{"pairing":"t-1.3.code"}',
+      signal: expect.any(AbortSignal),
+    });
+  });
+
+  it.each(REFUSALS)("says a %i is %s", async (status, kind) => {
+    answer(status, {});
+    expect(await pairBoard("t-1.3.code")).toEqual({ kind });
+  });
+
+  it("never logs the code", async () => {
+    answer(401, {});
+    await pairBoard("t-1.3.code-secret");
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("code-secret");
+  });
+});
+
+describe("asking what the board has to show", () => {
+  it("sends the board's token, and reads the answer", async () => {
+    answer(200, VIEW);
+
+    expect(await client.view()).toEqual({ kind: "ok", value: VIEW });
+    expect(fetchMock).toHaveBeenCalledWith(`${MATCH_ENGINE_URL}/board`, {
+      method: "GET",
+      headers: { Authorization: `Board ${TOKEN}` },
+      signal: expect.any(AbortSignal),
+    });
+  });
+
+  it("is unavailable if there's no answer, or not one it can read", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    expect(await client.view()).toEqual({ kind: "unavailable" });
+    answer(200, { state: "new" });
+    expect(await client.view()).toEqual({ kind: "unavailable" });
+    expect(lost).toEqual([]);
+  });
+
+  it("gives up on a request that hangs", async () => {
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+    fetchMock.mockImplementation(async (_, init) => {
+      init!.signal!.throwIfAborted();
+      return new Response();
+    });
+    expect(await client.view()).toEqual({ kind: "unavailable" });
+    expect(AbortSignal.timeout).toHaveBeenCalledWith(15_000);
+  });
+
+  it("says the device is unpaired on a 401, unless its token has been replaced since", async () => {
+    answer(401, {});
+    expect(await client.view()).toEqual({ kind: "unpaired" });
+    expect(lost).toEqual(["unpaired"]);
+
+    const asked = client.view();
+    client.use("t-1.3.newer");
+    await asked;
+    expect(lost).toEqual(["unpaired"]);
+  });
+
+  it("tells only the latest listener, until it stops listening", async () => {
+    answer(401, {});
+    const first = client.listen(() => lost.push("stopped"));
+    const stop = client.listen((reason) => lost.push(reason));
+    first();
+    await client.view();
+    expect(lost).toEqual(["unpaired"]);
+    stop();
+    await client.view();
+    expect(lost).toEqual(["unpaired"]);
+  });
+});
+
+describe("starting a match", () => {
+  it("says who throws first, and reads the match as the scorer has it", async () => {
+    answer(200, LIVE);
+
+    expect(await client.start(4, "top")).toEqual({ kind: "ok", value: { ...LIVE, matchState: match } });
+    expect(fetchMock.mock.calls[0]).toMatchObject([
+      `${MATCH_ENGINE_URL}/board/matches/4/start`,
+      { method: "POST", body: '{"firstThrower":"top"}', headers: { Authorization: `Board ${TOKEN}` } },
+    ]);
+  });
+
+  it("is refused without being stopped when the match has moved", async () => {
+    answer(409, {});
+    expect(await client.start(4, "top")).toEqual({ kind: "refused" });
+    expect(lost).toEqual([]);
+  });
+});
+
+describe("the board's match server", () => {
+  it("saves the match to its place in the bracket, as the server has it", async () => {
+    answer(204);
+
+    expect(await client.server.save(match)).toBe("saved");
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect([url, init!.method]).toEqual([`${MATCH_ENGINE_URL}/board/matches/4`, "PUT"]);
+    expect(JSON.parse(init!.body as string)).toEqual(LIVE.matchState);
+  });
+
+  it.each([
+    [400, "rejected", []],
+    [401, "failed", ["unpaired"]],
+    [409, "rejected", ["stopped"]],
+    [429, "failed", []],
+    [500, "failed", []],
+  ] as const)("a save answered with %i is %s, and says %o", async (status, outcome, reasons) => {
+    answer(status, {});
+    expect(await client.server.save(match)).toBe(outcome);
+    expect(lost).toEqual(reasons);
+  });
+
+  it("saves, though nobody is listening", async () => {
+    const quiet = createBoardClient();
+    for (const [status, outcome] of [[401, "failed"], [409, "rejected"]] as const) {
+      answer(status, {});
+      expect(await quiet.server.save(match)).toBe(outcome);
+    }
+  });
+
+  it("settles once the save on its way has finished", async () => {
+    let finish!: (response: Response) => void;
+    fetchMock.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    await client.settled();
+    void client.server.save(match);
+    const settled = vi.fn();
+    const waiting = client.settled().then(settled);
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(settled).not.toHaveBeenCalled();
+
+    finish(new Response(null, { status: 204 }));
+    await waiting;
+    expect(settled).toHaveBeenCalled();
+  });
+
+  it("finds its match while it's live on the board", async () => {
+    answer(200, LIVE);
+    expect(await client.server.fetch("t-1:4:9")).toEqual({ kind: "found", match: toScorer(LIVE.matchState) });
+  });
+
+  it.each([
+    ["another attempt is live", 200, LIVE, "t-1:4:8"],
+    ["nothing is", 200, VIEW, "t-1:4:9"],
+    ["the device is unpaired", 401, {}, "t-1:4:9"],
+  ] as const)("says it's gone if %s", async (_, status, body, matchId) => {
+    answer(status, body);
+    expect(await client.server.fetch(matchId)).toEqual({ kind: "gone" });
+  });
+
+  it("doesn't say it's gone when it couldn't ask", async () => {
+    answer(500, {});
+    expect(await client.server.fetch("t-1:4:9")).toEqual({ kind: "unavailable" });
+  });
+});

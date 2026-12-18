@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
-import { expect, openHome, openTab, startMatch, test, winLegAsPlayer1 } from "./fixtures";
+import { storeSession } from "../e2e/browser";
+import { enter, expect, newPlayer, openHome, openTab, startMatch, test, winLegAsPlayer1 } from "./fixtures";
 import { dateLimits } from "../src/lib/tournament-time";
 import { STACK } from "./settings";
 
@@ -173,9 +174,9 @@ test("a tournament is stored and drawn by tournament-service, takes a result, an
   await expect(page.getByRole("button", { name: /^Stack Cup.*Live/ })).toBeVisible();
 });
 
-// The device's side is through the API alone until board mode has its screens; its organiser's side is the app's. What only the stack shows: the gateway lets a device through
-// without a sign-in, to a function that checks it, and every write is one the real tables accept.
-test("a device paired to a board scores a match without signing in, and the bracket has its result", async ({ page, request }) => {
+// The device's side is through the API here, to see what each request is let through to do: the gateway lets a device
+// through without a sign-in, to a function that checks it, and its token opens its own board and nothing else.
+test("a device's token scores its board and opens nothing else, until its organiser unpairs it", async ({ page, request }) => {
   const signedIn = page.waitForRequest((sent) => sent.headers().authorization?.startsWith("Bearer ") ?? false);
   await openHome(page);
   const organiser = { authorization: (await signedIn).headers().authorization! };
@@ -240,4 +241,117 @@ test("a device paired to a board scores a match without signing in, and the brac
 
   expect((await call("DELETE", tournament, organiser)).status()).toBe(204);
   expect((await call("GET", tournament, organiser)).status()).toBe(404);
+});
+
+/** Wins a best of 3 from 301, 2-0, for the player who threw first. The other starts the second leg. */
+async function winMatch(device: Page): Promise<void> {
+  await winLegAsPlayer1(device);
+  await enter(device, 60);
+  await winLegAsPlayer1(device);
+}
+
+test("a tournament scored on two boards, from its draw to its winner's stats", async ({ page, browser }) => {
+  test.slow();
+  const open = async () => {
+    const context = await browser.newContext();
+    await context.route(/^https:\/\/fonts\./, (route) => route.abort());
+    return context;
+  };
+  const signedIn = page.waitForRequest((sent) => sent.headers().authorization?.startsWith("Bearer ") ?? false);
+  await openHome(page);
+  const authorization = (await signedIn).headers().authorization!;
+  const tournamentId = crypto.randomUUID();
+  const created = await page.request.post(`${STACK.matchEngine}/tournaments`, {
+    headers: { authorization },
+    data: {
+      tournamentId,
+      name: "Two Board Cup",
+      venueName: "Stack Boards",
+      startsAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      format: { kind: "fixed", bestOf: 3 },
+      players: ["Ann", "Bob", "Cat", "Dan"],
+      scoring: { startingScore: 301, boardCount: 2 },
+    },
+  });
+  expect(created.status()).toBe(201);
+
+  // Someone else sees who's playing, and can't make the draw.
+  const viewing = await open();
+  await storeSession(viewing, await newPlayer());
+  const viewer = await viewing.newPage();
+  await viewer.goto(`/tournament?id=${tournamentId}`);
+  await expect(viewer.getByText("The draw hasn't been made yet.")).toBeVisible();
+  await expect(viewer.getByRole("button", { name: "Make the Draw" })).toHaveCount(0);
+
+  // Two devices, each in a browser of its own that nobody has signed in on, open the link in their board's QR code.
+  await page.goto(`/tournament?id=${tournamentId}`);
+  const pair = async (board: number) => {
+    const made = page.waitForResponse((response) => response.url().endsWith(`/boards/${board}/pairing`) && response.request().method() === "POST");
+    await page.getByRole("button", { name: `Pair Board ${board}` }).click();
+    const { pairing } = await (await made).json();
+    const device = await (await open()).newPage();
+    await device.goto(`/board#pair=${pairing}`);
+    await expect(device.getByRole("heading", { name: "The draw hasn't been made yet" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: `Board ${board} is Paired` })).toBeVisible();
+    await page.getByRole("button", { name: "Done" }).click();
+    return device;
+  };
+  const devices = [await pair(1), await pair(2)];
+
+  await page.getByRole("button", { name: "Make the Draw" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Make the Draw" }).click();
+  await expect(page.getByText("Waiting · Board 2")).toBeVisible();
+
+  /** Starts the match a board is showing, and gives the name of the player on top, who throws first. */
+  const start = async (device: Page) => {
+    await device.reload();
+    const names = await device.getByRole("heading", { name: / v / }).innerText();
+    const top = names.split("\n")[0]!.trim();
+    await device.getByRole("button", { name: "Start Match" }).click();
+    await device.getByRole("button", { name: top, exact: true }).click();
+    await expect(device.getByRole("button", { name: "Enter score" })).toBeVisible();
+    return top;
+  };
+  const finish = async (device: Page, winner: string) => {
+    await device.getByRole("alertdialog", { name: `Match won by ${winner}!` }).getByRole("button").click();
+    await device.getByRole("button", { name: "Next Match" }).click();
+  };
+
+  const winners = [await start(devices[0]!), await start(devices[1]!)];
+  await winLegAsPlayer1(devices[0]!);
+  // The viewer's page has the leg the next time it's loaded.
+  await expect(async () => {
+    await viewer.reload();
+await expect(viewer.getByLabel(new RegExp(`${winners[0]} 1, \\S+ 0.*Live`))).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  await enter(devices[0]!, 60);
+  await winLegAsPlayer1(devices[0]!);
+  // Both boards finish at about the same time.
+  await winMatch(devices[1]!);
+  await Promise.all([finish(devices[0]!, winners[0]!), finish(devices[1]!, winners[1]!)]);
+
+  // The final goes to the lower board, and the other has nothing left.
+  await expect(devices[0]!.getByText("Final · Best of 3 · 301")).toBeVisible({ timeout: 15_000 });
+  await expect(devices[1]!.getByRole("heading", { name: "All games complete on this board" })).toBeVisible({ timeout: 15_000 });
+  const champion = await start(devices[0]!);
+  await winMatch(devices[0]!);
+  await finish(devices[0]!, champion);
+  await expect(devices[0]!.getByRole("heading", { name: "All games complete on this board" })).toBeVisible();
+
+  // The viewer opens a match's stats, and the winner's for the whole tournament.
+  await viewer.reload();
+  await viewer.getByRole("button", { name: new RegExp(`^Final: .*${champion} 2.*View match$`) }).click();
+  await viewer.getByRole("button", { name: "View Stats" }).click();
+  await viewer.getByRole("button", { name: "Back to Tournament" }).last().click();
+  await viewer.getByRole("button", { name: new RegExp(`${champion} wins!`) }).click();
+  await expect(viewer.getByText("Highest Checkout")).toBeVisible();
+  // Every match was scored in Dartsy, so there's none to say is missing.
+  await expect(viewer.getByText(/^From \d of/)).toHaveCount(0);
+
+  // None of it is in anyone's own stats.
+  await openHome(page);
+  await openTab(page, "Stats");
+  await page.getByRole("button", { name: "Lifetime Stats" }).click();
+  await expect(lifetimeStat(page, "Games Played")).toHaveText("0");
+  await Promise.all([viewing.close(), ...devices.map((device) => device.context().close())]);
 });

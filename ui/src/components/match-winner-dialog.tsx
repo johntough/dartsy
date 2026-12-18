@@ -15,12 +15,15 @@ import { Trophy } from "lucide-react";
 interface MatchWinnerDialogProps {
   isOpen: boolean;
   winnerName: string;
+  /** Instead of naming them champion: they've won one match of a tournament. */
+  note?: string;
   onViewStats: () => void;
 }
 
 export default function MatchWinnerDialog({
   isOpen,
   winnerName,
+  note,
   onViewStats,
 }: MatchWinnerDialogProps) {
   return (
@@ -34,7 +37,7 @@ export default function MatchWinnerDialog({
             Match won by {winnerName}!
           </AlertDialogTitle>
           <AlertDialogDescription className="text-center">
-            {winnerName} is the Dartsy champion!
+            {note ?? `${winnerName} is the Dartsy champion!`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogAction asChild>

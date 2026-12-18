@@ -5,7 +5,6 @@ import RootLayout, { metadata, viewport } from "@/app/layout";
 const nextHeaders = vi.hoisted(() => ({ headers: vi.fn(async () => new Headers()) }));
 
 vi.mock("next/headers", () => nextHeaders);
-vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
 
 describe("RootLayout", () => {
   it("reads the request headers, so every page renders per request with the CSP nonce from proxy.ts", async () => {

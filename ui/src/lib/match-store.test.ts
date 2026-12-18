@@ -36,6 +36,18 @@ beforeEach(() => {
 });
 
 describe("createMatchStore", () => {
+  it("keeps a match under a key of its own, apart from Play mode's", () => {
+    const board = createMatchStore(() => storage as unknown as Storage, "dartsy.board.match");
+    store.write(entry(1));
+    board.write(entry(2, "m2"));
+    expect([...storage.items.keys()]).toEqual([MATCH_STORAGE_KEY, "dartsy.board.match"]);
+    expect(board.load("alice")).toEqual(entry(2, "m2"));
+
+    board.remove();
+    expect(board.load("alice")).toBeUndefined();
+    expect(store.load("alice")).toEqual(entry(1));
+  });
+
   it("writes the entry to storage and loads it back for its owner only, leaving it stored", () => {
     store.write(entry(1));
 

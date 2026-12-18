@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import BoardPage, { metadata } from "@/app/board/page";
+import BoardScreen from "@/components/board-screen";
 import { ROUTES } from "@/test/app";
 
 // Every page under src/app/(app), keyed by the path Next serves it at. The brackets are escaped: a glob reads them as
@@ -14,5 +16,10 @@ const PAGES = Object.fromEntries(
 describe("the test app's routes", () => {
   it("are the app's routes, each showing the screen its page.tsx exports", () => {
     expect(PAGES).toEqual(ROUTES);
+  });
+
+  it("leave out board mode's, which is outside the app's layout and not for search engines", () => {
+    expect(BoardPage).toBe(BoardScreen);
+    expect(metadata.robots).toEqual({ index: false });
   });
 });

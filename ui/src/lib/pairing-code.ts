@@ -16,6 +16,11 @@ export function pairingLink(origin: string, pairing: string): string {
   return `${origin}/board#pair=${pairing}`;
 }
 
+/** The pairing code in the fragment of a link the device opened, if there is one. */
+export function pairingFromHash(hash: string): string | undefined {
+  return /^#pair=(.+)/.exec(hash)?.[1];
+}
+
 /** A QR code as an SVG path of its dark modules, each one unit square, in a box `size` units wide. */
 export function qrPath(text: string): { size: number; path: string } {
   // M: still reads with 15% of it lost to glare or a cracked screen.

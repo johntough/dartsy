@@ -1,6 +1,9 @@
 import type { BracketMatch, Format, Result, Side, Tournament, TournamentSummary, Venue } from "@/lib/tournament";
+import { toBoard } from "@/lib/board-device";
+import { newMatch } from "@/lib/match-requests";
+import { legsPlayed } from "@/lib/match-storage";
 import type { Champion, Destination } from "@/lib/tournament-boards";
-import type { MatchHistoryDetail } from "@/lib/types";
+import type { HistoryPlayer, MatchData, MatchHistoryDetail, UserMatchState } from "@/lib/types";
 import { normaliseKey } from "@/lib/venues";
 
 /*
@@ -32,6 +35,9 @@ export interface FakeTournament {
   stats?: Record<number, MatchHistoryDetail>;
   /** The boards with a device. */
   paired?: Record<number, { pairedAt: string; lastSeenAt: string }>;
+  /** The token of each board's device that paired itself, and how each match it started stands. */
+  tokens?: Record<number, string>;
+  played?: Record<number, MatchData>;
   /** What GET .../champion answers. */
   championStats?: Champion;
 }
@@ -172,6 +178,78 @@ export function moveInSchedule(tournament: FakeTournament, index: number, to: De
     }
     schedule[index] = { state: "waiting", board: to.board };
   }
+}
+
+/** What a board has to show, as GET /board answers: from where the matches are. */
+export function boardView(tournament: FakeTournament, board: number): Record<string, unknown> {
+  const about = { tournamentName: tournament.name, board };
+  const { rounds, status } = view(tournament, "");
+  const placed = Object.entries(tournament.schedule ?? {}).find(([, place]) => "board" in place && place.board === board);
+  if (placed === undefined) {
+    if (board > tournament.scoring!.boardCount) return { ...about, state: "closed" };
+    if (status === "upcoming") return { ...about, state: "notDrawn" };
+    const isLeft = rounds
+      .flatMap(({ matches }) => matches)
+      .some(({ state, schedule }) => state === "waiting" || (state === "ready" && (schedule === null || schedule.state === "held")));
+    return { ...about, state: isLeft ? "waiting" : "allComplete" };
+  }
+  const matchIndex = Number(placed[0]);
+  const round = rounds.find(({ matches }) => matches.some(({ index }) => index === matchIndex))!;
+  const { top, bottom } = round.matches.find(({ index }) => index === matchIndex)!;
+  const match = { matchIndex, top, bottom, round: round.name, bestOf: round.bestOf, startingScore: tournament.scoring!.startingScore };
+  if (placed[1].state === "waiting") return { ...about, state: "next", match };
+  return { ...about, state: "live", match, matchState: tournament.played![matchIndex] };
+}
+
+/** POST /board/matches/{index}/start: false if the match isn't on the board. */
+export function startOnBoard(tournament: FakeTournament, board: number, index: number, firstThrower: Side): boolean {
+  const shown = boardView(tournament, board) as { state: string; match?: { matchIndex: number; top: string; bottom: string; bestOf: number; startingScore: number } };
+  if (shown.match?.matchIndex !== index) return false;
+  if (shown.state === "live") return true;
+  const { top, bottom, bestOf: legs, startingScore: initialScore } = shown.match;
+  const match = newMatch(
+    `${tournament.tournamentId}:${index}:${++tournament.version}`,
+    { idpSubject: "top", name: top, location: "none" },
+    { initialScore, legs, player2Name: bottom, player2Subject: "bottom" },
+  );
+  const turn = firstThrower === "top" ? "user1_subject" : "user2_subject";
+  (tournament.played ??= {})[index] = toBoard({ ...match, currentLegStarterPlayerSubject: turn, currentTurnPlayerSubject: turn });
+  tournament.schedule![index] = { state: "live", board, legs: { top: 0, bottom: 0 } };
+  return true;
+}
+
+/** PUT /board/matches/{index}: false if it isn't the board's to save any more. The last leg gives the result. */
+export function saveOnBoard(tournament: FakeTournament, board: number, index: number, match: MatchData): boolean {
+  const stored = tournament.played?.[index];
+  if (stored?.matchId !== match.matchId) return false;
+  if (stored.matchStatus === "COMPLETED") return true;
+  const place = tournament.schedule?.[index];
+  if (place?.state !== "live" || place.board !== board || legsPlayed(match) < legsPlayed(stored)) return false;
+  const [top, bottom] = [match.initiatorUserMatchState, match.challengedUserMatchState];
+  // As the server does, the leg just won is cleared.
+  tournament.played![index] = { ...match, initiatorUserMatchState: { ...top, scores: [] }, challengedUserMatchState: { ...bottom, scores: [] } };
+  place.legs = { top: top.legsWon, bottom: bottom.legsWon };
+  if (match.matchStatus === "COMPLETED") {
+    tournament.results[index] = place.legs;
+    (tournament.stats ??= {})[index] = {
+      matchId: match.matchId,
+      completedAt: new Date().toISOString(),
+      initialStartingScore: match.initialStartingScore,
+      totalLegs: match.totalLegs,
+      won: top.legsWon > bottom.legsWon,
+      opponentIsBot: false,
+      player: historyPlayer(top),
+      opponent: historyPlayer(bottom),
+      legs: match.legs,
+    };
+    fillBoards(tournament);
+  }
+  tournament.version++;
+  return true;
+}
+
+function historyPlayer(player: UserMatchState): HistoryPlayer {
+  return { ...player, bestLeg: player.bestLeg ?? 0 };
 }
 
 /** The tournament as a list shows it. */
