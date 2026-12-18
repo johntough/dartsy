@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MatchConfigRequestSchema, MatchStateSchema, ProfileUpdateSchema } from '../src/match-state';
+import { MatchConfigRequestSchema, MatchStateSchema, ProfileUpdateSchema, UserMatchStateSchema, newPlayer } from '../src/match-state';
 import { fixtureJson, fixtureText } from '../testing/fixtures';
 
 /** Request parsing must be as lenient as Jackson was (D8), or every throw from the current UI would be a 400. */
@@ -137,5 +137,11 @@ describe('ProfileUpdateSchema', () => {
 
   it('reads a missing field as null', () => {
     expect(ProfileUpdateSchema.parse({ name: 'New Name' })).toEqual({ name: 'New Name', location: null });
+  });
+});
+
+describe('newPlayer', () => {
+  it('starts with nothing scored: the same as a player with every total missing', () => {
+    expect(newPlayer('alice', 'Alice', 'GB')).toEqual(UserMatchStateSchema.parse({ subject: 'alice', name: 'Alice', location: 'GB' }));
   });
 });

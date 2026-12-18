@@ -5,6 +5,7 @@ import { Architecture, CfnPermission, Function, Runtime } from 'aws-cdk-lib/aws-
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { Construct } from 'constructs';
 import { ROUTE_KEYS } from '../../match-engine/src/routes.ts';
+import type { DeviceRouteKey, RouteKey as TournamentRouteKey } from '../../tournament-service/src/routes.ts';
 import {
   MATCHES_TABLE_NAME,
   MATCH_COMPLETION_QUEUE_NAME,
@@ -18,6 +19,19 @@ import {
 } from './names.ts';
 import { routeConstructId } from './route-construct-id.ts';
 import { serviceCode } from './service-code.ts';
+
+/**
+ * The routes with their own throttle (spec: tournament-board-scoring, D14); every other has the stage's default, which
+ * API Gateway applies to each route separately. Everyone watching a tournament polls its bracket every 20 seconds, so 5
+ * a second is about 100 viewers. Pairing is rare, and open to anyone, so it gets less.
+ *
+ * CloudFormation passes these on as they are, so the names are its own. Each route must already exist, so
+ * DartsyTournamentService deploys before this stack.
+ */
+const ROUTE_THROTTLES: Partial<Record<TournamentRouteKey | DeviceRouteKey, object>> = {
+  'GET /tournaments/{tournamentId}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
+  'POST /boards/pair': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 5 },
+};
 
 export interface MatchEngineStackProps extends StackProps {
   /** The Cognito user pool whose access tokens the API accepts. */
@@ -226,12 +240,13 @@ export class MatchEngineStack extends Stack {
     }
 
     // $default: served at the API's root URL, with no stage prefix. Auto-deploy publishes route changes by itself.
-    // The throttle caps the cost of abuse: at most about 5 million requests a month.
+    // The throttle caps the cost of abuse: at most about 5 million requests a month to each route.
     const stage = new CfnStage(this, 'DefaultStage', {
       apiId: this.api.ref,
       stageName: '$default',
       autoDeploy: true,
       defaultRouteSettings: { throttlingRateLimit: 2, throttlingBurstLimit: 10 },
+      routeSettings: ROUTE_THROTTLES,
     });
     stage.applyRemovalPolicy(RemovalPolicy.RETAIN);
 

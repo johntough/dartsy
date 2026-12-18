@@ -32,7 +32,8 @@ export interface OutgoingResponse {
 
 export function toEvent(
   request: IncomingRequest,
-  authorization: Authorization,
+  /** Undefined for a route without the authorizer: the event then has no authorizer context at all. */
+  authorization: Authorization | undefined,
   requestId: string,
   now: Date,
   route: RouteMatch,
@@ -68,7 +69,9 @@ export function toEvent(
     requestContext: {
       accountId: '000000000000',
       apiId: 'local',
-      authorizer: { principalId: '', integrationLatency: 0, jwt: { claims: authorization.claims, scopes: authorization.scopes } },
+      ...(authorization !== undefined && {
+        authorizer: { principalId: '', integrationLatency: 0, jwt: { claims: authorization.claims, scopes: authorization.scopes } },
+      }),
       domainName: headers.host ?? 'localhost',
       domainPrefix: (headers.host ?? 'localhost').split('.')[0]!,
       http: {

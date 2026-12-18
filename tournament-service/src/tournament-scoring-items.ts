@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { MatchStateSchema } from '@dartsy/shared/match-state';
+import type { BoardMatch } from './board-match';
+import type { PairedBoard } from './board-service';
 import type { BoardStatus } from './tournament-bracket';
 
 /*
@@ -19,7 +22,7 @@ export function matchKey(matchIndex: number): string {
 
 const BoardItemSchema = z.object({
   itemKey: z.string(),
-  /** Of the paired device's token. Here only to say there is one: it goes no further. */
+  /** Of the paired device's token. In a BoardStatus it only says there is one. */
   tokenHash: z.string().optional(),
   pairedAt: z.string().optional(),
   lastSeenAt: z.string().optional(),
@@ -35,4 +38,24 @@ const BoardItemSchema = z.object({
 export function toBoardStatus(item: Record<string, unknown>): BoardStatus {
   const { itemKey, tokenHash, pairedAt = null, lastSeenAt = null, live = null } = BoardItemSchema.parse(item);
   return { board: Number(itemKey.slice(BOARD_PREFIX.length)), paired: tokenHash !== undefined, pairedAt, lastSeenAt, live };
+}
+
+/** What a device's token is checked against. */
+export function toPairedBoard(item: Record<string, unknown>): PairedBoard {
+  const { tokenHash, lastSeenAt } = BoardItemSchema.parse(item);
+  return { tokenHash, lastSeenAt };
+}
+
+const MatchItemSchema = z.object({
+  matchIndex: z.number().int(),
+  attempt: z.number().int(),
+  board: z.number().int(),
+  status: z.enum(['live', 'complete']),
+  startedAt: z.string(),
+  completedAt: z.string().optional(),
+  match: MatchStateSchema,
+}) satisfies z.ZodType<BoardMatch>;
+
+export function toBoardMatch(item: Record<string, unknown>): BoardMatch {
+  return MatchItemSchema.parse(item);
 }

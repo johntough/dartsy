@@ -32,7 +32,7 @@ describe('DataStack', () => {
     expect(t.Properties.Replicas[0].DeletionProtectionEnabled).toBe(true);
   });
 
-  it.each(['dartsy-users', 'dartsy-matches', 'dartsy-match-history', 'dartsy-round-the-board-history', 'dartsy-venues', 'dartsy-tournament-scoring'])('%s has a throughput ceiling of 10 request units a second', (name) => {
+  it.each(['dartsy-users', 'dartsy-matches', 'dartsy-match-history', 'dartsy-round-the-board-history', 'dartsy-venues'])('%s has a throughput ceiling of 10 request units a second', (name) => {
     const t = table(name);
     expect(t.Properties.WriteOnDemandThroughputSettings).toEqual({ MaxWriteRequestUnits: 10 });
     expect(t.Properties.Replicas[0].ReadOnDemandThroughputSettings).toEqual({ MaxReadRequestUnits: 10 });
@@ -189,6 +189,9 @@ describe('DataStack', () => {
   // Same keys as dynamodb/init.sh.
   it('keeps tournament scoring by tournament and item, on demand, for good, and never deletes it in a deploy', () => {
     const t = table('dartsy-tournament-scoring');
+    // One leg saved is about 12 write units, and 8 boards can finish one in the same second.
+    expect(t.Properties.WriteOnDemandThroughputSettings).toEqual({ MaxWriteRequestUnits: 100 });
+    expect(t.Properties.Replicas[0].ReadOnDemandThroughputSettings).toEqual({ MaxReadRequestUnits: 100 });
     expect(t.Properties.KeySchema).toEqual([
       { AttributeName: 'tournamentId', KeyType: 'HASH' },
       { AttributeName: 'itemKey', KeyType: 'RANGE' },

@@ -1,6 +1,12 @@
-import { FakeTournamentRepository } from './fakes';
+import { boardRepositoryContract } from './board-repository-contract';
+import { FakeBoardRepository, FakeTournamentRepository } from './fakes';
 import { tournamentRepositoryContract } from './tournament-repository-contract';
 
-// The fake the unit tests use must behave like the DynamoDB repository, which runs the same contract in its
+// The fakes the unit tests use must behave like the DynamoDB repositories, which run the same contract in its
 // integration tests.
 tournamentRepositoryContract('in-memory fake', async () => new FakeTournamentRepository());
+
+boardRepositoryContract('in-memory fake', async () => {
+  const tournaments = new FakeTournamentRepository();
+  return { tournaments, boards: new FakeBoardRepository(tournaments) };
+});

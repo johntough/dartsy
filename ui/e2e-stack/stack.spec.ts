@@ -172,3 +172,55 @@ test("a tournament is stored and drawn by tournament-service, takes a result, an
   await expect(page.getByRole("heading", { name: venue })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Stack Cup.*Live/ })).toBeVisible();
 });
+
+// Through the API alone until board mode has its screens. What only the stack shows: the gateway lets a device through
+// without a sign-in, to a function that checks it, and every write is one the real tables accept.
+test("a device paired to a board scores a match without signing in, and the bracket has its result", async ({ page, request }) => {
+  const signedIn = page.waitForRequest((sent) => sent.headers().authorization?.startsWith("Bearer ") ?? false);
+  await openHome(page);
+  const organiser = { authorization: (await signedIn).headers().authorization! };
+  const call = async (method: string, path: string, headers: Record<string, string>, data?: unknown) =>
+    request.fetch(`${STACK.matchEngine}${path}`, { method, headers, ...(data !== undefined && { data }) });
+
+  const tournamentId = crypto.randomUUID();
+  const tournament = `/tournaments/${tournamentId}`;
+  const created = await call("POST", "/tournaments", organiser, {
+    tournamentId,
+    name: "Board Cup",
+    venueName: "Stack Boards",
+    startsAt: new Date().toISOString(),
+    format: { kind: "fixed", bestOf: 1 },
+    players: ["Ann", "Bob", "Cat", "Dan"],
+    scoring: { startingScore: 501, boardCount: 1 },
+  });
+  expect(created.status()).toBe(201);
+  expect((await call("POST", `${tournament}/draw`, organiser, { expectedVersion: 1 })).status()).toBe(200);
+  const { pairing } = await (await call("POST", `${tournament}/boards/1/pairing`, organiser)).json();
+
+  expect((await call("GET", "/board", {})).status()).toBe(401);
+  expect((await call("GET", "/board", organiser)).status()).toBe(401);
+  const { token } = await (await call("POST", "/boards/pair", {}, { pairing })).json();
+  expect((await call("POST", "/boards/pair", {}, { pairing })).status()).toBe(401);
+  const device = { authorization: `Board ${token}` };
+  expect((await call("GET", tournament, device)).status()).toBe(401);
+  expect(await (await call("GET", "/board", device)).json()).toMatchObject({ state: "next", match: { matchIndex: 0 } });
+
+  const { matchState } = await (await call("POST", "/board/matches/0/start", device, { firstThrower: "top" })).json();
+  const winner = { legsWon: 1, highestCheckout: 141, bestLeg: 9, oneHundredAndEightyCount: 2, oneHundredAndFortyCount: 1, totalMatchScore: 501, totalMatchDartsThrown: 9 };
+  const played = {
+    ...matchState,
+    matchStatus: "COMPLETED",
+    initiatorUserMatchState: { ...matchState.initiatorUserMatchState, ...winner },
+    challengedUserMatchState: { ...matchState.challengedUserMatchState, totalMatchScore: 120, totalMatchDartsThrown: 6 },
+    legs: [{ starter: "initiator", winner: "initiator", checkoutDarts: 3, initiator: [180, 180, 141], challenged: [60, 60] }],
+  };
+  expect((await call("PUT", "/board/matches/0", device, played)).status()).toBe(204);
+
+  const bracket = await (await call("GET", tournament, organiser)).json();
+  expect(bracket.rounds[0].matches[0]).toMatchObject({ result: { top: 1, bottom: 0 }, hasStats: true });
+  expect(await (await call("GET", `${tournament}/matches/0/stats`, organiser)).json()).toMatchObject({ won: true, legs: [{}] });
+  expect(await (await call("GET", "/board", device)).json()).toMatchObject({ state: "next", match: { matchIndex: 1 } });
+
+  expect((await call("DELETE", tournament, organiser)).status()).toBe(204);
+  expect((await call("GET", "/board", device)).status()).toBe(401);
+});

@@ -5,18 +5,19 @@
  * Listens where the Java service did (port 8080), so the UI's MATCH_ENGINE_URL doesn't change. For each request:
  * answer a CORS preflight itself; answer 404 if no route matches (each service's src/routes.ts, the lists the real API
  * is built from); otherwise authorize the bearer token as the JWT authorizer would (401 without calling a function if
- * it fails); build a payload 2.0 event; POST it to the Runtime Interface Emulator of the route's function; and map the
+ * it fails), unless it's a device route, which has no authorizer; build a payload 2.0 event; POST it to the Runtime Interface Emulator of the route's function; and map the
  * result back to an HTTP response.
  */
 import { randomUUID } from 'node:crypto';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import { createRemoteJWKSet } from 'jose';
 import { routeMatcher } from '@dartsy/shared/routes';
-import { ROUTE_KEYS as TOURNAMENT_ROUTE_KEYS } from '../../tournament-service/src/routes';
+import { DEVICE_ROUTE_KEYS, ROUTE_KEYS as TOURNAMENT_ROUTE_KEYS } from '../../tournament-service/src/routes';
 import { ROUTE_KEYS } from '../src/routes';
 import { type AuthorizerSettings, authorize, issuerFor } from './jwt-authorizer';
 import { oneAtATime } from './one-at-a-time';
 import {
+  type Authorization,
   type CorsSettings,
   type IncomingRequest,
   type OutgoingResponse,
@@ -40,10 +41,12 @@ const functions = [
   { url: requiredEnv('FUNCTION_URL'), matchRoute: routeMatcher<string>(ROUTE_KEYS), invokeSerially: oneAtATime() },
   {
     url: requiredEnv('TOURNAMENT_FUNCTION_URL'),
-    matchRoute: routeMatcher<string>(TOURNAMENT_ROUTE_KEYS),
+    matchRoute: routeMatcher<string>([...TOURNAMENT_ROUTE_KEYS, ...DEVICE_ROUTE_KEYS]),
     invokeSerially: oneAtATime(),
   },
 ];
+/** Routes without the JWT authorizer: their function checks the request's own credential. */
+const openRoutes = new Set<string>(DEVICE_ROUTE_KEYS);
 const region = process.env.AWS_REGION || 'eu-west-2';
 const port = Number(process.env.PORT || '8080');
 
@@ -111,15 +114,19 @@ async function respond(request: IncomingRequest): Promise<OutgoingResponse> {
     return withCors(jsonResponse(404, { message: 'Not Found' }), request.headers, cors);
   }
 
-  const authorization = request.headers.authorization;
-  const result = await authorize(Array.isArray(authorization) ? authorization[0] : authorization, keys, authorizer);
-  if (!result.ok) {
-    log('info', `Unauthorized ${request.method} ${request.url}: ${result.reason}`);
-    return withCors(jsonResponse(401, { message: 'Unauthorized' }, { 'www-authenticate': 'Bearer' }), request.headers, cors);
+  let authorization: Authorization | undefined;
+  if (!openRoutes.has(target.route.routeKey)) {
+    const header = request.headers.authorization;
+    const result = await authorize(Array.isArray(header) ? header[0] : header, keys, authorizer);
+    if (!result.ok) {
+      log('info', `Unauthorized ${request.method} ${request.url}: ${result.reason}`);
+      return withCors(jsonResponse(401, { message: 'Unauthorized' }, { 'www-authenticate': 'Bearer' }), request.headers, cors);
+    }
+    authorization = { claims: result.claims, scopes: result.scopes };
   }
 
   const requestId = randomUUID();
-  const event = toEvent(request, { claims: result.claims, scopes: result.scopes }, requestId, new Date(), target.route);
+  const event = toEvent(request, authorization, requestId, new Date(), target.route);
 
   let status: number;
   let body: string;

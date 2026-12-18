@@ -1,11 +1,15 @@
 import { randomInt } from 'node:crypto';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import { type ApiRequest, type RouteHandler, createApiHandler, parseBody } from '@dartsy/shared/api-handler';
+import { type ApiRequest, type DeviceRouteHandler, type RouteHandler, createApiHandler, parseBody } from '@dartsy/shared/api-handler';
 import { type HttpResponse, empty, json } from '@dartsy/shared/http';
+import { MatchStateSchema } from '@dartsy/shared/match-state';
+import { setTimeout as wait } from 'node:timers/promises';
+import { DynamoDbBoardRepository } from './board-repository';
+import { BoardService, PairRequestSchema, StartMatchRequestSchema } from './board-service';
 import { loadConfig, logger } from './config';
 import { type CreatorNames, DynamoDbCreatorNames } from './creator-names';
-import type { RouteKey } from './routes';
+import type { DeviceRouteKey, RouteKey } from './routes';
 import {
   BoardCountRequestSchema,
   CreateTournamentRequestSchema,
@@ -17,15 +21,18 @@ import {
   TournamentService,
 } from './tournament';
 import { DynamoDbTournamentRepository } from './tournament-repository';
+import { TournamentStatsService } from './tournament-stats';
 
 /*
  * Lambda entry point for tournaments and venues, behind the same API Gateway HTTP API as match-engine (payload format
- * 2.0), with one route per endpoint (routes.ts) and a JWT authorizer on each. The table below is every route this
- * service answers; shared's createApiHandler does the rest (caller, route matching, errors, the request log line).
+ * 2.0), with one route per endpoint (routes.ts). The tables below are every route this service answers: the first has a
+ * JWT authorizer on each, and the second is for the devices that score boards, which aren't signed in. shared's createApiHandler does the rest (caller, route matching, errors, the request log line).
  */
 
 export interface Services {
   tournamentService: TournamentService;
+  boardService: BoardService;
+  statsService: TournamentStatsService;
   creatorNames: CreatorNames;
 }
 
@@ -39,10 +46,22 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
   'PUT /tournaments/{tournamentId}/matches/{matchIndex}': recordTournamentResult,
   'PUT /tournaments/{tournamentId}/matches/{matchIndex}/schedule': moveTournamentMatch,
   'PUT /tournaments/{tournamentId}/boards': setTournamentBoards,
+  'POST /tournaments/{tournamentId}/boards/{board}/pairing': offerBoardPairing,
+  'DELETE /tournaments/{tournamentId}/boards/{board}/pairing': unpairBoard,
+  'GET /tournaments/{tournamentId}/matches/{matchIndex}/stats': getTournamentMatchStats,
+  'GET /tournaments/{tournamentId}/champion': getTournamentChampion,
   'PUT /tournaments/{tournamentId}/players/{line}': renameTournamentPlayer,
   'DELETE /tournaments/{tournamentId}': deleteTournament,
   'GET /venues': listVenues,
   'GET /venues/{venueKey}/tournaments': listVenueTournaments,
+};
+
+/** Without an authorizer, so each checks the request's own credential (board-service.ts) before anything else. */
+const deviceRoutes: Record<DeviceRouteKey, DeviceRouteHandler<Services>> = {
+  'POST /boards/pair': pairBoard,
+  'GET /board': getBoard,
+  'POST /board/matches/{matchIndex}/start': startBoardMatch,
+  'PUT /board/matches/{matchIndex}': saveBoardMatch,
 };
 
 /**
@@ -103,6 +122,46 @@ async function setTournamentBoards({ event, caller, params }: ApiRequest, { tour
   return json(200, await tournamentService.setBoardCount(params.tournamentId!, caller.subject, request));
 }
 
+async function offerBoardPairing({ caller, params }: ApiRequest, { boardService }: Services): Promise<HttpResponse> {
+  return json(201, await boardService.offerPairing(params.tournamentId!, params.board!, caller.subject));
+}
+
+async function unpairBoard({ caller, params }: ApiRequest, { boardService }: Services): Promise<HttpResponse> {
+  await boardService.unpair(params.tournamentId!, params.board!, caller.subject);
+  return empty(204);
+}
+
+/** The stats of a match a board scored, for anyone signed in (D6). */
+async function getTournamentMatchStats({ params }: ApiRequest, { statsService }: Services): Promise<HttpResponse> {
+  return json(200, await statsService.match(params.tournamentId!, params.matchIndex!));
+}
+
+/** The winner's whole tournament, for anyone signed in (D33). */
+async function getTournamentChampion({ params }: ApiRequest, { statsService }: Services): Promise<HttpResponse> {
+  return json(200, await statsService.champion(params.tournamentId!));
+}
+
+type DeviceRequest = Omit<ApiRequest, 'caller'>;
+
+async function pairBoard({ event }: DeviceRequest, { boardService }: Services): Promise<HttpResponse> {
+  return json(200, await boardService.pair(parseBody(event, PairRequestSchema).pairing));
+}
+
+async function getBoard({ event }: DeviceRequest, { boardService }: Services): Promise<HttpResponse> {
+  return json(200, await boardService.view(event.headers.authorization));
+}
+
+async function startBoardMatch({ event, params }: DeviceRequest, { boardService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, StartMatchRequestSchema);
+  return json(200, await boardService.start(event.headers.authorization, params.matchIndex!, request));
+}
+
+async function saveBoardMatch({ event, params }: DeviceRequest, { boardService }: Services): Promise<HttpResponse> {
+  const update = parseBody(event, MatchStateSchema);
+  await boardService.save(event.headers.authorization, params.matchIndex!, update);
+  return empty(204);
+}
+
 async function renameTournamentPlayer(
   { event, caller, params }: ApiRequest,
   { tournamentService }: Services,
@@ -129,7 +188,7 @@ async function listVenueTournaments({ event, params }: ApiRequest, { tournamentS
 
 /** Creates a handler over the given services. Tests pass services built on fakes; Lambda uses the ones below. */
 export function createHandler(services: Services) {
-  return createApiHandler(routes, services, logger);
+  return createApiHandler(routes, services, logger, deviceRoutes);
 }
 
 // Created once per execution environment, so warm invocations reuse the client and its connections. Its endpoint, region
@@ -137,14 +196,17 @@ export function createHandler(services: Services) {
 const config = loadConfig();
 const documentClient = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 
+const tables = {
+  tournaments: config.tournamentsTableName,
+  venues: config.venuesTableName,
+  scoring: config.tournamentScoringTableName,
+};
+const tournaments = new DynamoDbTournamentRepository(documentClient, tables);
+const boards = new DynamoDbBoardRepository(documentClient, tables);
+
 export const handler = createHandler({
-  tournamentService: new TournamentService(
-    new DynamoDbTournamentRepository(documentClient, {
-      tournaments: config.tournamentsTableName,
-      venues: config.venuesTableName,
-      scoring: config.tournamentScoringTableName,
-    }),
-    randomInt,
-  ),
+  tournamentService: new TournamentService(tournaments, randomInt),
+  boardService: new BoardService(tournaments, boards, (mostMs) => wait(Math.random() * mostMs)),
+  statsService: new TournamentStatsService(tournaments, boards),
   creatorNames: new DynamoDbCreatorNames(documentClient, config.usersTableName),
 });

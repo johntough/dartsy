@@ -49,9 +49,12 @@ const {
 // tournament-service has the API's tournament and venue routes.
 const { createHandler: createTournamentHandler } = await import("../../../tournament-service/src/handler");
 const { TournamentService } = await import("../../../tournament-service/src/tournament");
+const { BoardService } = await import("../../../tournament-service/src/board-service");
+const { TournamentStatsService } = await import("../../../tournament-service/src/tournament-stats");
+const { afterLegs } = await import("../../../tournament-service/test/played-match");
 const { normaliseKey: serverKey } = await import("../../../tournament-service/src/venue");
 const { apiEvent: tournamentEvent } = await import("../../../tournament-service/test/events");
-const { FakeCreatorNames, FakeTournamentRepository } = await import("../../../tournament-service/test/fakes");
+const { FakeBoardRepository, FakeCreatorNames, FakeTournamentRepository } = await import("../../../tournament-service/test/fakes");
 // What match-completion-service makes of the completed match match-engine publishes: the item it stores in the history.
 const { MatchStateSchema: CompletedMatchSchema } = await import("../../../match-completion-service/src/match-state");
 const { toHistoryItem } = await import("../../../match-completion-service/src/match-history");
@@ -84,9 +87,13 @@ beforeEach(() => {
     roundTheBoardService: new RoundTheBoardService(roundTheBoard),
     roundTheBoardHistoryService: new RoundTheBoardHistoryService(roundTheBoardHistory),
   });
+  const tournaments = new FakeTournamentRepository();
+  const boards = new FakeBoardRepository(tournaments);
   tournamentHandler = createTournamentHandler({
     // Keeps the names in the order given, so the draw is known.
-    tournamentService: new TournamentService(new FakeTournamentRepository(), (max: number) => max - 1),
+    tournamentService: new TournamentService(tournaments, (max: number) => max - 1),
+    boardService: new BoardService(tournaments, boards, async () => {}),
+    statsService: new TournamentStatsService(tournaments, boards),
     creatorNames: new FakeCreatorNames(),
   });
 });
@@ -322,6 +329,35 @@ describe("tournament-service's responses, read by the UI", () => {
       winner: "top",
       state: "played",
     });
+  });
+
+  it("GET .../matches/{index}/stats: a match a board scored, read as a Play mode match is", async () => {
+    await call("POST", "/tournaments", {
+      tournamentId: ID,
+      name: "Friday Knockout",
+      venueName: "The Crown",
+      startsAt: startsAt(),
+      format: { kind: "fixed", bestOf: 3 },
+      players: ["Ann", "Bob", "Cat", "Dan"],
+      scoring: { startingScore: 501, boardCount: 1 },
+    });
+    await makeDraw();
+    const { pairing } = (await call("POST", `/tournaments/${ID}/boards/1/pairing`)) as { pairing: string };
+    const device = async (method: string, path: string, body?: unknown, authorization?: string) => {
+      const options = { subject: null, token: null, body, ...(authorization && { authorization }) };
+      const response = await tournamentHandler(tournamentEvent(method, path, options));
+      expect(response.statusCode, path).toBeLessThan(300);
+      return response.body === undefined ? undefined : JSON.parse(response.body);
+    };
+    const token = `Board ${(await device("POST", "/boards/pair", { pairing })).token}`;
+    const { matchState } = await device("POST", "/board/matches/0/start", { firstThrower: "top" }, token);
+    await device("PUT", "/board/matches/0", afterLegs(matchState, "top", "bottom", "top"), token);
+
+    // The bracket still reads, with the fields a scored tournament adds to it.
+    expect(readTournament(await call("GET", `/tournaments/${ID}`)).rounds[0]!.matches[0]).toMatchObject({ result: { top: 2, bottom: 1 } });
+    const detail = readMatchHistoryDetail(await call("GET", `/tournaments/${ID}/matches/0/stats`));
+    expect(detail).toMatchObject({ won: true, player: { name: "Ann", legsWon: 2 }, opponent: { name: "Bob", legsWon: 1 } });
+    expect(detail.legs).toHaveLength(3);
   });
 
   it("GET /tournaments and GET /venues/{key}/tournaments: summaries, grouped by venue", async () => {

@@ -1,0 +1,274 @@
+import { badRequest, conflict, unauthorized } from '@dartsy/shared/http';
+import type { MatchState } from '@dartsy/shared/match-state';
+import { z } from 'zod';
+import { logger } from './config';
+import {
+  type BoardCredential,
+  PAIRING_MS,
+  formatCredential,
+  hashSecret,
+  isSecret,
+  newBoardToken,
+  newPairingCode,
+  parseAuthorization,
+  parsePairingCode,
+} from './board-access';
+import { type BoardMatch, type BoardMatchInfo, applySave, legsOf, matchInfo, startMatch } from './board-match';
+import {
+  MAX_BOARDS,
+  type TournamentRepository,
+  loadTournament,
+  nextVersion,
+  parseIndex,
+  requireCreator,
+  requireScoring,
+} from './tournament';
+import { type StoredTournament, bracketMatches } from './tournament-bracket';
+import { boardState, isClosed, scoredOnBoard, startOnBoard } from './tournament-schedule';
+
+/*
+ * The devices that score a tournament's boards (spec: tournament-board-scoring, D4, D5, D7, D12). A device isn't signed
+ * in. Its token, checked here before anything else, gives it one board of one tournament and nothing more.
+ *
+ * Boards finish at about the same time, so a device doesn't name the version it's changing. The server reads, applies
+ * the change and writes it if nothing else was written meanwhile, or starts again from the read, the token included.
+ */
+
+/** POST /boards/pair. */
+export const PairRequestSchema = z.object({ pairing: z.string() });
+
+/** POST /board/matches/{matchIndex}/start. */
+export const StartMatchRequestSchema = z.object({ firstThrower: z.enum(['top', 'bottom']) });
+
+export type StartMatchRequest = z.infer<typeof StartMatchRequestSchema>;
+
+/** A paired board, as its device's token is checked against. */
+export interface PairedBoard {
+  tokenHash?: string | undefined;
+  lastSeenAt?: string | undefined;
+}
+
+/** A match stored with its board's live score, if the board is still paired to the device with this token. */
+export interface BoardWrite {
+  tournamentId: string;
+  tokenHash: string;
+  now: string;
+  match: BoardMatch;
+  /** The match is new. Otherwise it must be stored, live, in this attempt and with no more legs than this. */
+  isStart: boolean;
+  /** Stored with it, on condition that its version is the one before. Absent for the end of a leg. */
+  tournament?: StoredTournament;
+}
+
+/** Boards and their matches in dartsy-tournament-scoring. Reads are strongly consistent. */
+export interface BoardRepository {
+  /** Keeps a new pairing code for a board, in place of any before. The device paired now stays paired. */
+  offerPairing(tournamentId: string, board: number, codeHash: string, expiresAt: string): Promise<void>;
+  /** Swaps a code that hasn't expired for a token, in place of any before: once only. False if it can't be. */
+  redeemPairing(tournamentId: string, board: number, codeHash: string, tokenHash: string, now: string): Promise<boolean>;
+  /** Forgets a board's device, and any pairing code. */
+  unpair(tournamentId: string, board: number): Promise<void>;
+  findBoard(tournamentId: string, board: number): Promise<PairedBoard | undefined>;
+  /** Notes that the device with this token was seen, if it's still paired. */
+  seen(tournamentId: string, board: number, tokenHash: string, now: string): Promise<void>;
+  findMatch(tournamentId: string, matchIndex: number): Promise<BoardMatch | undefined>;
+  /** All of it or none. False if something else was written first, or a condition of BoardWrite isn't met. */
+  saveMatch(write: BoardWrite): Promise<boolean>;
+}
+
+/** GET /board. */
+export type BoardView = { tournamentName: string; board: number } & (
+  | { state: 'next'; match: BoardMatchInfo }
+  | { state: 'live'; match: BoardMatchInfo; matchState: MatchState }
+  | { state: 'waiting' | 'allComplete' | 'closed' | 'notDrawn' }
+);
+
+/** A device polls every 10 seconds, so it's noted as seen at most once a minute. */
+export const SEEN_EVERY_MS = 60 * 1000;
+
+/**
+ * The longest wait before each try at a change that others are also making. 8 boards at most, and one of those writing
+ * at once always gets through.
+ */
+export const RETRY_PAUSES_MS = [0, 50, 100, 200, 200, 400, 400, 400];
+
+export class BoardService {
+  constructor(
+    private readonly tournaments: Pick<TournamentRepository, 'find'>,
+    private readonly boards: BoardRepository,
+    /** Waits for up to this long, at random, so that boards that collided don't collide again. */
+    private readonly pause: (mostMs: number) => Promise<void>,
+    private readonly clock: () => Date = () => new Date(),
+  ) {}
+
+  /** A code for the organiser to show as a QR code. The creator only, and only for a board in use. */
+  async offerPairing(tournamentId: string, boardNumber: string, subject: string): Promise<{ pairing: string; expiresAt: string }> {
+    const tournament = await loadTournament(this.tournaments, tournamentId, true);
+    requireCreator(tournament, subject);
+    const scoring = requireScoring(tournament);
+    const board = parseBoard(boardNumber);
+    if (tournament.status === 'complete') throw badRequest(`Tournament ${tournamentId} is complete`);
+    // Not while it finishes its last match, when its device may need replacing.
+    if (isClosed(scoring, board)) throw badRequest(`Board ${board} is closed`);
+    const code = newPairingCode(tournamentId, board);
+    const expiresAt = new Date(this.clock().getTime() + PAIRING_MS).toISOString();
+    await this.boards.offerPairing(tournamentId, board, hashSecret(code.secret), expiresAt);
+    return { pairing: formatCredential(code), expiresAt };
+  }
+
+  /** Cuts a board's device off at once. The creator only. */
+  async unpair(tournamentId: string, boardNumber: string, subject: string): Promise<void> {
+    const tournament = await loadTournament(this.tournaments, tournamentId);
+    requireCreator(tournament, subject);
+    requireScoring(tournament);
+    const board = parseBoard(boardNumber);
+    await this.boards.unpair(tournamentId, board);
+    logger.info(`Board ${board} of tournament ${tournamentId} unpaired`, { event: 'board_unpaired', tournamentId, board });
+  }
+
+  /** Swaps a pairing code for the board's token. 401 if it's wrong, used or expired, without saying which. */
+  async pair(pairing: string): Promise<{ token: string }> {
+    const code = parsePairingCode(pairing);
+    if (code === undefined) throw unauthorized('Malformed pairing code');
+    const { tournamentId, board } = code;
+    const token = newBoardToken(tournamentId, board);
+    const now = this.clock().toISOString();
+    if (!(await this.boards.redeemPairing(tournamentId, board, hashSecret(code.secret), hashSecret(token.secret), now))) {
+      throw unauthorized(`Pairing code for board ${board} of tournament ${tournamentId} is wrong, used or expired`);
+    }
+    logger.info(`Board ${board} of tournament ${tournamentId} paired`, { event: 'board_paired', tournamentId, board });
+    return { token: formatCredential(token) };
+  }
+
+  /** What the device's board has to show now. */
+  async view(authorization: string | undefined): Promise<BoardView> {
+    const device = this.credential(authorization);
+    return this.merged(async () => {
+      const { tournament, paired, tokenHash } = await this.authorise(device);
+      const now = this.clock();
+      if (paired.lastSeenAt === undefined || now.getTime() - Date.parse(paired.lastSeenAt) >= SEEN_EVERY_MS) {
+        await this.boards.seen(device.tournamentId, device.board, tokenHash, now.toISOString());
+      }
+      const matches = bracketMatches(tournament.lines, tournament.results);
+      const shown = boardState(matches, requireScoring(tournament), device.board);
+      const about = { tournamentName: tournament.name, board: device.board };
+      if (shown.state === 'next') {
+        return { ...about, state: shown.state, match: matchInfo(tournament, shown.matchIndex) };
+      }
+      if (shown.state === 'live') return this.liveView(tournament, device.board, shown);
+      return { ...about, state: shown.state };
+    });
+  }
+
+  /** Starts the match waiting on the device's board. Sent again, it gives the match that was started. */
+  async start(authorization: string | undefined, matchIndex: string, { firstThrower }: StartMatchRequest): Promise<BoardView> {
+    const device = this.credential(authorization);
+    const { tournamentId, board } = device;
+    return this.merged(async () => {
+      const { tournament, tokenHash } = await this.authorise(device);
+      const scoring = requireScoring(tournament);
+      const index = parseIndex(matchIndex, tournament.results.length, 'match');
+      const entry = scoring.schedule[index];
+      if (entry?.board !== board) throw conflict(`Match ${index} of tournament ${tournamentId} isn't on board ${board}`);
+      if (entry.state === 'live') return this.liveView(tournament, board, { matchIndex: index, attempt: entry.attempt });
+
+      // Only ever goes up, so no two starts in a tournament share one.
+      const attempt = tournament.version + 1;
+      const now = this.clock().toISOString();
+      const info = matchInfo(tournament, index);
+      const match = startMatch({ tournamentId, info, board, attempt, firstThrower, startedAt: now });
+      const started = nextVersion({ ...tournament, scoring: startOnBoard(scoring, index, attempt) });
+      if (!(await this.boards.saveMatch({ tournamentId, tokenHash, now, match, isStart: true, tournament: started }))) {
+        return undefined;
+      }
+      logger.info(`Match ${index} of tournament ${tournamentId} started`, { event: 'board_match_started', tournamentId, board });
+      return { tournamentName: tournament.name, board, state: 'live', match: info, matchState: match.match };
+    });
+  }
+
+  /**
+   * Saves the device's copy of its match at the end of a leg. The last one puts the result in the bracket, and the next
+   * match on the board. A 409 means the match isn't this device's to score any more. Sent again, it changes nothing.
+   */
+  async save(authorization: string | undefined, matchIndex: string, update: MatchState): Promise<void> {
+    const device = this.credential(authorization);
+    const { tournamentId, board } = device;
+    const index = parseIndex(matchIndex, Infinity, 'match');
+    const completed = await this.merged(async () => {
+      const { tournament, tokenHash } = await this.authorise(device);
+      const stored = await this.boards.findMatch(tournamentId, index);
+      if (stored?.board !== board || stored.match.matchId !== update.matchId) {
+        throw conflict(`Match ${index} of tournament ${tournamentId} isn't being scored by this device`);
+      }
+      // This save arriving again, after its first response was lost.
+      if (stored.status === 'complete') return false;
+
+      const now = this.clock().toISOString();
+      const match = applySave(stored, update, now);
+      const write = { tournamentId, tokenHash, now, match, isStart: false };
+      if (match.status === 'live') return (await this.boards.saveMatch(write)) ? false : undefined;
+
+      const scoring = requireScoring(tournament);
+      const entry = scoring.schedule[index];
+      // Read a moment apart: the match was abandoned or finished in between.
+      if (entry?.state !== 'live' || entry.attempt !== match.attempt) return undefined;
+      const changed = nextVersion({
+        ...tournament,
+        results: tournament.results.with(index, legsOf(match)),
+        scoring: scoredOnBoard(scoring, index),
+      });
+      return (await this.boards.saveMatch({ ...write, tournament: changed })) ? true : undefined;
+    });
+    if (completed) {
+      logger.info(`Match ${index} of tournament ${tournamentId} completed`, { event: 'board_match_completed', tournamentId, board });
+    }
+  }
+
+  /** Undefined if the match isn't the one the tournament has live: they're read a moment apart. */
+  private async liveView(
+    tournament: StoredTournament,
+    board: number,
+    { matchIndex, attempt }: { matchIndex: number; attempt: number },
+  ): Promise<BoardView | undefined> {
+    const stored = await this.boards.findMatch(tournament.tournamentId, matchIndex);
+    if (stored?.attempt !== attempt) return undefined;
+    const match = matchInfo(tournament, matchIndex);
+    return { tournamentName: tournament.name, board, state: 'live', match, matchState: stored.match };
+  }
+
+  /** The header's credential. Anything malformed is refused without a read, so junk costs next to nothing. */
+  private credential(authorization: string | undefined): BoardCredential {
+    const device = parseAuthorization(authorization);
+    if (device === undefined) throw unauthorized('No board token');
+    return device;
+  }
+
+  /** The device's board and tournament, if its token is the one the board was last paired with. */
+  private async authorise(device: BoardCredential) {
+    const { tournamentId, board, secret } = device;
+    const paired = await this.boards.findBoard(tournamentId, board);
+    if (paired === undefined || !isSecret(secret, paired.tokenHash)) {
+      throw unauthorized(`Not the device paired with board ${board} of tournament ${tournamentId}`);
+    }
+    const tournament = await this.tournaments.find(tournamentId, true);
+    if (tournament === undefined) throw unauthorized(`Tournament ${tournamentId} is gone`);
+    return { paired, tournament, tokenHash: hashSecret(secret) };
+  }
+
+  /** Tries a change until it's made: it gives undefined if something else changed first. */
+  private async merged<T>(change: () => Promise<T | undefined>): Promise<T> {
+    for (const most of RETRY_PAUSES_MS) {
+      await this.pause(most);
+      const made = await change();
+      if (made !== undefined) return made;
+    }
+    // A 500, so the device sends it again. Not a 409: that would tell it to stop scoring.
+    throw new Error(`Other changes got in first ${RETRY_PAUSES_MS.length} times`);
+  }
+}
+
+function parseBoard(value: string): number {
+  const board = parseIndex(value, MAX_BOARDS + 1, 'board');
+  if (board === 0) throw badRequest('Boards are numbered from 1');
+  return board;
+}

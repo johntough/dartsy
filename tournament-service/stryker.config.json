@@ -24,11 +24,17 @@
   "coverageAnalysis": "perTest",
   "tsconfigFile": "no-tsconfig-for-stryker.json",
   "mutate": [
+    "src/board-access.ts",
+    "src/board-match.ts",
+    "src/board-service.ts",
     "src/tournament.ts",
     "src/tournament-bracket.ts",
+    "src/tournament-champion.ts",
     "src/tournament-draw.ts",
+    "src/tournament-match-detail.ts",
     "src/tournament-schedule.ts",
     "src/tournament-scoring-items.ts",
+    "src/tournament-stats.ts",
     "src/venue.ts"
   ],
   "mutator": {

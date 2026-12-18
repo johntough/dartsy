@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { logger } from './config';
 import { conflict, notFound } from '@dartsy/shared/http';
-import { checkSameMatch, requireInitiator } from './match-access';
-import { requirePlausible } from '@dartsy/shared/match-rules';
-import { type MatchConfigRequest, type MatchState, type UserMatchState, legsPlayed } from '@dartsy/shared/match-state';
+import { requireInitiator } from './match-access';
+import { checkSameMatch, clearWonLeg, requirePlausible } from '@dartsy/shared/match-rules';
+import { type MatchConfigRequest, type MatchState, legsPlayed, newPlayer } from '@dartsy/shared/match-state';
 
 /** The matches table. Expired matches read as absent. */
 export interface MatchRepository {
@@ -80,11 +80,7 @@ export class MatchService {
     // If a leg has just been won, clear both players' scores. Otherwise a refresh before the next leg's first throw
     // would restore the finished leg (remaining score 0). Done first, so the update compares equal to a stored copy of
     // itself.
-    if (endsWithWinningScore(update.initiatorUserMatchState) || endsWithWinningScore(update.challengedUserMatchState)) {
-      update.initiatorUserMatchState.scores = [];
-      update.challengedUserMatchState.scores = [];
-      logger.info('Scores cleared', { matchId });
-    }
+    clearWonLeg(update);
 
     if (stored.matchStatus === 'COMPLETED') {
       await this.publishIfSameSave(stored, update);
@@ -137,31 +133,6 @@ export class MatchService {
     }
     return stored;
   }
-}
-
-function newPlayer(subject: string | null, name: string | null, location: string | null): UserMatchState {
-  return {
-    subject,
-    name,
-    location,
-    highestCheckout: 0,
-    bestLeg: 0,
-    oneHundredAndEightyCount: 0,
-    oneHundredAndFortyCount: 0,
-    oneHundredCount: 0,
-    legsWon: 0,
-    totalMatchScore: 0,
-    totalMatchDartsThrown: 0,
-    firstNineScore: 0,
-    firstNineDartsThrown: 0,
-    dartsAtDouble: 0,
-    doublesHit: 0,
-    scores: [],
-  };
-}
-
-function endsWithWinningScore(player: UserMatchState): boolean {
-  return player.scores.at(-1)?.winningScore === true;
 }
 
 /** Whether two matches are the same once stored: compared as JSON, as the repository keeps them. */

@@ -1,12 +1,17 @@
 import type { HttpResponse } from '@dartsy/shared/http';
 import { PutCommand } from '@aws-sdk/lib-dynamodb';
+import { setTimeout as wait } from 'node:timers/promises';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DynamoDbCreatorNames } from '../src/creator-names';
+import { DynamoDbBoardRepository } from '../src/board-repository';
+import { BoardService } from '../src/board-service';
 import { createHandler } from '../src/handler';
 import { TournamentService } from '../src/tournament';
 import { DynamoDbTournamentRepository } from '../src/tournament-repository';
+import { TournamentStatsService } from '../src/tournament-stats';
 import { useDynamoDbLocal } from './dynamodb-local';
 import { type EventOptions, apiEvent } from './events';
+import { afterLegs } from './played-match';
 
 /*
  * The handler wired to the real DynamoDB repositories, driven by payload 2.0 events: that the layers fit together
@@ -22,8 +27,12 @@ let handler: ReturnType<typeof createHandler>;
 beforeEach(async () => {
   const tables = await dynamo.createTournamentTables();
   usersTable = await dynamo.createTable('users', 'idpSubject');
+  const tournaments = new DynamoDbTournamentRepository(dynamo.client, tables);
+  const boards = new DynamoDbBoardRepository(dynamo.client, tables);
   handler = createHandler({
-    tournamentService: new TournamentService(new DynamoDbTournamentRepository(dynamo.client, tables), () => 0),
+    tournamentService: new TournamentService(tournaments, () => 0),
+    boardService: new BoardService(tournaments, boards, (mostMs) => wait(Math.random() * mostMs)),
+    statsService: new TournamentStatsService(tournaments, boards),
     creatorNames: new DynamoDbCreatorNames(dynamo.client, usersTable),
   });
 });
@@ -92,6 +101,49 @@ describe('running a tournament', () => {
     expect(matches(stored)).toEqual([{ state: 'held' }, { state: 'waiting', board: 1 }, null]);
     expect(stored.boards).toBeUndefined();
     expect((await call('DELETE', `/tournaments/${ID}`)).statusCode).toBe(204);
+  });
+
+  it('is scored by paired devices to its winner, whose stats are then there for anyone', async () => {
+    await create('alice', { scoring: { startingScore: 501, boardCount: 2 } });
+    const pair = async (board: number) => {
+      const { pairing } = bodyOf(await call('POST', `/tournaments/${ID}/boards/${board}/pairing`));
+      const { token } = bodyOf(await call('POST', '/boards/pair', { subject: null, token: null, body: { pairing } }));
+      return (method: string, path: string, body?: unknown) =>
+        call(method, path, { subject: null, token: null, authorization: `Board ${token}`, ...(body !== undefined && { body }) });
+    };
+    const devices = [await pair(1), await pair(2)];
+    expect(bodyOf(await devices[0]!('GET', '/board')).state).toBe('notDrawn');
+    await call('POST', `/tournaments/${ID}/draw`, { body: { expectedVersion: 1 } });
+
+    /** Plays whatever is on each board at the same time, 2-0 to the top player. */
+    const playAll = (boards: typeof devices) =>
+      Promise.all(
+        boards.map(async (device) => {
+          const { match } = bodyOf(await device('GET', '/board'));
+          const path = `/board/matches/${match.matchIndex}`;
+          const { matchState } = bodyOf(await device('POST', `${path}/start`, { firstThrower: 'top' }));
+          const one = afterLegs(matchState, 'top');
+          expect((await device('PUT', path, one)).statusCode).toBe(204);
+          expect(bodyOf(await device('GET', '/board')).matchState.legs).toHaveLength(1);
+          expect((await device('PUT', path, afterLegs(matchState, 'top', 'top'))).statusCode).toBe(204);
+          return match;
+        }),
+      );
+    await playAll(devices);
+    const screens = await Promise.all(devices.map(async (device) => bodyOf(await device('GET', '/board'))));
+    expect(screens.map(({ state }) => state)).toEqual(['next', 'allComplete']);
+    const final = await playAll([devices[0]!]);
+    expect(final[0]).toMatchObject({ matchIndex: 2, round: 'Final' });
+
+    const finished = bodyOf(await call('GET', `/tournaments/${ID}`, { subject: 'bob' }));
+    expect(finished).toMatchObject({ status: 'complete', champion: final[0].top });
+    const champion = bodyOf(await call('GET', `/tournaments/${ID}/champion`, { subject: 'bob' }));
+    expect(champion).toMatchObject({ name: final[0].top, legsWon: 4, legsLost: 0, stats: { matchesCounted: 2 } });
+    const stats = bodyOf(await call('GET', `/tournaments/${ID}/matches/2/stats`, { subject: 'bob' }));
+    expect(stats).toMatchObject({ won: true, player: { name: final[0].top, totalMatchScore: 1002 }, legs: [{}, {}] });
+
+    expect((await call('DELETE', `/tournaments/${ID}`)).statusCode).toBe(204);
+    expect((await devices[0]!('GET', '/board')).statusCode).toBe(401);
   });
 
   it.each([

@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { type Result, type Scoring, bracketMatches } from '../src/tournament-bracket';
-import { correctResult, isLive, isLocked, moveMatch, reschedule } from '../src/tournament-schedule';
+import {
+  boardState,
+  correctResult,
+  isLive,
+  isClosed,
+  isLocked,
+  moveMatch,
+  reschedule,
+  scoredOnBoard,
+  startOnBoard,
+} from '../src/tournament-schedule';
 import { scoringOf } from './fakes';
 
 const win: Result = { top: 3, bottom: 0 };
@@ -162,5 +172,52 @@ describe('correctResult', () => {
     expect(correctResult(scoring, 1, win, { ...win })).toBe(scoring);
     expect(correctResult(scoring, 2, null, win)).toBe(scoring);
     expect(correctResult(scoring, 3, win, null)).toBe(scoring);
+  });
+});
+
+describe('startOnBoard and scoredOnBoard', () => {
+  const schedule = { 0: { board: 1, state: 'waiting' as const }, 1: { board: 2, state: 'waiting' as const } };
+
+  it('makes one match live where it waits', () => {
+    expect(startOnBoard(scoringOf({ schedule }), 1, 6).schedule).toEqual({ ...schedule, 1: { board: 2, state: 'live', attempt: 6 } });
+  });
+
+  it('gives a match stats, in place of a correction', () => {
+    expect(scoredOnBoard(scoringOf({ scored: [2], corrected: [0, 1] }), 1)).toMatchObject({ scored: [2, 1], corrected: [0] });
+  });
+});
+
+describe('boardState', () => {
+  const win = { top: 3, bottom: 0 };
+  const matches = (...results: (typeof win | null)[]) => bracketMatches(['A', 'B', 'C', 'D'], results);
+  const waiting = (board: number) => ({ board, state: 'waiting' as const });
+  const live = (board: number) => ({ board, state: 'live' as const, attempt: 2 });
+
+  it("is the match on the board, even a closed board's live one", () => {
+    const scoring = scoringOf({ boardCount: 1, schedule: { 0: waiting(1), 1: live(2) } });
+
+    expect(boardState(matches(null, null, null), scoring, 1)).toEqual({ state: 'next', matchIndex: 0 });
+    expect(boardState(matches(null, null, null), scoring, 2)).toEqual({ state: 'live', matchIndex: 1, attempt: 2 });
+  });
+
+  it('is closed above the board count, drawn or not', () => {
+    const last = scoringOf({ boardCount: 1, schedule: { 1: live(2) } });
+    expect([1, 2, 3].map((board) => isClosed(last, board))).toEqual([false, false, true]);
+    expect(boardState(matches(null, null, null), scoringOf(), 3)).toEqual({ state: 'closed' });
+    expect(boardState([], scoringOf(), 3)).toEqual({ state: 'closed' });
+    expect(boardState([], scoringOf(), 2)).toEqual({ state: 'notDrawn' });
+  });
+
+  it('is waiting while any match could still come to it: held, or without its players yet', () => {
+    expect(boardState(matches(null, null, null), scoringOf({ schedule: { 0: live(1) }, held: [1] }), 2)).toEqual({ state: 'waiting' });
+    expect(boardState(matches(win, null, null), scoringOf({ schedule: { 1: live(1) } }), 2)).toEqual({ state: 'waiting' });
+    expect(boardState(matches(win, win, null), scoringOf({ held: [2] }), 1)).toEqual({ state: 'waiting' });
+  });
+
+  it('is all complete once every match left is on another board, or there are none', () => {
+    expect(boardState(matches(win, win, null), scoringOf({ schedule: { 2: waiting(1) } }), 2)).toEqual({ state: 'allComplete' });
+    expect(boardState(matches(win, win, win), scoringOf(), 1)).toEqual({ state: 'allComplete' });
+    const bye = bracketMatches(['A', null, 'C', 'D'], [null, win, null]);
+    expect(boardState(bye, scoringOf({ schedule: { 2: live(1) } }), 2)).toEqual({ state: 'allComplete' });
   });
 });

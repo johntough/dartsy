@@ -129,6 +129,28 @@ export function legsPlayed(match: MatchState): number {
   return match.initiatorUserMatchState.legsWon + match.challengedUserMatchState.legsWon;
 }
 
+/** A player at the start of a match. */
+export function newPlayer(subject: string | null, name: string | null, location: string | null): UserMatchState {
+  return {
+    subject,
+    name,
+    location,
+    highestCheckout: 0,
+    bestLeg: 0,
+    oneHundredAndEightyCount: 0,
+    oneHundredAndFortyCount: 0,
+    oneHundredCount: 0,
+    legsWon: 0,
+    totalMatchScore: 0,
+    totalMatchDartsThrown: 0,
+    firstNineScore: 0,
+    firstNineDartsThrown: 0,
+    dartsAtDouble: 0,
+    doublesHit: 0,
+    scores: [],
+  };
+}
+
 export type GameMode = z.infer<typeof GameModeSchema>;
 export type MatchStatus = z.infer<typeof MatchStatusSchema>;
 export type ScoreEntry = z.infer<typeof ScoreEntrySchema>;
