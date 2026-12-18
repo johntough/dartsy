@@ -9,7 +9,10 @@ import {
   type TournamentPage,
   type Venue,
 } from "@/lib/tournament";
+import { type Champion, type Destination, readChampion, readPairing } from "@/lib/tournament-boards";
 import type { Phase } from "@/lib/tournament-time";
+import { readMatchHistoryDetail } from "@/lib/match-responses";
+import type { MatchHistoryDetail } from "@/lib/types";
 
 /*
  * Tournaments through match-engine's API (spec: tournaments, D9; tournament-board-scoring, D27-D32). Every call throws on failure; a TournamentRequestError
@@ -36,6 +39,8 @@ export interface CreateTournamentRequest {
   startsAt: string;
   format: Format;
   players: string[];
+  /** Absent: draw only. */
+  scoring?: { startingScore: number; boardCount: number };
 }
 
 /** What can be changed before the draw (D30). */
@@ -99,6 +104,54 @@ export async function recordResult(
     "save the result",
   );
   return readTournament(await response.json());
+}
+
+/** Opens or closes boards, from `version` of a scored tournament: always 1 to `boardCount`. */
+export async function setBoardCount(tournamentId: string, boardCount: number, version: number): Promise<Tournament> {
+  const response = await send(
+    `${tournamentUrl(tournamentId)}/boards`,
+    asJson("PUT", { boardCount, expectedVersion: version }),
+    "change the number of boards",
+  );
+  return readTournament(await response.json());
+}
+
+/** Moves a match, from `version` of a scored tournament. Putting one that's being played on hold abandons it. */
+export async function moveMatch(
+  tournamentId: string,
+  matchIndex: number,
+  to: Destination,
+  version: number,
+): Promise<Tournament> {
+  const response = await send(
+    `${tournamentUrl(tournamentId)}/matches/${matchIndex}/schedule`,
+    asJson("PUT", { to, expectedVersion: version }),
+    "move the match",
+  );
+  return readTournament(await response.json());
+}
+
+/** A new code that pairs one device to a board, once. The device paired now stays paired until it's used. */
+export async function createPairing(tournamentId: string, board: number): Promise<string> {
+  const response = await send(`${tournamentUrl(tournamentId)}/boards/${board}/pairing`, { method: "POST" }, "pair the board");
+  return readPairing(await response.json());
+}
+
+/** Cuts off a board's device at once. */
+export async function unpairBoard(tournamentId: string, board: number): Promise<void> {
+  await send(`${tournamentUrl(tournamentId)}/boards/${board}/pairing`, { method: "DELETE" }, "unpair the board");
+}
+
+/** A match a board scored, as the match history has one: the player is the top one. */
+export async function fetchMatchStats(tournamentId: string, matchIndex: number): Promise<MatchHistoryDetail> {
+  const response = await send(`${tournamentUrl(tournamentId)}/matches/${matchIndex}/stats`, {}, "load the match's stats");
+  return readMatchHistoryDetail(await response.json());
+}
+
+/** The winner's whole tournament. */
+export async function fetchChampion(tournamentId: string): Promise<Champion> {
+  const response = await send(`${tournamentUrl(tournamentId)}/champion`, {}, "load the winner's stats");
+  return readChampion(await response.json());
 }
 
 /** Corrects the name of the player on `line` of the draw, made from `version` of the tournament. */

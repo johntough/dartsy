@@ -8,11 +8,15 @@ import {
   editTournament,
   fetchTournament,
   makeDraw,
+  moveMatch,
   recordResult,
   renamePlayer,
+  setBoardCount,
   type TournamentEdit,
   TournamentRequestError,
+  unpairBoard,
 } from "@/lib/tournament-requests";
+import type { Destination } from "@/lib/tournament-boards";
 
 /**
  * How often a tournament on screen is loaded again, so viewers see the draw and results as they're made (D16). A minute: a
@@ -20,6 +24,11 @@ import {
  * switched back to loads at once, and the creator's own changes show straight away.
  */
 export const REFRESH_MS = 60_000;
+/**
+ * While matches are being scored on boards: viewers see one start, each leg and its result within 30 seconds
+ * (tournament-board-scoring, D13).
+ */
+export const SCORED_REFRESH_MS = 30_000;
 
 export type ChangeOutcome = "saved" | "reloaded" | "failed";
 
@@ -31,7 +40,7 @@ export type TournamentState =
 
 /**
  * A tournament, kept up to date (spec: tournaments, D12, D16): loaded again every minute while the page is visible
- * and whenever it becomes visible again, so a phone left on the draw catches up when it's picked up. The creator's
+ * (every 30 seconds while its matches are scored on boards) and whenever it becomes visible again, so a phone left on the draw catches up when it's picked up. The creator's
  * changes return the tournament as changed. A change made from an out-of-date copy (409: another device got there
  * first) loads the tournament again and says so, rather than overwriting the other change.
  */
@@ -66,10 +75,17 @@ export function useTournament(tournamentId: string) {
 
   useEffect(() => {
     void load();
+  }, [load]);
+
+  const isBeingScored =
+    state.kind === "ready" && state.tournament.scoring !== null && state.tournament.status === "inProgress";
+  const refreshMs = isBeingScored ? SCORED_REFRESH_MS : REFRESH_MS;
+
+  useEffect(() => {
     const refresh = () => {
       if (document.visibilityState === "visible") void load();
     };
-    const timer = setInterval(refresh, REFRESH_MS);
+    const timer = setInterval(refresh, refreshMs);
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("focus", refresh);
     return () => {
@@ -77,7 +93,7 @@ export function useTournament(tournamentId: string) {
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("focus", refresh);
     };
-  }, [load]);
+  }, [load, refreshMs]);
 
   const retry = () => {
     setState({ kind: "loading" });
@@ -112,6 +128,8 @@ export function useTournament(tournamentId: string) {
     state,
     isSaving,
     retry,
+    /** Loads it again now. */
+    refresh: load,
     saveResult: (matchIndex: number, result: Result | null) =>
       change(result === null ? "Clear the Result" : "Save the Result", (version) =>
         recordResult(tournamentId, matchIndex, result, version),
@@ -125,6 +143,23 @@ export function useTournament(tournamentId: string) {
       change("Save the Tournament", () => editTournament(tournamentId, edit, from.version)),
     rename: (line: number, name: string) =>
       change("Rename the Player", (version) => renamePlayer(tournamentId, line, name, version)),
+    setBoardCount: (boardCount: number) =>
+      change("Change the Boards", (version) => setBoardCount(tournamentId, boardCount, version)),
+    moveMatch: (matchIndex: number, to: Destination) =>
+      change("Move the Match", (version) => moveMatch(tournamentId, matchIndex, to, version)),
+    /** Not a change to the tournament itself, so there's no version to be out of date. */
+    unpair: async (board: number): Promise<void> => {
+      setIsSaving(true);
+      try {
+        await unpairBoard(tournamentId, board);
+        await load();
+      } catch (error) {
+        console.error("Couldn't unpair the board", error);
+        toast({ title: "Couldn't Unpair the Board", description: "Please try again.", variant: "destructive" });
+      } finally {
+        setIsSaving(false);
+      }
+    },
     remove: async (): Promise<boolean> => {
       setIsSaving(true);
       try {

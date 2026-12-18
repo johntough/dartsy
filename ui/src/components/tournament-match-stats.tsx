@@ -1,0 +1,41 @@
+"use client";
+
+import { useCallback } from "react";
+import { Loader2 } from "lucide-react";
+import MatchHistoryDetail from "@/components/match-history-detail";
+import TournamentScreen from "@/components/tournament-screen";
+import { Button } from "@/components/ui/button";
+import { useLoaded } from "@/hooks/use-loaded";
+import { fetchMatchStats } from "@/lib/tournament-requests";
+
+interface TournamentMatchStatsProps {
+  tournamentId: string;
+  matchIndex: number;
+  onBack: () => void;
+}
+
+/** A match a board scored, leg by leg, as the match history shows one (spec: tournament-board-scoring, D6). */
+export default function TournamentMatchStats({ tournamentId, matchIndex, onBack }: TournamentMatchStatsProps) {
+  const load = useCallback(() => fetchMatchStats(tournamentId, matchIndex), [tournamentId, matchIndex]);
+  const { state, retry } = useLoaded(load);
+
+  if (state.kind === "ready") {
+    return <MatchHistoryDetail match={state.value} playerLocation={null} onBack={onBack} backLabel="Back to Tournament" />;
+  }
+  return (
+    <TournamentScreen title="Match Stats" backLabel="Back to Tournament" onBack={onBack}>
+      {state.kind === "loading" ? (
+        <div className="flex justify-center py-8" role="status" aria-label="Loading the match's stats">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        </div>
+      ) : (
+        <div className="flex flex-col items-center gap-4 py-8 text-center">
+          <p className="text-lg">The stats couldn&apos;t be loaded. If the result has just been corrected, they&apos;re gone.</p>
+          <Button variant="outline" onClick={retry} className="h-12 px-6 text-base">
+            Try again
+          </Button>
+        </div>
+      )}
+    </TournamentScreen>
+  );
+}

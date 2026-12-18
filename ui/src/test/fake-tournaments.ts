@@ -1,4 +1,6 @@
-import type { Format, Result, Side, Tournament, TournamentSummary, Venue } from "@/lib/tournament";
+import type { BracketMatch, Format, Result, Side, Tournament, TournamentSummary, Venue } from "@/lib/tournament";
+import type { Champion, Destination } from "@/lib/tournament-boards";
+import type { MatchHistoryDetail } from "@/lib/types";
 import { normaliseKey } from "@/lib/venues";
 
 /*
@@ -21,6 +23,17 @@ export interface FakeTournament {
   lines: (string | null)[];
   results: (Result | null)[];
   version: number;
+  /** Absent: draw only. The rest is a scored tournament's. */
+  scoring?: { startingScore: number; boardCount: number };
+  /** Where each match without a result is, by its index. Worked out if it isn't given. */
+  schedule?: Record<number, NonNullable<BracketMatch["schedule"]>>;
+  corrected?: number[];
+  /** What GET .../matches/{index}/stats answers, by index: the matches a board scored. */
+  stats?: Record<number, MatchHistoryDetail>;
+  /** The boards with a device. */
+  paired?: Record<number, { pairedAt: string; lastSeenAt: string }>;
+  /** What GET .../champion answers. */
+  championStats?: Champion;
 }
 
 function seedTemplate(size: number): number[] {
@@ -58,12 +71,27 @@ export function view(tournament: FakeTournament, callerSubject: string): Tournam
   const { tournamentId, name, venueKey, venueName, creatorName, startsAt, format, version } = tournament;
   const details = { tournamentId, name, venueKey, venueName, creatorName, startsAt, format, version };
   const isCreator = tournament.creatorSubject === callerSubject;
+  const { scoring, schedule = {}, corrected = [], stats = {}, paired = {} } = tournament;
+  const scored = {
+    scoring: scoring ?? null,
+    ...(scoring !== undefined && isCreator && {
+      boards: Array.from({ length: scoring.boardCount }, (_, i) => {
+        const device = paired[i + 1];
+        return { board: i + 1, paired: device !== undefined, pairedAt: device?.pairedAt ?? null, lastSeenAt: device?.lastSeenAt ?? null };
+      }),
+    }),
+  };
   if (tournament.players !== undefined) {
     const { players } = tournament;
-    return { ...details, isCreator, playerCount: players.length, status: "upcoming", champion: null, players, rounds: [] };
+    return { ...details, ...scored, isCreator, playerCount: players.length, status: "upcoming", champion: null, players, rounds: [] };
   }
   const size = tournament.lines.length;
-  const matches: Tournament["rounds"][number]["matches"] = [];
+  const matches: BracketMatch[] = [];
+  const onBoards = (index: number) => ({
+    schedule: schedule[index] ?? null,
+    corrected: corrected.includes(index),
+    hasStats: index in stats,
+  });
   const winnerOf = (index: number) => {
     const match = matches[index]!;
     return match.winner === null ? null : match[match.winner];
@@ -74,7 +102,7 @@ export function view(tournament: FakeTournament, callerSubject: string): Tournam
     if (index < size / 2) {
       [top, bottom] = [tournament.lines[2 * index]!, tournament.lines[2 * index + 1]!];
       if (top === null || bottom === null) {
-        matches.push({ index, top, bottom, result: null, winner: top === null ? "bottom" : "top", state: "bye" });
+        matches.push({ index, top, bottom, result: null, winner: top === null ? "bottom" : "top", state: "bye", ...onBoards(index) });
         continue;
       }
     } else {
@@ -86,14 +114,15 @@ export function view(tournament: FakeTournament, callerSubject: string): Tournam
     const result = tournament.results[index]!;
     matches.push(
       result === null
-        ? { index, top, bottom, result, winner: null, state: top !== null && bottom !== null ? "ready" : "waiting" }
-        : { index, top, bottom, result, winner: winnerSide(result), state: "played" },
+        ? { index, top, bottom, result, winner: null, state: top !== null && bottom !== null ? "ready" : "waiting", ...onBoards(index) }
+        : { index, top, bottom, result, winner: winnerSide(result), state: "played", ...onBoards(index) },
     );
   }
   const rounds = Math.log2(size);
   const champion = winnerOf(size - 2);
   return {
     ...details,
+    ...scored,
     isCreator,
     playerCount: tournament.lines.filter((line) => line !== null).length,
     status: champion === null ? "inProgress" : "complete",
@@ -105,6 +134,44 @@ export function view(tournament: FakeTournament, callerSubject: string): Tournam
       matches: matches.slice(roundStart(round, size), roundStart(round + 1, size)),
     })),
   };
+}
+
+/**
+ * Puts matches that are ready on the boards that are free, as tournament-service does after every change: the first
+ * match on the lowest board. Takes out those that have a result now, or whose board has closed.
+ */
+export function fillBoards(tournament: FakeTournament): void {
+  if (tournament.scoring === undefined || tournament.players !== undefined) return;
+  const schedule = (tournament.schedule ??= {});
+  const ready = view(tournament, "").rounds.flatMap(({ matches }) => matches).filter(({ state }) => state === "ready");
+  for (const [index, place] of Object.entries(schedule)) {
+    const isClosed = place.state === "waiting" && place.board > tournament.scoring.boardCount;
+    if (isClosed || !ready.some((match) => match.index === Number(index))) delete schedule[Number(index)];
+  }
+  for (let board = 1; board <= tournament.scoring.boardCount; board++) {
+    if (Object.values(schedule).some((place) => "board" in place && place.board === board)) continue;
+    const next = ready.find(({ index }) => !(index in schedule));
+    if (next !== undefined) schedule[next.index] = { state: "waiting", board };
+  }
+}
+
+/** PUT .../matches/{index}/schedule, for what the UI offers: a waiting match it's sent to swaps places with it. */
+export function moveInSchedule(tournament: FakeTournament, index: number, to: Destination): void {
+  const schedule = (tournament.schedule ??= {});
+  const from = schedule[index];
+  if (to === "queue") delete schedule[index];
+  else if (to === "hold") schedule[index] = { state: "held" };
+  else {
+    const there = Object.keys(schedule).map(Number).find((other) => {
+      const place = schedule[other]!;
+      return "board" in place && place.board === to.board;
+    });
+    if (there !== undefined) {
+      if (from?.state === "waiting") schedule[there] = from;
+      else delete schedule[there];
+    }
+    schedule[index] = { state: "waiting", board: to.board };
+  }
 }
 
 /** The tournament as a list shows it. */
@@ -128,7 +195,7 @@ export function fakeTournament(change: Partial<FakeTournament> = {}): FakeTourna
   const { players = ["Ann", "Bob", "Cat", "Dan"], ...rest } = change;
   const lines = rest.lines ?? drawInOrder(players);
   const venueName = rest.venueName ?? "The Crown";
-  return {
+  const tournament: FakeTournament = {
     tournamentId: "00000000-0000-4000-8000-000000000001",
     creatorSubject: "sub-bob",
     creatorName: "Bob",
@@ -142,12 +209,14 @@ export function fakeTournament(change: Partial<FakeTournament> = {}): FakeTourna
     ...rest,
     lines,
   };
+  if (rest.schedule === undefined) fillBoards(tournament);
+  return tournament;
 }
 
 /** The same before its draw, and by default years ahead. */
 export function undrawnTournament(change: Partial<FakeTournament> = {}): FakeTournament {
   const { players = ["Dan", "Ann", "Cat", "Bob"], ...rest } = change;
-  return { ...fakeTournament({ startsAt: FUTURE, ...rest }), players, lines: [], results: [] };
+  return { ...fakeTournament({ startsAt: FUTURE, ...rest }), players, lines: [], results: [], schedule: undefined };
 }
 
 /** A start that hasn't come, whenever the tests run. */

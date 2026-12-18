@@ -1,5 +1,6 @@
 import { dateLimits } from "../src/lib/tournament-time";
-import { fakeTournament, undrawnTournament } from "../src/test/fake-tournaments";
+import { historyMatch } from "../src/test/fake-match-engine";
+import { fakeTournament, fillBoards, undrawnTournament } from "../src/test/fake-tournaments";
 import { answer, CORS, expect, openHome, openTab, test, tokens } from "./fixtures";
 import { APP_URL, COGNITO } from "./settings";
 
@@ -114,6 +115,59 @@ test("creates a tournament, makes its draw, enters its results to a champion, an
   await page.getByRole("region", { name: "Venues found" }).getByRole("button", { name: /^The Rose & Crown/ }).click();
   await expect(page.getByRole("heading", { name: "The Rose & Crown" })).toBeVisible();
   await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(2);
+});
+
+test("runs a tournament scored on boards: its boards, its queue, and the stats of a match a board scored", async ({ page, api }) => {
+  await openHome(page);
+  await openTab(page, "Tournaments");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("combobox", { name: "Venue" }).fill("The Bell");
+  await page.getByLabel("Date").fill(dateLimits(new Date()).min);
+  await page.getByLabel("Time").fill("00:00");
+  await page.getByRole("tab", { name: "Draw and scoring" }).click();
+  await page.getByRole("button", { name: "Next" }).click();
+  const player = page.getByRole("textbox", { name: "Player name" });
+  for (const typed of ["Ann", "Bob", "Cat", "Dan"]) {
+    await player.pressSequentially(typed);
+    await player.press("Enter");
+  }
+  await page.getByRole("button", { name: "Create Tournament" }).click();
+  await expect(page.getByText("501, scored on 4 boards")).toBeVisible();
+
+  // Two boards before the draw, and the matches go straight on them.
+  for (const count of [3, 2]) {
+    await page.getByRole("button", { name: "One board fewer" }).click();
+    await expect(page.getByRole("list", { name: "Boards" }).getByRole("listitem")).toHaveCount(count);
+  }
+  await page.getByRole("button", { name: "Make the Draw" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Make the Draw" }).click();
+  await expect(page.getByText("Waiting · Board 1")).toBeVisible();
+
+  // A device scans the code for Board 1.
+  await page.getByRole("button", { name: "Pair Board 1" }).click();
+  await expect(page.getByRole("img", { name: "QR code to pair Board 1" })).toBeInViewport();
+  const tournament = api.tournaments[0]!;
+  const now = new Date().toISOString();
+  tournament.paired = { 1: { pairedAt: now, lastSeenAt: now } };
+  await expect(page.getByRole("heading", { name: "Board 1 is Paired" })).toBeVisible({ timeout: 10_000 });
+  await page.getByRole("button", { name: "Done" }).click();
+
+  // A player isn't ready: their match waits while the other is played.
+  await page.getByRole("button", { name: /^Semi-finals: Cat against Dan\. Waiting on Board 2/ }).click();
+  await page.getByRole("button", { name: "Put on Hold" }).click();
+  await expect(page.getByText("On hold", { exact: true })).toBeVisible();
+
+  // The board scores its match, which the organiser sees on coming back to the page.
+  tournament.results[0] = { top: 3, bottom: 1 };
+  tournament.stats = { 0: historyMatch("m", now) };
+  fillBoards(tournament);
+  tournament.version++;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.getByRole("button", { name: /^Semi-finals: Ann 3, Bob 1\. View match/ }).click();
+  await page.getByRole("button", { name: "View Stats" }).click();
+  await page.getByRole("button", { name: "Back to Tournament" }).last().click();
+  await expect(page.getByRole("button", { name: /^Final: Ann against to be decided/ })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: /^Final: Ann against to be decided/ })).toBeVisible();
 });
 
 test("shows someone else's tournament read-only, scrolling sideways through its rounds", async ({ page, api }) => {

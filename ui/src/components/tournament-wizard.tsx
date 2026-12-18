@@ -10,11 +10,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import VenueCombobox from "@/components/venue-combobox";
 import { useToast } from "@/hooks/use-toast";
 import {
   type Format,
+  MAX_BOARDS,
   MIN_PLAYERS,
+  STARTING_SCORES,
   TOURNAMENT_NAME_MAX_LENGTH,
   type Tournament,
   type Venue,
@@ -30,6 +33,7 @@ interface TournamentWizardProps {
 }
 
 const DEFAULT_BEST_OF = 5;
+const DEFAULT_BOARDS = 4;
 
 /** "Tournament 16 Dec": a name to start from, which the creator will usually change. */
 function defaultName(): string {
@@ -37,8 +41,8 @@ function defaultName(): string {
 }
 
 /**
- * Making a tournament (spec: tournaments, D1-D4, D24; tournament-board-scoring, D27, D28): its name, venue, date, time
- * and format, then its players. The draw comes later, from the tournament's own page. Going back from the players keeps
+ * Making a tournament (spec: tournaments, D1-D4, D24; tournament-board-scoring, D1, D27, D28): its name, venue, date,
+ * time, format and whether its matches are scored on boards, then its players. The draw comes later, from the tournament's own page. Going back from the players keeps
  * them. The tournament's ID is made when the wizard opens, so if the request fails after it was stored, trying again
  * returns the same tournament rather than making a second one.
  */
@@ -54,6 +58,9 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
   const [keepFormat, setKeepFormat] = useState(true);
   const [bestOf, setBestOf] = useState(DEFAULT_BEST_OF);
   const [rounds, setRounds] = useState({ earlierRounds: 3, quarterFinal: 5, semiFinal: 7, final: 9 });
+  const [isScored, setIsScored] = useState(false);
+  const [boardCount, setBoardCount] = useState(DEFAULT_BOARDS);
+  const [startingScore, setStartingScore] = useState<number>(501);
   const [players, setPlayers] = useState<string[]>([]);
   const [isCreating, setIsCreating] = useState(false);
 
@@ -93,6 +100,7 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
           startsAt,
           format,
           players,
+          ...(isScored && { scoring: { startingScore, boardCount } }),
         }),
       );
     } catch (error) {
@@ -166,6 +174,52 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
                     </p>
                   </div>
                 )}
+                <section aria-labelledby="scoringChoice" className="space-y-4 rounded-md border p-4">
+                  <h3 id="scoringChoice" className="text-lg font-medium">
+                    Scoring
+                  </h3>
+                  <Choice
+                    label="Scoring"
+                    options={["Draw only", "Draw and scoring"]}
+                    value={isScored ? "Draw and scoring" : "Draw only"}
+                    onChange={(choice) => setIsScored(choice === "Draw and scoring")}
+                    className="grid-cols-2"
+                  />
+                  <p className="text-sm text-muted-foreground">
+                    {isScored
+                      ? "Each board's matches are scored on a device you pair with it, such as a tablet. This can't be changed later, but the number of boards can."
+                      : "You enter each match's result yourself."}
+                  </p>
+                  {isScored && (
+                    <>
+                      <div className="space-y-2">
+                        <span className="text-lg">Starting score</span>
+                        <Choice
+                          label="Starting score"
+                          options={STARTING_SCORES.map(String)}
+                          value={String(startingScore)}
+                          onChange={(score) => setStartingScore(Number(score))}
+                          className="grid-cols-4"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <div className="flex items-baseline justify-between">
+                          <span className="text-lg">Boards</span>
+                          <span className="text-lg font-semibold">{boardCount}</span>
+                        </div>
+                        <Slider
+                          aria-label="Number of boards"
+                          value={[boardCount]}
+                          min={1}
+                          max={MAX_BOARDS}
+                          step={1}
+                          onValueChange={([next]) => setBoardCount(next!)}
+                          className="h-8"
+                        />
+                      </div>
+                    </>
+                  )}
+                </section>
                 <p className="text-sm text-muted-foreground">Tournaments are visible to all Dartsy players.</p>
               </div>
             ) : (
@@ -200,6 +254,30 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
         </div>
       </Card>
     </div>
+  );
+}
+
+interface ChoiceProps {
+  label: string;
+  options: string[];
+  value: string;
+  onChange: (value: string) => void;
+  className: string;
+}
+
+/** One of a few options, side by side, as the match wizard chooses a starting score. */
+function Choice({ label, options, value, onChange, className }: ChoiceProps) {
+  return (
+    <Tabs value={value} onValueChange={onChange}>
+      <TabsList aria-label={label} className={`grid h-14 w-full gap-1 ${className}`}>
+        {options.map((option) => (
+          // No panels: the tabs only choose, so aria-controls would point at nothing.
+          <TabsTrigger key={option} value={option} className="h-full px-1 text-base" aria-controls={undefined}>
+            {option}
+          </TabsTrigger>
+        ))}
+      </TabsList>
+    </Tabs>
   );
 }
 

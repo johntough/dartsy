@@ -248,6 +248,27 @@ describe("TournamentWizard", () => {
       expect(onCreated.mock.calls[0]![0]).toMatchObject({ name: "Friday Cup", playerCount: 5, isCreator: true, status: "upcoming", rounds: [] });
     });
 
+    it("sends the starting score and boards of one scored on boards", async () => {
+      renderWizard();
+      expect(screen.getByRole("tab", { name: "Draw only" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.queryByRole("slider", { name: "Number of boards" })).toBeNull();
+      await userEvent.click(screen.getByRole("tab", { name: "Draw and scoring" }));
+      expect(screen.getByRole("tab", { name: "501" })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Draw only", "Draw and scoring", "301", "501", "801", "1001"]);
+      const boards = screen.getByRole("slider", { name: "Number of boards" });
+      expect(["aria-valuemin", "aria-valuenow", "aria-valuemax"].map((name) => boards.getAttribute(name))).toEqual(["1", "4", "8"]);
+
+      await userEvent.click(screen.getByRole("tab", { name: "301" }));
+      act(() => boards.focus());
+      await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+      await toPlayers();
+      await addPlayers("Ann", "Bob", "Cat", "Dan");
+      await click("Create Tournament");
+
+      await waitFor(() => expect(api.tournaments).toHaveLength(2));
+      expect(api.requests.at(-1)?.body).toMatchObject({ scoring: { startingScore: 301, boardCount: 6 } });
+    });
+
     it("uses a saved venue's own name however it was typed", async () => {
       renderWizard();
       await waitFor(() => expect(venueBox()).toHaveAttribute("placeholder", "Where is it being played?"));

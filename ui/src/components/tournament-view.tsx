@@ -1,17 +1,21 @@
 "use client";
 
-import { useState } from "react";
-import { CalendarDays, Loader2, MapPin, Share2, Trophy, User } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { CalendarDays, ChevronRight, Loader2, MapPin, Share2, Trophy, User } from "lucide-react";
 import RenamePlayerDialog from "@/components/rename-player-dialog";
 import TournamentBracket from "@/components/tournament-bracket";
+import TournamentChampionSheet from "@/components/tournament-champion-sheet";
 import TournamentManagePanel from "@/components/tournament-manage-panel";
+import TournamentMatchSheet from "@/components/tournament-match-sheet";
+import TournamentMatchStats from "@/components/tournament-match-stats";
 import TournamentResultDialog from "@/components/tournament-result-dialog";
 import TournamentScreen from "@/components/tournament-screen";
 import TournamentSummary from "@/components/tournament-summary";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { type ChangeOutcome, useTournament } from "@/hooks/use-tournament";
-import { type BracketMatch, type BracketRound, lineOf, type Tournament, tournamentPath } from "@/lib/tournament";
+import { type BracketMatch, lineOf, scoringText, type Tournament, tournamentPath } from "@/lib/tournament";
+import { type Destination, findMatch } from "@/lib/tournament-boards";
 import type { TournamentEdit } from "@/lib/tournament-requests";
 import { formatStart, type Phase, phaseOf } from "@/lib/tournament-time";
 
@@ -24,10 +28,26 @@ interface TournamentViewProps {
 /**
  * A tournament, for anyone signed in, kept up to date (spec: tournaments, D16, D18, D19, D21): a summary until its draw
  * is made, then its bracket (tournament-board-scoring, D29). Its creator has a panel to manage it, and can enter results
- * and rename players; everyone else sees it read-only.
+ * and rename players; everyone else sees it read-only. If it's scored on boards, anyone can open a match and its stats.
  */
 export default function TournamentView({ tournamentId, onBack }: TournamentViewProps) {
-  const { state, isSaving, retry, makeDraw, edit, saveResult, rename, remove } = useTournament(tournamentId);
+  const { state, isSaving, retry, refresh, makeDraw, edit, saveResult, rename, remove, setBoardCount, moveMatch, unpair } =
+    useTournament(tournamentId);
+  /** The match whose stats have taken the bracket's place. */
+  const [statsIndex, setStatsIndex] = useState<number | null>(null);
+  const isShowingStats = statsIndex !== null;
+
+  // The stats start at the top, and going back returns to where the bracket was.
+  const bracketScroll = useRef(0);
+  const viewStats = (matchIndex: number) => {
+    bracketScroll.current = window.scrollY;
+    setStatsIndex(matchIndex);
+  };
+  useLayoutEffect(() => {
+    if (!isShowingStats) return;
+    window.scrollTo(0, 0);
+    return () => window.scrollTo(0, bracketScroll.current);
+  }, [isShowingStats]);
 
   if (state.kind !== "ready") {
     return (
@@ -53,30 +73,51 @@ export default function TournamentView({ tournamentId, onBack }: TournamentViewP
   }
 
   return (
-    <Details
-      tournament={state.tournament}
-      isSaving={isSaving}
-      onBack={onBack}
-      onMakeDraw={makeDraw}
-      onEdit={edit}
-      onSaveResult={saveResult}
-      onRename={rename}
-      onDelete={async () => {
-        if (await remove()) onBack();
-      }}
-    />
+    <>
+      {statsIndex !== null && (
+        <TournamentMatchStats tournamentId={tournamentId} matchIndex={statsIndex} onBack={() => setStatsIndex(null)} />
+      )}
+      {/* Hidden rather than taken away, so the bracket is still scrolled to the same round after the stats. */}
+      <div className={isShowingStats ? "hidden" : "flex w-full flex-1 flex-col"}>
+        <Details
+          tournament={state.tournament}
+          isSaving={isSaving}
+          isHidden={isShowingStats}
+          onBack={onBack}
+          onMakeDraw={makeDraw}
+          onEdit={edit}
+          onSaveResult={saveResult}
+          onRename={rename}
+          onDelete={async () => {
+            if (await remove()) onBack();
+          }}
+          onSetBoardCount={setBoardCount}
+          onMoveMatch={moveMatch}
+          onUnpair={unpair}
+          onRefresh={refresh}
+          onViewStats={viewStats}
+        />
+      </div>
+    </>
   );
 }
 
 interface DetailsProps {
   tournament: Tournament;
   isSaving: boolean;
+  /** While a match's stats are in its place: its dialogs, which aren't inside it, must go too. */
+  isHidden: boolean;
   onBack: () => void;
   onMakeDraw: () => Promise<ChangeOutcome>;
   onEdit: (from: Tournament, edit: TournamentEdit) => Promise<ChangeOutcome>;
   onSaveResult: (matchIndex: number, result: BracketMatch["result"]) => Promise<ChangeOutcome>;
   onRename: (line: number, name: string) => Promise<ChangeOutcome>;
   onDelete: () => void;
+  onSetBoardCount: (boardCount: number) => void;
+  onMoveMatch: (matchIndex: number, to: Destination) => Promise<ChangeOutcome>;
+  onUnpair: (board: number) => void;
+  onRefresh: () => void;
+  onViewStats: (matchIndex: number) => void;
 }
 
 const STATUS: Record<Phase, { label: string; className: string }> = {
@@ -85,10 +126,32 @@ const STATUS: Record<Phase, { label: string; className: string }> = {
   results: { label: "Complete", className: "bg-muted" },
 };
 
-function Details({ tournament, isSaving, onBack, onMakeDraw, onEdit, onSaveResult, onRename, onDelete }: DetailsProps) {
+function Details({
+  tournament,
+  isSaving,
+  isHidden,
+  onBack,
+  onMakeDraw,
+  onEdit,
+  onSaveResult,
+  onRename,
+  onDelete,
+  onSetBoardCount,
+  onMoveMatch,
+  onUnpair,
+  onRefresh,
+  onViewStats,
+}: DetailsProps) {
   const { toast } = useToast();
-  const [selected, setSelected] = useState<{ round: BracketRound; match: BracketMatch } | null>(null);
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [showsChampion, setShowsChampion] = useState(false);
+
+  const isScored = tournament.scoring !== null;
+  // As last loaded, so what's open keeps up with the boards. A match whose player was taken back out of it closes.
+  const found = selectedIndex === null ? undefined : findMatch(tournament.rounds, selectedIndex);
+  const selected = found?.match.state === "ready" || found?.match.state === "played" ? found : undefined;
+  const closeMatch = () => setSelectedIndex(null);
 
   const isDrawn = tournament.status !== "upcoming";
   const drawnPlayers = (tournament.rounds[0]?.matches ?? [])
@@ -134,6 +197,7 @@ function Details({ tournament, isSaving, onBack, onMakeDraw, onEdit, onSaveResul
             Run by {tournament.creatorName}
           </li>
           <li>{tournament.playerCount} players</li>
+          {isDrawn && tournament.scoring !== null && <li>{scoringText(tournament.scoring)}</li>}
         </ul>
         <div className="flex flex-wrap items-center gap-3">
           <span className={`rounded-full px-3 py-1 text-sm font-semibold ${status.className}`}>{status.label}</span>
@@ -149,32 +213,68 @@ function Details({ tournament, isSaving, onBack, onMakeDraw, onEdit, onSaveResul
             onMakeDraw={onMakeDraw}
             onEdit={onEdit}
             onDelete={onDelete}
+            onSetBoardCount={onSetBoardCount}
+            onUnpair={onUnpair}
+            onRefresh={onRefresh}
           />
         )}
         {tournament.champion !== null && (
-          <div className="flex items-center justify-center gap-3 rounded-md bg-primary p-4 text-primary-foreground">
+          <button
+            type="button"
+            onClick={() => setShowsChampion(true)}
+            className="flex w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-md bg-primary p-4 text-primary-foreground hover:bg-primary/90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
             <Trophy className="h-8 w-8 shrink-0" aria-hidden />
-            <p className="text-xl font-bold">
+            <span className="text-xl font-bold">
               <span className="sr-only">Champion: </span>
               {tournament.champion} wins!
-            </p>
-          </div>
+            </span>
+            <span className="flex items-center text-base underline underline-offset-4">
+              View stats
+              <ChevronRight className="h-5 w-5" aria-hidden />
+            </span>
+          </button>
         )}
-        {tournament.isCreator && tournament.status === "inProgress" && (
-          <p className="text-sm text-muted-foreground">Select a match to enter its result.</p>
+        {tournament.status === "inProgress" && (isScored || tournament.isCreator) && (
+          <p className="text-sm text-muted-foreground">
+            {!isScored
+              ? "Select a match to enter its result."
+              : tournament.isCreator
+                ? "Select a match to enter its result, move it to another board or put it on hold."
+                : "Select a match to see more about it."}
+          </p>
         )}
       </div>
 
       {isDrawn ? (
         <TournamentBracket
           rounds={tournament.rounds}
-          onSelectMatch={tournament.isCreator ? (round, match) => setSelected({ round, match }) : undefined}
+          onSelectMatch={isScored || tournament.isCreator ? (match) => setSelectedIndex(match.index) : undefined}
+          opens={isScored ? "match" : "result"}
         />
       ) : (
         <TournamentSummary tournament={tournament} />
       )}
 
-      {selected !== null && renaming === null && (
+      {selected !== undefined && renaming === null && isScored && (
+        <TournamentMatchSheet
+          key={selected.match.index}
+          tournament={tournament}
+          round={selected.round}
+          match={selected.match}
+          isSaving={isSaving}
+          onViewStats={() => {
+            closeMatch();
+            onViewStats(selected.match.index);
+          }}
+          onSaveResult={(result) => onSaveResult(selected.match.index, result)}
+          onMove={(to) => onMoveMatch(selected.match.index, to)}
+          onRename={setRenaming}
+          onClose={closeMatch}
+        />
+      )}
+
+      {selected !== undefined && renaming === null && !isScored && (
         <TournamentResultDialog
           // A fresh dialog for each match.
           key={selected.match.index}
@@ -182,10 +282,10 @@ function Details({ tournament, isSaving, onBack, onMakeDraw, onEdit, onSaveResul
           match={selected.match}
           isSaving={isSaving}
           onSave={async (result) => {
-            if ((await onSaveResult(selected.match.index, result)) !== "failed") setSelected(null);
+            if ((await onSaveResult(selected.match.index, result)) !== "failed") closeMatch();
           }}
           onRename={setRenaming}
-          onClose={() => setSelected(null)}
+          onClose={closeMatch}
         />
       )}
 
@@ -199,10 +299,20 @@ function Details({ tournament, isSaving, onBack, onMakeDraw, onEdit, onSaveResul
             if (line !== null && (await onRename(line, name)) !== "failed") {
               setRenaming(null);
               // The match's names have changed: close it rather than show the old ones.
-              setSelected(null);
+              closeMatch();
             }
           }}
           onClose={() => setRenaming(null)}
+        />
+      )}
+
+      {/* Gone with the champion if the final is cleared, and while one of its matches is open. */}
+      {showsChampion && tournament.champion !== null && !isHidden && (
+        <TournamentChampionSheet
+          tournamentId={tournament.tournamentId}
+          name={tournament.champion}
+          onViewMatch={onViewStats}
+          onClose={() => setShowsChampion(false)}
         />
       )}
     </TournamentScreen>

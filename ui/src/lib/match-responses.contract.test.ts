@@ -11,7 +11,16 @@ import {
 import { normaliseRestored } from "@/lib/match-storage";
 import { DOUBLES, hit, miss, newGame, roundTheBoardRequest, totalDarts } from "@/lib/round-the-board";
 import { applyVisit } from "@/lib/visit";
-import { groupByVenue, lineOf, readTournament, readTournamentPage, readVenues, type Result } from "@/lib/tournament";
+import { groupByVenue, lineOf, readTournament, readTournamentPage, readVenues, type Result, type Tournament } from "@/lib/tournament";
+import {
+  boardChoices,
+  type Destination,
+  matchStatus,
+  readChampion,
+  readPairing,
+  resultLock,
+  statsCoverage,
+} from "@/lib/tournament-boards";
 import type { CreateTournamentRequest, TournamentEdit } from "@/lib/tournament-requests";
 import { type Phase, phaseOf, toStartsAt } from "@/lib/tournament-time";
 import { exactVenue, normaliseKey } from "@/lib/venues";
@@ -328,10 +337,16 @@ describe("tournament-service's responses, read by the UI", () => {
       result: { top: 4, bottom: 1 },
       winner: "top",
       state: "played",
+      // Not sent for a draw-only tournament: what the UI takes that to mean.
+      schedule: null,
+      corrected: false,
+      hasStats: false,
     });
+    expect(tournament.scoring).toBeNull();
   });
 
-  it("GET .../matches/{index}/stats: a match a board scored, read as a Play mode match is", async () => {
+  /** A best of 3 for 4 players, as the wizard asks for it, with its draw made: Ann v Bob and Cat v Dan. */
+  const createScored = async (boardCount: number) => {
     await call("POST", "/tournaments", {
       tournamentId: ID,
       name: "Friday Knockout",
@@ -339,25 +354,94 @@ describe("tournament-service's responses, read by the UI", () => {
       startsAt: startsAt(),
       format: { kind: "fixed", bestOf: 3 },
       players: ["Ann", "Bob", "Cat", "Dan"],
-      scoring: { startingScore: 501, boardCount: 1 },
-    });
-    await makeDraw();
-    const { pairing } = (await call("POST", `/tournaments/${ID}/boards/1/pairing`)) as { pairing: string };
-    const device = async (method: string, path: string, body?: unknown, authorization?: string) => {
-      const options = { subject: null, token: null, body, ...(authorization && { authorization }) };
-      const response = await tournamentHandler(tournamentEvent(method, path, options));
-      expect(response.statusCode, path).toBeLessThan(300);
-      return response.body === undefined ? undefined : JSON.parse(response.body);
-    };
-    const token = `Board ${(await device("POST", "/boards/pair", { pairing })).token}`;
+      scoring: { startingScore: 501, boardCount },
+    } satisfies CreateTournamentRequest);
+    return readTournament(await makeDraw());
+  };
+  /** A request from a board's device, which isn't signed in. */
+  const device = async (method: string, path: string, body?: unknown, authorization?: string) => {
+    const options = { subject: null, token: null, body, ...(authorization && { authorization }) };
+    const response = await tournamentHandler(tournamentEvent(method, path, options));
+    expect(response.statusCode, path).toBeLessThan(300);
+    return response.body === undefined ? undefined : JSON.parse(response.body);
+  };
+  const pair = async (board: number) => {
+    const pairing = readPairing(await call("POST", `/tournaments/${ID}/boards/${board}/pairing`));
+    return `Board ${(await device("POST", "/boards/pair", { pairing })).token}`;
+  };
+  const get = async () => readTournament(await call("GET", `/tournaments/${ID}`));
+  const places = ({ rounds }: Tournament) => rounds[0]!.matches.map(matchStatus);
+
+  it("a scored tournament: its boards, where each match is, and moving them", async () => {
+    let tournament = await createScored(2);
+    expect(tournament.scoring).toEqual({ startingScore: 501, boardCount: 2 });
+    expect(places(tournament)).toEqual(["Waiting · Board 1", "Waiting · Board 2"]);
+    const move = async (index: number, to: Destination) =>
+      (tournament = readTournament(
+        await call("PUT", `/tournaments/${ID}/matches/${index}/schedule`, { to, expectedVersion: tournament.version }),
+      ));
+
+    // Everything the match sheet offers is accepted, and does what it says.
+    expect(boardChoices(tournament, tournament.rounds[0]!.matches[0]!)).toEqual([
+      { board: 2, waiting: tournament.rounds[0]!.matches[1] },
+    ]);
+    expect(places(await move(0, { board: 2 }))).toEqual(["Waiting · Board 2", "Waiting · Board 1"]);
+    expect(places(await move(0, "hold"))).toEqual(["On hold", "Waiting · Board 1"]);
+    expect(places(await move(0, "queue"))).toEqual(["Waiting · Board 2", "Waiting · Board 1"]);
+    tournament = readTournament(await call("PUT", `/tournaments/${ID}/boards`, { boardCount: 3, expectedVersion: tournament.version }));
+    expect(tournament.boards).toEqual([1, 2, 3].map((board) => ({ board, paired: false, pairedAt: null, lastSeenAt: null })));
+
+    // A device pairs, starts its match and wins a leg.
+    const token = await pair(1);
+    const { matchState } = await device("POST", "/board/matches/1/start", { firstThrower: "top" }, token);
+    await device("PUT", "/board/matches/1", afterLegs(matchState, "bottom"), token);
+    tournament = await get();
+    expect(tournament.boards![0]).toEqual({ board: 1, paired: true, pairedAt: expect.any(String), lastSeenAt: expect.any(String) });
+    const live = tournament.rounds[0]!.matches[1]!;
+    expect(live.schedule).toEqual({ state: "live", board: 1, legs: { top: 0, bottom: 1 } });
+    expect(resultLock(tournament.rounds, live)).toBe("live");
+
+    // Abandoned, and unpaired.
+    expect(places(await move(1, "hold"))).toEqual(["Waiting · Board 2", "On hold"]);
+    await call("DELETE", `/tournaments/${ID}/boards/1/pairing`);
+    expect((await get()).boards![0]).toMatchObject({ paired: false, pairedAt: null });
+  });
+
+  it("GET .../champion: the winner's matches, and their scoring where a board recorded it", async () => {
+    await createScored(1);
+    const token = await pair(1);
+    const { matchState } = await device("POST", "/board/matches/0/start", { firstThrower: "top" }, token);
+    await device("PUT", "/board/matches/0", afterLegs(matchState, "top", "bottom", "top"), token);
+    for (const [index, result] of [[1, { walkover: "top" }], [2, { top: 2, bottom: 0 }]] as const) {
+      await call("PUT", `/tournaments/${ID}/matches/${index}`, { result, expectedVersion: (await get()).version });
+    }
+
+    const champion = readChampion(await call("GET", `/tournaments/${ID}/champion`));
+    expect(champion).toMatchObject({ name: "Ann", legsWon: 4, legsLost: 1, stats: { matchesCounted: 1 } });
+    expect(champion.run.map(({ opponent, hasStats }) => [opponent, hasStats])).toEqual([["Bob", true], ["Cat", false]]);
+    expect(statsCoverage(champion)).toBe("From 1 of 2 matches");
+  });
+
+  it("GET .../matches/{index}/stats: a match a board scored, read as a Play mode match is", async () => {
+    await createScored(1);
+    const token = await pair(1);
     const { matchState } = await device("POST", "/board/matches/0/start", { firstThrower: "top" }, token);
     await device("PUT", "/board/matches/0", afterLegs(matchState, "top", "bottom", "top"), token);
 
     // The bracket still reads, with the fields a scored tournament adds to it.
-    expect(readTournament(await call("GET", `/tournaments/${ID}`)).rounds[0]!.matches[0]).toMatchObject({ result: { top: 2, bottom: 1 } });
+    expect(readTournament(await call("GET", `/tournaments/${ID}`)).rounds[0]!.matches[0]).toMatchObject({
+      result: { top: 2, bottom: 1 },
+      hasStats: true,
+      corrected: false,
+    });
     const detail = readMatchHistoryDetail(await call("GET", `/tournaments/${ID}/matches/0/stats`));
     expect(detail).toMatchObject({ won: true, player: { name: "Ann", legsWon: 2 }, opponent: { name: "Bob", legsWon: 1 } });
     expect(detail.legs).toHaveLength(3);
+
+    // Corrected by hand: the stats go, and the bracket says so.
+    const { version } = await get();
+    await call("PUT", `/tournaments/${ID}/matches/0`, { result: { top: 2, bottom: 0 }, expectedVersion: version });
+    expect((await get()).rounds[0]!.matches[0]).toMatchObject({ hasStats: false, corrected: true });
   });
 
   it("GET /tournaments and GET /venues/{key}/tournaments: summaries, grouped by venue", async () => {
