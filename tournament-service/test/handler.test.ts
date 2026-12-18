@@ -145,6 +145,26 @@ describe('tournaments', () => {
     expect((await call('PUT', `/tournaments/${ID}/matches/1`, { body: { result: { top: 1 }, expectedVersion: 3 } })).statusCode).toBe(400);
   });
 
+  it('PUT .../matches/{matchIndex}/schedule and PUT .../boards run the boards, for the creator only', async () => {
+    await call('POST', '/tournaments', { body: { ...CREATE, scoring: { startingScore: 501, boardCount: 1 } } });
+    await call('POST', `/tournaments/${ID}/draw`, { body: { expectedVersion: 1 } });
+    const schedules = (response: HttpResponse) => bodyOf(response).rounds[0].matches.map((match: any) => match.schedule);
+    const hold = { to: 'hold', expectedVersion: 2 };
+    const boards = { boardCount: 2, expectedVersion: 3 };
+
+    expect((await call('PUT', `/tournaments/${ID}/matches/0/schedule`, { subject: 'bob', body: hold })).statusCode).toBe(403);
+    expect((await call('PUT', `/tournaments/${ID}/matches/0/schedule`, { body: { ...hold, to: 'away' } })).statusCode).toBe(400);
+    const held = await call('PUT', `/tournaments/${ID}/matches/0/schedule`, { body: hold });
+    expect(held.statusCode).toBe(200);
+    expect(schedules(held)).toEqual([{ state: 'held' }, { state: 'waiting', board: 1 }]);
+
+    expect((await call('PUT', `/tournaments/${ID}/boards`, { subject: 'bob', body: boards })).statusCode).toBe(403);
+    expect((await call('PUT', `/tournaments/${ID}/boards`, { body: { ...boards, boardCount: 9 } })).statusCode).toBe(400);
+    const opened = await call('PUT', `/tournaments/${ID}/boards`, { body: boards });
+    expect(opened.statusCode).toBe(200);
+    expect(bodyOf(opened).scoring).toEqual({ startingScore: 501, boardCount: 2 });
+  });
+
   it('PUT .../players/{line} renames a player for the creator only', async () => {
     await draw();
 

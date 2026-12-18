@@ -1,0 +1,38 @@
+import { z } from 'zod';
+import type { BoardStatus } from './tournament-bracket';
+
+/*
+ * The items of dartsy-tournament-scoring (spec: tournament-board-scoring, D3), all under their tournament's ID: a
+ * BOARD# item for each board, with its device and the match it's playing, and a MATCH# item for each match scored.
+ */
+
+export const BOARD_PREFIX = 'BOARD#';
+
+export function boardKey(board: number): string {
+  return `${BOARD_PREFIX}${board}`;
+}
+
+/** Padded to 4 digits, so a tournament's matches sort in order. */
+export function matchKey(matchIndex: number): string {
+  return `MATCH#${String(matchIndex).padStart(4, '0')}`;
+}
+
+const BoardItemSchema = z.object({
+  itemKey: z.string(),
+  /** Of the paired device's token. Here only to say there is one: it goes no further. */
+  tokenHash: z.string().optional(),
+  pairedAt: z.string().optional(),
+  lastSeenAt: z.string().optional(),
+  live: z
+    .object({
+      matchIndex: z.number().int(),
+      attempt: z.number().int(),
+      legs: z.object({ top: z.number().int(), bottom: z.number().int() }),
+    })
+    .nullish(),
+});
+
+export function toBoardStatus(item: Record<string, unknown>): BoardStatus {
+  const { itemKey, tokenHash, pairedAt = null, lastSeenAt = null, live = null } = BoardItemSchema.parse(item);
+  return { board: Number(itemKey.slice(BOARD_PREFIX.length)), paired: tokenHash !== undefined, pairedAt, lastSeenAt, live };
+}

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { type TournamentRepository, startOrder } from '../src/tournament';
 import type { StoredTournament } from '../src/tournament-bracket';
-import { storedTournament, tournamentId, undrawnTournament } from './fakes';
+import { scoringOf, storedTournament, tournamentId, undrawnTournament } from './fakes';
 
 /**
  * The behaviour TournamentService relies on from a TournamentRepository. Run against the in-memory fake (unit,
@@ -53,6 +53,26 @@ export function tournamentRepositoryContract(
       const drawn: StoredTournament = { ...rest, lines: ['Ann', 'Bob', 'Cat', 'Dan'], results: [null, null, null], status: 'inProgress', version: 2 };
       expect(await repository.replace(drawn, 1)).toBe(true);
       expect(await repository.find(t.tournamentId)).toEqual(drawn);
+    });
+
+    it('stores scoring whole: a waiting and a live match, and those held, scored and corrected', async () => {
+      const scoring = scoringOf({
+        schedule: { 0: { board: 2, state: 'waiting' }, 1: { board: 1, state: 'live', attempt: 7 } },
+        held: [3],
+        scored: [4],
+        corrected: [5, 6],
+      });
+      const t = tournament(1, { scoring });
+      await createAll(t);
+
+      expect(await repository.find(t.tournamentId)).toEqual(t);
+    });
+
+    it('has no boards for a tournament until one is paired, and nothing to delete', async () => {
+      await createAll(tournament(1, { scoring: scoringOf() }));
+
+      expect(await repository.boards(tournamentId(1))).toEqual([]);
+      await repository.deleteScores(tournamentId(1));
     });
 
     it('finds nothing for an unknown tournament', async () => {

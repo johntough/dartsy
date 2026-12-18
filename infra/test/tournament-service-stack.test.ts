@@ -37,6 +37,7 @@ describe('TournamentServiceStack', () => {
           DYNAMODB_USERS_TABLE: 'dartsy-users',
           DYNAMODB_TOURNAMENTS_TABLE: 'dartsy-tournaments',
           DYNAMODB_VENUES_TABLE: 'dartsy-venues',
+          DYNAMODB_TOURNAMENT_SCORING_TABLE: 'dartsy-tournament-scoring',
           NODE_OPTIONS: '--enable-source-maps',
         },
       },
@@ -108,7 +109,7 @@ describe('TournamentServiceStack', () => {
     expect(role.Properties.ManagedPolicyArns).toBeUndefined();
   });
 
-  it("grants only users' names, tournaments and venues, and its own logs: nothing on matches, history or the queues", () => {
+  it("grants only users' names, tournaments, venues and scores, and its own logs: nothing on matches, history or the queues", () => {
     const [policy] = only('AWS::IAM::Role').Properties.Policies;
     expect(policy.PolicyDocument.Statement).toEqual([
       {
@@ -141,6 +142,12 @@ describe('TournamentServiceStack', () => {
         Effect: 'Allow',
         Action: ['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:UpdateItem'],
         Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-venues',
+      },
+      {
+        Sid: 'ReadAndDiscardScores',
+        Effect: 'Allow',
+        Action: ['dynamodb:BatchWriteItem', 'dynamodb:DeleteItem', 'dynamodb:Query', 'dynamodb:UpdateItem'],
+        Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-tournament-scoring',
       },
       {
         Sid: 'WriteOwnLogs',

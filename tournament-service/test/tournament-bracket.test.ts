@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  type BoardStatus,
   type Format,
   type Result,
   bestOfForRound,
@@ -16,7 +17,7 @@ import {
   toView,
   winnerSide,
 } from '../src/tournament-bracket';
-import { storedTournament, undrawnTournament } from './fakes';
+import { scoringOf, storedTournament, undrawnTournament } from './fakes';
 
 /** 5 players in an 8-line draw, as makeDraw lays them out: byes on lines 1, 5 and 7. */
 const FIVE = ['Ann', null, 'Bob', 'Cat', 'Dan', null, 'Eve', null];
@@ -238,6 +239,7 @@ describe('toView', () => {
         { name: 'Semi-finals', bestOf: 7, matches: bracketMatches(FIVE, none(7)).slice(4, 6) },
         { name: 'Final', bestOf: 9, matches: bracketMatches(FIVE, none(7)).slice(6) },
       ],
+      scoring: null,
     });
     expect(JSON.stringify(view)).not.toContain('creatorSubject');
   });
@@ -256,5 +258,80 @@ describe('toView', () => {
   it('gives the champion of a finished tournament', () => {
     const finished = storedTournament({ results: [score(3, 2), score(0, 3), score(3, 1)], status: 'complete', champion: 'Ann' });
     expect(toView(finished, 'bob')).toMatchObject({ status: 'complete', champion: 'Ann' });
+  });
+});
+
+describe('toView of a tournament scored on boards', () => {
+  const board = (n: number, change: Partial<BoardStatus> = {}): BoardStatus => ({
+    board: n,
+    paired: true,
+    pairedAt: '2026-12-16T19:00:00.000Z',
+    lastSeenAt: '2026-12-16T19:30:00.000Z',
+    live: null,
+    ...change,
+  });
+  const unpaired = (n: number) => ({ board: n, paired: false, pairedAt: null, lastSeenAt: null });
+  const eight = { lines: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], playerCount: 8 };
+  const matchesOf = (...args: Parameters<typeof toView>) => toView(...args).rounds.flatMap((round) => round.matches);
+
+  it('says where each match is: waiting or live on a board, held, or none of them', () => {
+    const scoring = scoringOf({ schedule: { 0: { board: 2, state: 'waiting' }, 1: { board: 1, state: 'live', attempt: 5 } }, held: [2] });
+    const tournament = storedTournament({ ...eight, results: none(7), scoring });
+    const live = { matchIndex: 1, attempt: 5, legs: { top: 1, bottom: 2 } };
+
+    expect(matchesOf(tournament, 'bob', [board(2), board(1, { live })]).map((match) => match.schedule)).toEqual([
+      { state: 'waiting', board: 2 },
+      { state: 'live', board: 1, legs: { top: 1, bottom: 2 } },
+      { state: 'held' },
+      null,
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it("leaves out a live match's legs until its board's item has this start's", () => {
+    const tournament = storedTournament({ scoring: scoringOf({ schedule: { 1: { board: 1, state: 'live', attempt: 5 } } }) });
+    const earlier = { matchIndex: 1, attempt: 4, legs: { top: 1, bottom: 2 } };
+
+    for (const boards of [[], [board(1)], [board(1, { live: earlier })], [board(2, { live: { ...earlier, attempt: 5 } })]]) {
+      expect(matchesOf(tournament, 'bob', boards)[1]!.schedule).toEqual({ state: 'live', board: 1 });
+    }
+  });
+
+  it('marks the matches with stats, and those corrected, while they have a result', () => {
+    const scoring = scoringOf({ scored: [0], corrected: [1, 2] });
+    const tournament = storedTournament({ results: [score(3, 0), score(3, 1), null], scoring });
+
+    expect(matchesOf(tournament, 'bob').map(({ hasStats, corrected }) => ({ hasStats, corrected }))).toEqual([
+      { hasStats: true, corrected: false },
+      { hasStats: false, corrected: true },
+      { hasStats: false, corrected: false },
+    ]);
+  });
+
+  it('gives anyone the starting score and number of boards, before the draw too, and nothing else of the scoring', () => {
+    const view = toView(undrawnTournament({ scoring: scoringOf({ startingScore: 301, boardCount: 3 }) }), 'bob');
+
+    expect(view.scoring).toEqual({ startingScore: 301, boardCount: 3 });
+    expect(view).not.toHaveProperty('boards');
+  });
+
+  it("gives the creator each open board's device, paired or not, and nothing for a draw-only tournament", () => {
+    const { live: _, ...paired } = board(2);
+
+    expect(toView(storedTournament({ scoring: scoringOf() }), 'alice', [board(2), board(3)]).boards).toEqual([unpaired(1), paired]);
+    expect(toView(storedTournament(), 'alice')).not.toHaveProperty('boards');
+  });
+
+  it('gives a closed board too while a match is still live on it, in order', () => {
+    const schedule = {
+      0: { board: 1, state: 'waiting' as const },
+      1: { board: 7, state: 'live' as const, attempt: 2 },
+      2: { board: 5, state: 'live' as const, attempt: 3 },
+    };
+    const tournament = storedTournament({ ...eight, results: none(7), scoring: scoringOf({ boardCount: 1, schedule }) });
+
+    expect(toView(tournament, 'alice').boards).toEqual([1, 5, 7].map(unpaired));
   });
 });

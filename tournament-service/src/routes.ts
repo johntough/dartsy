@@ -10,6 +10,8 @@ export const ROUTE_KEYS = [
   'PUT /tournaments/{tournamentId}',
   'POST /tournaments/{tournamentId}/draw',
   'PUT /tournaments/{tournamentId}/matches/{matchIndex}',
+  'PUT /tournaments/{tournamentId}/matches/{matchIndex}/schedule',
+  'PUT /tournaments/{tournamentId}/boards',
   'PUT /tournaments/{tournamentId}/players/{line}',
   'DELETE /tournaments/{tournamentId}',
   'GET /venues',

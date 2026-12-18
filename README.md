@@ -90,7 +90,7 @@ caught, as a comment.
 ### tournament-service
 
 The same commands as match-engine, and coverage and mutation tests with the same rules (`tournament`,
-`tournament-bracket`, `tournament-draw` and `venue` are mutated).
+`tournament-bracket`, `tournament-draw`, `tournament-schedule`, `tournament-scoring-items` and `venue` are mutated).
 
 - **`handler.test.ts`**: every tournament and venue route, driven by API Gateway events, over in-memory fakes.
 - **`tournament-draw.test.ts`, `tournament-bracket.test.ts`, `venue.test.ts`, `tournament.test.ts`**: tournaments
@@ -100,12 +100,17 @@ The same commands as match-engine, and coverage and mutation tests with the same
   a date and time in range, editing until the draw, and making the draw once; deleting; which tab of the list a
   tournament is in, and a venue's list, with their cursors (across tournaments that start at the same time); and a 409
   for a change from an out-of-date copy.
+  And tournaments scored on boards (`specs/tournament-board-scoring.md`): the number of boards, moving, holding and
+  abandoning matches, when a result can be changed by hand, and the scores that go with it.
   The repository's contract (`tournament-repository-contract.ts`) runs against the fake and DynamoDB Local.
+- **`tournament-schedule.test.ts`, `tournament-scoring-items.test.ts`**: which match goes on which board, after every
+  kind of change and through a whole tournament; and how a board's stored item is read.
 
 Integration tests, against DynamoDB Local:
 
 - **`tournament-repository`**: the contract, plus the transactions that keep a venue's count with its tournaments,
-  and what happens when a table or venue is missing.
+  and what happens when a table or venue is missing; and a scored tournament's boards and scores: read without the
+  devices' secrets, thrown away with the change that does it, and all deleted, even when DynamoDB falls behind.
 - **`handler`**: a tournament run from its creation, under its creator's profile name, through an edit, its draw and a result, to its deletion.
 
 ### shared
@@ -186,7 +191,7 @@ code with that service's own esbuild, so run `npm ci` in `match-engine`, `tourna
   behind the JWT authorizer (and no route that would catch CORS preflights), the authorizer's issuer and audience,
   CORS origins, throttling, and least-privilege inline permissions.
 - **`tournament-service-stack.test.ts`**: the same for tournament-service: its routes on match-engine's API, its own
-  authorizer, and permissions on tournaments, venues and users' names only.
+  authorizer, and permissions on tournaments, venues, scores and users' names only.
 - **`match-completion-stack.test.ts`**: for each of the two functions, its settings, its own bundle, its log group,
   its queue trigger (reporting failed records individually) and least-privilege inline permissions.
 

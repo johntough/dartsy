@@ -1,6 +1,6 @@
 import type { CreatorNames } from '../src/creator-names';
-import { type ListRange, type TournamentRepository, type TournamentSummary, startOrder, toSummary } from '../src/tournament';
-import type { StoredTournament, TournamentStatus } from '../src/tournament-bracket';
+import { type DiscardedScores, type ListRange, type TournamentRepository, type TournamentSummary, startOrder, toSummary } from '../src/tournament';
+import type { BoardStatus, Scoring, StoredTournament, TournamentStatus } from '../src/tournament-bracket';
 import type { Rng } from '../src/tournament-draw';
 import type { Venue } from '../src/venue';
 
@@ -40,6 +40,11 @@ export function undrawnTournament(change: Partial<StoredTournament> = {}): Store
   return storedTournament({ players, playerCount: players.length, lines: [], results: [], status: 'upcoming', ...change });
 }
 
+/** Scoring on 2 boards at 501, nothing on them, with optional changes. */
+export function scoringOf(change: Partial<Scoring> = {}): Scoring {
+  return { startingScore: 501, boardCount: 2, schedule: {}, held: [], scored: [], corrected: [], ...change };
+}
+
 /** A tournament ID for test number `n`. */
 export function tournamentId(n: number): string {
   return `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -52,6 +57,9 @@ export function tournamentId(n: number): string {
 export class FakeTournamentRepository implements TournamentRepository {
   readonly tournaments = new Map<string, StoredTournament>();
   readonly venueItems = new Map<string, Venue>();
+  /** Each tournament's boards and the numbers of its matches with scores, by its ID. Tests put them there. */
+  readonly boardItems = new Map<string, BoardStatus[]>();
+  readonly matchScores = new Map<string, number[]>();
   async create(tournament: StoredTournament): Promise<boolean> {
     if (this.tournaments.has(tournament.tournamentId)) return false;
     this.tournaments.set(tournament.tournamentId, structuredClone(tournament));
@@ -74,10 +82,29 @@ export class FakeTournamentRepository implements TournamentRepository {
     return tournament === undefined ? undefined : structuredClone(tournament);
   }
 
-  async replace(tournament: StoredTournament, expectedVersion: number): Promise<boolean> {
-    if (this.tournaments.get(tournament.tournamentId)?.version !== expectedVersion) return false;
+  async replace(tournament: StoredTournament, expectedVersion: number, discarded?: DiscardedScores): Promise<boolean> {
+    const { tournamentId } = tournament;
+    if (this.tournaments.get(tournamentId)?.version !== expectedVersion) return false;
+    if (discarded !== undefined) {
+      const scores = this.matchScores.get(tournamentId) ?? [];
+      this.matchScores.set(tournamentId, scores.filter((index) => index !== discarded.matchIndex));
+      for (const item of this.boardItems.get(tournamentId) ?? []) if (item.board === discarded.board) item.live = null;
+    }
     this.tournaments.set(tournament.tournamentId, structuredClone(tournament));
     return true;
+  }
+
+  /** The tournaments whose boards were read. */
+  readonly boardReads: string[] = [];
+
+  async boards(tournamentId: string): Promise<BoardStatus[]> {
+    this.boardReads.push(tournamentId);
+    return structuredClone(this.boardItems.get(tournamentId) ?? []);
+  }
+
+  async deleteScores(tournamentId: string): Promise<void> {
+    this.boardItems.delete(tournamentId);
+    this.matchScores.delete(tournamentId);
   }
 
   async delete(tournament: StoredTournament): Promise<void> {

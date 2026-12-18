@@ -27,6 +27,8 @@
     "src/tournament.ts",
     "src/tournament-bracket.ts",
     "src/tournament-draw.ts",
+    "src/tournament-schedule.ts",
+    "src/tournament-scoring-items.ts",
     "src/venue.ts"
   ],
   "mutator": {

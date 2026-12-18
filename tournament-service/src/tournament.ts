@@ -2,8 +2,10 @@ import { z } from 'zod';
 import { logger } from './config';
 import { badRequest, conflict, forbidden, notFound } from '@dartsy/shared/http';
 import {
+  type BoardStatus,
   type Format,
   type Result,
+  type Scoring,
   type StoredTournament,
   type TournamentStatus,
   type TournamentView,
@@ -17,6 +19,7 @@ import {
   toView,
 } from './tournament-bracket';
 import { MAX_PLAYERS, MIN_PLAYERS, type Rng, makeDraw } from './tournament-draw';
+import { type Destination, correctResult, isLive, isLocked, moveMatch, reschedule } from './tournament-schedule';
 import { PRINTABLE, type Venue, VenueNameSchema, normaliseKey } from './venue';
 
 /*
@@ -25,6 +28,9 @@ import { PRINTABLE, type Venue, VenueNameSchema, normaliseKey } from './venue';
  * (spec: tournament-board-scoring, D27-D32). The draw is made here, never in the browser, so it's the server's random
  * draw (D5). Each tournament is one item, changed by replacing it on condition that its version is the one the change
  * was made from (D12).
+ *
+ * A tournament can be scored on boards (spec: tournament-board-scoring): then every save also works out which match is
+ * on which board (tournament-schedule.ts).
  */
 
 export const NAME_MAX_LENGTH = 24;
@@ -96,6 +102,16 @@ const PlayersSchema = z
 /** An instant in UTC, rewritten as Date.toISOString has it, so that stored times sort as text. */
 const StartsAtSchema = z.iso.datetime().transform((instant) => new Date(instant).toISOString());
 
+export const MAX_BOARDS = 8;
+
+const BoardCountSchema = z.number().int().min(1).max(MAX_BOARDS);
+
+/** Draw and scoring: Play mode's starting scores, and how many boards there are (tournament-board-scoring, D1). */
+const CreateScoringSchema = z.strictObject({
+  startingScore: z.union([z.literal(301), z.literal(501), z.literal(801), z.literal(1001)]),
+  boardCount: BoardCountSchema,
+});
+
 /** POST /tournaments. The creator is always the caller, never the body. */
 export const CreateTournamentRequestSchema = z.object({
   /** Made by the browser, so a resent create makes one tournament (D9). */
@@ -105,6 +121,8 @@ export const CreateTournamentRequestSchema = z.object({
   startsAt: StartsAtSchema,
   format: FormatSchema,
   players: PlayersSchema,
+  /** Absent: draw only. */
+  scoring: CreateScoringSchema.optional(),
 });
 
 export type CreateTournamentRequest = z.infer<typeof CreateTournamentRequestSchema>;
@@ -135,7 +153,35 @@ export const RenamePlayerRequestSchema = z.object({ name: PlayerNameSchema, expe
 
 export type RenamePlayerRequest = z.infer<typeof RenamePlayerRequestSchema>;
 
+/** PUT /tournaments/{tournamentId}/boards. */
+export const BoardCountRequestSchema = z.object({ boardCount: BoardCountSchema, expectedVersion: VersionSchema });
+
+export type BoardCountRequest = z.infer<typeof BoardCountRequestSchema>;
+
+/** PUT /tournaments/{tournamentId}/matches/{matchIndex}/schedule. */
+export const MoveMatchRequestSchema = z.object({
+  to: z.union([z.enum(['queue', 'hold']), z.strictObject({ board: BoardCountSchema })]) satisfies z.ZodType<Destination>,
+  expectedVersion: VersionSchema,
+});
+
+export type MoveMatchRequest = z.infer<typeof MoveMatchRequestSchema>;
+
 const StatusSchema = z.enum(['upcoming', 'inProgress', 'complete']);
+
+const ScoringSchema = z.object({
+  startingScore: z.number().int(),
+  boardCount: z.number().int(),
+  schedule: z.record(
+    z.string(),
+    z.discriminatedUnion('state', [
+      z.object({ board: z.number().int(), state: z.literal('waiting') }),
+      z.object({ board: z.number().int(), state: z.literal('live'), attempt: z.number().int() }),
+    ]),
+  ),
+  held: z.array(z.number().int()),
+  scored: z.array(z.number().int()),
+  corrected: z.array(z.number().int()),
+}) satisfies z.ZodType<Scoring>;
 
 /** A stored item, checked when it's read: a corrupt item fails loudly rather than drawing a wrong bracket. */
 export const StoredTournamentSchema = z.object({
@@ -154,6 +200,7 @@ export const StoredTournamentSchema = z.object({
   playerCount: z.number().int(),
   status: StatusSchema,
   champion: z.string().optional(),
+  scoring: ScoringSchema.optional(),
   version: z.number().int(),
 }) satisfies z.ZodType<StoredTournament>;
 
@@ -227,6 +274,12 @@ export interface ListRange {
 
 const TabSchema = z.enum(['live', 'upcoming', 'results']);
 
+/** A match whose scores a change throws away, and the board it was live on, if it was. */
+export interface DiscardedScores {
+  matchIndex: number;
+  board?: number;
+}
+
 export interface TournamentRepository {
   /** Stores a new tournament and counts it at its venue, adding the venue if it's new. False if the ID is taken. */
   create(tournament: StoredTournament): Promise<boolean>;
@@ -235,8 +288,15 @@ export interface TournamentRepository {
    * but a change must check the version as it is now, or a save just after another would be refused (a false 409).
    */
   find(tournamentId: string, consistent?: boolean): Promise<StoredTournament | undefined>;
-  /** Replaces a tournament if its stored version is still `expectedVersion`. False if it isn't (or it's gone). */
-  replace(tournament: StoredTournament, expectedVersion: number): Promise<boolean>;
+  /**
+   * Replaces a tournament if its stored version is still `expectedVersion`. False if it isn't (or it's gone). Any
+   * `discarded` scores go in the same write, so stats are never left for a result they don't match.
+   */
+  replace(tournament: StoredTournament, expectedVersion: number, discarded?: DiscardedScores): Promise<boolean>;
+  /** A scored tournament's boards: those that have ever been paired, or asked to be. */
+  boards(tournamentId: string): Promise<BoardStatus[]>;
+  /** Deletes all of a tournament's boards and scores. Throws if any are left: doing it again carries on. */
+  deleteScores(tournamentId: string): Promise<void>;
   /** Deletes a tournament and takes it off its venue's count. */
   delete(tournament: StoredTournament): Promise<void>;
   /** The tournaments with a status, by start. */
@@ -310,6 +370,9 @@ export class TournamentService {
       playerCount: request.players.length,
       status: 'upcoming',
       version: 1,
+      ...(request.scoring !== undefined && {
+        scoring: { ...request.scoring, schedule: {}, held: [], scored: [], corrected: [] },
+      }),
     };
     if (await this.repository.create(tournament)) {
       logger.info(`Tournament ${tournament.tournamentId} created`, {
@@ -323,12 +386,12 @@ export class TournamentService {
     if (stored?.creatorSubject !== subject) {
       throw conflict(`Tournament ${request.tournamentId} already exists`);
     }
-    return toView(stored, subject);
+    return this.view(stored, subject);
   }
 
   /** Any signed-in caller may read any tournament (D10). */
   async find(tournamentId: string, subject: string): Promise<TournamentView> {
-    return toView(await this.load(tournamentId), subject);
+    return this.view(await this.load(tournamentId), subject);
   }
 
   /** Changes the date, time and players before the draw (D30). The creator only. */
@@ -376,8 +439,63 @@ export class TournamentService {
         throw badRequest(`Not a possible result in a best of ${bestOf}`);
       }
     }
+    const { scoring } = tournament;
     const results = tournament.results.with(index, request.result);
-    return this.save(tournament, { ...tournament, results }, subject);
+    if (scoring === undefined) {
+      return this.save(tournament, { ...tournament, results }, subject);
+    }
+    if (isLocked(scoring, index, size)) {
+      throw badRequest(`Match ${index} of tournament ${tournamentId}, or the one after it, is being played on a board`);
+    }
+    const corrected = correctResult(scoring, index, tournament.results[index]!, request.result);
+    return this.save(
+      tournament,
+      { ...tournament, results, scoring: corrected },
+      subject,
+      corrected === scoring ? undefined : { matchIndex: index },
+    );
+  }
+
+  /**
+   * Opens or closes boards (tournament-board-scoring, D9): always 1 to the count, so the highest close first. Until the
+   * tournament is complete. The creator only.
+   */
+  async setBoardCount(tournamentId: string, subject: string, request: BoardCountRequest): Promise<TournamentView> {
+    const tournament = await this.loadToChange(tournamentId, subject, request.expectedVersion);
+    const scoring = this.requireScoring(tournament);
+    if (tournament.status === 'complete') {
+      throw badRequest(`Tournament ${tournamentId} is complete`);
+    }
+    const { boardCount } = request;
+    const view = await this.save(tournament, { ...tournament, scoring: { ...scoring, boardCount } }, subject);
+    logger.info(`Tournament ${tournamentId} has ${boardCount} boards`, { event: 'tournament_boards_changed', tournamentId });
+    return view;
+  }
+
+  /**
+   * Puts a match on hold, back in the queue or on a board (tournament-board-scoring, D5). Holding a live match abandons
+   * it, and its scores are thrown away (R12). The creator only.
+   */
+  async moveMatch(
+    tournamentId: string,
+    matchIndex: string,
+    subject: string,
+    request: MoveMatchRequest,
+  ): Promise<TournamentView> {
+    const tournament = await this.loadToChange(tournamentId, subject, request.expectedVersion);
+    const scoring = this.requireScoring(tournament);
+    const index = this.index(matchIndex, tournament.results.length, 'match');
+    const ready = bracketMatches(tournament.lines, tournament.results)[index]!.state === 'ready';
+    const moved = ready ? moveMatch(scoring, index, request.to) : undefined;
+    if (moved === undefined) {
+      throw badRequest(`Match ${index} of tournament ${tournamentId} can't be moved there now`);
+    }
+    const abandoned = isLive(scoring, index) ? { matchIndex: index, board: scoring.schedule[index]!.board } : undefined;
+    const view = await this.save(tournament, { ...tournament, scoring: moved }, subject, abandoned);
+    if (abandoned !== undefined) {
+      logger.info(`Match ${index} of tournament ${tournamentId} abandoned`, { event: 'board_match_abandoned', tournamentId });
+    }
+    return view;
   }
 
   /** Corrects a player's name (D28): any player's line, at any time. The creator only. */
@@ -403,6 +521,8 @@ export class TournamentService {
   async delete(tournamentId: string, subject: string): Promise<void> {
     const tournament = await this.load(tournamentId);
     this.requireCreator(tournament, subject);
+    // First, so that a delete that fails part way can be sent again: the tournament is still there to find.
+    if (tournament.scoring !== undefined) await this.repository.deleteScores(tournamentId);
     await this.repository.delete(tournament);
     logger.info(`Tournament ${tournamentId} deleted`, { event: 'tournament_deleted', tournamentId });
   }
@@ -476,6 +596,22 @@ export class TournamentService {
     }
   }
 
+  private requireScoring(tournament: StoredTournament): Scoring {
+    if (tournament.scoring === undefined) {
+      throw badRequest(`Tournament ${tournament.tournamentId} isn't scored on boards`);
+    }
+    return tournament.scoring;
+  }
+
+  /** The tournament as the caller sees it, reading its boards only if they'd show: its creator's, or a live match's legs. */
+  private async view(tournament: StoredTournament, subject: string): Promise<TournamentView> {
+    const { scoring, tournamentId } = tournament;
+    const showsBoards =
+      scoring !== undefined &&
+      (tournament.creatorSubject === subject || Object.values(scoring.schedule).some((entry) => entry.state === 'live'));
+    return toView(tournament, subject, showsBoards ? await this.repository.boards(tournamentId) : undefined);
+  }
+
   /** The players, if the draw hasn't been made. */
   private undrawnPlayers(tournament: StoredTournament): string[] {
     if (tournament.players === undefined) {
@@ -500,20 +636,27 @@ export class TournamentService {
     return parsed.data;
   }
 
-  /** Stores a change with its status, champion and next version, if no other change got there first. */
-  private async save(before: StoredTournament, changed: StoredTournament, subject: string): Promise<TournamentView> {
-    const { status, champion } = outcome(bracketMatches(changed.lines, changed.results));
+  /** Stores a change with its status, champion, schedule and next version, if no other change got there first. */
+  private async save(
+    before: StoredTournament,
+    changed: StoredTournament,
+    subject: string,
+    discarded?: DiscardedScores,
+  ): Promise<TournamentView> {
+    const matches = bracketMatches(changed.lines, changed.results);
+    const { status, champion } = outcome(matches);
     const { champion: _, ...rest } = changed;
     const tournament: StoredTournament = {
       ...rest,
       status,
       ...(champion !== null && { champion }),
+      ...(changed.scoring !== undefined && { scoring: reschedule(matches, changed.scoring) }),
       version: before.version + 1,
     };
-    if (!(await this.repository.replace(tournament, before.version))) {
+    if (!(await this.repository.replace(tournament, before.version, discarded))) {
       throw conflict(`Tournament ${before.tournamentId} changed while this change was made`);
     }
-    return toView(tournament, subject);
+    return this.view(tournament, subject);
   }
 }
 

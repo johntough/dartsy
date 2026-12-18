@@ -20,10 +20,10 @@ let usersTable: string;
 let handler: ReturnType<typeof createHandler>;
 
 beforeEach(async () => {
-  const { tournaments, venues } = await dynamo.createTournamentTables();
+  const tables = await dynamo.createTournamentTables();
   usersTable = await dynamo.createTable('users', 'idpSubject');
   handler = createHandler({
-    tournamentService: new TournamentService(new DynamoDbTournamentRepository(dynamo.client, tournaments, venues), () => 0),
+    tournamentService: new TournamentService(new DynamoDbTournamentRepository(dynamo.client, tables), () => 0),
     creatorNames: new DynamoDbCreatorNames(dynamo.client, usersTable),
   });
 });
@@ -34,7 +34,7 @@ function call(method: string, path: string, options?: EventOptions): Promise<Htt
 
 const bodyOf = (response: HttpResponse) => JSON.parse(response.body!);
 
-async function create(subject: string) {
+async function create(subject: string, change: object = {}) {
   const response = await call('POST', '/tournaments', {
     subject,
     body: {
@@ -44,6 +44,7 @@ async function create(subject: string) {
       startsAt: new Date().toISOString(),
       format: { kind: 'fixed', bestOf: 3 },
       players: ['Ann', 'Bob', 'Cat', 'Dan'],
+      ...change,
     },
   });
   expect(response.statusCode).toBe(201);
@@ -74,6 +75,23 @@ describe('running a tournament', () => {
 
     expect((await call('DELETE', `/tournaments/${ID}`)).statusCode).toBe(204);
     expect(await list('live')).toEqual([]);
+  });
+
+  it('schedules matches onto boards as it is drawn and played', async () => {
+    const matches = (body: any) => body.rounds.flatMap((round: any) => round.matches).map((match: any) => match.schedule);
+    expect((await create('alice', { scoring: { startingScore: 501, boardCount: 1 } })).scoring).toEqual({ startingScore: 501, boardCount: 1 });
+
+    const drawn = bodyOf(await call('POST', `/tournaments/${ID}/draw`, { body: { expectedVersion: 1 } }));
+    expect(matches(drawn)).toEqual([{ state: 'waiting', board: 1 }, null, null]);
+    const held = await call('PUT', `/tournaments/${ID}/matches/0/schedule`, { body: { to: 'hold', expectedVersion: 2 } });
+    expect(matches(bodyOf(held))).toEqual([{ state: 'held' }, { state: 'waiting', board: 1 }, null]);
+    const two = await call('PUT', `/tournaments/${ID}/boards`, { body: { boardCount: 2, expectedVersion: 3 } });
+    expect(bodyOf(two).boards.map((board: any) => board.board)).toEqual([1, 2]);
+
+    const stored = bodyOf(await call('GET', `/tournaments/${ID}`, { subject: 'bob' }));
+    expect(matches(stored)).toEqual([{ state: 'held' }, { state: 'waiting', board: 1 }, null]);
+    expect(stored.boards).toBeUndefined();
+    expect((await call('DELETE', `/tournaments/${ID}`)).statusCode).toBe(204);
   });
 
   it.each([

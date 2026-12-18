@@ -9,6 +9,7 @@ import {
   TOURNAMENTS_BY_STATUS_INDEX_NAME,
   TOURNAMENTS_BY_VENUE_STARTS_AT_INDEX_NAME,
   TOURNAMENTS_TABLE_NAME,
+  TOURNAMENT_SCORING_TABLE_NAME,
   TOURNAMENT_SERVICE_FUNCTION_NAME,
   USERS_TABLE_NAME,
   VENUES_TABLE_NAME,
@@ -88,6 +89,14 @@ export class TournamentServiceStack extends Stack {
               actions: ['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:UpdateItem'],
               resources: [tableArn(VENUES_TABLE_NAME)],
             }),
+            // Scored tournaments (spec: tournament-board-scoring): their boards read (Query), a match's scores thrown away
+            // when it's abandoned or corrected (DeleteItem and UpdateItem, in a transaction), and all of them deleted
+            // with the tournament (Query and BatchWriteItem). Nothing is added here until devices can score.
+            new PolicyStatement({
+              sid: 'ReadAndDiscardScores',
+              actions: ['dynamodb:BatchWriteItem', 'dynamodb:DeleteItem', 'dynamodb:Query', 'dynamodb:UpdateItem'],
+              resources: [tableArn(TOURNAMENT_SCORING_TABLE_NAME)],
+            }),
             new PolicyStatement({
               sid: 'WriteOwnLogs',
               actions: ['logs:CreateLogStream', 'logs:PutLogEvents'],
@@ -118,6 +127,7 @@ export class TournamentServiceStack extends Stack {
         DYNAMODB_USERS_TABLE: USERS_TABLE_NAME,
         DYNAMODB_TOURNAMENTS_TABLE: TOURNAMENTS_TABLE_NAME,
         DYNAMODB_VENUES_TABLE: VENUES_TABLE_NAME,
+        DYNAMODB_TOURNAMENT_SCORING_TABLE: TOURNAMENT_SCORING_TABLE_NAME,
         NODE_OPTIONS: '--enable-source-maps',
       },
       role,

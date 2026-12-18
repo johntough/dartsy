@@ -11,8 +11,8 @@ import { afterAll, beforeAll } from 'vitest';
 export interface DynamoDbLocal {
   client: DynamoDBDocumentClient;
   createTable(prefix: string, key: string): Promise<string>;
-  /** Tournaments and venues tables, with the tournaments' two indexes, as dynamodb/init.sh creates them. */
-  createTournamentTables(): Promise<{ tournaments: string; venues: string }>;
+  /** Tournaments (with its two indexes), venues and tournament scoring tables, as dynamodb/init.sh creates them. */
+  createTournamentTables(): Promise<{ tournaments: string; venues: string; scoring: string }>;
 }
 
 /** What both tournament indexes project besides their keys (infra/lib/data-stack.ts): the fields a list shows. */
@@ -58,6 +58,7 @@ export function useDynamoDbLocal(): DynamoDbLocal {
     const id = crypto.randomUUID();
     const tournaments = `tournaments-${id}`;
     const venues = `venues-${id}`;
+    const scoring = `tournament-scoring-${id}`;
     const index = (indexName: string, partitionKey: string, extra: string[]) => ({
       IndexName: indexName,
       KeySchema: [
@@ -97,7 +98,21 @@ export function useDynamoDbLocal(): DynamoDbLocal {
         BillingMode: 'PAY_PER_REQUEST',
       }),
     );
-    return { tournaments, venues };
+    await local.client.send(
+      new CreateTableCommand({
+        TableName: scoring,
+        AttributeDefinitions: [
+          { AttributeName: 'tournamentId', AttributeType: 'S' },
+          { AttributeName: 'itemKey', AttributeType: 'S' },
+        ],
+        KeySchema: [
+          { AttributeName: 'tournamentId', KeyType: 'HASH' },
+          { AttributeName: 'itemKey', KeyType: 'RANGE' },
+        ],
+        BillingMode: 'PAY_PER_REQUEST',
+      }),
+    );
+    return { tournaments, venues, scoring };
   };
 
   return local;
