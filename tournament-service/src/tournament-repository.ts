@@ -1,12 +1,16 @@
 import { ConditionalCheckFailedException, TransactionCanceledException } from '@aws-sdk/client-dynamodb';
 import {
+  BatchWriteCommand,
+  type BatchWriteCommandInput,
   type DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
   QueryCommand,
   TransactWriteCommand,
 } from '@aws-sdk/lib-dynamodb';
+import { setTimeout as wait } from 'node:timers/promises';
 import {
+  type DiscardedScores,
   StoredTournamentSchema,
   type ListRange,
   type TournamentRepository,
@@ -14,13 +18,15 @@ import {
   startOrder,
   toSummary,
 } from './tournament';
-import type { StoredTournament, TournamentStatus } from './tournament-bracket';
+import type { BoardStatus, StoredTournament, TournamentStatus } from './tournament-bracket';
+import { BOARD_PREFIX, boardKey, matchKey, toBoardStatus } from './tournament-scoring-items';
 import { VENUE_SCOPE, type Venue, toVenue } from './venue';
 
 /*
  * dartsy-tournaments, keyed by tournamentId, one item per tournament; and dartsy-venues, one item per venue under a
  * single partition key (spec: tournaments, D7, D8, D24, D25; tournament-board-scoring, D31). Both indexes on the
- * tournaments table project only what a list shows, so a list never reads a bracket.
+ * tournaments table project only what a list shows, so a list never reads a bracket. And dartsy-tournament-scoring, a
+ * scored tournament's boards and matches (tournament-scoring-items.ts).
  */
 
 /** The tournaments with each status, by start: partition key status, sort key startOrder (see startOrder). */
@@ -28,11 +34,22 @@ export const BY_STATUS_INDEX = 'byStatus';
 /** A venue's tournaments by start: partition key venueKey, sort key startOrder. */
 export const BY_VENUE_STARTS_AT_INDEX = 'byVenueStartsAt';
 
+/** The most BatchWriteItem takes. */
+const BATCH_SIZE = 25;
+const BATCH_PAUSES_MS = [100, 200, 400, 800];
+
+type DeleteRequests = NonNullable<BatchWriteCommandInput['RequestItems']>[string];
+
+export interface TournamentTables {
+  tournaments: string;
+  venues: string;
+  scoring: string;
+}
+
 export class DynamoDbTournamentRepository implements TournamentRepository {
   constructor(
     private readonly client: DynamoDBDocumentClient,
-    private readonly tableName: string,
-    private readonly venuesTableName: string,
+    private readonly tables: TournamentTables,
   ) {}
 
   /**
@@ -46,7 +63,7 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
           TransactItems: [
             {
               Put: {
-                TableName: this.tableName,
+                TableName: this.tables.tournaments,
                 Item: toItem(tournament),
                 ConditionExpression: 'attribute_not_exists(#tournamentId)',
                 ExpressionAttributeNames: { '#tournamentId': 'tournamentId' },
@@ -54,7 +71,7 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
             },
             {
               Update: {
-                TableName: this.venuesTableName,
+                TableName: this.tables.venues,
                 Key: { scope: VENUE_SCOPE, venueKey: tournament.venueKey },
                 UpdateExpression:
                   'SET displayName = if_not_exists(displayName, :name), lastTournamentAt = :createdAt ' +
@@ -81,29 +98,98 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
   /** Eventually consistent: every change returns the tournament as changed, so nothing reads its own write. */
   async find(tournamentId: string, consistent = false): Promise<StoredTournament | undefined> {
     const { Item } = await this.client.send(
-      new GetCommand({ TableName: this.tableName, Key: { tournamentId }, ConsistentRead: consistent }),
+      new GetCommand({ TableName: this.tables.tournaments, Key: { tournamentId }, ConsistentRead: consistent }),
     );
     return Item === undefined ? undefined : StoredTournamentSchema.parse(Item);
   }
 
-  async replace(tournament: StoredTournament, expectedVersion: number): Promise<boolean> {
+  async replace(tournament: StoredTournament, expectedVersion: number, discarded?: DiscardedScores): Promise<boolean> {
+    const put = {
+      TableName: this.tables.tournaments,
+      Item: toItem(tournament),
+      ConditionExpression: '#version = :expected',
+      ExpressionAttributeNames: { '#version': 'version' },
+      ExpressionAttributeValues: { ':expected': expectedVersion },
+    };
     try {
-      await this.client.send(
-        new PutCommand({
-          TableName: this.tableName,
-          Item: toItem(tournament),
-          ConditionExpression: '#version = :expected',
-          ExpressionAttributeNames: { '#version': 'version' },
-          ExpressionAttributeValues: { ':expected': expectedVersion },
-        }),
-      );
+      if (discarded === undefined) {
+        // Half the cost of a transaction, and nearly every change.
+        await this.client.send(new PutCommand(put));
+      } else {
+        await this.client.send(
+          new TransactWriteCommand({ TransactItems: [{ Put: put }, ...this.discard(tournament.tournamentId, discarded)] }),
+        );
+      }
       return true;
     } catch (error) {
-      if (error instanceof ConditionalCheckFailedException) {
+      if (error instanceof ConditionalCheckFailedException || tournamentConditionFailed(error)) {
         return false;
       }
       throw error;
     }
+  }
+
+  /** A match's scores deleted, and the board it was live on, if it was, left with none. */
+  private discard(tournamentId: string, { matchIndex, board }: DiscardedScores) {
+    const scores = { Delete: { TableName: this.tables.scoring, Key: { tournamentId, itemKey: matchKey(matchIndex) } } };
+    if (board === undefined) return [scores];
+    return [
+      scores,
+      {
+        Update: {
+          TableName: this.tables.scoring,
+          Key: { tournamentId, itemKey: boardKey(board) },
+          UpdateExpression: 'REMOVE #live',
+          ExpressionAttributeNames: { '#live': 'live' },
+        },
+      },
+    ];
+  }
+
+  async boards(tournamentId: string): Promise<BoardStatus[]> {
+    // At most 8 small items: always one page.
+    const { Items = [] } = await this.client.send(
+      new QueryCommand({
+        TableName: this.tables.scoring,
+        KeyConditionExpression: 'tournamentId = :tournamentId AND begins_with(itemKey, :boards)',
+        ExpressionAttributeValues: { ':tournamentId': tournamentId, ':boards': BOARD_PREFIX },
+      }),
+    );
+    return Items.map(toBoardStatus);
+  }
+
+  async deleteScores(tournamentId: string): Promise<void> {
+    let start: Record<string, unknown> | undefined;
+    do {
+      const { Items = [], LastEvaluatedKey } = await this.client.send(
+        new QueryCommand({
+          TableName: this.tables.scoring,
+          KeyConditionExpression: 'tournamentId = :tournamentId',
+          ExpressionAttributeValues: { ':tournamentId': tournamentId },
+          ProjectionExpression: 'tournamentId, itemKey',
+          ConsistentRead: true,
+          ...(start !== undefined && { ExclusiveStartKey: start }),
+        }),
+      );
+      for (let i = 0; i < Items.length; i += BATCH_SIZE) {
+        await this.deleteBatch(Items.slice(i, i + BATCH_SIZE).map((Key) => ({ DeleteRequest: { Key } })));
+      }
+      start = LastEvaluatedKey;
+    } while (start !== undefined);
+  }
+
+  /** DynamoDB hands back what it had no throughput for: sent again after a longer wait each time, then given up on. */
+  private async deleteBatch(requests: DeleteRequests): Promise<void> {
+    let left = requests;
+    for (const pause of [0, ...BATCH_PAUSES_MS]) {
+      await wait(pause);
+      const { UnprocessedItems } = await this.client.send(
+        new BatchWriteCommand({ RequestItems: { [this.tables.scoring]: left } }),
+      );
+      left = UnprocessedItems?.[this.tables.scoring] ?? [];
+      if (left.length === 0) return;
+    }
+    throw new Error(`${left.length} tournament scoring items couldn't be deleted yet`);
   }
 
   /** Already deleted (by a resend, say) counts as done, and doesn't take it off the venue's count again. */
@@ -114,7 +200,7 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
         TransactItems: [
           {
             Delete: {
-              TableName: this.tableName,
+              TableName: this.tables.tournaments,
               Key: { tournamentId: tournament.tournamentId },
               ConditionExpression: 'attribute_exists(#tournamentId)',
               ExpressionAttributeNames: { '#tournamentId': 'tournamentId' },
@@ -122,7 +208,7 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
           },
           {
             Update: {
-              TableName: this.venuesTableName,
+              TableName: this.tables.venues,
               Key: { scope: VENUE_SCOPE, venueKey: tournament.venueKey },
               UpdateExpression: 'ADD tournamentCount :minusOne',
               ConditionExpression: 'attribute_exists(venueKey)',
@@ -149,7 +235,7 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
 
   async findVenue(venueKey: string): Promise<Venue | undefined> {
     const { Item } = await this.client.send(
-      new GetCommand({ TableName: this.venuesTableName, Key: { scope: VENUE_SCOPE, venueKey } }),
+      new GetCommand({ TableName: this.tables.venues, Key: { scope: VENUE_SCOPE, venueKey } }),
     );
     return Item === undefined ? undefined : toVenue(Item);
   }
@@ -161,7 +247,7 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
     do {
       const { Items = [], LastEvaluatedKey } = await this.client.send(
         new QueryCommand({
-          TableName: this.venuesTableName,
+          TableName: this.tables.venues,
           KeyConditionExpression: '#scope = :scope',
           ExpressionAttributeNames: { '#scope': 'scope' },
           ExpressionAttributeValues: { ':scope': VENUE_SCOPE },
@@ -182,7 +268,7 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
     const { order, from, limit } = range;
     const { Items = [] } = await this.client.send(
       new QueryCommand({
-        TableName: this.tableName,
+        TableName: this.tables.tournaments,
         IndexName: index,
         KeyConditionExpression:
           '#partition = :partition' +

@@ -1,10 +1,13 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HttpError } from '@dartsy/shared/http';
+import { logger } from '../src/config';
 import {
+  BoardCountRequestSchema,
   CreateTournamentRequestSchema,
   type CreateTournamentRequest,
   DrawRequestSchema,
   EditTournamentRequestSchema,
+  MoveMatchRequestSchema,
   PAGE_SIZE,
   RecordResultRequestSchema,
   RenamePlayerRequestSchema,
@@ -15,8 +18,8 @@ import {
   startOrder,
   toSummary,
 } from '../src/tournament';
-import type { StoredTournament } from '../src/tournament-bracket';
-import { FakeTournamentRepository, fixedRng, storedTournament, tournamentId, undrawnTournament } from './fakes';
+import type { BoardStatus, Scoring, StoredTournament } from '../src/tournament-bracket';
+import { FakeTournamentRepository, fixedRng, scoringOf, storedTournament, tournamentId, undrawnTournament } from './fakes';
 
 const NOW = new Date('2026-12-16T20:00:00.000Z');
 const ID = tournamentId(1);
@@ -444,6 +447,199 @@ describe('TournamentService', () => {
     });
   });
 
+  describe('scored on boards', () => {
+    const EIGHT = { lines: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'], results: Array(7).fill(null), playerCount: 8 };
+    const waiting = (board: number) => ({ board, state: 'waiting' as const });
+    const live = (board: number, attempt = 3) => ({ board, state: 'live' as const, attempt });
+    const scored = (scoring: Partial<Scoring> = {}, change: Partial<StoredTournament> = {}) =>
+      seed({ ...EIGHT, scoring: scoringOf(scoring), ...change });
+    const stored = () => repository.tournaments.get(ID)!;
+    const win = { top: 3, bottom: 0 };
+    const events = () => vi.mocked(logger.info).mock.calls.map(([, fields]) => (fields as { event: string }).event);
+
+    beforeEach(() => {
+      vi.spyOn(logger, 'info');
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const board = (n: number, live: BoardStatus['live'] = null): BoardStatus =>
+      ({ board: n, paired: true, pairedAt: inHours(-1), lastSeenAt: inHours(0), live });
+
+    it('is created with its boards empty, and stays draw only without scoring', async () => {
+      const view = await service.create('alice', 'Alice', createRequest({ scoring: { startingScore: 301, boardCount: 3 } }));
+      await service.create('alice', 'Alice', createRequest({ tournamentId: tournamentId(2) }));
+
+      expect(stored().scoring).toEqual({ startingScore: 301, boardCount: 3, schedule: {}, held: [], scored: [], corrected: [] });
+      expect(view.scoring).toEqual({ startingScore: 301, boardCount: 3 });
+      expect(repository.tournaments.get(tournamentId(2))).not.toHaveProperty('scoring');
+    });
+
+    it('puts the first matches on the boards with the draw, and the next ready one on when a result frees a board', async () => {
+      await service.create('alice', 'Alice', createRequest({ players: EIGHT.lines, scoring: { startingScore: 501, boardCount: 2 } }));
+
+      await service.draw(ID, 'alice', { expectedVersion: 1 });
+      expect(stored().scoring!.schedule).toEqual({ 0: waiting(1), 1: waiting(2) });
+      await service.recordResult(ID, '0', 'alice', { result: { walkover: 'top' }, expectedVersion: 2 });
+      expect(stored().scoring!.schedule).toEqual({ 1: waiting(2), 2: waiting(1) });
+    });
+
+    it('never schedules a draw-only tournament', async () => {
+      await seed();
+
+      await service.recordResult(ID, '0', 'alice', { result: win, expectedVersion: 1 });
+
+      expect(stored()).not.toHaveProperty('scoring');
+    });
+
+    it('is a 400 to change the result of a live match, or of one whose winner is playing', async () => {
+      await scored({ schedule: { 2: live(1), 4: live(2) } }, { results: [win, win, null, null, null, null, null] });
+
+      for (const index of ['0', '1', '2']) {
+        expect((await rejection(service.recordResult(ID, index, 'alice', { result: { top: 0, bottom: 3 }, expectedVersion: 1 }))).statusCode).toBe(400);
+      }
+      await service.recordResult(ID, '3', 'alice', { result: win, expectedVersion: 1 });
+      expect(stored().results[3]).toEqual(win);
+    });
+
+    it("deletes a board-scored match's stats when its result is corrected, and only then", async () => {
+      await scored({ scored: [0, 1] }, { results: [win, win, null, null, null, null, null] });
+      repository.matchScores.set(ID, [0, 1]);
+
+      await service.recordResult(ID, '0', 'alice', { result: win, expectedVersion: 1 });
+      await service.recordResult(ID, '2', 'alice', { result: win, expectedVersion: 2 });
+      expect(repository.matchScores.get(ID)).toEqual([0, 1]);
+      const view = await service.recordResult(ID, '0', 'alice', { result: { top: 1, bottom: 3 }, expectedVersion: 3 });
+
+      expect(repository.matchScores.get(ID)).toEqual([1]);
+      expect(stored().scoring).toMatchObject({ scored: [1], corrected: [0] });
+      expect(view.rounds[0]!.matches[0]).toMatchObject({ corrected: true, hasStats: false });
+    });
+
+    it('opens and closes boards at any time until the tournament is complete', async () => {
+      await scored({ schedule: { 0: waiting(1), 1: live(2) } });
+
+      const more = await service.setBoardCount(ID, 'alice', { boardCount: 4, expectedVersion: 1 });
+      expect(more.scoring!.boardCount).toBe(4);
+      expect(stored().scoring!.schedule).toEqual({ 0: waiting(1), 1: live(2), 2: waiting(3), 3: waiting(4) });
+      await service.setBoardCount(ID, 'alice', { boardCount: 1, expectedVersion: 2 });
+      expect(stored().scoring!.schedule).toEqual({ 0: waiting(1), 1: live(2) });
+
+      const complete = { tournamentId: tournamentId(2), status: 'complete' as const, champion: 'Ann', results: [win, win, win] };
+      await repository.create(storedTournament({ ...complete, scoring: scoringOf() }));
+      expect((await rejection(service.setBoardCount(tournamentId(2), 'alice', { boardCount: 1, expectedVersion: 1 }))).statusCode).toBe(400);
+    });
+
+    it('changes the number of boards before the draw', async () => {
+      await seed(undrawnTournament({ scoring: scoringOf() }));
+
+      expect((await service.setBoardCount(ID, 'alice', { boardCount: 8, expectedVersion: 1 })).scoring!.boardCount).toBe(8);
+    });
+
+    it('holds a waiting match, its board going to the next, and releases it', async () => {
+      await scored({ boardCount: 1, schedule: { 0: waiting(1) } });
+      repository.matchScores.set(ID, [0]);
+
+      const view = await service.moveMatch(ID, '0', 'alice', { to: 'hold', expectedVersion: 1 });
+      expect(view.rounds[0]!.matches.map((match) => match.schedule)).toEqual([{ state: 'held' }, { state: 'waiting', board: 1 }, null, null]);
+      // Only a live match has scores to throw away.
+      expect(repository.matchScores.get(ID)).toEqual([0]);
+      expect(events()).not.toContain('board_match_abandoned');
+      await service.moveMatch(ID, '0', 'alice', { to: 'queue', expectedVersion: 2 });
+      expect(stored().scoring).toMatchObject({ held: [], schedule: { 1: waiting(1) } });
+    });
+
+    it("abandons a live match: held, its scores gone, and its board's too", async () => {
+      await scored({ schedule: { 0: live(1), 1: live(2) } });
+      const legs = { top: 1, bottom: 0 };
+      repository.matchScores.set(ID, [0, 1]);
+      repository.boardItems.set(ID, [board(1, { matchIndex: 0, attempt: 3, legs }), board(2, { matchIndex: 1, attempt: 3, legs })]);
+
+      const view = await service.moveMatch(ID, '0', 'alice', { to: 'hold', expectedVersion: 1 });
+
+      expect(stored().scoring).toMatchObject({ held: [0], schedule: { 1: live(2), 2: waiting(1) } });
+      expect(events()).toContain('board_match_abandoned');
+      expect(repository.matchScores.get(ID)).toEqual([1]);
+      expect(repository.boardItems.get(ID)!.map((item) => item.live === null)).toEqual([true, false]);
+      expect(view.rounds[0]!.matches[1]!.schedule).toEqual({ state: 'live', board: 2, legs });
+    });
+
+    it("is a 400 to move a match that isn't ready, or to somewhere it can't go", async () => {
+      await scored({ schedule: { 1: live(2) } }, { results: [win, null, null, null, null, null, null] });
+      const move = async (index: string, to: 'queue' | 'hold' | { board: number }) =>
+        (await rejection(service.moveMatch(ID, index, 'alice', { to, expectedVersion: 1 }))).statusCode;
+
+      expect(await move('0', 'hold')).toBe(400);
+      expect(await move('4', 'hold')).toBe(400);
+      expect(await move('7', 'hold')).toBe(400);
+      expect(await move('2', { board: 2 })).toBe(400);
+      expect(stored().version).toBe(1);
+    });
+
+    it('is a 400 to run boards on a draw-only tournament', async () => {
+      await seed();
+
+      expect((await rejection(service.setBoardCount(ID, 'alice', { boardCount: 2, expectedVersion: 1 }))).statusCode).toBe(400);
+      expect((await rejection(service.moveMatch(ID, '0', 'alice', { to: 'hold', expectedVersion: 1 }))).statusCode).toBe(400);
+    });
+
+    it('is a 403 for anyone but the creator, and a 409 from an older version', async () => {
+      await scored();
+      const count = (expectedVersion: number) => ({ boardCount: 2, expectedVersion });
+      const hold = (expectedVersion: number) => ({ to: 'hold' as const, expectedVersion });
+
+      expect((await rejection(service.setBoardCount(ID, 'bob', count(1)))).statusCode).toBe(403);
+      expect((await rejection(service.moveMatch(ID, '0', 'bob', hold(1)))).statusCode).toBe(403);
+      expect((await rejection(service.setBoardCount(ID, 'alice', count(2)))).statusCode).toBe(409);
+      expect((await rejection(service.moveMatch(ID, '0', 'alice', hold(2)))).statusCode).toBe(409);
+    });
+
+    it("reads the boards only for the creator, or for a live match's legs", async () => {
+      await scored({ schedule: { 0: waiting(1) } });
+      await service.find(ID, 'bob');
+      expect(repository.boardReads).toEqual([]);
+      repository.boardItems.set(ID, [board(1)]);
+      expect((await service.find(ID, 'alice')).boards!.map(({ paired }) => paired)).toEqual([true, false]);
+      expect(repository.boardReads).toEqual([ID]);
+
+      stored().scoring!.schedule = { 0: waiting(1), 1: live(2) };
+      await service.find(ID, 'bob');
+      expect(repository.boardReads).toEqual([ID, ID]);
+
+      await repository.create(storedTournament({ tournamentId: tournamentId(2) }));
+      await service.find(tournamentId(2), 'alice');
+      expect(repository.boardReads).toEqual([ID, ID]);
+    });
+
+    it('deletes the boards and scores before the tournament, so a failed delete can be sent again', async () => {
+      await scored();
+      repository.matchScores.set(ID, [0]);
+      repository.deleteScores = async () => {
+        throw new Error('no throughput');
+      };
+      await expect(service.delete(ID, 'alice')).rejects.toThrow('no throughput');
+      expect(repository.tournaments.has(ID)).toBe(true);
+      repository.deleteScores = FakeTournamentRepository.prototype.deleteScores;
+
+      await service.delete(ID, 'alice');
+
+      expect(repository.matchScores.has(ID)).toBe(false);
+      expect(repository.tournaments.has(ID)).toBe(false);
+    });
+
+    it('has no scores to delete with a draw-only tournament', async () => {
+      await seed();
+      repository.deleteScores = async () => {
+        throw new Error('should not be called');
+      };
+
+      await service.delete(ID, 'alice');
+
+      expect(repository.tournaments.has(ID)).toBe(false);
+    });
+  });
+
   describe('reads', () => {
     const consistency = () => repository.finds.map((read) => read.consistent);
 
@@ -675,6 +871,17 @@ describe('StoredTournamentSchema', () => {
   });
 });
 
+describe('StoredTournamentSchema, scored on boards', () => {
+  it('reads scoring whole, and refuses a schedule that makes no sense', () => {
+    const tournament = (entry: object) => ({ ...storedTournament(), scoring: { ...scoringOf(), schedule: { 1: entry } } });
+    for (const entry of [{ board: 1, state: 'waiting' }, { board: 1, state: 'live', attempt: 2 }]) {
+      expect(StoredTournamentSchema.parse(tournament(entry))).toEqual(tournament(entry));
+    }
+    expect(StoredTournamentSchema.safeParse(tournament({ board: 1, state: 'live' })).success).toBe(false);
+    expect(StoredTournamentSchema.safeParse(tournament({ board: 1, state: 'held' })).success).toBe(false);
+  });
+});
+
 describe('toSummary', () => {
   it('gives the fields a list shows, with no champion until there is one', () => {
     const tournament = storedTournament();
@@ -794,6 +1001,30 @@ describe('request schemas', () => {
     expect(accepts({ result: { top: 3, bottom: 0, walkover: 'top' }, expectedVersion: 1 })).toBe(false);
     expect(accepts({ result: { top: 3, bottom: 0 }, expectedVersion: 0 })).toBe(false);
     expect(accepts({ result: { top: 3, bottom: 0 } })).toBe(false);
+  });
+
+  it("takes scoring on 1 to 8 boards, from one of Play mode's starting scores, or none", () => {
+    const scoring = (startingScore: unknown, boardCount: unknown) => accepts(valid({ scoring: { startingScore, boardCount } }));
+    for (const startingScore of [301, 501, 801, 1001]) expect(scoring(startingScore, 1)).toBe(true);
+    expect(scoring(501, 8)).toBe(true);
+    expect(scoring(701, 1)).toBe(false);
+    expect(scoring(501, 0)).toBe(false);
+    expect(scoring(501, 9)).toBe(false);
+    expect(scoring(501, 1.5)).toBe(false);
+    expect(accepts(valid({ scoring: { startingScore: 501 } }))).toBe(false);
+    expect(accepts(valid({ scoring: { startingScore: 501, boardCount: 2, held: [1] } }))).toBe(false);
+  });
+
+  it('takes a number of boards, and somewhere to move a match, with a version', () => {
+    const count = (body: unknown) => BoardCountRequestSchema.safeParse(body).success;
+    expect(count({ boardCount: 8, expectedVersion: 1 })).toBe(true);
+    expect(count({ boardCount: 9, expectedVersion: 1 })).toBe(false);
+    expect(count({ boardCount: 8 })).toBe(false);
+
+    const move = (body: unknown) => MoveMatchRequestSchema.safeParse(body).success;
+    for (const to of ['queue', 'hold', { board: 1 }]) expect(move({ to, expectedVersion: 1 })).toBe(true);
+    for (const to of ['live', { board: 0 }, { board: 1, state: 'live' }, undefined]) expect(move({ to, expectedVersion: 1 })).toBe(false);
+    expect(move({ to: 'hold' })).toBe(false);
   });
 
   it('takes a valid name to rename a player', () => {

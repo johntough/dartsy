@@ -7,9 +7,11 @@ import { loadConfig, logger } from './config';
 import { type CreatorNames, DynamoDbCreatorNames } from './creator-names';
 import type { RouteKey } from './routes';
 import {
+  BoardCountRequestSchema,
   CreateTournamentRequestSchema,
   DrawRequestSchema,
   EditTournamentRequestSchema,
+  MoveMatchRequestSchema,
   RecordResultRequestSchema,
   RenamePlayerRequestSchema,
   TournamentService,
@@ -35,6 +37,8 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
   'PUT /tournaments/{tournamentId}': editTournament,
   'POST /tournaments/{tournamentId}/draw': drawTournament,
   'PUT /tournaments/{tournamentId}/matches/{matchIndex}': recordTournamentResult,
+  'PUT /tournaments/{tournamentId}/matches/{matchIndex}/schedule': moveTournamentMatch,
+  'PUT /tournaments/{tournamentId}/boards': setTournamentBoards,
   'PUT /tournaments/{tournamentId}/players/{line}': renameTournamentPlayer,
   'DELETE /tournaments/{tournamentId}': deleteTournament,
   'GET /venues': listVenues,
@@ -85,6 +89,20 @@ async function recordTournamentResult(
   return json(200, await tournamentService.recordResult(tournamentId, params.matchIndex!, caller.subject, request));
 }
 
+/** Holds, releases, moves or abandons a match of a tournament scored on boards (tournament-board-scoring, D5). */
+async function moveTournamentMatch(
+  { event, caller, params }: ApiRequest,
+  { tournamentService }: Services,
+): Promise<HttpResponse> {
+  const request = parseBody(event, MoveMatchRequestSchema);
+  return json(200, await tournamentService.moveMatch(params.tournamentId!, params.matchIndex!, caller.subject, request));
+}
+
+async function setTournamentBoards({ event, caller, params }: ApiRequest, { tournamentService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, BoardCountRequestSchema);
+  return json(200, await tournamentService.setBoardCount(params.tournamentId!, caller.subject, request));
+}
+
 async function renameTournamentPlayer(
   { event, caller, params }: ApiRequest,
   { tournamentService }: Services,
@@ -121,7 +139,11 @@ const documentClient = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 
 export const handler = createHandler({
   tournamentService: new TournamentService(
-    new DynamoDbTournamentRepository(documentClient, config.tournamentsTableName, config.venuesTableName),
+    new DynamoDbTournamentRepository(documentClient, {
+      tournaments: config.tournamentsTableName,
+      venues: config.venuesTableName,
+      scoring: config.tournamentScoringTableName,
+    }),
     randomInt,
   ),
   creatorNames: new DynamoDbCreatorNames(documentClient, config.usersTableName),

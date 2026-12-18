@@ -53,6 +53,7 @@ services:
       DYNAMODB_USERS_TABLE: users
       DYNAMODB_TOURNAMENTS_TABLE: tournaments
       DYNAMODB_VENUES_TABLE: venues
+      DYNAMODB_TOURNAMENT_SCORING_TABLE: tournament-scoring
       # Same timeout as the function in AWS; the RIE enforces it.
       AWS_LAMBDA_FUNCTION_TIMEOUT: "10"
       AWS_REGION: eu-west-2
