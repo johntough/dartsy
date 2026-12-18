@@ -272,6 +272,8 @@ Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, 
   from it.
 - **`lib/tabs.test.ts`**: the bottom bar's tabs: which tab a route is under, which routes are full-screen tasks, and
   where each tab goes back to.
+- **`lib/trail.test.ts`**: where a screen's own Back goes: to the screen it was opened from, including after a switch of
+  tab, the browser's buttons, or signing in from a shared link.
 - **`app/app.test.tsx`**: the whole app with its real hooks, at its routes (`test/app.tsx`, with a fake Next router in
   `test/fake-router.ts`; `test/routes.test.ts` checks they match `src/app/(app)`): the bottom bar and where each tab
   returns to, Play's resume cards and stats, playing a match to the end, against a person or a bot, the match menu, a
@@ -285,8 +287,8 @@ Mutation tests (`npm run test:mutation`, config in `stryker.config.json`), as in
 code that decides the score, what's stored and what's saved (`visit`, `score-edit`, `match-storage`, `match-store`,
 `match-requests`, `match-responses`, the checkout rules in `bot/strategy.ts`, Round the Board's `round-the-board`,
 `round-the-board-storage` and `dartboard`, tournaments' `tournament`, `tournament-names`, `tournament-time`, `venues`,
-`bracket-layout` and `return-to`, and the bottom bar's `tabs`), and every change must fail a unit
-test: the score must be 100%, in CI too. Survivors get a test, or a `// Stryker disable next-line` comment saying why
+`bracket-layout` and `return-to`, and the bottom bar's `tabs` and screens' Back,
+`trail`), and every change must fail a unit test: the score must be 100%, in CI too. Survivors get a test, or a `// Stryker disable next-line` comment saying why
 the change can't alter behaviour. The rest of the bot is left out: its tests are statistical (the calibration in
 `bot/calibration.test.ts`), so a small change barely moves them. So are the hooks and components, whose decisions are
 in those files. The run uses `vitest.mutation.config.ts`: the unit tests of `src/lib`, without the contract tests

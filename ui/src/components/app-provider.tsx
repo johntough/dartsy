@@ -7,6 +7,7 @@ import { useRoundTheBoard } from "@/hooks/use-round-the-board";
 import { useSignedInUser } from "@/hooks/use-signed-in-user";
 import { takeReturnTo } from "@/lib/return-to";
 import { START_LOCATIONS, type TabLocations, visit } from "@/lib/tabs";
+import { arrived, backFrom, opened, startTrail, swapped, switchedTab } from "@/lib/trail";
 
 interface AppContextValue {
   game: ReturnType<typeof useGame>;
@@ -17,7 +18,9 @@ interface AppContextValue {
   open: (href: string) => void;
   /** Goes to a screen in place of this one: Back then skips this one (a finished match, a created tournament). */
   swap: (href: string) => void;
-  /** Back, as the browser's: or, when this is the first screen the app showed, to `fallback`. */
+  /** Goes to a tab's screen, from the bottom bar: adds it to the history, but its Back isn't the tab just left. */
+  switchTab: (href: string) => void;
+  /** Back to the screen this one was opened from (lib/trail.ts): or, when there's none, to `fallback`. */
   back: (fallback: string) => void;
 }
 
@@ -45,23 +48,46 @@ export default function AppProvider({ children }: { children: React.ReactNode })
   useSignedInUser(game.setIsLoggedIn, game.setProfile);
   const roundTheBoard = useRoundTheBoard(game.isLoggedIn ? game.profile.idpSubject : "");
 
-  // Kept as each screen is shown, not as a link is followed: Back and the browser's own buttons count too. And whether
-  // the app has moved on from the screen it opened on: if not, Back would leave the app, so `back` doesn't.
+  // Kept as each screen is shown, not as a link is followed: Back and the browser's own buttons count too. And what's
+  // behind the screen showing, for `back`.
   const [tabLocations, setTabLocations] = useState<TabLocations>(() => visit(START_LOCATIONS, location));
   const [shownLocation, setShownLocation] = useState(location);
-  const [hasMoved, setHasMoved] = useState(false);
+  const [trail, setTrail] = useState(() => startTrail(location));
   if (shownLocation !== location) {
     setShownLocation(location);
-    setHasMoved(true);
+    setTrail((before) => arrived(before, location));
     setTabLocations((locations) => visit(locations, location));
   }
 
-  const back = useCallback(
-    (fallback: string) => (hasMoved ? router.back() : router.replace(fallback)),
-    [hasMoved, router],
+  const open = useCallback(
+    (href: string) => {
+      setTrail((before) => opened(before, href));
+      router.push(href);
+    },
+    [router],
   );
-  const open = useCallback((href: string) => router.push(href), [router]);
-  const swap = useCallback((href: string) => router.replace(href), [router]);
+  const swap = useCallback(
+    (href: string) => {
+      setTrail((before) => swapped(before, href));
+      router.replace(href);
+    },
+    [router],
+  );
+  const switchTab = useCallback(
+    (href: string) => {
+      setTrail((before) => switchedTab(before, href));
+      router.push(href);
+    },
+    [router],
+  );
+  const back = useCallback(
+    (fallback: string) => {
+      const to = backFrom(trail, fallback);
+      if (to === "history") router.back();
+      else swap(to.swap);
+    },
+    [router, swap, trail],
+  );
 
   // Signed in from a shared tournament's page (spec: tournaments, D17): Cognito returns everyone to the home page.
   useEffect(() => {
@@ -71,7 +97,7 @@ export default function AppProvider({ children }: { children: React.ReactNode })
   }, [game.isLoggedIn, router]);
 
   return (
-    <AppContext.Provider value={{ game, roundTheBoard, tabLocations, open, swap, back }}>
+    <AppContext.Provider value={{ game, roundTheBoard, tabLocations, open, swap, switchTab, back }}>
       {children}
     </AppContext.Provider>
   );

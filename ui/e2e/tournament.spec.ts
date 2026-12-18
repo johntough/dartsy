@@ -93,6 +93,13 @@ test("creates a tournament, makes its draw, enters its results to a champion, an
   await expect(page.getByText("Complete")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("champion.png"), fullPage: true });
 
+  // Away to another tab, and back to the tournament: its Back is still the list, not the other tab.
+  const sections = page.getByRole("navigation", { name: "Sections" });
+  await sections.getByRole("link", { name: "Practice" }).click();
+  await expect(page.getByRole("heading", { name: "Round The Board" })).toBeVisible();
+  await sections.getByRole("link", { name: "Tournaments" }).click();
+  await expect(page.getByText("Evie wins!")).toBeVisible();
+
   // Back to the list, where it's grouped with the venue's other tournament.
   await page.getByRole("button", { name: "Back to Tournaments" }).last().click();
   await page.getByRole("tab", { name: "Results" }).click();
