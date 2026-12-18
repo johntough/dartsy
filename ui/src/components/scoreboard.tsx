@@ -181,7 +181,7 @@ function PlayerPanel({
       </div>
       <p
         key={score}
-        className="animate-in fade-in zoom-in-95 text-6xl font-black leading-none tracking-tighter tabular-nums duration-300 sm:text-7xl lg:text-8xl landscape:max-lg:text-5xl"
+        className="animate-in fade-in zoom-in-95 transition-none text-6xl font-black leading-none tracking-tighter tabular-nums duration-300 sm:text-7xl lg:text-8xl landscape:max-lg:text-5xl"
       >
         {score}
       </p>

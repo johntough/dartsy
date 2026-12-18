@@ -328,6 +328,7 @@ cover what the tests above can't, and leave the rules to them:
   results, a walkover and a rename through to its champion, then found in the list and through venue search; someone
   else's, read-only, before its draw and after it, scrolled sideways to its final; and a shared link opened signed out, through sign-in and back to it.
 - **`accessibility.spec.ts`**: axe's WCAG 2.1 A and AA checks on each screen; a serious or critical problem fails.
+- **`fades.spec.ts`**: scores and dialogs fade in once, even if something changes meanwhile (Safari repeated the fade).
 
 The CSP is enforced, as in production, and every test fails on a CSP violation or on a request nothing answered.
 match-engine is the fake the hook tests use (`src/test/fake-match-engine.ts`); Cognito, Google Fonts and a signed-in
