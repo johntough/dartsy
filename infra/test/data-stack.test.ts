@@ -15,8 +15,8 @@ const table = (name: string) => {
 };
 
 describe('DataStack', () => {
-  it('has exactly the six tables', () => {
-    expect(Object.keys(tables)).toHaveLength(6);
+  it('has exactly the seven tables', () => {
+    expect(Object.keys(tables)).toHaveLength(7);
   });
 
   // Same keys as dynamodb/init.sh and the Lambdas' repositories.
@@ -32,7 +32,7 @@ describe('DataStack', () => {
     expect(t.Properties.Replicas[0].DeletionProtectionEnabled).toBe(true);
   });
 
-  it.each(['dartsy-users', 'dartsy-matches', 'dartsy-match-history', 'dartsy-round-the-board-history', 'dartsy-venues'])('%s has a throughput ceiling of 10 request units a second', (name) => {
+  it.each(['dartsy-users', 'dartsy-matches', 'dartsy-match-history', 'dartsy-round-the-board-history', 'dartsy-venues', 'dartsy-tournament-scoring'])('%s has a throughput ceiling of 10 request units a second', (name) => {
     const t = table(name);
     expect(t.Properties.WriteOnDemandThroughputSettings).toEqual({ MaxWriteRequestUnits: 10 });
     expect(t.Properties.Replicas[0].ReadOnDemandThroughputSettings).toEqual({ MaxReadRequestUnits: 10 });
@@ -45,7 +45,7 @@ describe('DataStack', () => {
     });
   });
 
-  it('keeps point-in-time recovery on users and both histories, not on short-lived matches', () => {
+  it('keeps point-in-time recovery on everything kept, not on short-lived matches', () => {
     const pitr = (name: string) =>
       table(name).Properties.Replicas[0].PointInTimeRecoverySpecification?.PointInTimeRecoveryEnabled ?? false;
     expect(pitr('dartsy-users')).toBe(true);
@@ -53,6 +53,7 @@ describe('DataStack', () => {
     expect(pitr('dartsy-round-the-board-history')).toBe(true);
     expect(pitr('dartsy-tournaments')).toBe(true);
     expect(pitr('dartsy-venues')).toBe(true);
+    expect(pitr('dartsy-tournament-scoring')).toBe(true);
     expect(pitr('dartsy-matches')).toBe(false);
   });
 
@@ -183,6 +184,21 @@ describe('DataStack', () => {
       expect(t.DeletionPolicy).toBe('Retain');
       expect(t.Properties.Replicas[0].DeletionProtectionEnabled).toBe(true);
     });
+  });
+
+  // Same keys as dynamodb/init.sh.
+  it('keeps tournament scoring by tournament and item, on demand, for good, and never deletes it in a deploy', () => {
+    const t = table('dartsy-tournament-scoring');
+    expect(t.Properties.KeySchema).toEqual([
+      { AttributeName: 'tournamentId', KeyType: 'HASH' },
+      { AttributeName: 'itemKey', KeyType: 'RANGE' },
+    ]);
+    expect(t.Properties.BillingMode).toBe('PAY_PER_REQUEST');
+    expect(t.Properties.GlobalSecondaryIndexes).toBeUndefined();
+    expect(t.Properties.TimeToLiveSpecification).toBeUndefined();
+    expect(t.DeletionPolicy).toBe('Retain');
+    expect(t.UpdateReplacePolicy).toBe('Retain');
+    expect(t.Properties.Replicas[0].DeletionProtectionEnabled).toBe(true);
   });
 
   describe('queues', () => {

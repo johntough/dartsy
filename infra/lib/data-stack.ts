@@ -15,6 +15,7 @@ import {
   TOURNAMENTS_BY_STATUS_INDEX_NAME,
   TOURNAMENTS_BY_VENUE_STARTS_AT_INDEX_NAME,
   TOURNAMENTS_TABLE_NAME,
+  TOURNAMENT_SCORING_TABLE_NAME,
   USERS_TABLE_NAME,
   VENUES_TABLE_NAME,
 } from './names.ts';
@@ -74,6 +75,11 @@ export class DataStack extends Stack {
   readonly tournamentsTable: TableV2;
   /** The venues tournaments are played at, one item each. Read and written by tournament-service only. */
   readonly venuesTable: TableV2;
+  /**
+   * Each tournament's boards, and the matches scored on them leg by leg. For tournament-service only (spec:
+   * tournament-board-scoring).
+   */
+  readonly tournamentScoringTable: TableV2;
 
   constructor(scope: Construct, id: string, props: StackProps) {
     super(scope, id, { ...props, terminationProtection: true });
@@ -237,6 +243,21 @@ export class DataStack extends Stack {
       partitionKey: { name: 'scope', type: AttributeType.STRING },
       sortKey: { name: 'venueKey', type: AttributeType.STRING },
       billing,
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+      deletionProtection: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    this.tournamentScoringTable = new TableV2(this, 'TournamentScoringTable', {
+      tableName: TOURNAMENT_SCORING_TABLE_NAME,
+      // A tournament's items together: itemKey is BOARD#<n> (a board's pairing and live score, small and often written)
+      // or MATCH#<index> (a match's legs, the index padded to 4 digits so they sort in order). So the bracket reads
+      // just the boards, and a leg saved here never rewrites the tournament's item (D3 of tournament-board-scoring).
+      partitionKey: { name: 'tournamentId', type: AttributeType.STRING },
+      sortKey: { name: 'itemKey', type: AttributeType.STRING },
+      // 8 boards save a leg about every 20 seconds between them, at about 12 write units, so short bursts.
+      billing,
+      // A finished match's item is its stats, which can't be rebuilt: kept for good (no TTL), and recoverable.
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       deletionProtection: true,
       removalPolicy: RemovalPolicy.RETAIN,

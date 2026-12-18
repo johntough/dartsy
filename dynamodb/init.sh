@@ -109,6 +109,19 @@ else
   echo "Created table venues (scope, venueKey)"
 fi
 
+# Tournament scoring: each tournament's boards (itemKey BOARD#<n>) and scored matches (MATCH#<index>). Mirrors
+# infra/lib/data-stack.ts.
+if ddb describe-table --table-name tournament-scoring >/dev/null 2>&1; then
+  echo "Table tournament-scoring already exists"
+else
+  ddb create-table \
+    --table-name tournament-scoring \
+    --attribute-definitions AttributeName=tournamentId,AttributeType=S AttributeName=itemKey,AttributeType=S \
+    --key-schema AttributeName=tournamentId,KeyType=HASH AttributeName=itemKey,KeyType=RANGE \
+    --billing-mode PAY_PER_REQUEST >/dev/null
+  echo "Created table tournament-scoring (tournamentId, itemKey)"
+fi
+
 if ddb describe-time-to-live --table-name matches | grep -q '"TimeToLiveStatus": "ENABLED"'; then
   echo "TTL already enabled on matches"
 else
