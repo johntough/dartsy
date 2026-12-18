@@ -18,10 +18,6 @@ export interface Config {
   matchHistoryTableName: string;
   /** Finished Round the Board games, one item per player and game: written by match-completion-service, read here. */
   roundTheBoardHistoryTableName: string;
-  /** Knockout tournaments, one item per tournament (spec: tournaments). Read and written here only. */
-  tournamentsTableName: string;
-  /** The venues tournaments are played at, one item per venue. Read and written here only. */
-  venuesTableName: string;
   /** The match-completion FIFO queue's URL. The JS SDK needs a URL, not a name (D9). */
   matchCompletionQueueUrl: string;
   /** The round-the-board-complete FIFO queue's URL (spec: round-the-board). */
@@ -40,8 +36,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     matchesTableName: env.DYNAMODB_MATCHES_TABLE || 'matches',
     matchHistoryTableName: env.DYNAMODB_MATCH_HISTORY_TABLE || 'match-history',
     roundTheBoardHistoryTableName: env.DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE || 'round-the-board-history',
-    tournamentsTableName: env.DYNAMODB_TOURNAMENTS_TABLE || 'tournaments',
-    venuesTableName: env.DYNAMODB_VENUES_TABLE || 'venues',
     matchCompletionQueueUrl: required(env, 'MATCH_COMPLETION_QUEUE_URL'),
     roundTheBoardQueueUrl: required(env, 'ROUND_THE_BOARD_QUEUE_URL'),
     userInfoUrl: env.COGNITO_USER_INFO_URL || userInfoUrl(required(env, 'COGNITO_DOMAIN')),

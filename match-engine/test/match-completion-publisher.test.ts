@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 // The consumer's own schema: this is the shared message contract, checked from the producer's side.
 import { MatchStateSchema as ConsumerSchema } from '../../match-completion-service/src/match-state';
 import { MESSAGE_GROUP_ID, SqsMatchCompletionPublisher } from '../src/match-completion-publisher';
-import { type MatchState, MatchStateSchema } from '../src/match-state';
+import { type MatchState, MatchStateSchema } from '@dartsy/shared/match-state';
 import { storedMatch } from './fakes';
 
 const QUEUE_URL = 'http://elasticmq:9324/000000000000/match-completion-queue.fifo';

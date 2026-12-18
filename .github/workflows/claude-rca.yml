@@ -182,8 +182,8 @@ jobs:
             anything, and nothing you write is pushed. Your final message is posted on the PR as your analysis.
 
             The working directory has:
-            - The PR's head commit (${{ env.HEAD_SHA }}). The repo has four npm projects: infra, match-engine,
-              match-completion-service and ui. Each CI job's name starts with the project it checks, and
+            - The PR's head commit (${{ env.HEAD_SHA }}). The repo has six npm projects: infra, match-engine,
+              tournament-service, shared, match-completion-service and ui. Each CI job's name starts with the project it checks, and
               .github/workflows/ci.yml defines the jobs. .claude-pr/ holds the PR's own versions of .claude/ and
               CLAUDE.md, if it changes them (the ones in place are the base branch's).
             - .rca/failed-jobs.txt and .rca/failure.log: the failed jobs, and the end of their logs.

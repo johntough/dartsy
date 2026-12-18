@@ -1,0 +1,50 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "_comment": [
+    "Mutation tests for the match and its rules: npm run test:mutation. As match-engine's (its stryker.config.json has",
+    "the reasoning): break is 100, so add a test, or a reasoned disable comment, never lower it. The HTTP code is",
+    "covered by its own tests and both services' handler tests.",
+    "tsconfigFile names no file, so Stryker doesn't rewrite tsconfig.json: TypeScript 7 has no JS API, and Vitest",
+    "doesn't read it."
+  ],
+  "testRunner": "vitest",
+  "plugins": [
+    "@stryker-mutator/vitest-runner",
+    "./stryker-ignore-logging.mjs"
+  ],
+  "ignorers": [
+    "logging"
+  ],
+  "vitest": {
+    "configFile": "vitest.config.ts"
+  },
+  "coverageAnalysis": "perTest",
+  "tsconfigFile": "no-tsconfig-for-stryker.json",
+  "mutate": [
+    "src/match-rules.ts",
+    "src/match-state.ts"
+  ],
+  "mutator": {
+    "excludedMutations": [
+      "StringLiteral",
+      "ObjectLiteral"
+    ]
+  },
+  "reporters": [
+    "clear-text",
+    "progress",
+    "html",
+    "json"
+  ],
+  "htmlReporter": {
+    "fileName": "reports/mutation/index.html"
+  },
+  "jsonReporter": {
+    "fileName": "reports/mutation/mutation.json"
+  },
+  "thresholds": {
+    "high": 100,
+    "low": 95,
+    "break": 100
+  }
+}

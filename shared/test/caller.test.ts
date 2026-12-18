@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { callerOf } from '../src/caller';
-import { apiEvent } from './events';
+import { apiEvents } from '../testing/events';
+
+const apiEvent = apiEvents(['GET /user/me']);
 
 /** D4: what SecurityConfig's validator did, now that the HTTP API's authorizer checks signature, issuer and expiry. */
 

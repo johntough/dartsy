@@ -1,6 +1,6 @@
 import { ConditionalCheckFailedException, DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import type { ProfileUpdate } from './match-state';
+import type { ProfileUpdate } from '@dartsy/shared/match-state';
 
 /** A user's lifetime stats, written only by match-completion-service. A missing field reads as 0. */
 export interface LifetimeStats {

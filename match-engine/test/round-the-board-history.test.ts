@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { HttpError } from '../src/http';
+import { HttpError } from '@dartsy/shared/http';
 import {
   PAGE_SIZE,
   RoundTheBoardHistoryService,

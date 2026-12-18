@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { logger } from './config';
-import { badRequest, conflict, forbidden, notFound } from './http';
+import { badRequest, conflict, forbidden, notFound } from '@dartsy/shared/http';
 import {
   type Format,
   type Result,

@@ -1,17 +1,19 @@
 /*
- * Local stand-in for the API Gateway HTTP API in front of the function (D6): CORS, the routes, the JWT authorizer, and
- * the Lambda proxy integration. Never part of the Lambda image.
+ * Local stand-in for the API Gateway HTTP API in front of match-engine and tournament-service (D6): CORS, the routes, the
+ * JWT authorizer, and the Lambda proxy integration. Never part of the Lambda image.
  *
  * Listens where the Java service did (port 8080), so the UI's MATCH_ENGINE_URL doesn't change. For each request:
- * answer a CORS preflight itself; answer 404 if no route matches (src/routes.ts, the same list the real API is built
- * from); otherwise authorize the bearer token as the JWT authorizer would (401 without calling the function if it
- * fails); build a payload 2.0 event; POST it to the function's Runtime Interface Emulator; and map
- * the result back to an HTTP response.
+ * answer a CORS preflight itself; answer 404 if no route matches (each service's src/routes.ts, the lists the real API
+ * is built from); otherwise authorize the bearer token as the JWT authorizer would (401 without calling a function if
+ * it fails); build a payload 2.0 event; POST it to the Runtime Interface Emulator of the route's function; and map the
+ * result back to an HTTP response.
  */
 import { randomUUID } from 'node:crypto';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import { createRemoteJWKSet } from 'jose';
-import { matchRoute } from '../src/routes';
+import { routeMatcher } from '@dartsy/shared/routes';
+import { ROUTE_KEYS as TOURNAMENT_ROUTE_KEYS } from '../../tournament-service/src/routes';
+import { ROUTE_KEYS } from '../src/routes';
 import { type AuthorizerSettings, authorize, issuerFor } from './jwt-authorizer';
 import { oneAtATime } from './one-at-a-time';
 import {
@@ -28,7 +30,20 @@ import {
   withCors,
 } from './to-event';
 
-const functionUrl = requiredEnv('FUNCTION_URL');
+/*
+ * The functions, each with its routes. The RIE runs one invocation at a time: a second, concurrent one fails with
+ * "ReserveFailed: AlreadyReserved" and crashes the emulator (the container exits). In AWS, Lambda would run it in another
+ * instance. The UI sends requests in parallel (GET /user/me and a match restore on page load), so each function's
+ * invocations are queued here and sent one by one, as to a function with one instance.
+ */
+const functions = [
+  { url: requiredEnv('FUNCTION_URL'), matchRoute: routeMatcher<string>(ROUTE_KEYS), invokeSerially: oneAtATime() },
+  {
+    url: requiredEnv('TOURNAMENT_FUNCTION_URL'),
+    matchRoute: routeMatcher<string>(TOURNAMENT_ROUTE_KEYS),
+    invokeSerially: oneAtATime(),
+  },
+];
 const region = process.env.AWS_REGION || 'eu-west-2';
 const port = Number(process.env.PORT || '8080');
 
@@ -51,14 +66,6 @@ const cors: CorsSettings = {
 /** Beyond the function's own 10-second timeout, so the RIE reports a timeout before we give up. */
 const INVOKE_TIMEOUT_MS = 15_000;
 
-/*
- * The RIE runs one invocation at a time: a second, concurrent one fails with "ReserveFailed: AlreadyReserved" and
- * crashes the emulator (the container exits). In AWS, Lambda would run it in another instance. The UI sends requests
- * in parallel (GET /user/me and a match restore on page load), so invocations are queued here and sent one by one, as
- * to a function with one instance.
- */
-const invokeSerially = oneAtATime();
-
 const server = createServer((req, res) => {
   handle(req, res).catch((error) => {
     log('error', `Unhandled: ${describe(error)}`);
@@ -69,7 +76,10 @@ const server = createServer((req, res) => {
 });
 
 server.listen(port, () =>
-  log('info', `HTTP API emulator on :${port} -> ${functionUrl} (issuer ${authorizer.issuer}, keys ${jwksUrl})`),
+  log(
+    'info',
+    `HTTP API emulator on :${port} -> ${functions.map(({ url }) => url).join(', ')} (issuer ${authorizer.issuer}, keys ${jwksUrl})`,
+  ),
 );
 
 process.on('SIGTERM', () => server.close(() => process.exit(0)));
@@ -96,8 +106,8 @@ async function respond(request: IncomingRequest): Promise<OutgoingResponse> {
   }
 
   // API Gateway matches the route before running the route's authorizer, so an unknown path is a 404 even without a token.
-  const route = matchRoute(request.method, splitUrl(request.url).rawPath);
-  if (route === undefined) {
+  const target = findTarget(request.method, splitUrl(request.url).rawPath);
+  if (target === undefined) {
     return withCors(jsonResponse(404, { message: 'Not Found' }), request.headers, cors);
   }
 
@@ -109,13 +119,13 @@ async function respond(request: IncomingRequest): Promise<OutgoingResponse> {
   }
 
   const requestId = randomUUID();
-  const event = toEvent(request, { claims: result.claims, scopes: result.scopes }, requestId, new Date(), route);
+  const event = toEvent(request, { claims: result.claims, scopes: result.scopes }, requestId, new Date(), target.route);
 
   let status: number;
   let body: string;
   try {
-    ({ status, body } = await invokeSerially(async () => {
-      const invoked = await fetch(functionUrl, {
+    ({ status, body } = await target.invokeSerially(async () => {
+      const invoked = await fetch(target.url, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(event),
@@ -134,6 +144,17 @@ async function respond(request: IncomingRequest): Promise<OutgoingResponse> {
     return withCors(internalServerError(), request.headers, cors);
   }
   return withCors(outcome.response, request.headers, cors);
+}
+
+/** The function whose route the request matches, and the route. */
+function findTarget(method: string, rawPath: string) {
+  for (const { url, matchRoute, invokeSerially } of functions) {
+    const route = matchRoute(method, rawPath);
+    if (route !== undefined) {
+      return { url, invokeSerially, route };
+    }
+  }
+  return undefined;
 }
 
 function send(res: ServerResponse, response: OutgoingResponse): void {

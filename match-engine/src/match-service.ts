@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { logger } from './config';
-import { conflict, notFound } from './http';
+import { conflict, notFound } from '@dartsy/shared/http';
 import { checkSameMatch, requireInitiator } from './match-access';
-import { requirePlausible } from './match-rules';
-import { type MatchConfigRequest, type MatchState, type UserMatchState, legsPlayed } from './match-state';
+import { requirePlausible } from '@dartsy/shared/match-rules';
+import { type MatchConfigRequest, type MatchState, type UserMatchState, legsPlayed } from '@dartsy/shared/match-state';
 
 /** The matches table. Expired matches read as absent. */
 export interface MatchRepository {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { HttpError } from '../src/http';
+import { HttpError } from '@dartsy/shared/http';
 import { MatchHistoryService, PAGE_SIZE, decodeCursor, encodeCursor, toDetail, toEntry } from '../src/match-history';
 import { FakeMatchHistoryRepository, historyItem } from './fakes';
 

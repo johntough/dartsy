@@ -11,8 +11,8 @@ export const VENUE_NAME_MAX_LENGTH = 40;
 export const MAX_SUGGESTIONS = 8;
 
 /**
- * A name normalised for matching, exactly as match-engine does it (match-engine/src/venue.ts, checked by the contract
- * test): NFKC, lower case, & as "and", punctuation dropped, words joined by "-". The Rose & Crown is the-rose-and-crown.
+ * A name normalised for matching, exactly as tournament-service does it (tournament-service/src/venue.ts, checked by
+ * the contract test): NFKC, lower case, & as "and", punctuation dropped, words joined by "-". The Rose & Crown is the-rose-and-crown.
  */
 export function normaliseKey(name: string): string {
   return name

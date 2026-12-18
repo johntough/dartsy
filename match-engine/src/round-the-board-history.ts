@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { badRequest } from './http';
+import { badRequest } from '@dartsy/shared/http';
 import { DOUBLES } from './round-the-board';
 
 /*

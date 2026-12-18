@@ -110,7 +110,7 @@ test("a finished Round the Board game is saved, and shown in the player's histor
   }).toPass({ timeout: 30_000 });
 });
 
-test("a tournament is drawn and stored by match-engine, takes a result, and is found in the list", async ({ page, player }) => {
+test("a tournament is drawn and stored by tournament-service, takes a result, and is found in the list", async ({ page, player }) => {
   // A venue of this run's own, so the list's group is this test's tournament alone.
   const venue = `Stack Venue ${player.name}`;
   await openHome(page);

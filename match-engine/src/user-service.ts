@@ -1,6 +1,6 @@
 import { logger } from './config';
-import { notFound } from './http';
-import type { ProfileUpdate } from './match-state';
+import { notFound } from '@dartsy/shared/http';
+import type { ProfileUpdate } from '@dartsy/shared/match-state';
 import { EMPTY_LIFETIME_STATS, type LifetimeStats, type StoredUser, type UserRepository } from './user-repository';
 
 /** The fields used from Cognito's /oauth2/userInfo response. */

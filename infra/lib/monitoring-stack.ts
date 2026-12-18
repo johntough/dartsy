@@ -30,13 +30,14 @@ import {
   ROUND_THE_BOARD_HISTORY_TABLE_NAME,
   ROUND_THE_BOARD_QUEUE_NAME,
   TOURNAMENTS_TABLE_NAME,
+  TOURNAMENT_SERVICE_FUNCTION_NAME,
   USAGE_DASHBOARD_NAME,
   USERS_TABLE_NAME,
   VENUES_TABLE_NAME,
 } from './names.ts';
 
 export interface MonitoringStackProps extends StackProps {
-  /** match-engine's HTTP API. Its $default stage is the one served. */
+  /** The HTTP API in front of match-engine and tournament-service. Its $default stage is the one served. */
   apiId: string;
   /** The Amplify Hosting app and environment serving the UI. */
   amplifyAppName: string;
@@ -46,7 +47,10 @@ export interface MonitoringStackProps extends StackProps {
   appClientId: string;
 }
 
-const FUNCTIONS = [MATCH_ENGINE_FUNCTION_NAME, MATCH_COMPLETION_FUNCTION_NAME, ROUND_THE_BOARD_FUNCTION_NAME];
+/** The functions behind the HTTP API, and the ones that run from the queues. */
+const API_FUNCTIONS = [MATCH_ENGINE_FUNCTION_NAME, TOURNAMENT_SERVICE_FUNCTION_NAME];
+const QUEUE_FUNCTIONS = [MATCH_COMPLETION_FUNCTION_NAME, ROUND_THE_BOARD_FUNCTION_NAME];
+const FUNCTIONS = [...API_FUNCTIONS, ...QUEUE_FUNCTIONS];
 const QUEUES = [MATCH_COMPLETION_QUEUE_NAME, ROUND_THE_BOARD_QUEUE_NAME];
 const DEAD_LETTER_QUEUES = [MATCH_COMPLETION_DLQ_NAME, ROUND_THE_BOARD_DLQ_NAME];
 const TABLES = [
@@ -57,8 +61,10 @@ const TABLES = [
   TOURNAMENTS_TABLE_NAME,
   VENUES_TABLE_NAME,
 ];
-const LOG_GROUPS = FUNCTIONS.map((name) => `/aws/lambda/${name}`);
-const MATCH_ENGINE_LOG_GROUP = `/aws/lambda/${MATCH_ENGINE_FUNCTION_NAME}`;
+const logGroupOf = (functionName: string) => `/aws/lambda/${functionName}`;
+const LOG_GROUPS = FUNCTIONS.map(logGroupOf);
+/** Both API functions log one summary line per request. */
+const API_LOG_GROUPS = API_FUNCTIONS.map(logGroupOf);
 
 /** The functions' timeout (10 s in each service stack), drawn on the duration graph. */
 const FUNCTION_TIMEOUT_MS = 10_000;
@@ -72,7 +78,7 @@ const PERIOD = Duration.minutes(5);
  * is used, from the services' `event` log keys. Nothing here references the other stacks' resources: metrics are found
  * by name, so the stack has no exports and deploys on its own.
  *
- * Kept within CloudWatch's free tier: 3 dashboards of up to 50 metrics each, and 10 standard alarm metrics (9 used).
+ * Kept within CloudWatch's free tier: 3 dashboards of up to 50 metrics each, and 10 standard alarm metrics (8 used).
  * Log query widgets are charged per GB scanned each time they load, which at this app's log volume is nothing.
  *
  * Alarms notify the dartsy-alarms topic. Its email subscription isn't here (the repo is public): add it once with
@@ -115,6 +121,7 @@ export class MonitoringStack extends Stack {
         label: functionName,
       });
     const lambdaErrors = FUNCTIONS.map((name) => lambda(name, 'Errors', 'Sum'));
+    const queueLambdaErrors = QUEUE_FUNCTIONS.map((name) => lambda(name, 'Errors', 'Sum'));
 
     const sqs = (queueName: string, metricName: string) =>
       new Metric({
@@ -184,13 +191,16 @@ export class MonitoringStack extends Stack {
           MAX_QUEUE_AGE_SECONDS,
         ),
       ),
-      ...FUNCTIONS.map((name, i) =>
-        alarm(`LambdaErrors${i}`, `${name}-errors`, `${name} threw. See its log group.`, lambdaErrors[i]!, 0),
+      // Only the functions that run from queues: the API's are behind dartsy-api-5xx, which a crash or timeout in either
+      // sets off too (D37 of tournament-board-scoring). From 1, as LambdaErrors0 was match-engine's: renumbering these
+      // would make CloudFormation create each alarm under a name that's still in use, then delete it.
+      ...QUEUE_FUNCTIONS.map((name, i) =>
+        alarm(`LambdaErrors${i + 1}`, `${name}-errors`, `${name} threw. See its log group.`, queueLambdaErrors[i]!, 0),
       ),
       alarm(
         'Api5xx',
         'dartsy-api-5xx',
-        'match-engine answered with a 5xx. The Health dashboard\'s "Recent errors" widget has the detail.',
+        'match-engine or tournament-service answered with a 5xx, crashed or timed out. The Health dashboard\'s "Recent errors" widget has the detail.',
         api5xx,
         0,
       ),
@@ -212,10 +222,11 @@ export class MonitoringStack extends Stack {
         setPeriodToTimeRange: true,
         metrics: [
           api5xx.with({ label: 'API 5xx' }),
+          // The API's functions are in the 5xx beside it. Leaving them out keeps the dashboard at the free 50 metrics.
           new MathExpression({
-            expression: lambdaErrors.map((_, i) => `e${i}`).join(' + '),
-            usingMetrics: Object.fromEntries(lambdaErrors.map((m, i) => [`e${i}`, m])),
-            label: 'Lambda errors',
+            expression: queueLambdaErrors.map((_, i) => `e${i}`).join(' + '),
+            usingMetrics: Object.fromEntries(queueLambdaErrors.map((m, i) => [`e${i}`, m])),
+            label: 'Queue Lambda errors',
             period: PERIOD,
           }),
           new MathExpression({
@@ -244,7 +255,7 @@ export class MonitoringStack extends Stack {
         title: 'Requests, latency and errors by route',
         width: 12,
         height: 7,
-        logGroupNames: [MATCH_ENGINE_LOG_GROUP],
+        logGroupNames: API_LOG_GROUPS,
         view: LogQueryVisualizationType.TABLE,
         queryLines: [
           'filter event = "request"',
@@ -256,7 +267,7 @@ export class MonitoringStack extends Stack {
         title: 'Error responses by route and status',
         width: 12,
         height: 7,
-        logGroupNames: [MATCH_ENGINE_LOG_GROUP],
+        logGroupNames: API_LOG_GROUPS,
         view: LogQueryVisualizationType.TABLE,
         queryLines: [
           'filter event = "request" and statusCode >= 400',
@@ -360,8 +371,10 @@ export class MonitoringStack extends Stack {
         view: LogQueryVisualizationType.BAR,
         queryLines: [`filter event = "${event}"`, 'stats count(*) as count by bin(1d)'],
       });
-    const matchCompletionLogGroup = `/aws/lambda/${MATCH_COMPLETION_FUNCTION_NAME}`;
-    const roundTheBoardLogGroup = `/aws/lambda/${ROUND_THE_BOARD_FUNCTION_NAME}`;
+    const matchEngineLogGroup = logGroupOf(MATCH_ENGINE_FUNCTION_NAME);
+    const tournamentServiceLogGroup = logGroupOf(TOURNAMENT_SERVICE_FUNCTION_NAME);
+    const matchCompletionLogGroup = logGroupOf(MATCH_COMPLETION_FUNCTION_NAME);
+    const roundTheBoardLogGroup = logGroupOf(ROUND_THE_BOARD_FUNCTION_NAME);
 
     usage.addWidgets(
       new TextWidget({
@@ -378,11 +391,11 @@ export class MonitoringStack extends Stack {
         title: 'Daily active users',
         width: 8,
         height: 6,
-        logGroupNames: [MATCH_ENGINE_LOG_GROUP],
+        logGroupNames: API_LOG_GROUPS,
         view: LogQueryVisualizationType.BAR,
         queryLines: ['filter event = "request"', 'stats count_distinct(subject) as users by bin(1d)'],
       }),
-      daily('New users', 'user_created', MATCH_ENGINE_LOG_GROUP),
+      daily('New users', 'user_created', matchEngineLogGroup),
       new GraphWidget({
         title: 'Sign-ins with Google',
         width: 8,
@@ -405,14 +418,14 @@ export class MonitoringStack extends Stack {
     );
 
     usage.addWidgets(
-      daily('Matches started', 'match_started', MATCH_ENGINE_LOG_GROUP),
+      daily('Matches started', 'match_started', matchEngineLogGroup),
       // Once per player per match, so a two-player match counts twice.
       daily('Matches completed (per player)', 'match_completed', matchCompletionLogGroup),
       daily('Round the Board games', 'round_the_board_completed', roundTheBoardLogGroup),
     );
 
     usage.addWidgets(
-      daily('Tournaments created', 'tournament_created', MATCH_ENGINE_LOG_GROUP),
+      daily('Tournaments created', 'tournament_created', tournamentServiceLogGroup),
       new LogQueryWidget({
         title: 'Totals for the selected time range',
         width: 8,
@@ -439,7 +452,7 @@ export class MonitoringStack extends Stack {
         title: 'Most-used features (requests by route)',
         width: 24,
         height: 7,
-        logGroupNames: [MATCH_ENGINE_LOG_GROUP],
+        logGroupNames: API_LOG_GROUPS,
         view: LogQueryVisualizationType.BAR,
         queryLines: ['filter event = "request"', 'stats count(*) as requests by route', 'sort requests desc'],
       }),

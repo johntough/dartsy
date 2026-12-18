@@ -1,5 +1,5 @@
-import { badRequest, forbidden } from './http';
-import type { MatchState } from './match-state';
+import { badRequest, forbidden } from '@dartsy/shared/http';
+import type { MatchState } from '@dartsy/shared/match-state';
 
 /*
  * Who may do what to a match. Being signed in isn't enough: in a local match the second player is a placeholder

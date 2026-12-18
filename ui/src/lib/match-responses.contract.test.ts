@@ -16,10 +16,10 @@ import type { CreateTournamentRequest } from "@/lib/tournament-requests";
 import { exactVenue, normaliseKey } from "@/lib/venues";
 
 /*
- * match-engine's real responses, read with the UI's readers. The responses come from match-engine's own handler and
- * services, over its in-memory test repositories, driven by the UI's own request bodies: so a field the server renames
+ * match-engine's and tournament-service's real responses, read with the UI's readers. They come from each service's own
+ * handler, over its in-memory test repositories, driven by the UI's own request bodies: so a field the server renames
  * or stops sending fails here, as does one the UI starts expecting that the server never sends. This imports
- * match-engine's and match-completion-service's code, so run `npm ci` in both of those too (CI does).
+ * code from match-engine, tournament-service, shared and match-completion-service, so run `npm ci` in those too (CI does).
  */
 
 // handler.ts reads its configuration when it's loaded, so set it first; its real AWS clients are never called.
@@ -35,8 +35,6 @@ const { UserService } = await import("../../../match-engine/src/user-service");
 const { RoundTheBoardService } = await import("../../../match-engine/src/round-the-board");
 const { RoundTheBoardHistoryService } = await import("../../../match-engine/src/round-the-board-history");
 const { EMPTY_LIFETIME_STATS } = await import("../../../match-engine/src/user-repository");
-const { TournamentService } = await import("../../../match-engine/src/tournament");
-const { normaliseKey: serverKey } = await import("../../../match-engine/src/venue");
 const { apiEvent } = await import("../../../match-engine/test/events");
 const {
   FakeMatchHistoryRepository,
@@ -44,10 +42,15 @@ const {
   FakePublisher,
   FakeRoundTheBoardHistoryRepository,
   FakeRoundTheBoardPublisher,
-  FakeTournamentRepository,
   FakeUserInfoClient,
   FakeUserRepository,
 } = await import("../../../match-engine/test/fakes");
+// tournament-service has the API's tournament and venue routes.
+const { createHandler: createTournamentHandler } = await import("../../../tournament-service/src/handler");
+const { TournamentService } = await import("../../../tournament-service/src/tournament");
+const { normaliseKey: serverKey } = await import("../../../tournament-service/src/venue");
+const { apiEvent: tournamentEvent } = await import("../../../tournament-service/test/events");
+const { FakeCreatorNames, FakeTournamentRepository } = await import("../../../tournament-service/test/fakes");
 // What match-completion-service makes of the completed match match-engine publishes: the item it stores in the history.
 const { MatchStateSchema: CompletedMatchSchema } = await import("../../../match-completion-service/src/match-state");
 const { toHistoryItem } = await import("../../../match-completion-service/src/match-history");
@@ -65,6 +68,7 @@ let history: InstanceType<typeof FakeMatchHistoryRepository>;
 let roundTheBoard: InstanceType<typeof FakeRoundTheBoardPublisher>;
 let roundTheBoardHistory: InstanceType<typeof FakeRoundTheBoardHistoryRepository>;
 let handler: ReturnType<typeof createHandler>;
+let tournamentHandler: ReturnType<typeof createTournamentHandler>;
 
 beforeEach(() => {
   users = new FakeUserRepository();
@@ -78,14 +82,20 @@ beforeEach(() => {
     matchHistoryService: new MatchHistoryService(history),
     roundTheBoardService: new RoundTheBoardService(roundTheBoard),
     roundTheBoardHistoryService: new RoundTheBoardHistoryService(roundTheBoardHistory),
+  });
+  tournamentHandler = createTournamentHandler({
     // Keeps the names in the order given, so the draw is known.
     tournamentService: new TournamentService(new FakeTournamentRepository(), (max: number) => max - 1),
+    creatorNames: new FakeCreatorNames(),
   });
 });
 
-/** Calls match-engine as the signed-in player; returns the body of a successful response, parsed if it's JSON. */
+/** Calls the API as the signed-in player; returns the body of a successful response, parsed if it's JSON. */
 async function call(method: string, path: string, body?: unknown): Promise<unknown> {
-  const response = await handler(apiEvent(method, path, { subject: profile.idpSubject, body }));
+  const options = { subject: profile.idpSubject, body };
+  const response = /^\/(tournaments|venues)/.test(path)
+    ? await tournamentHandler(tournamentEvent(method, path, options))
+    : await handler(apiEvent(method, path, options));
   expect(response.statusCode, `${method} ${path}`).toBeLessThan(300);
   const isJson = response.headers?.["content-type"] === "application/json";
   return isJson ? JSON.parse(response.body!) : response.body;
@@ -239,7 +249,7 @@ describe("match-engine's responses, read by the UI", () => {
   });
 });
 
-describe("match-engine's tournament responses, read by the UI", () => {
+describe("tournament-service's responses, read by the UI", () => {
   const ID = "00000000-0000-4000-8000-000000000001";
   const create = () =>
     call("POST", "/tournaments", {
@@ -305,7 +315,7 @@ describe("match-engine's tournament responses, read by the UI", () => {
   });
 
   it.each(["The Rose & Crown", "  O'Neill's   Bar ", "Café 22", "Ｔｈｅ Ｃｒｏｗｎ", "Rose&Crown", "!!!"])(
-    "normalises %j as match-engine does",
+    "normalises %j as tournament-service does",
     (name) => {
       expect(normaliseKey(name)).toBe(serverKey(name));
     },

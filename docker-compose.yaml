@@ -6,6 +6,8 @@ services:
   match-engine:
     build:
       context: ./match-engine
+      additional_contexts:
+        shared: ./shared
       target: lambda
     # The RIE crashes on a concurrent invocation. The gateway never sends one, but a hand-run curl to port 8083 can.
     restart: unless-stopped
@@ -18,8 +20,6 @@ services:
       DYNAMODB_MATCHES_TABLE: matches
       DYNAMODB_MATCH_HISTORY_TABLE: match-history
       DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: round-the-board-history
-      DYNAMODB_TOURNAMENTS_TABLE: tournaments
-      DYNAMODB_VENUES_TABLE: venues
       MATCH_COMPLETION_QUEUE_URL: http://elasticmq:9324/000000000000/match-completion-queue.fifo
       ROUND_THE_BOARD_QUEUE_URL: http://elasticmq:9324/000000000000/round-the-board-complete.fifo
       COGNITO_DOMAIN: ${COGNITO_DOMAIN:?set COGNITO_DOMAIN in .env}
@@ -36,23 +36,56 @@ services:
     networks:
       - app-network
 
+  # The tournament-service Lambda, under the RIE as match-engine is. Port 8085 is its invoke endpoint:
+  #   curl -XPOST localhost:8085/2015-03-31/functions/function/invocations -d @tournament-service/events/list-tournaments.json
+  tournament-service:
+    build:
+      context: ./tournament-service
+      additional_contexts:
+        shared: ./shared
+      target: lambda
+    # As match-engine: a concurrent invocation, from a hand-run curl, crashes the RIE.
+    restart: unless-stopped
+    ports:
+      - "8085:8080"
+    environment:
+      AWS_ENDPOINT_URL_DYNAMODB: http://dynamodb-local:8000
+      DYNAMODB_USERS_TABLE: users
+      DYNAMODB_TOURNAMENTS_TABLE: tournaments
+      DYNAMODB_VENUES_TABLE: venues
+      # Same timeout as the function in AWS; the RIE enforces it.
+      AWS_LAMBDA_FUNCTION_TIMEOUT: "10"
+      AWS_REGION: eu-west-2
+      AWS_ACCESS_KEY_ID: x
+      AWS_SECRET_ACCESS_KEY: x
+    depends_on:
+      dynamodb-init:
+        condition: service_completed_successfully
+    networks:
+      - app-network
+
   # Stands in for the API Gateway HTTP API, which only exists in AWS: answers CORS preflights, checks the bearer token
   # as the JWT authorizer does (against the dev user pool's JWKS, so it needs outbound internet), and invokes the
-  # function above with a payload 2.0 event. On port 8080, where the UI expects match-engine.
+  # function above that has the route, with a payload 2.0 event. On port 8080, where the UI expects match-engine.
   match-engine-gateway:
     build:
       context: ./match-engine
+      additional_contexts:
+        shared: ./shared
+        tournament-service: ./tournament-service
       target: local-gateway
     ports:
       - "8080:8080"
     environment:
       FUNCTION_URL: http://match-engine:8080/2015-03-31/functions/function/invocations
+      TOURNAMENT_FUNCTION_URL: http://tournament-service:8080/2015-03-31/functions/function/invocations
       COGNITO_USER_POOL_ID: ${COGNITO_USER_POOL_ID:?set COGNITO_USER_POOL_ID in .env}
       COGNITO_APP_CLIENT_ID: ${COGNITO_APP_CLIENT_ID:?set COGNITO_APP_CLIENT_ID in .env}
       CORS_ALLOWED_ORIGIN: http://localhost:3000
       AWS_REGION: eu-west-2
     depends_on:
       - match-engine
+      - tournament-service
     networks:
       - app-network
 

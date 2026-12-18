@@ -121,10 +121,10 @@ describe('DataStack', () => {
 
   describe('tournaments', () => {
     const tournaments = () => table('dartsy-tournaments');
-    // Same as match-engine/test/dynamodb-local.ts and dynamodb/init.sh.
+    // Same as tournament-service/test/dynamodb-local.ts and dynamodb/init.sh.
     const summary = ['name', 'venueName', 'playerCount', 'status', 'champion', 'creatorName'];
 
-    // Same keys as dynamodb/init.sh and match-engine/src/tournament-repository.ts.
+    // Same keys as dynamodb/init.sh and tournament-service/src/tournament-repository.ts.
     it('is keyed on tournamentId, on demand, and can never be deleted by a deploy', () => {
       const t = tournaments();
       expect(t.Properties.KeySchema).toEqual([{ AttributeName: 'tournamentId', KeyType: 'HASH' }]);
@@ -173,7 +173,7 @@ describe('DataStack', () => {
       ]);
     });
 
-    // Same keys as dynamodb/init.sh and match-engine/src/venue.ts.
+    // Same keys as dynamodb/init.sh and tournament-service/src/venue.ts.
     it('keeps every venue under one partition key, by its normalised name, and never deletes them in a deploy', () => {
       const t = table('dartsy-venues');
       expect(t.Properties.KeySchema).toEqual([

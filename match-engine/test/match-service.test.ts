@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { HttpError } from '../src/http';
+import { HttpError } from '@dartsy/shared/http';
 import { MatchService } from '../src/match-service';
-import { MatchConfigRequestSchema, MatchStateSchema } from '../src/match-state';
+import { MatchConfigRequestSchema, MatchStateSchema } from '@dartsy/shared/match-state';
 import { FakeMatchRepository, FakePublisher, fixtureJson, playLegs, storedMatch } from './fakes';
 
 let repository: FakeMatchRepository;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MatchConfigRequestSchema, MatchStateSchema, ProfileUpdateSchema } from '../src/match-state';
-import { fixtureJson, fixtureText } from './fakes';
+import { fixtureJson, fixtureText } from '../testing/fixtures';
 
 /** Request parsing must be as lenient as Jackson was (D8), or every throw from the current UI would be a 400. */
 

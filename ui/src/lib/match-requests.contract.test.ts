@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
-// match-engine's own request schemas: this checks the API contract from the UI's side. They import zod from
-// match-engine/node_modules, so run `npm ci` in match-engine too (CI does).
+// match-engine's own request schemas: this checks the API contract from the UI's side. The match's are
+// shared/'s. They import zod from their own node_modules, so run `npm ci` in match-engine and shared too (CI does).
 import {
   MatchConfigRequestSchema,
   MatchStateSchema,
   ProfileUpdateSchema,
-} from "../../../match-engine/src/match-state";
-import { implausibility } from "../../../match-engine/src/match-rules";
+} from "../../../shared/src/match-state";
+import { implausibility } from "../../../shared/src/match-rules";
 import { RoundTheBoardRequestSchema } from "../../../match-engine/src/round-the-board";
 import { skillFor, throwVisit } from "@/lib/bot";
 import { mulberry32 } from "@/lib/bot/rng";
@@ -226,7 +226,7 @@ function simulateMatch(seed: number): { states: MatchData[]; corrections: number
   throw new Error(`Match ${seed} didn't finish`);
 }
 
-describe("match-engine's plausibility rules (match-engine/src/match-rules.ts)", () => {
+describe("match-engine's plausibility rules (shared/src/match-rules.ts)", () => {
   it("accept every state of 300 simulated matches, corrections (to checkouts too) included", () => {
     let completed = 0;
     let corrections = 0;

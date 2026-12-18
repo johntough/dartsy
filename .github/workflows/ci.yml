@@ -32,6 +32,8 @@ jobs:
       infra: ${{ steps.diff.outputs.infra }}
       match-completion-service: ${{ steps.diff.outputs.match-completion-service }}
       match-engine: ${{ steps.diff.outputs.match-engine }}
+      shared: ${{ steps.diff.outputs.shared }}
+      tournament-service: ${{ steps.diff.outputs.tournament-service }}
       ui: ${{ steps.diff.outputs.ui }}
     steps:
       # Actions are pinned to commit SHAs (tags can be moved); the comment gives the version.
@@ -55,10 +57,13 @@ jobs:
           fi
           echo "Changed files:"; echo "$changed"
           # output name, then the paths (regex alternatives) whose change makes it true. ci.yml itself counts for all.
-          # match-engine's contract test imports match-completion-service's schema, so it reruns when that changes.
-          # infra's stacks take routes and IAM attributes from the services' code and its tests build both services,
-          # so it reruns when either changes. ui's contract tests run match-engine's code (schemas, rules, handler and its
-          # test fakes) against the UI's requests and readers, with match-completion-service's history item in between.
+          # match-engine and tournament-service are built with shared's code, so both rerun when it changes.
+          # match-engine's contract test imports match-completion-service's schema, and its local gateway and routes test
+          # import tournament-service's routes, so it reruns when those change.
+          # infra's stacks take routes and IAM attributes from the services' code and its tests build every service,
+          # so it reruns when any changes. ui's contract tests run match-engine's and tournament-service's code (schemas,
+          # rules, handlers and test fakes) against the UI's requests and readers, with match-completion-service's history
+          # item in between.
           # Every service's mutation comment job uses .github/actions/mutation-comment.
           while read -r name paths; do
             if [ "$changed" = ALL ] || echo "$changed" | grep -qE "^($paths|\.github/workflows/ci\.yml$)"; then
@@ -67,10 +72,12 @@ jobs:
               echo "$name=false" >> "$GITHUB_OUTPUT"
             fi
           done <<'MAP'
-          infra infra/|match-completion-service/|match-engine/
+          infra infra/|match-completion-service/|match-engine/|tournament-service/|shared/
           match-completion-service match-completion-service/|\.github/actions/mutation-comment/
-          match-engine match-engine/|match-completion-service/|\.github/actions/mutation-comment/
-          ui ui/|match-engine/src/|match-engine/test/(events|fakes)\.ts$|match-completion-service/src/|\.github/actions/mutation-comment/
+          match-engine match-engine/|shared/|match-completion-service/|tournament-service/src/routes\.ts$|\.github/actions/mutation-comment/
+          shared shared/|\.github/actions/mutation-comment/
+          tournament-service tournament-service/|shared/|\.github/actions/mutation-comment/
+          ui ui/|shared/|(match-engine|tournament-service)/(src/|test/(events|fakes)\.ts$)|match-completion-service/src/|\.github/actions/mutation-comment/
           MAP
 
   match-completion-service-check:
@@ -229,10 +236,14 @@ jobs:
           cache-dependency-path: |
             match-engine/package-lock.json
             match-completion-service/package-lock.json
+            shared/package-lock.json
       # The contract test (test/match-completion-publisher.test.ts) imports match-completion-service's schema, whose
       # own imports (zod) resolve from match-completion-service/node_modules.
       - run: npm ci --no-audit --no-fund
         working-directory: match-completion-service
+      # What shared's code imports (zod) resolves from shared/node_modules in the tests.
+      - run: npm ci --no-audit --no-fund
+        working-directory: shared
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm test
@@ -302,9 +313,13 @@ jobs:
           cache-dependency-path: |
             match-engine/package-lock.json
             match-completion-service/package-lock.json
+            shared/package-lock.json
       # The coverage run includes the unit tests, whose contract test imports match-completion-service's schema.
       - run: npm ci --no-audit --no-fund
         working-directory: match-completion-service
+      # What shared's code imports (zod) resolves from shared/node_modules in the tests.
+      - run: npm ci --no-audit --no-fund
+        working-directory: shared
       - run: npm ci --no-audit --no-fund
       # Unit and integration tests together with coverage (the repositories are only exercised by the integration
       # tests). Fails if any src/ file is below the per-file thresholds in vitest.config.ts.
@@ -353,6 +368,254 @@ jobs:
           name: match-engine
           working-directory: match-engine
 
+  tournament-service-check:
+    name: tournament-service / typecheck, unit and mutation tests, build
+    needs: changes
+    if: needs.changes.outputs.tournament-service == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: tournament-service
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: |
+            tournament-service/package-lock.json
+            shared/package-lock.json
+      # What shared's code imports (zod) resolves from shared/node_modules in the tests.
+      - run: npm ci --no-audit --no-fund
+        working-directory: shared
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      # Stryker over the core logic (stryker.config.json): seconds, and fails below a 100% score. Survivors are listed
+      # in the log, and on the PR by tournament-service-mutation-comment.
+      - run: npm run test:mutation
+      - if: ${{ !cancelled() && hashFiles('tournament-service/reports/mutation/mutation.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-tournament-service
+          path: tournament-service/reports/mutation/mutation.json
+          retention-days: 7
+
+  # Posts tournament-service's mutation score on the PR, as match-engine-mutation-comment does.
+  tournament-service-mutation-comment:
+    name: tournament-service / mutation comment
+    needs: tournament-service-check
+    if: >-
+      !cancelled()
+      && needs.tournament-service-check.result != 'skipped'
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # For the local action only.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No artifact when an earlier step failed (the mutation tests didn't run); there's nothing to post then.
+      - id: download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: mutation-tournament-service
+          path: ${{ runner.temp }}/mutation
+      - if: steps.download.outcome == 'success'
+        uses: ./.github/actions/mutation-comment
+        with:
+          name: tournament-service
+          report: ${{ runner.temp }}/mutation/mutation.json
+
+  tournament-service-integration:
+    name: tournament-service / integration tests
+    needs: changes
+    if: needs.changes.outputs.tournament-service == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tournament-service
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: |
+            tournament-service/package-lock.json
+            shared/package-lock.json
+      # What shared's code imports (zod) resolves from shared/node_modules in the tests.
+      - run: npm ci --no-audit --no-fund
+        working-directory: shared
+      - run: npm ci --no-audit --no-fund
+      # Unit and integration tests together with coverage (the repositories are only exercised by the integration
+      # tests). Fails if any src/ file is below the per-file thresholds in vitest.config.ts.
+      # Testcontainers starts DynamoDB Local in the runner's Docker.
+      - run: npm run test:coverage
+      # For the coverage comment job. Also when the thresholds fail, so the report shows which file fell short.
+      # Vitest writes no report when a test fails, hence the check that it exists.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('tournament-service/coverage/coverage-summary.json') != '' }}
+        with:
+          name: coverage-tournament-service
+          path: |
+            tournament-service/coverage/coverage-summary.json
+            tournament-service/coverage/coverage-final.json
+          retention-days: 7
+
+  # As match-completion-service-coverage-comment, for tournament-service.
+  tournament-service-coverage-comment:
+    name: tournament-service / coverage comment
+    needs: tournament-service-integration
+    if: >-
+      !cancelled()
+      && needs.tournament-service-integration.result != 'skipped'
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No artifact when a test failed (no coverage report); there's nothing to post then.
+      - id: download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: coverage-tournament-service
+          path: tournament-service/coverage
+      - if: steps.download.outcome == 'success'
+        uses: davelosert/vitest-coverage-report-action@74c2d9210b4fc44c84d8213f61d7ec99837b7aa0 # v2.13.2
+        with:
+          name: tournament-service
+          working-directory: tournament-service
+
+  # The code match-engine and tournament-service share. Its own tests; theirs rerun too when it changes.
+  shared-check:
+    name: shared / typecheck, unit and mutation tests
+    needs: changes
+    if: needs.changes.outputs.shared == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: shared
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: |
+            shared/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      # Fails if any src/ file is below the per-file thresholds in vitest.config.ts.
+      - run: npm run test:coverage
+      - if: ${{ !cancelled() && hashFiles('shared/coverage/coverage-summary.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-shared
+          path: |
+            shared/coverage/coverage-summary.json
+            shared/coverage/coverage-final.json
+          retention-days: 7
+      # Stryker over the core logic (stryker.config.json): seconds, and fails below a 100% score. Survivors are listed
+      # in the log, and on the PR by shared-mutation-comment.
+      - run: npm run test:mutation
+      - if: ${{ !cancelled() && hashFiles('shared/reports/mutation/mutation.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-shared
+          path: shared/reports/mutation/mutation.json
+          retention-days: 7
+
+  # Posts shared's mutation score on the PR, as match-engine-mutation-comment does.
+  shared-mutation-comment:
+    name: shared / mutation comment
+    needs: shared-check
+    if: >-
+      !cancelled()
+      && needs.shared-check.result != 'skipped'
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # For the local action only.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No artifact when an earlier step failed (the mutation tests didn't run); there's nothing to post then.
+      - id: download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: mutation-shared
+          path: ${{ runner.temp }}/mutation
+      - if: steps.download.outcome == 'success'
+        uses: ./.github/actions/mutation-comment
+        with:
+          name: shared
+          report: ${{ runner.temp }}/mutation/mutation.json
+
+  # As match-completion-service-coverage-comment, for shared.
+  shared-coverage-comment:
+    name: shared / coverage comment
+    needs: shared-check
+    if: >-
+      !cancelled()
+      && needs.shared-check.result != 'skipped'
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No artifact when a test failed (no coverage report); there's nothing to post then.
+      - id: download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: coverage-shared
+          path: shared/coverage
+      - if: steps.download.outcome == 'success'
+        uses: davelosert/vitest-coverage-report-action@74c2d9210b4fc44c84d8213f61d7ec99837b7aa0 # v2.13.2
+        with:
+          name: shared
+          working-directory: shared
+
   infra-check:
     name: infra / typecheck, tests
     needs: changes
@@ -371,11 +634,14 @@ jobs:
             infra/package-lock.json
             match-completion-service/package-lock.json
             match-engine/package-lock.json
+            tournament-service/package-lock.json
       # The stack tests synthesize every stack, which builds each service's Lambda code with its own esbuild.
       - run: npm ci --no-audit --no-fund
         working-directory: match-completion-service
       - run: npm ci --no-audit --no-fund
         working-directory: match-engine
+      - run: npm ci --no-audit --no-fund
+        working-directory: tournament-service
       - run: npm ci --no-audit --no-fund
         working-directory: infra
       - run: npm run typecheck
@@ -404,13 +670,19 @@ jobs:
             ui/package-lock.json
             match-engine/package-lock.json
             match-completion-service/package-lock.json
-      # The contract tests (src/lib/*.contract.test.ts) run match-engine's code, and match-completion-service's history
-      # item, whose own imports (zod, the AWS SDK, Powertools) resolve from each service's node_modules. The typecheck
-      # covers those tests too.
+            shared/package-lock.json
+            tournament-service/package-lock.json
+      # The contract tests (src/lib/*.contract.test.ts) run match-engine's, tournament-service's and shared's code, and
+      # match-completion-service's history item, whose own imports (zod, the AWS SDK, Powertools) resolve from each one's
+      # node_modules. The typecheck covers those tests too.
       - run: npm ci --no-audit --no-fund
         working-directory: match-engine
       - run: npm ci --no-audit --no-fund
         working-directory: match-completion-service
+      - run: npm ci --no-audit --no-fund
+        working-directory: shared
+      - run: npm ci --no-audit --no-fund
+        working-directory: tournament-service
       - run: npm ci --no-audit --no-fund
       # next.config.ts sets typescript.ignoreBuildErrors, so the build doesn't typecheck: this step is the only one that does.
       - run: npm run typecheck
@@ -558,7 +830,8 @@ jobs:
       && github.actor != 'dependabot[bot]'
       && (needs.changes.outputs.infra == 'true'
         || needs.changes.outputs.match-completion-service == 'true'
-        || needs.changes.outputs.match-engine == 'true')
+        || needs.changes.outputs.match-engine == 'true'
+        || needs.changes.outputs.tournament-service == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -577,11 +850,14 @@ jobs:
             infra/package-lock.json
             match-completion-service/package-lock.json
             match-engine/package-lock.json
+            tournament-service/package-lock.json
       # Synth builds every stack's Lambda code with that service's own esbuild.
       - run: npm ci --no-audit --no-fund
         working-directory: match-completion-service
       - run: npm ci --no-audit --no-fund
         working-directory: match-engine
+      - run: npm ci --no-audit --no-fund
+        working-directory: tournament-service
       - run: npm ci --no-audit --no-fund
         working-directory: infra
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
@@ -612,7 +888,7 @@ jobs:
           {
             echo "$marker"
             echo "### cdk diff: what merging this PR changes in AWS"
-            echo "Commit \`${SHA:0:7}\`. DartsyMatchCompletion, DartsyMatchEngine and DartsyMonitoring deploy on merge; DartsyData changes need a manual \`cdk deploy DartsyData\`."
+            echo "Commit \`${SHA:0:7}\`. DartsyMatchCompletion, DartsyTournamentService, DartsyMatchEngine and DartsyMonitoring deploy on merge; DartsyData changes need a manual \`cdk deploy DartsyData\`."
             echo '```'
             head -c 60000 "$RUNNER_TEMP/diff.txt"
             echo '```'
@@ -626,7 +902,7 @@ jobs:
             gh api "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
           fi
 
-  # The whole system in docker compose (DynamoDB Local, ElasticMQ, both Lambdas under the Runtime Interface Emulator,
+  # The whole system in docker compose (DynamoDB Local, ElasticMQ, every Lambda under the Runtime Interface Emulator,
   # the local API gateway and the UI's production build), driven by the browser tests in ui/e2e-stack. Signs in through
   # a stand-in for Cognito (docker-compose.e2e.yaml), so it needs no AWS access or secrets. Only on pushes to main: it's
   # the last check before the deploys below, which wait for it through CI result.
@@ -684,6 +960,9 @@ jobs:
       - match-completion-service-integration
       - match-engine-check
       - match-engine-integration
+      - tournament-service-check
+      - tournament-service-integration
+      - shared-check
       - infra-check
       - ui-check
       - ui-e2e
@@ -748,16 +1027,64 @@ jobs:
       - run: npx cdk deploy DartsyMatchCompletion --exclusively --require-approval never --ci --progress events
         working-directory: infra
 
-  # Same as above, for the match-engine stack (Lambda + HTTP API). The two stacks are independent, so their deploys
-  # can run at the same time.
-  deploy-match-engine:
-    name: Deploy DartsyMatchEngine
+  # Same as above, for the tournament-service stack, which adds its routes to match-engine's HTTP API. Before
+  # DartsyMatchEngine: if this fails, match-engine stays as it is.
+  deploy-tournament-service:
+    name: Deploy DartsyTournamentService
     needs: result
     # !cancelled() because some of result's needs may have been skipped, which would otherwise skip this job too.
     if: >-
       !cancelled()
       && github.event_name == 'push' && github.ref == 'refs/heads/main'
       && needs.result.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The AWS role trusts only this environment, which only main may use.
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    # One deploy of this stack at a time; a queued one waits rather than cancelling the running one. A newer deploy of
+    # the same stack may replace a queued one, which is safe: it checks out a later commit of main, so it includes the
+    # replaced changes. Each stack has its own group, so one stack's deploy can never replace the other's.
+    concurrency:
+      group: deploy-production-DartsyTournamentService
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: |
+            infra/package-lock.json
+            tournament-service/package-lock.json
+      # Synth builds the Lambda code with the service's own esbuild. Deploying one stack only builds that stack's code.
+      - run: npm ci --no-audit --no-fund
+        working-directory: tournament-service
+      - run: npm ci --no-audit --no-fund
+        working-directory: infra
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::982081071683:role/dartsy-github-deploy
+          role-session-name: github-${{ github.run_id }}
+          aws-region: eu-west-2
+      # --exclusively: don't also deploy DartsyData, which the stack depends on.
+      - run: npx cdk deploy DartsyTournamentService --exclusively --require-approval never --ci --progress events
+        working-directory: infra
+
+  # Same as above, for the match-engine stack (Lambda + HTTP API), once tournament-service's is deployed.
+  deploy-match-engine:
+    name: Deploy DartsyMatchEngine
+    needs: [result, deploy-tournament-service]
+    # !cancelled() because some of result's needs may have been skipped, which would otherwise skip this job too.
+    if: >-
+      !cancelled()
+      && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.result.result == 'success'
+      && needs.deploy-tournament-service.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # The AWS role trusts only this environment, which only main may use.
@@ -834,17 +1161,18 @@ jobs:
       - run: npx cdk deploy DartsyMonitoring --exclusively --require-approval never --ci --progress events
         working-directory: infra
 
-  # The UI, once both service stacks are deployed (it calls their API). Amplify builds it (with the production
+  # The UI, once every service stack is deployed (it calls their API). Amplify builds it (with the production
   # environment's NEXT_PUBLIC_* variables) from this commit's files, uploaded by `amplifygen3 deploy`; Amplify's own
   # build of main is off, so this is the only way main reaches production. PR previews still build in Amplify.
   deploy-ui:
     name: Deploy ui (Amplify)
-    needs: [result, deploy-match-completion, deploy-match-engine]
+    needs: [result, deploy-match-completion, deploy-tournament-service, deploy-match-engine]
     if: >-
       !cancelled()
       && github.event_name == 'push' && github.ref == 'refs/heads/main'
       && needs.result.result == 'success'
       && needs.deploy-match-completion.result == 'success'
+      && needs.deploy-tournament-service.result == 'success'
       && needs.deploy-match-engine.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 40

@@ -1,7 +1,7 @@
 import { SendMessageCommand, type SQSClient } from '@aws-sdk/client-sqs';
 import { logger } from './config';
 import type { MatchCompletionPublisher } from './match-service';
-import type { MatchState } from './match-state';
+import type { MatchState } from '@dartsy/shared/match-state';
 
 /**
  * Every message shares one group, so match-completion-service processes them strictly one at a time: persisting stats
