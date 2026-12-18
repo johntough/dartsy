@@ -307,3 +307,31 @@ export function requirePlausible(matchId: string, match: MatchState): void {
     throw badRequest(`Update for match ${matchId} is not a playable match: ${reason}`);
   }
 }
+
+/**
+ * A score update may not change which match it is, who is playing, or its starting score and length (the
+ * plausibility rules above are only meaningful against the match as configured). Not its mode either, but
+ * LOCAL is the only one the schema accepts: compare gameMode here if another comes back.
+ */
+export function checkSameMatch(matchId: string, stored: MatchState, update: MatchState): void {
+  if (
+    update.matchId !== matchId ||
+    update.initialStartingScore !== stored.initialStartingScore ||
+    update.totalLegs !== stored.totalLegs ||
+    update.initiatorUserMatchState.subject !== stored.initiatorUserMatchState.subject ||
+    update.challengedUserMatchState.subject !== stored.challengedUserMatchState.subject
+  ) {
+    throw badRequest(`Update for match ${matchId} does not match the stored match or players`);
+  }
+}
+
+/**
+ * If a leg has just been won, clears both players' scores of it. Otherwise restoring the match before the
+ * next leg's first throw would bring back the finished leg, with nothing left to score.
+ */
+export function clearWonLeg(match: MatchState): void {
+  const players = [match.initiatorUserMatchState, match.challengedUserMatchState];
+  if (players.some((player) => player.scores.at(-1)?.winningScore === true)) {
+    for (const player of players) player.scores = [];
+  }
+}

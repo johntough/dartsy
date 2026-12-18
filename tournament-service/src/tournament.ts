@@ -391,7 +391,7 @@ export class TournamentService {
 
   /** Any signed-in caller may read any tournament (D10). */
   async find(tournamentId: string, subject: string): Promise<TournamentView> {
-    return this.view(await this.load(tournamentId), subject);
+    return this.view(await loadTournament(this.repository, tournamentId), subject);
   }
 
   /** Changes the date, time and players before the draw (D30). The creator only. */
@@ -428,7 +428,7 @@ export class TournamentService {
   ): Promise<TournamentView> {
     const tournament = await this.loadToChange(tournamentId, subject, request.expectedVersion);
     const size = tournament.lines.length;
-    const index = this.index(matchIndex, size - 1, 'match');
+    const index = parseIndex(matchIndex, size - 1, 'match');
     const matches = bracketMatches(tournament.lines, tournament.results);
     if (!canChangeResult(matches, index) || (request.result === null && matches[index]!.state !== 'played')) {
       throw badRequest(`Match ${index} of tournament ${tournamentId} can't be changed now`);
@@ -462,7 +462,7 @@ export class TournamentService {
    */
   async setBoardCount(tournamentId: string, subject: string, request: BoardCountRequest): Promise<TournamentView> {
     const tournament = await this.loadToChange(tournamentId, subject, request.expectedVersion);
-    const scoring = this.requireScoring(tournament);
+    const scoring = requireScoring(tournament);
     if (tournament.status === 'complete') {
       throw badRequest(`Tournament ${tournamentId} is complete`);
     }
@@ -483,8 +483,8 @@ export class TournamentService {
     request: MoveMatchRequest,
   ): Promise<TournamentView> {
     const tournament = await this.loadToChange(tournamentId, subject, request.expectedVersion);
-    const scoring = this.requireScoring(tournament);
-    const index = this.index(matchIndex, tournament.results.length, 'match');
+    const scoring = requireScoring(tournament);
+    const index = parseIndex(matchIndex, tournament.results.length, 'match');
     const ready = bracketMatches(tournament.lines, tournament.results)[index]!.state === 'ready';
     const moved = ready ? moveMatch(scoring, index, request.to) : undefined;
     if (moved === undefined) {
@@ -506,7 +506,7 @@ export class TournamentService {
     request: RenamePlayerRequest,
   ): Promise<TournamentView> {
     const tournament = await this.loadToChange(tournamentId, subject, request.expectedVersion);
-    const lineIndex = this.index(line, tournament.lines.length, 'line');
+    const lineIndex = parseIndex(line, tournament.lines.length, 'line');
     if (tournament.lines[lineIndex] === null) {
       throw badRequest(`Line ${lineIndex} of tournament ${tournamentId} is a bye`);
     }
@@ -519,8 +519,8 @@ export class TournamentService {
 
   /** The creator only. */
   async delete(tournamentId: string, subject: string): Promise<void> {
-    const tournament = await this.load(tournamentId);
-    this.requireCreator(tournament, subject);
+    const tournament = await loadTournament(this.repository, tournamentId);
+    requireCreator(tournament, subject);
     // First, so that a delete that fails part way can be sent again: the tournament is still there to find.
     if (tournament.scoring !== undefined) await this.repository.deleteScores(tournamentId);
     await this.repository.delete(tournament);
@@ -569,38 +569,13 @@ export class TournamentService {
     return this.repository.venues();
   }
 
-  /** `consistent` for a change (see TournamentRepository.find). */
-  private async load(tournamentId: string, consistent = false): Promise<StoredTournament> {
-    // Not a UUID can't be a tournament: answered without a read.
-    const tournament = TournamentIdSchema.safeParse(tournamentId).success
-      ? await this.repository.find(tournamentId, consistent)
-      : undefined;
-    if (tournament === undefined) {
-      throw notFound(`No tournament ${tournamentId}`);
-    }
-    return tournament;
-  }
-
   private async loadToChange(tournamentId: string, subject: string, expectedVersion: number): Promise<StoredTournament> {
-    const tournament = await this.load(tournamentId, true);
-    this.requireCreator(tournament, subject);
+    const tournament = await loadTournament(this.repository, tournamentId, true);
+    requireCreator(tournament, subject);
     if (tournament.version !== expectedVersion) {
       throw conflict(`Tournament ${tournamentId} is at version ${tournament.version}, not ${expectedVersion}`);
     }
     return tournament;
-  }
-
-  private requireCreator(tournament: StoredTournament, subject: string): void {
-    if (tournament.creatorSubject !== subject) {
-      throw forbidden(`Caller did not create tournament ${tournament.tournamentId}`);
-    }
-  }
-
-  private requireScoring(tournament: StoredTournament): Scoring {
-    if (tournament.scoring === undefined) {
-      throw badRequest(`Tournament ${tournament.tournamentId} isn't scored on boards`);
-    }
-    return tournament.scoring;
   }
 
   /** The tournament as the caller sees it, reading its boards only if they'd show: its creator's, or a live match's legs. */
@@ -627,37 +602,71 @@ export class TournamentService {
     }
   }
 
-  /** A match number or line from the path: a whole number below `count`, so none before the draw. */
-  private index(value: string, count: number, what: string): number {
-    const parsed = IndexSchema.safeParse(value);
-    if (!parsed.success || parsed.data >= count) {
-      throw badRequest(`No ${what} ${value}`);
-    }
-    return parsed.data;
-  }
-
-  /** Stores a change with its status, champion, schedule and next version, if no other change got there first. */
+  /** Stores a change as the next version, if no other change got there first. */
   private async save(
     before: StoredTournament,
     changed: StoredTournament,
     subject: string,
     discarded?: DiscardedScores,
   ): Promise<TournamentView> {
-    const matches = bracketMatches(changed.lines, changed.results);
-    const { status, champion } = outcome(matches);
-    const { champion: _, ...rest } = changed;
-    const tournament: StoredTournament = {
-      ...rest,
-      status,
-      ...(champion !== null && { champion }),
-      ...(changed.scoring !== undefined && { scoring: reschedule(matches, changed.scoring) }),
-      version: before.version + 1,
-    };
+    const tournament = nextVersion(changed);
     if (!(await this.repository.replace(tournament, before.version, discarded))) {
       throw conflict(`Tournament ${before.tournamentId} changed while this change was made`);
     }
     return this.view(tournament, subject);
   }
+}
+
+/** The tournament, or a 404. `consistent` for a change (see TournamentRepository.find). */
+export async function loadTournament(
+  repository: Pick<TournamentRepository, 'find'>,
+  tournamentId: string,
+  consistent = false,
+): Promise<StoredTournament> {
+  // Not a UUID can't be a tournament: answered without a read.
+  const tournament = TournamentIdSchema.safeParse(tournamentId).success
+    ? await repository.find(tournamentId, consistent)
+    : undefined;
+  if (tournament === undefined) {
+    throw notFound(`No tournament ${tournamentId}`);
+  }
+  return tournament;
+}
+
+export function requireCreator(tournament: StoredTournament, subject: string): void {
+  if (tournament.creatorSubject !== subject) {
+    throw forbidden(`Caller did not create tournament ${tournament.tournamentId}`);
+  }
+}
+
+export function requireScoring(tournament: StoredTournament): Scoring {
+  if (tournament.scoring === undefined) {
+    throw badRequest(`Tournament ${tournament.tournamentId} isn't scored on boards`);
+  }
+  return tournament.scoring;
+}
+
+/** A match number or line from the path: a whole number below `count`, so none before the draw. */
+export function parseIndex(value: string, count: number, what: string): number {
+  const parsed = IndexSchema.safeParse(value);
+  if (!parsed.success || parsed.data >= count) {
+    throw badRequest(`No ${what} ${value}`);
+  }
+  return parsed.data;
+}
+
+/** A tournament after a change: its status, champion and schedule brought up to date, at the next version. */
+export function nextVersion(changed: StoredTournament): StoredTournament {
+  const matches = bracketMatches(changed.lines, changed.results);
+  const { status, champion } = outcome(matches);
+  const { champion: _, ...rest } = changed;
+  return {
+    ...rest,
+    status,
+    ...(champion !== null && { champion }),
+    ...(changed.scoring !== undefined && { scoring: reschedule(matches, changed.scoring) }),
+    version: changed.version + 1,
+  };
 }
 
 const latestFirst = (from: string | undefined): ListRange => ({ order: 'latestFirst', from, limit: PAGE_SIZE + 1 });

@@ -41,6 +41,13 @@ const billing = Billing.onDemand({
 const TOURNAMENTS_MAX_REQUEST_UNITS_PER_SECOND = 100;
 
 /**
+ * The tournament scoring table's ceiling. Saving one leg is already about 12 write units (the match so far and its
+ * board, in a transaction), 8 boards can finish one in the same second, and deleting a 64-player tournament is about 300
+ * (tournament-board-scoring, Cost and capacity). The monthly budget (DartsyMonitoring) warns if it's ever abused.
+ */
+const TOURNAMENT_SCORING_MAX_REQUEST_UNITS_PER_SECOND = 100;
+
+/**
  * What both tournament indexes project: the fields a list shows, about 200 bytes a tournament, never the bracket. An
  * index projects its own keys anyway, and DynamoDB refuses a key in this list, so each index adds the other's.
  * tournament-service/test/dynamodb-local.ts and dynamodb/init.sh project the same.
@@ -255,8 +262,10 @@ export class DataStack extends Stack {
       // just the boards, and a leg saved here never rewrites the tournament's item (D3 of tournament-board-scoring).
       partitionKey: { name: 'tournamentId', type: AttributeType.STRING },
       sortKey: { name: 'itemKey', type: AttributeType.STRING },
-      // 8 boards save a leg about every 20 seconds between them, at about 12 write units, so short bursts.
-      billing,
+      billing: Billing.onDemand({
+        maxReadRequestUnits: TOURNAMENT_SCORING_MAX_REQUEST_UNITS_PER_SECOND,
+        maxWriteRequestUnits: TOURNAMENT_SCORING_MAX_REQUEST_UNITS_PER_SECOND,
+      }),
       // A finished match's item is its stats, which can't be rebuilt: kept for good (no TTL), and recoverable.
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       deletionProtection: true,

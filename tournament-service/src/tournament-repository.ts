@@ -1,4 +1,8 @@
-import { ConditionalCheckFailedException, TransactionCanceledException } from '@aws-sdk/client-dynamodb';
+import {
+  ConditionalCheckFailedException,
+  TransactionCanceledException,
+  TransactionConflictException,
+} from '@aws-sdk/client-dynamodb';
 import {
   BatchWriteCommand,
   type BatchWriteCommandInput,
@@ -104,13 +108,7 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
   }
 
   async replace(tournament: StoredTournament, expectedVersion: number, discarded?: DiscardedScores): Promise<boolean> {
-    const put = {
-      TableName: this.tables.tournaments,
-      Item: toItem(tournament),
-      ConditionExpression: '#version = :expected',
-      ExpressionAttributeNames: { '#version': 'version' },
-      ExpressionAttributeValues: { ':expected': expectedVersion },
-    };
+    const put = replaceInput(this.tables.tournaments, tournament, expectedVersion);
     try {
       if (discarded === undefined) {
         // Half the cost of a transaction, and nearly every change.
@@ -122,7 +120,12 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
       }
       return true;
     } catch (error) {
-      if (error instanceof ConditionalCheckFailedException || tournamentConditionFailed(error)) {
+      // A conflict: a board was being saved at that moment, so the version is about to change.
+      if (
+        error instanceof ConditionalCheckFailedException ||
+        error instanceof TransactionConflictException ||
+        lostToAnotherWrite(error)
+      ) {
         return false;
       }
       throw error;
@@ -282,6 +285,24 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
     );
     return Items.map(toSummary);
   }
+}
+
+/** Stores a tournament in place of version `expectedVersion`: alone, or as part of a transaction. */
+export function replaceInput(tableName: string, tournament: StoredTournament, expectedVersion: number) {
+  return {
+    TableName: tableName,
+    Item: toItem(tournament),
+    ConditionExpression: '#version = :expected',
+    ExpressionAttributeNames: { '#version': 'version' },
+    ExpressionAttributeValues: { ':expected': expectedVersion },
+  };
+}
+
+/** A transaction cancelled only because of other writes: by its conditions, or by one to the same items at once. */
+export function lostToAnotherWrite(error: unknown): boolean {
+  if (!(error instanceof TransactionCanceledException)) return false;
+  const codes = (error.CancellationReasons ?? []).map((reason) => reason.Code).filter((code) => code !== 'None');
+  return codes.length > 0 && codes.every((code) => code === 'ConditionalCheckFailed' || code === 'TransactionConflict');
 }
 
 /** The stored item: the tournament, and its place in the lists, which is only for the indexes. */

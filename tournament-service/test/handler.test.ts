@@ -1,9 +1,12 @@
 import type { HttpResponse } from '@dartsy/shared/http';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { BoardService } from '../src/board-service';
 import { createHandler } from '../src/handler';
 import { TournamentService } from '../src/tournament';
+import { TournamentStatsService } from '../src/tournament-stats';
 import { type EventOptions, apiEvent } from './events';
-import { FakeCreatorNames, FakeTournamentRepository } from './fakes';
+import { FakeBoardRepository, FakeCreatorNames, FakeTournamentRepository } from './fakes';
+import { afterLegs } from './played-match';
 
 /*
  * The handler end to end with the real service over in-memory fakes, driven by payload 2.0 events. What every route
@@ -11,15 +14,20 @@ import { FakeCreatorNames, FakeTournamentRepository } from './fakes';
  */
 
 let tournaments: FakeTournamentRepository;
+let boards: FakeBoardRepository;
 let creatorNames: FakeCreatorNames;
 let handler: ReturnType<typeof createHandler>;
 
 beforeEach(() => {
   tournaments = new FakeTournamentRepository();
   creatorNames = new FakeCreatorNames();
+  boards = new FakeBoardRepository(tournaments);
+  const clock = () => new Date('2026-12-16T20:00:00.000Z');
   handler = createHandler({
     // Keeps the names in the order given, so the draw is known.
-    tournamentService: new TournamentService(tournaments, (max) => max - 1, () => new Date('2026-12-16T20:00:00.000Z')),
+    tournamentService: new TournamentService(tournaments, (max) => max - 1, clock),
+    boardService: new BoardService(tournaments, boards, async () => {}, clock),
+    statsService: new TournamentStatsService(tournaments, boards),
     creatorNames,
   });
 });
@@ -163,6 +171,74 @@ describe('tournaments', () => {
     const opened = await call('PUT', `/tournaments/${ID}/boards`, { body: boards });
     expect(opened.statusCode).toBe(200);
     expect(bodyOf(opened).scoring).toEqual({ startingScore: 501, boardCount: 2 });
+  });
+
+  describe('scored by devices', () => {
+    const device = (token: string, body?: unknown): EventOptions =>
+      ({ subject: null, token: null, authorization: `Board ${token}`, ...(body !== undefined && { body }) });
+
+    /** A drawn tournament with a device paired to its one board. */
+    async function pairedBoard(): Promise<string> {
+      await call('POST', '/tournaments', { body: { ...CREATE, scoring: { startingScore: 501, boardCount: 1 } } });
+      await call('POST', `/tournaments/${ID}/draw`, { body: { expectedVersion: 1 } });
+      const offered = await call('POST', `/tournaments/${ID}/boards/1/pairing`);
+      expect(offered.statusCode).toBe(201);
+      const { pairing, expiresAt } = bodyOf(offered);
+      expect(expiresAt).toBe('2026-12-16T20:02:00.000Z');
+      const paired = await call('POST', '/boards/pair', { subject: null, token: null, body: { pairing } });
+      expect(paired.statusCode).toBe(200);
+      return bodyOf(paired).token;
+    }
+
+    it('pairs a device for the creator only, which then scores matches to their stats', async () => {
+      const token = await pairedBoard();
+      expect((await call('POST', `/tournaments/${ID}/boards/1/pairing`, { subject: 'bob' })).statusCode).toBe(403);
+
+      expect(bodyOf(await call('GET', '/board', device(token)))).toMatchObject({ state: 'next', board: 1, match: { top: 'Ann', bottom: 'Bob' } });
+      expect((await call('POST', '/board/matches/0/start', device(token, { firstThrower: 'Ann' }))).statusCode).toBe(400);
+      const started = await call('POST', '/board/matches/0/start', device(token, { firstThrower: 'bottom' }));
+      expect(started.statusCode).toBe(200);
+      const played = afterLegs(bodyOf(started).matchState, 'top', 'top');
+      expect((await call('PUT', '/board/matches/0', device(token, {}))).statusCode).toBe(400);
+      expect((await call('GET', `/tournaments/${ID}/matches/0/stats`)).statusCode).toBe(404);
+      expect((await call('PUT', '/board/matches/0', device(token, played))).statusCode).toBe(204);
+
+      const stats = await call('GET', `/tournaments/${ID}/matches/0/stats`, { subject: 'bob' });
+      expect(stats.statusCode).toBe(200);
+      expect(bodyOf(stats)).toMatchObject({ won: true, player: { name: 'Ann' }, opponent: { name: 'Bob' } });
+      expect((await call('GET', `/tournaments/${ID}/champion`)).statusCode).toBe(404);
+    });
+
+    it('DELETE .../boards/{board}/pairing cuts the device off, for the creator only', async () => {
+      const token = await pairedBoard();
+
+      expect((await call('DELETE', `/tournaments/${ID}/boards/1/pairing`, { subject: 'bob' })).statusCode).toBe(403);
+      expect((await call('GET', '/board', device(token))).statusCode).toBe(200);
+      expect((await call('DELETE', `/tournaments/${ID}/boards/1/pairing`)).statusCode).toBe(204);
+      expect((await call('GET', '/board', device(token))).statusCode).toBe(401);
+    });
+
+    it("takes only a board's token on the board routes, and never takes one anywhere else", async () => {
+      const token = await pairedBoard();
+
+      for (const [method, path, body] of [
+        ['GET', '/board'],
+        ['POST', '/board/matches/0/start', { firstThrower: 'top' }],
+        ['PUT', '/board/matches/0', afterLegs(bodyOf(await call('POST', '/board/matches/0/start', device(token, { firstThrower: 'top' }))).matchState, 'top')],
+      ] as [string, string, unknown?][]) {
+        const sent = body === undefined ? {} : { body };
+        expect((await call(method, path, sent)).statusCode, `${path} as a user`).toBe(401);
+        expect((await call(method, path, { subject: null, token: null, ...sent })).statusCode, `${path} as nobody`).toBe(401);
+      }
+      for (const [method, path] of [['GET', `/tournaments/${ID}`], ['DELETE', `/tournaments/${ID}`], ['GET', '/venues']] as const) {
+        expect((await call(method, path, device(token))).statusCode).toBe(401);
+      }
+    });
+
+    it('POST /boards/pair is a 400 without a code, and a 401 for one that is wrong', async () => {
+      expect((await call('POST', '/boards/pair', { subject: null, token: null, body: {} })).statusCode).toBe(400);
+      expect((await call('POST', '/boards/pair', { subject: null, token: null, body: { pairing: 'x' } })).statusCode).toBe(401);
+    });
   });
 
   it('PUT .../players/{line} renames a player for the creator only', async () => {

@@ -14,10 +14,10 @@ Everything runs in AWS `eu-west-2` (London).
 |---|---|
 | `ui` | The Next.js web app, hosted on Amplify Hosting. It handles sign-in with Cognito, runs the match in the browser (scoring, checkouts, the bot) and keeps the match in local storage, so a refresh doesn't lose it. It saves to match-engine at the end of each leg. Round the Board (doubles 1 to 20, a hit or a miss per dart) also runs in the browser and is sent once, when it's finished. `src/proxy.ts` sets a per-request Content-Security-Policy. |
 | `match-engine` | The HTTP API, a TypeScript Lambda behind an API Gateway HTTP API. A Cognito JWT authorizer checks every request first. It registers users on first sign-in (reading their details from Cognito's userInfo endpoint), stores profiles and in-progress matches in DynamoDB, and returns lifetime stats. When a match finishes, it puts the match on the match-completion queue, and a finished Round the Board game on the round-the-board-complete queue. It lists a player's match history and Round the Board history, read-only. See `specs/match-engine-to-typescript-lambda-mvp.md`. |
-| `tournament-service` | Tournaments and venues: a second TypeScript Lambda on match-engine's HTTP API, with its own `/tournaments` and `/venues` routes behind the same Cognito checks. It keeps tournaments, scheduled for a date and time, makes their draws when their organisers ask, keeps their results and venues, and lists them for every player: live, upcoming and finished. From the users table it can read only a player's name. See `specs/tournaments.md` and `specs/tournament-board-scoring.md`. |
+| `tournament-service` | Tournaments and venues: a second TypeScript Lambda on match-engine's HTTP API, with its own `/tournaments` and `/venues` routes behind the same Cognito checks, and `/board` routes for the devices that score a tournament's boards, which aren't signed in: each has a token for one board, checked by the function. It keeps tournaments, scheduled for a date and time, makes their draws when their organisers ask, puts their matches onto boards, keeps their results, stats and venues, and lists them for every player: live, upcoming and finished. From the users table it can read only a player's name. See `specs/tournaments.md` and `specs/tournament-board-scoring.md`. |
 | `shared` | Code match-engine and tournament-service both use, bundled into each (a `file:` dependency, never deployed by itself): the match and its plausibility rules, and the HTTP API's requests, routes, callers and responses. `shared/testing` has the event and match fixtures their tests share. |
 | `match-completion-service` | Two TypeScript Lambdas, each triggered by its own SQS FIFO queue. `dartsy-match-completion` adds each completed match to the player's lifetime stats in the users table, and keeps it in their match history. A version check (optimistic locking) stops two updates at once from overwriting each other. `dartsy-round-the-board-completion` (`src/round-the-board-handler.ts`) keeps each finished Round the Board game in the player's history. A message that fails three times moves to its queue's dead-letter queue. See `specs/match-completion-service-to-typescript-lambda.md` and `specs/round-the-board.md`. |
-| `infra` | AWS CDK app with five stacks. `DartsyData` holds the DynamoDB tables (`dartsy-users`, `dartsy-matches`, `dartsy-match-history`, `dartsy-round-the-board-history`, `dartsy-tournaments`, `dartsy-venues`, `dartsy-tournament-scoring`) and the two SQS queues and their dead-letter queues; it is only ever deployed by hand. `DartsyMatchEngine` holds the match-engine Lambda and the HTTP API. `DartsyTournamentService` holds the tournament-service Lambda and adds its routes to that API, found by its ID. `DartsyMatchCompletion` holds both match-completion-service Lambdas and their queue triggers. `DartsyMonitoring` holds the `Dartsy-Health` and `Dartsy-Usage` CloudWatch dashboards and the alarms, which notify the `dartsy-alarms` SNS topic (its email subscription is added by hand). |
+| `infra` | AWS CDK app with five stacks. `DartsyData` holds the DynamoDB tables (`dartsy-users`, `dartsy-matches`, `dartsy-match-history`, `dartsy-round-the-board-history`, `dartsy-tournaments`, `dartsy-venues`, `dartsy-tournament-scoring`) and the two SQS queues and their dead-letter queues; it is only ever deployed by hand. `DartsyMatchEngine` holds the match-engine Lambda and the HTTP API. `DartsyTournamentService` holds the tournament-service Lambda and adds its routes to that API, found by its ID. `DartsyMatchCompletion` holds both match-completion-service Lambdas and their queue triggers. `DartsyMonitoring` holds the `Dartsy-Health` and `Dartsy-Usage` CloudWatch dashboards the alarms and a $10 monthly budget, which notify the `dartsy-alarms` SNS topic (its email subscription is added by hand). |
 
 ## Tests
 
@@ -90,7 +90,7 @@ caught, as a comment.
 ### tournament-service
 
 The same commands as match-engine, and coverage and mutation tests with the same rules (`tournament`,
-`tournament-bracket`, `tournament-draw`, `tournament-schedule`, `tournament-scoring-items` and `venue` are mutated).
+the other `tournament-*` files but the repository, the `board-*` ones but theirs, and `venue` are mutated).
 
 - **`handler.test.ts`**: every tournament and venue route, driven by API Gateway events, over in-memory fakes.
 - **`tournament-draw.test.ts`, `tournament-bracket.test.ts`, `venue.test.ts`, `tournament.test.ts`**: tournaments
@@ -105,12 +105,19 @@ The same commands as match-engine, and coverage and mutation tests with the same
   The repository's contract (`tournament-repository-contract.ts`) runs against the fake and DynamoDB Local.
 - **`tournament-schedule.test.ts`, `tournament-scoring-items.test.ts`**: which match goes on which board, after every
   kind of change and through a whole tournament; and how a board's stored item is read.
+- **`board-access.test.ts`, `board-service.test.ts`, `board-match.test.ts`**: the devices that score boards. Pairing
+  codes (once, for two minutes) and tokens (one board only, cut off at once, never stored or logged); what a board
+  shows; starting, saving and finishing a match, resent or for an attempt that was abandoned; and boards and the
+  organiser making changes at the same time.
+- **`tournament-stats.test.ts`, `tournament-match-detail.test.ts`, `tournament-champion.test.ts`**: a scored match's
+  stats, and the winner's run and totals.
 
 Integration tests, against DynamoDB Local:
 
 - **`tournament-repository`**: the contract, plus the transactions that keep a venue's count with its tournaments,
   and what happens when a table or venue is missing; and a scored tournament's boards and scores: read without the
   devices' secrets, thrown away with the change that does it, and all deleted, even when DynamoDB falls behind.
+- **`board-repository`**: its contract (pairing, and each save all or nothing), and two matches finished at once.
 - **`handler`**: a tournament run from its creation, under its creator's profile name, through an edit, its draw and a result, to its deletion.
 
 ### shared
@@ -191,7 +198,9 @@ code with that service's own esbuild, so run `npm ci` in `match-engine`, `tourna
   behind the JWT authorizer (and no route that would catch CORS preflights), the authorizer's issuer and audience,
   CORS origins, throttling, and least-privilege inline permissions.
 - **`tournament-service-stack.test.ts`**: the same for tournament-service: its routes on match-engine's API, its own
-  authorizer, and permissions on tournaments, venues, scores and users' names only.
+  authorizer (on all but the devices' four routes), and permissions on tournaments, venues, scores and users' names only.
+- **`monitoring-stack.test.ts`**: the alarms, the budget and the dashboards, all within the free tier, and who may publish
+  to the alarms' topic.
 - **`match-completion-stack.test.ts`**: for each of the two functions, its settings, its own bundle, its log group,
   its queue trigger (reporting failed records individually) and least-privilege inline permissions.
 
@@ -361,5 +370,6 @@ Interface Emulator in Lambda's own base image. DynamoDB Local and ElasticMQ stan
 local stand-ins replace AWS pieces that only exist in AWS:
 
 - `match-engine-gateway` on port 8080 stands in for the API Gateway HTTP API: CORS, the JWT authorizer, and the Lambda
-  proxy integration, sending each request to the function with its route (match-engine or tournament-service).
+  proxy integration, sending each request to the function with its route (match-engine or tournament-service). The
+  devices' `/board` routes have no authorizer there either.
 - `match-completion-trigger` stands in for the SQS event source mapping.

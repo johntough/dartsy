@@ -42,11 +42,68 @@ describe('MonitoringStack', () => {
     template.resourceCountIs('AWS::SNS::Subscription', 0);
   });
 
-  it('stays within the free tier: 8 standard alarms of one metric each, 2 dashboards', () => {
-    expect(alarms()).toHaveLength(8);
+  // SNS's default policy, which let the alarms publish, goes as soon as the topic has one of its own.
+  it('lets the alarms and the budget of this account publish to the topic, and nothing else', () => {
+    const policies = Object.values(template.findResources('AWS::SNS::TopicPolicy'));
+    expect(policies).toHaveLength(1);
+    const publisher = (service: string, source: string) => ({
+      Action: 'sns:Publish',
+      Effect: 'Allow',
+      Principal: { Service: `${service}.amazonaws.com` },
+      Resource: { Ref: expect.stringMatching(/^AlarmTopic/) },
+      Condition: { StringEquals: { 'aws:SourceAccount': '111111111111' }, ArnLike: { 'aws:SourceArn': source } },
+    });
+    expect(
+      policies[0]!.Properties.PolicyDocument.Statement.map(({ Sid: _, ...statement }: { Sid?: string }) => statement),
+    ).toEqual([
+      publisher('cloudwatch', 'arn:aws:cloudwatch:eu-west-2:111111111111:alarm:*'),
+      publisher('budgets', 'arn:aws:budgets::111111111111:*'),
+    ]);
+  });
+
+  it('warns through the topic when the month reaches $5 or $10, or is heading past $10', () => {
+    const [budget, ...others] = Object.values(template.findResources('AWS::Budgets::Budget'));
+    expect(others).toEqual([]);
+    expect(budget!.Properties.Budget).toEqual({
+      BudgetName: 'dartsy-monthly',
+      BudgetType: 'COST',
+      TimeUnit: 'MONTHLY',
+      BudgetLimit: { Amount: 10, Unit: 'USD' },
+    });
+    const notifications = budget!.Properties.NotificationsWithSubscribers;
+    expect(notifications.map(({ Notification: n }: any) => [n.NotificationType, n.Threshold, n.ThresholdType])).toEqual([
+      ['ACTUAL', 50, 'PERCENTAGE'],
+      ['ACTUAL', 100, 'PERCENTAGE'],
+      ['FORECASTED', 100, 'PERCENTAGE'],
+    ]);
+    for (const { Subscribers } of notifications) {
+      expect(Subscribers).toEqual([{ SubscriptionType: 'SNS', Address: { Ref: expect.stringMatching(/^AlarmTopic/) } }]);
+    }
+    expect(budget!.DependsOn).toContainEqual(expect.stringMatching(/^AlarmTopicPolicy/));
+  });
+
+  it('alarms on over 10,800 requests for the bracket in an hour, counted from the request log lines', () => {
+    const [filter, ...others] = Object.values(template.findResources('AWS::Logs::MetricFilter'));
+    expect(others).toEqual([]);
+    expect(filter!.Properties).toMatchObject({
+      LogGroupName: '/aws/lambda/dartsy-tournament-service',
+      FilterPattern: '{ ($.event = "request") && ($.route = "GET /tournaments/{tournamentId}") }',
+      MetricTransformations: [{ MetricNamespace: 'Dartsy', MetricName: 'BracketRequests', MetricValue: '1' }],
+    });
+    expect(alarm('dartsy-bracket-requests-high')).toMatchObject({
+      Namespace: 'Dartsy',
+      MetricName: 'BracketRequests',
+      Statistic: 'Sum',
+      Period: 3600,
+      Threshold: 10_800,
+    });
+  });
+
+  it('stays within the free tier: 9 standard alarms of one metric each, 2 dashboards', () => {
+    expect(alarms()).toHaveLength(9);
     for (const properties of alarms()) {
       expect(properties.Metrics).toBeUndefined();
-      expect(properties.Period).toBe(300);
+      expect(properties.Period).toBe(properties.AlarmName === 'dartsy-bracket-requests-high' ? 3600 : 300);
     }
     template.resourceCountIs('AWS::CloudWatch::Dashboard', 2);
   });
@@ -153,6 +210,7 @@ describe('MonitoringStack', () => {
       'dartsy-round-the-board-history',
       'dartsy-tournaments',
       'dartsy-venues',
+      'dartsy-tournament-scoring',
     ]) {
       expect(metrics).toContain(`"${name}"`);
     }
@@ -176,6 +234,7 @@ describe('MonitoringStack', () => {
     ['user_created', '/aws/lambda/dartsy-match-engine'],
     ['match_started', '/aws/lambda/dartsy-match-engine'],
     ['tournament_created', '/aws/lambda/dartsy-tournament-service'],
+    ['board_match_completed', '/aws/lambda/dartsy-tournament-service'],
     ['match_completed', '/aws/lambda/dartsy-match-completion'],
     ['round_the_board_completed', '/aws/lambda/dartsy-round-the-board-completion'],
   ])('counts %s daily on the Usage dashboard, from %s', (event, logGroup) => {

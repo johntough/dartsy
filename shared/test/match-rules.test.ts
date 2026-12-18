@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HttpError } from '../src/http';
-import { implausibility, legsToWin, requirePlausible } from '../src/match-rules';
+import { checkSameMatch, clearWonLeg, implausibility, legsToWin, requirePlausible } from '../src/match-rules';
 import { type MatchState, MatchStateSchema } from '../src/match-state';
 import { fixtureJson } from '../testing/fixtures';
 
@@ -386,5 +386,65 @@ describe('requirePlausible', () => {
 
     expect(error).toBeInstanceOf(HttpError);
     expect(error).toMatchObject({ statusCode: 400, message: expect.stringContaining('a checkout of 180 is over 170') });
+  });
+});
+
+describe('checkSameMatch', () => {
+  const storedMatch = (change: (json: Record<string, any>) => void = () => {}) => {
+    const json = fixtureJson('stored-match.json');
+    change(json);
+    return MatchStateSchema.parse(json);
+  };
+  const statusOf = (action: () => void): number | undefined => {
+    try {
+      action();
+      return undefined;
+    } catch (error) {
+      return (error as HttpError).statusCode;
+    }
+  };
+  const stored = storedMatch();
+
+  it('accepts an update for the same match and players', () => {
+    expect(statusOf(() => checkSameMatch('m1', stored, storedMatch()))).toBeUndefined();
+  });
+
+  it.each([
+    ['a matchId other than the path', (json: Record<string, any>) => (json.matchId = 'other-match')],
+    ['a null matchId', (json: Record<string, any>) => (json.matchId = null)],
+    ['another initiator', (json: Record<string, any>) => (json.initiatorUserMatchState.subject = 'mallory')],
+    ['another second player', (json: Record<string, any>) => (json.challengedUserMatchState.subject = 'mallory')],
+    ['a null second player', (json: Record<string, any>) => (json.challengedUserMatchState.subject = null)],
+    ['another starting score', (json: Record<string, any>) => (json.initialStartingScore = 301)],
+    ['another number of legs', (json: Record<string, any>) => (json.totalLegs = 5)],
+  ])('rejects %s with 400', (_, change) => {
+    expect(statusOf(() => checkSameMatch('m1', stored, storedMatch(change)))).toBe(400);
+  });
+});
+
+describe('clearWonLeg', () => {
+  const visit = (winningScore: boolean) => ({ userSubject: 'p', roundIndex: 0, roundScore: 40, winningScore, dartsAtDouble: 1 });
+  const match = (initiator: boolean[], challenged: boolean[]) => {
+    const state = MatchStateSchema.parse(fixtureJson('stored-match.json'));
+    state.initiatorUserMatchState.scores = initiator.map(visit);
+    state.challengedUserMatchState.scores = challenged.map(visit);
+    return state;
+  };
+  const visits = (state: MatchState) => [state.initiatorUserMatchState.scores.length, state.challengedUserMatchState.scores.length];
+
+  it("clears both players' scores once either has won the leg", () => {
+    for (const won of [match([false, false, true], [false]), match([false], [false, false, true])]) {
+      clearWonLeg(won);
+      expect(visits(won)).toEqual([0, 0]);
+    }
+  });
+
+  it('leaves a leg in progress, and one just starting', () => {
+    const playing = match([false], [false, false]);
+    clearWonLeg(playing);
+    expect(visits(playing)).toEqual([1, 2]);
+    const starting = match([], []);
+    clearWonLeg(starting);
+    expect(visits(starting)).toEqual([0, 0]);
   });
 });

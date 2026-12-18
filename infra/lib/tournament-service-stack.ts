@@ -1,10 +1,10 @@
 import { ArnFormat, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
-import { CfnAuthorizer, CfnIntegration, CfnRoute } from 'aws-cdk-lib/aws-apigatewayv2';
+import { CfnAuthorizer, CfnIntegration, CfnRoute, type CfnRouteProps } from 'aws-cdk-lib/aws-apigatewayv2';
 import { PolicyDocument, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import { Architecture, CfnPermission, Function, Runtime } from 'aws-cdk-lib/aws-lambda';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { Construct } from 'constructs';
-import { ROUTE_KEYS } from '../../tournament-service/src/routes.ts';
+import { DEVICE_ROUTE_KEYS, ROUTE_KEYS } from '../../tournament-service/src/routes.ts';
 import {
   TOURNAMENTS_BY_STATUS_INDEX_NAME,
   TOURNAMENTS_BY_VENUE_STARTS_AT_INDEX_NAME,
@@ -89,12 +89,20 @@ export class TournamentServiceStack extends Stack {
               actions: ['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:UpdateItem'],
               resources: [tableArn(VENUES_TABLE_NAME)],
             }),
-            // Scored tournaments (spec: tournament-board-scoring): their boards read (Query), a match's scores thrown away
-            // when it's abandoned or corrected (DeleteItem and UpdateItem, in a transaction), and all of them deleted
-            // with the tournament (Query and BatchWriteItem). Nothing is added here until devices can score.
+            // Scored tournaments (spec: tournament-board-scoring). This function is the only reader and writer of their
+            // boards and matches: paired and scored by devices (GetItem, PutItem, UpdateItem), shown on the bracket
+            // (Query), thrown away when a match is abandoned or corrected (DeleteItem), and all deleted with the
+            // tournament (BatchWriteItem).
             new PolicyStatement({
-              sid: 'ReadAndDiscardScores',
-              actions: ['dynamodb:BatchWriteItem', 'dynamodb:DeleteItem', 'dynamodb:Query', 'dynamodb:UpdateItem'],
+              sid: 'ReadAndWriteScores',
+              actions: [
+                'dynamodb:BatchWriteItem',
+                'dynamodb:DeleteItem',
+                'dynamodb:GetItem',
+                'dynamodb:PutItem',
+                'dynamodb:Query',
+                'dynamodb:UpdateItem',
+              ],
               resources: [tableArn(TOURNAMENT_SCORING_TABLE_NAME)],
             }),
             new PolicyStatement({
@@ -165,17 +173,20 @@ export class TournamentServiceStack extends Stack {
     });
     permission.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
-    for (const routeKey of ROUTE_KEYS) {
+    const addRoute = (routeKey: string, authorization: Pick<CfnRouteProps, 'authorizationType' | 'authorizerId'>) => {
       const route = new CfnRoute(this, routeConstructId(routeKey), {
         apiId: props.apiId,
         routeKey,
         target: `integrations/${integration.ref}`,
-        authorizationType: 'JWT',
-        authorizerId: authorizer.ref,
+        ...authorization,
       });
       // The stage deploys a route as soon as it's made, so the function has to be callable by then.
       route.addDependency(permission);
       route.applyRemovalPolicy(RemovalPolicy.RETAIN);
-    }
+    };
+    for (const routeKey of ROUTE_KEYS) addRoute(routeKey, { authorizationType: 'JWT', authorizerId: authorizer.ref });
+    // The devices that score boards aren't signed in. The function checks their own tokens (board-service.ts), as a token
+    // can be revoked at any moment, which an authorizer's cache would delay.
+    for (const routeKey of DEVICE_ROUTE_KEYS) addRoute(routeKey, { authorizationType: 'NONE' });
   }
 }

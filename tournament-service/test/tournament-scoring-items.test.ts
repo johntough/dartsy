@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { boardKey, matchKey, toBoardStatus } from '../src/tournament-scoring-items';
+import { startMatch } from '../src/board-match';
+import { boardKey, matchKey, toBoardMatch, toBoardStatus, toPairedBoard } from '../src/tournament-scoring-items';
 
 describe('tournament scoring items', () => {
   it('keys boards by number, and matches so that they sort in order', () => {
@@ -23,5 +24,25 @@ describe('tournament scoring items', () => {
 
   it('refuses a board whose live match is malformed', () => {
     expect(() => toBoardStatus({ itemKey: 'BOARD#1', live: { matchIndex: 3 } })).toThrow();
+  });
+});
+
+describe('toPairedBoard', () => {
+  it("has the token's hash and when the device was seen, and nothing about pairing codes", () => {
+    const item = { itemKey: 'BOARD#1', pairingCodeHash: 'code', tokenHash: 'token', lastSeenAt: 'now' };
+    expect(toPairedBoard(item)).toEqual({ tokenHash: 'token', lastSeenAt: 'now' });
+    expect(toPairedBoard({ itemKey: 'BOARD#1' })).toEqual({});
+  });
+});
+
+describe('toBoardMatch', () => {
+  it('reads back a match as it was stored, without its keys', () => {
+    const info = { matchIndex: 0, top: 'Ann', bottom: 'Bob', round: 'Final', bestOf: 5, startingScore: 501 };
+    const match = startMatch({ tournamentId: 't', info, board: 1, attempt: 2, firstThrower: 'top', startedAt: 'now' });
+    expect(toBoardMatch({ ...match, tournamentId: 't', itemKey: 'MATCH#0000', legsPlayed: 0 })).toEqual(match);
+  });
+
+  it("refuses an item that isn't a whole match", () => {
+    expect(() => toBoardMatch({ matchIndex: 0, attempt: 2, board: 1, status: 'live', startedAt: 'now' })).toThrow();
   });
 });

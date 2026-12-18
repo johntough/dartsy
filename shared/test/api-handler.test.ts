@@ -56,13 +56,18 @@ const ROUTES = {
   },
 };
 
-const apiEvent = apiEvents(Object.keys(ROUTES));
+const DEVICE_ROUTES = {
+  'GET /device/{id}': async (request: { event: Parameters<typeof parseBody>[0]; params: Record<string, string> }) =>
+    json(200, { id: request.params.id, sent: request.event.headers.authorization, hasCaller: 'caller' in request }),
+};
+
+const apiEvent = apiEvents([...Object.keys(ROUTES), ...Object.keys(DEVICE_ROUTES)]);
 let logger: FakeLogger;
 let handler: ReturnType<typeof createApiHandler>;
 
 beforeEach(() => {
   logger = new FakeLogger();
-  handler = createApiHandler(ROUTES, { greeting: 'Hello' }, logger);
+  handler = createApiHandler(ROUTES, { greeting: 'Hello' }, logger, DEVICE_ROUTES);
 });
 
 const call = (method: string, path: string, options?: EventOptions): Promise<HttpResponse> =>
@@ -84,6 +89,22 @@ describe('createApiHandler', () => {
     expect((await call('GET', '/nowhere', { subject: null })).statusCode).toBe(401);
     expect((await call('GET', '/nowhere')).statusCode).toBe(404);
     expect((await call('DELETE', '/hello/bob')).statusCode).toBe(404);
+  });
+
+  it("runs a device route without a caller, and gives it none even when a signed-in user's token is sent", async () => {
+    const device = await call('GET', '/device/b%201', { subject: null, token: null, authorization: 'Board secret' });
+    expect(JSON.parse(device.body!)).toEqual({ id: 'b 1', sent: 'Board secret', hasCaller: false });
+    expect(JSON.parse((await call('GET', '/device/1')).body!)).toMatchObject({ hasCaller: false });
+
+    expect(logger.lines[0]).toMatchObject({ event: 'request', route: 'GET /device/{id}', id: 'b 1', statusCode: 200 });
+    expect(logger.lines[0]).not.toHaveProperty('subject');
+    expect(JSON.stringify(logger.lines)).not.toContain('secret');
+    expect(logger.keys).toEqual({});
+  });
+
+  it("never takes a device's credential on a user's route", async () => {
+    const options = { subject: null, token: null, authorization: 'Board secret' };
+    expect((await call('GET', '/hello/bob', options)).statusCode).toBe(401);
   });
 
   it.each([

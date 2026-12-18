@@ -61,6 +61,14 @@ describe('toEvent', () => {
     expect(event).not.toHaveProperty('cookies');
   });
 
+  it('has no authorizer context for a route without one, and passes on the header as sent', () => {
+    const headers = { authorization: 'Board secret' };
+    const event = toEvent(request({ url: '/user/me', headers }), undefined, 'req-1', NOW, GET_ME);
+
+    expect(event.requestContext).not.toHaveProperty('authorizer');
+    expect(event.headers).toEqual(headers);
+  });
+
   it('splits the query string, joins repeated headers and moves cookies to their own list', () => {
     const event = toEvent(
       request({ url: '/user/me?a=1&b=2&a=3', headers: { accept: ['a', 'b'], cookie: 'x=1; y=2' } }),

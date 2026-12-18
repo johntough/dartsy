@@ -1,4 +1,4 @@
-import { Duration, Stack, type StackProps } from 'aws-cdk-lib';
+import { ArnFormat, Duration, Stack, type StackProps } from 'aws-cdk-lib';
 import {
   Alarm,
   AlarmStatusWidget,
@@ -13,9 +13,13 @@ import {
   TextWidget,
   TreatMissingData,
 } from 'aws-cdk-lib/aws-cloudwatch';
+import { CfnBudget } from 'aws-cdk-lib/aws-budgets';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
+import { PolicyStatement, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
+import { FilterPattern, LogGroup } from 'aws-cdk-lib/aws-logs';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
+import type { RouteKey } from '../../tournament-service/src/routes.ts';
 import {
   ALARM_TOPIC_NAME,
   HEALTH_DASHBOARD_NAME,
@@ -30,6 +34,7 @@ import {
   ROUND_THE_BOARD_HISTORY_TABLE_NAME,
   ROUND_THE_BOARD_QUEUE_NAME,
   TOURNAMENTS_TABLE_NAME,
+  TOURNAMENT_SCORING_TABLE_NAME,
   TOURNAMENT_SERVICE_FUNCTION_NAME,
   USAGE_DASHBOARD_NAME,
   USERS_TABLE_NAME,
@@ -60,6 +65,7 @@ const TABLES = [
   ROUND_THE_BOARD_HISTORY_TABLE_NAME,
   TOURNAMENTS_TABLE_NAME,
   VENUES_TABLE_NAME,
+  TOURNAMENT_SCORING_TABLE_NAME,
 ];
 const logGroupOf = (functionName: string) => `/aws/lambda/${functionName}`;
 const LOG_GROUPS = FUNCTIONS.map(logGroupOf);
@@ -73,13 +79,21 @@ const MAX_QUEUE_AGE_SECONDS = 300;
 
 const PERIOD = Duration.minutes(5);
 
+/** The route everyone watching a tournament polls, so the one with the highest throttle (MatchEngineStack). */
+const BRACKET_ROUTE: RouteKey = 'GET /tournaments/{tournamentId}';
+/** 3 a second for a whole hour: about 60 people watching. The throttle stops it at 18,000. */
+const MAX_BRACKET_REQUESTS_PER_HOUR = 10_800;
+
+/** A month's spending, in US dollars, that would be a surprise. */
+const MONTHLY_BUDGET_USD = 10;
+
 /**
  * Two dashboards and the alarms behind them. Health: is anything broken or slow. Usage: how the app
  * is used, from the services' `event` log keys. Nothing here references the other stacks' resources: metrics are found
  * by name, so the stack has no exports and deploys on its own.
  *
- * Kept within CloudWatch's free tier: 3 dashboards of up to 50 metrics each, and 10 standard alarm metrics (8 used).
- * Log query widgets are charged per GB scanned each time they load, which at this app's log volume is nothing.
+ * Kept within CloudWatch's free tier: 3 dashboards of up to 50 metrics each, and 10 standard alarm metrics (9 used)
+ * and 10 custom metrics (1 used). Log query widgets are charged per GB scanned each time they load, which at this app's log volume is nothing. Budgets are free.
  *
  * Alarms notify the dartsy-alarms topic. Its email subscription isn't here (the repo is public): add it once with
  * `aws sns subscribe ... --protocol email` and confirm the email AWS sends.
@@ -92,6 +106,22 @@ export class MonitoringStack extends Stack {
 
     this.alarmTopic = new Topic(this, 'AlarmTopic', { topicName: ALARM_TOPIC_NAME, displayName: 'Dartsy alarms' });
     const notify = new SnsAction(this.alarmTopic);
+    // Letting Budgets publish gives the topic a policy of its own, in place of SNS's default one, which is what let the
+    // alarms publish: so it has to name CloudWatch too, or every alarm would go quiet.
+    for (const [service, source] of [
+      ['cloudwatch', this.formatArn({ service: 'cloudwatch', resource: 'alarm', resourceName: '*', arnFormat: ArnFormat.COLON_RESOURCE_NAME })],
+      ['budgets', `arn:${this.partition}:budgets::${this.account}:*`],
+    ] as const) {
+      this.alarmTopic.addToResourcePolicy(
+        new PolicyStatement({
+          principals: [new ServicePrincipal(`${service}.amazonaws.com`)],
+          actions: ['sns:Publish'],
+          resources: [this.alarmTopic.topicArn],
+          conditions: { StringEquals: { 'aws:SourceAccount': this.account }, ArnLike: { 'aws:SourceArn': source } },
+        }),
+      );
+    }
+    this.addBudget();
 
     // --- Metrics ---
 
@@ -145,6 +175,23 @@ export class MonitoringStack extends Stack {
         label,
       });
     const web5xx = amplify('Web5xxErrors', 'Sum', '5xx');
+
+    // Counted from the request log line rather than API Gateway's detailed metrics, which would be about 6 paid ones.
+    const bracketRequests = LogGroup.fromLogGroupName(
+      this,
+      'TournamentServiceLogGroup',
+      logGroupOf(TOURNAMENT_SERVICE_FUNCTION_NAME),
+    )
+      .addMetricFilter('BracketRequests', {
+        filterPattern: FilterPattern.all(
+          FilterPattern.stringValue('$.event', '=', 'request'),
+          FilterPattern.stringValue('$.route', '=', BRACKET_ROUTE),
+        ),
+        metricNamespace: 'Dartsy',
+        metricName: 'BracketRequests',
+        metricValue: '1',
+      })
+      .metric({ statistic: 'Sum', period: Duration.hours(1) });
 
     // --- Alarms: one metric each, so each counts once against the free 10 ---
 
@@ -204,6 +251,13 @@ export class MonitoringStack extends Stack {
         api5xx,
         0,
       ),
+      alarm(
+        'BracketRequestsHigh',
+        'dartsy-bracket-requests-high',
+        'Over 3 requests a second for an hour to the tournament bracket: a very busy event, or abuse. To tell which, and what to do: "Abuse of the bracket route" in specs/tournament-board-scoring.md.',
+        bracketRequests,
+        MAX_BRACKET_REQUESTS_PER_HOUR,
+      ),
       alarm('Web5xx', 'dartsy-web-5xx', 'The UI (Amplify Hosting) answered with a 5xx.', web5xx, 0),
     ];
 
@@ -222,13 +276,8 @@ export class MonitoringStack extends Stack {
         setPeriodToTimeRange: true,
         metrics: [
           api5xx.with({ label: 'API 5xx' }),
-          // The API's functions are in the 5xx beside it. Leaving them out keeps the dashboard at the free 50 metrics.
-          new MathExpression({
-            expression: queueLambdaErrors.map((_, i) => `e${i}`).join(' + '),
-            usingMetrics: Object.fromEntries(queueLambdaErrors.map((m, i) => [`e${i}`, m])),
-            label: 'Queue Lambda errors',
-            period: PERIOD,
-          }),
+          // No Lambda errors: they're graphed below, and the alarms beside this cover them. Leaving them out keeps the
+          // dashboard within the free 50 metrics.
           new MathExpression({
             expression: `MAX([${deadLetters.map((_, i) => `d${i}`).join(', ')}])`,
             usingMetrics: Object.fromEntries(deadLetters.map((m, i) => [`d${i}`, m])),
@@ -362,10 +411,10 @@ export class MonitoringStack extends Stack {
       defaultInterval: Duration.days(30),
     });
 
-    const daily = (title: string, event: string, logGroup: string) =>
+    const daily = (title: string, event: string, logGroup: string, width = 8) =>
       new LogQueryWidget({
         title,
-        width: 8,
+        width,
         height: 6,
         logGroupNames: [logGroup],
         view: LogQueryVisualizationType.BAR,
@@ -425,10 +474,11 @@ export class MonitoringStack extends Stack {
     );
 
     usage.addWidgets(
-      daily('Tournaments created', 'tournament_created', tournamentServiceLogGroup),
+      daily('Tournaments created', 'tournament_created', tournamentServiceLogGroup, 6),
+      daily('Tournament matches scored on boards', 'board_match_completed', tournamentServiceLogGroup, 6),
       new LogQueryWidget({
         title: 'Totals for the selected time range',
-        width: 8,
+        width: 6,
         height: 6,
         logGroupNames: LOG_GROUPS,
         view: LogQueryVisualizationType.TABLE,
@@ -436,7 +486,7 @@ export class MonitoringStack extends Stack {
       }),
       new LogQueryWidget({
         title: 'Darts thrown, from completed matches',
-        width: 8,
+        width: 6,
         height: 6,
         logGroupNames: [matchCompletionLogGroup],
         view: LogQueryVisualizationType.TABLE,
@@ -457,5 +507,28 @@ export class MonitoringStack extends Stack {
         queryLines: ['filter event = "request"', 'stats count(*) as requests by route', 'sort requests desc'],
       }),
     );
+  }
+
+  /**
+   * An email if the month's bill reaches half of the budget or all of it, or is heading past it (D24 of
+   * tournament-board-scoring). It covers the whole account. AWS updates the figures a few times a day, and it only
+   * warns: the throttles and the tables' ceilings are what limit spending.
+   */
+  private addBudget(): void {
+    const notification = (notificationType: 'ACTUAL' | 'FORECASTED', threshold: number) => ({
+      notification: { notificationType, threshold, comparisonOperator: 'GREATER_THAN', thresholdType: 'PERCENTAGE' },
+      subscribers: [{ subscriptionType: 'SNS', address: this.alarmTopic.topicArn }],
+    });
+    const budget = new CfnBudget(this, 'MonthlyBudget', {
+      budget: {
+        budgetName: 'dartsy-monthly',
+        budgetType: 'COST',
+        timeUnit: 'MONTHLY',
+        budgetLimit: { amount: MONTHLY_BUDGET_USD, unit: 'USD' },
+      },
+      notificationsWithSubscribers: [notification('ACTUAL', 50), notification('ACTUAL', 100), notification('FORECASTED', 100)],
+    });
+    // Budgets must be allowed to publish by the time it's made.
+    budget.node.addDependency(this.alarmTopic);
   }
 }

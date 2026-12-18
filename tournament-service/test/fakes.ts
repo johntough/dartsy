@@ -1,3 +1,6 @@
+import { legsPlayed } from '@dartsy/shared/match-state';
+import { type BoardMatch, legsOf } from '../src/board-match';
+import type { BoardRepository, BoardWrite, PairedBoard } from '../src/board-service';
 import type { CreatorNames } from '../src/creator-names';
 import { type DiscardedScores, type ListRange, type TournamentRepository, type TournamentSummary, startOrder, toSummary } from '../src/tournament';
 import type { BoardStatus, Scoring, StoredTournament, TournamentStatus } from '../src/tournament-bracket';
@@ -142,6 +145,110 @@ export class FakeTournamentRepository implements TournamentRepository {
       .map(toSummary);
   }
 }
+
+/** A board's hashes, which FakeTournamentRepository's boardItems leave out. */
+interface BoardSecrets {
+  codeHash?: string;
+  expiresAt?: string;
+  tokenHash?: string;
+}
+
+/**
+ * The devices' side of the same tables, with DynamoDbBoardRepository's rules (board-repository-contract.ts runs the same
+ * tests against both). Which boards and matches exist is FakeTournamentRepository's, so what it discards is gone here.
+ */
+export class FakeBoardRepository implements BoardRepository {
+  private readonly secrets = new Map<string, BoardSecrets>();
+  private readonly matches = new Map<string, BoardMatch>();
+  /** Every read and write, by name. */
+  readonly calls: string[] = [];
+  /** Run before the next saves, one each: another change getting in first. */
+  readonly beforeSaves: (() => void | Promise<void>)[] = [];
+
+  constructor(private readonly tournaments: FakeTournamentRepository) {}
+
+  /** Everything stored about boards and matches, to check for secrets. */
+  stored(): string {
+    return JSON.stringify([[...this.secrets], [...this.matches], [...this.tournaments.boardItems]]);
+  }
+
+  async offerPairing(tournamentId: string, board: number, codeHash: string, expiresAt: string): Promise<void> {
+    this.calls.push('offerPairing');
+    if (this.item(tournamentId, board) === undefined) {
+      this.secrets.delete(key(tournamentId, board));
+      const items = this.tournaments.boardItems.get(tournamentId) ?? [];
+      items.push({ board, paired: false, pairedAt: null, lastSeenAt: null, live: null });
+      this.tournaments.boardItems.set(tournamentId, items);
+    }
+    this.secrets.set(key(tournamentId, board), { ...this.secretsOf(tournamentId, board), codeHash, expiresAt });
+  }
+
+  async redeemPairing(tournamentId: string, board: number, codeHash: string, tokenHash: string, now: string): Promise<boolean> {
+    this.calls.push('redeemPairing');
+    const item = this.item(tournamentId, board);
+    const secrets = this.secretsOf(tournamentId, board);
+    if (item === undefined || secrets?.codeHash !== codeHash || secrets.expiresAt! <= now) return false;
+    this.secrets.set(key(tournamentId, board), { tokenHash });
+    Object.assign(item, { paired: true, pairedAt: now, lastSeenAt: now });
+    return true;
+  }
+
+  async unpair(tournamentId: string, board: number): Promise<void> {
+    this.calls.push('unpair');
+    this.secrets.delete(key(tournamentId, board));
+    const item = this.item(tournamentId, board);
+    if (item !== undefined) Object.assign(item, { paired: false, pairedAt: null, lastSeenAt: null });
+  }
+
+  async findBoard(tournamentId: string, board: number): Promise<PairedBoard | undefined> {
+    this.calls.push('findBoard');
+    const item = this.item(tournamentId, board);
+    if (item === undefined) return undefined;
+    return { tokenHash: this.secretsOf(tournamentId, board)?.tokenHash, lastSeenAt: item.lastSeenAt ?? undefined };
+  }
+
+  async seen(tournamentId: string, board: number, tokenHash: string, now: string): Promise<void> {
+    this.calls.push('seen');
+    if (this.isPairedWith(tournamentId, board, tokenHash)) this.item(tournamentId, board)!.lastSeenAt = now;
+  }
+
+  async findMatch(tournamentId: string, matchIndex: number): Promise<BoardMatch | undefined> {
+    this.calls.push('findMatch');
+    if (!this.tournaments.matchScores.get(tournamentId)?.includes(matchIndex)) return undefined;
+    return structuredClone(this.matches.get(key(tournamentId, matchIndex)));
+  }
+
+  async saveMatch({ tournamentId, tokenHash, now, match, isStart, tournament }: BoardWrite): Promise<boolean> {
+    this.calls.push('saveMatch');
+    await this.beforeSaves.shift()?.();
+    const { matchIndex, attempt, board } = match;
+    const scores = this.tournaments.matchScores.get(tournamentId) ?? [];
+    const stored = scores.includes(matchIndex) ? this.matches.get(key(tournamentId, matchIndex)) : undefined;
+    const follows =
+      stored?.status === 'live' && stored.attempt === attempt && legsPlayed(stored.match) <= legsPlayed(match.match);
+    if (!this.isPairedWith(tournamentId, board, tokenHash) || !(isStart || follows)) return false;
+    if (tournament !== undefined && !(await this.tournaments.replace(tournament, tournament.version - 1))) return false;
+    this.matches.set(key(tournamentId, matchIndex), structuredClone(match));
+    this.tournaments.matchScores.set(tournamentId, [...scores.filter((index) => index !== matchIndex), matchIndex]);
+    const live = match.status === 'live' ? { matchIndex, attempt, legs: legsOf(match) } : null;
+    Object.assign(this.item(tournamentId, board)!, { lastSeenAt: now, live });
+    return true;
+  }
+
+  private isPairedWith(tournamentId: string, board: number, tokenHash: string): boolean {
+    return this.item(tournamentId, board) !== undefined && this.secretsOf(tournamentId, board)?.tokenHash === tokenHash;
+  }
+
+  private item(tournamentId: string, board: number): BoardStatus | undefined {
+    return this.tournaments.boardItems.get(tournamentId)?.find((item) => item.board === board);
+  }
+
+  private secretsOf(tournamentId: string, board: number): BoardSecrets | undefined {
+    return this.secrets.get(key(tournamentId, board));
+  }
+}
+
+const key = (tournamentId: string, n: number) => `${tournamentId}#${n}`;
 
 /** Fake randomness: hands out the given numbers in turn, then 0s. */
 export function fixedRng(...values: number[]): Rng {

@@ -111,6 +111,13 @@ describe('MatchEngineStack', () => {
     });
   });
 
+  it("raises the throttle for the bracket's polling only, and lowers it for pairing, which is open to anyone", () => {
+    expect(only('AWS::ApiGatewayV2::Stage').Properties.RouteSettings).toEqual({
+      'GET /tournaments/{tournamentId}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
+      'POST /boards/pair': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 5 },
+    });
+  });
+
   it('lets only this API invoke the function', () => {
     const apiId = Object.keys(template.findResources('AWS::ApiGatewayV2::Api'))[0];
     expect(only('AWS::Lambda::Permission').Properties).toEqual({

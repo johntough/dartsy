@@ -89,3 +89,52 @@ function sameLegs(a: Result | null, b: Result | null): boolean {
   if (a === null || b === null || 'walkover' in a || 'walkover' in b) return false;
   return a.top === b.top && a.bottom === b.bottom;
 }
+
+/** A waiting match starts on its board. The match must be waiting. */
+export function startOnBoard(scoring: Scoring, index: number, attempt: number): Scoring {
+  const { board } = scoring.schedule[index]!;
+  return { ...scoring, schedule: { ...scoring.schedule, [index]: { board, state: 'live', attempt } } };
+}
+
+/**
+ * A live match's result came from its board, so it has stats, even if an earlier result was corrected. With its result
+ * stored too, rescheduling takes it off the board.
+ */
+export function scoredOnBoard(scoring: Scoring, index: number): Scoring {
+  return {
+    ...scoring,
+    scored: [...scoring.scored, index],
+    corrected: scoring.corrected.filter((other) => other !== index),
+  };
+}
+
+/** What a board has to show (D7). Besides a match: what it's waiting for, or that it has nothing more to wait for. */
+export type BoardState =
+  | { state: 'next'; matchIndex: number }
+  | { state: 'live'; matchIndex: number; attempt: number }
+  | { state: 'waiting' | 'allComplete' | 'closed' | 'notDrawn' };
+
+/**
+ * A live match is finished even on a closed board (R14). allComplete can change: the organiser may move a match here,
+ * or clear a result.
+ */
+export function boardState(matches: readonly BracketMatch[], scoring: Scoring, board: number): BoardState {
+  const here = Object.entries(scoring.schedule).find(([, entry]) => entry.board === board);
+  if (here !== undefined) {
+    const matchIndex = Number(here[0]);
+    const entry = here[1];
+    return entry.state === 'live' ? { state: 'live', matchIndex, attempt: entry.attempt } : { state: 'next', matchIndex };
+  }
+  if (isClosed(scoring, board)) return { state: 'closed' };
+  // Before the next check, which would find no match left to play.
+  if (matches.length === 0) return { state: 'notDrawn' };
+  const unplaced = matches.some(
+    ({ index, state }) => (state === 'ready' || state === 'waiting') && !(index in scoring.schedule),
+  );
+  return { state: unplaced ? 'waiting' : 'allComplete' };
+}
+
+/** A board above the count, once it has finished any match that was live on it (R14). */
+export function isClosed(scoring: Scoring, board: number): boolean {
+  return board > scoring.boardCount && !Object.values(scoring.schedule).some((entry) => entry.board === board);
+}

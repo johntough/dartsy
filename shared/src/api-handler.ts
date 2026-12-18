@@ -2,7 +2,7 @@ import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambd
 import type { z } from 'zod';
 import { type Caller, callerOf } from './caller';
 import { type HttpResponse, HttpError, badRequest, errorResponse, notFound } from './http';
-import { routeMatcher } from './routes';
+import { type RouteMatch, routeMatcher } from './routes';
 
 /*
  * What every Lambda behind the HTTP API (payload format 2.0, a JWT authorizer on each route) does with a request: find
@@ -11,6 +11,9 @@ import { routeMatcher } from './routes';
  *
  * Every request needs a caller (see caller.ts), checked before routing, as the authorizer does in AWS. CORS preflights
  * and unknown paths are answered by the HTTP API itself and never reach the function.
+ *
+ * The exception is a device route, for devices that aren't signed in. It has no authorizer, so its function is given no
+ * caller, whatever token was sent, and must check the request's own credential before anything else.
  */
 
 export type ApiEvent = APIGatewayProxyEventV2WithJWTAuthorizer;
@@ -23,6 +26,9 @@ export interface ApiRequest {
 }
 
 export type RouteHandler<S> = (request: ApiRequest, services: S) => Promise<HttpResponse>;
+
+/** For a route without the authorizer: there's no caller to use by mistake. */
+export type DeviceRouteHandler<S> = (request: Omit<ApiRequest, 'caller'>, services: S) => Promise<HttpResponse>;
 
 /** The parts of the service's Powertools Logger used here. The service makes it, so its lines carry its name. */
 export interface RequestLogger {
@@ -39,12 +45,14 @@ export interface RequestLogger {
  * routeKey), so the handler behaves the same whichever routes are in front of it. Anything that matches no route is a
  * 404.
  */
-export function createApiHandler<K extends string, S>(
+export function createApiHandler<K extends string, S, D extends string = never>(
   routes: Record<K, RouteHandler<S>>,
   services: S,
   logger: RequestLogger,
+  deviceRoutes: Record<D, DeviceRouteHandler<S>> = {} as Record<D, DeviceRouteHandler<S>>,
 ): (event: ApiEvent, context?: Context) => Promise<HttpResponse> {
   const matchRoute = routeMatcher(Object.keys(routes) as K[]);
+  const matchDeviceRoute = routeMatcher(Object.keys(deviceRoutes) as D[]);
 
   return async (event, context) => {
     if (context !== undefined) {
@@ -58,20 +66,28 @@ export function createApiHandler<K extends string, S>(
 
     let response: HttpResponse;
     try {
-      const caller = callerOf(event);
-      logger.appendKeys({ subject: caller.subject });
+      const paramsOf = (route: RouteMatch) => {
+        logger.appendKeys({ route: route.routeKey });
+        const params = Object.fromEntries(
+          Object.entries(route.params).map(([name, value]) => [name, decodePathSegment(value)]),
+        );
+        logger.appendKeys(params);
+        keys.push(...Object.keys(params));
+        return params;
+      };
 
-      const route = matchRoute(method, path);
-      if (route === undefined) {
-        throw notFound(`No route for ${method} ${path}`);
+      const deviceRoute = matchDeviceRoute(method, path);
+      if (deviceRoute !== undefined) {
+        response = await deviceRoutes[deviceRoute.routeKey]({ event, params: paramsOf(deviceRoute) }, services);
+      } else {
+        const caller = callerOf(event);
+        logger.appendKeys({ subject: caller.subject });
+        const route = matchRoute(method, path);
+        if (route === undefined) {
+          throw notFound(`No route for ${method} ${path}`);
+        }
+        response = await routes[route.routeKey]({ event, caller, params: paramsOf(route) }, services);
       }
-      logger.appendKeys({ route: route.routeKey });
-      const params = Object.fromEntries(
-        Object.entries(route.params).map(([name, value]) => [name, decodePathSegment(value)]),
-      );
-      logger.appendKeys(params);
-      keys.push(...Object.keys(params));
-      response = await routes[route.routeKey]({ event, caller, params }, services);
     } catch (error) {
       response = toErrorResponse(error, method, path, logger);
     }

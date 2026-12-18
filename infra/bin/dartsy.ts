@@ -51,6 +51,8 @@ const tournamentService = new TournamentServiceStack(app, 'DartsyTournamentServi
   appClientId,
 });
 tournamentService.addStackDependency(data);
+// Its stage sets throttles for some of tournament-service's routes, which must exist first. CI deploys in this order.
+matchEngine.addStackDependency(tournamentService);
 
 // Dashboards and alarms. Metrics are found by name, so it references no other stack and can deploy at any time.
 const monitoring = new MonitoringStack(app, 'DartsyMonitoring', {

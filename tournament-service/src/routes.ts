@@ -12,6 +12,10 @@ export const ROUTE_KEYS = [
   'PUT /tournaments/{tournamentId}/matches/{matchIndex}',
   'PUT /tournaments/{tournamentId}/matches/{matchIndex}/schedule',
   'PUT /tournaments/{tournamentId}/boards',
+  'POST /tournaments/{tournamentId}/boards/{board}/pairing',
+  'DELETE /tournaments/{tournamentId}/boards/{board}/pairing',
+  'GET /tournaments/{tournamentId}/matches/{matchIndex}/stats',
+  'GET /tournaments/{tournamentId}/champion',
   'PUT /tournaments/{tournamentId}/players/{line}',
   'DELETE /tournaments/{tournamentId}',
   'GET /venues',
@@ -19,3 +23,17 @@ export const ROUTE_KEYS = [
 ] as const;
 
 export type RouteKey = (typeof ROUTE_KEYS)[number];
+
+/**
+ * The routes for devices that score a board (spec: tournament-board-scoring), which aren't signed in: these have no JWT
+ * authorizer. board-service.ts checks each request's own credential before anything else: the board's token, or for
+ * pairing the code in the body.
+ */
+export const DEVICE_ROUTE_KEYS = [
+  'POST /boards/pair',
+  'GET /board',
+  'POST /board/matches/{matchIndex}/start',
+  'PUT /board/matches/{matchIndex}',
+] as const;
+
+export type DeviceRouteKey = (typeof DEVICE_ROUTE_KEYS)[number];

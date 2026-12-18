@@ -8,6 +8,8 @@ export interface EventOptions {
   claims?: Record<string, string | number | boolean | string[]>;
   /** The raw access token in the Authorization header; null for none. Default "token-<subject>". */
   token?: string | null;
+  /** The whole Authorization header, instead of a bearer token: a device's, which no authorizer has checked. */
+  authorization?: string;
   body?: unknown;
   /** Send body as-is (a string), base64-encoded. */
   base64?: boolean;
@@ -53,6 +55,7 @@ function apiEvent(
     ...(options.query !== undefined && { queryStringParameters: options.query }),
     headers: {
       ...(token !== null && { authorization: `Bearer ${token}` }),
+      ...(options.authorization !== undefined && { authorization: options.authorization }),
       ...(rawBody !== undefined && { 'content-type': 'application/json' }),
     },
     requestContext: {
