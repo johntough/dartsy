@@ -1,17 +1,19 @@
 # Spec: Tournament board scoring (paired devices score matches on boards, live on the bracket)
 
-**Status:** Proposed 2026-12-17, requirements agreed with the user in conversation. The four follow-up proposals were confirmed the same day: holding a waiting match (P1), lowest-numbered free board first (P2), a raised throttle on the bracket route only, with a cost budget (P3, revised after costing: D14, D24), and abandon-before-manual-result (P4). Nothing is built.
+**Status:** Proposed 2026-12-17, requirements agreed with the user in conversation. The four follow-up proposals were confirmed the same day: holding a waiting match (P1), lowest-numbered free board first (P2), a raised throttle on the bracket route only, with a cost budget (P3, revised after costing: D14, D24), and abandon-before-manual-result (P4). **Extended 2026-12-18** with two more requirements from the user: the winner's stats for the whole tournament (R15), and tournaments scheduled for a date and time, with the draw made later by the organiser (R16–R19). The same day the user confirmed editing before the draw (P5), and chose Live, Upcoming and Results tabs for the lists (P6, R20). The tournaments in production are only test data, so they're **wiped, and nothing needs to be backwards compatible** (D31). Nothing is built.
 
 ## Goal
 
-A tournament can be **scored through the app**. Several boards play at once. Each board has its own device, which scores that board's matches and sends each result to the bracket. The organiser (the tournament's creator) **pairs** each device to a board by showing a QR code. The devices **don't sign in**, and they can do nothing but score their board. The server **schedules matches onto the boards**, and anyone viewing the bracket sees which matches are **Waiting** or **Live**, on which board, and their live leg scores. Afterwards **anyone can open a played match from the bracket** to see its stats and its scores leg by leg.
+A tournament can be **scored through the app**. Several boards play at once. Each board has its own device, which scores that board's matches and sends each result to the bracket. The organiser (the tournament's creator) **pairs** each device to a board by showing a QR code. The devices **don't sign in**, and they can do nothing but score their board. The server **schedules matches onto the boards**, and anyone viewing the bracket sees which matches are **Waiting** or **Live**, on which board, and their live leg scores. Afterwards **anyone can open a played match from the bracket** to see its stats and its scores leg by leg, and open the winner's name to see their stats for the whole tournament.
+
+A tournament is also **scheduled**: it's created with a date and time, and **without a draw**. Until the organiser makes the draw, its page is a summary with a list of the players. This applies to **every** tournament, draw-only ones included.
 
 ### Agreed requirements
 
 | # | Requirement |
 |---|---|
 | R1 | When creating a tournament the organiser chooses **Draw only** (as today) or **Draw and scoring**. Scoring can't be turned on or off after creation. |
-| R2 | A scored tournament has **1–8 boards**, set at creation and **editable at any time** while it's in progress. |
+| R2 | A scored tournament has **1–8 boards**, set at creation and **editable at any time** until it's complete, before the draw included. |
 | R3 | A scored tournament has **one starting score** for every match, chosen at creation from Play mode's options (301, 501, 801, 1001) and fixed afterwards. Best of per round stays as it is today (`format`). |
 | R4 | **Only the organiser can pair a device**, using a QR code shown on their own device. The organiser's device is never a board: it stays in the normal app for managing the tournament. |
 | R5 | A paired device shows **board mode only**: no header, no navigation, no other part of the app. |
@@ -24,6 +26,12 @@ A tournament can be **scored through the app**. Several boards play at once. Eac
 | R12 | Abandoning a live match **throws its scores away** and puts it **on hold**. It isn't scheduled again until the organiser puts it back in the queue (or on a board), or records a walkover. This covers "a player isn't here yet". |
 | R13 | If the organiser corrects a board-scored result by hand, **that match's stats are deleted** and the match shows **"Result corrected by the organiser"**. |
 | R14 | Reducing the number of boards removes boards from the **highest number down**. A waiting match on a removed board goes back to the queue. A live match there **finishes first**, and then the device shows **"This board has been closed"**. |
+| R15 | When a tournament is **finished**, anyone who can see it can select the **winner's name** to see **their stats for the entire tournament**. |
+| R16 | Creating a tournament needs a **date** and a **time**, as two separate inputs, both **mandatory**, so it can be scheduled for the future. |
+| R17 | Creating a tournament **doesn't make the draw**. |
+| R18 | Until the draw is made, viewers see a **summary screen**: the tournament's name, venue, format, date and time, and a **simple list of its players**. |
+| R19 | The organiser makes the draw with a **Make the Draw** button in their management panel, which **only they can see**. The **bracket then replaces the list of players**, for everyone. |
+| R20 | The tournament list has three tabs: **Live**, **Upcoming** and **Results**. |
 
 ## Current state
 
@@ -65,7 +73,7 @@ A Lambda REQUEST authorizer was considered. It would add a second function and a
 
 | Where | What | Why there |
 |---|---|---|
-| **`dartsy-tournaments`** (existing item, new optional fields) | `scoring: { startingScore, boardCount }`; `schedule`: a map from match index to `{ board, state: "waiting" \| "live", attempt }` for matches on a board; `held: number[]`; `scored: number[]`; `corrected: number[]` | The schedule must change **together with results**, because a result frees a board and makes the next match ready. One item with one version condition keeps them consistent. The map holds at most 8 entries, so it adds well under 1 KB. A draw-only tournament has none of these fields and behaves exactly as today. |
+| **`dartsy-tournaments`** (same item, new optional fields) | `scoring: { startingScore, boardCount }`; `schedule`: a map from match index to `{ board, state: "waiting" \| "live", attempt }` for matches on a board; `held: number[]`; `scored: number[]`; `corrected: number[]` | The schedule must change **together with results**, because a result frees a board and makes the next match ready. One item with one version condition keeps them consistent. The map holds at most 8 entries, so it adds well under 1 KB. A draw-only tournament has none of these fields and behaves exactly as today. |
 | **`dartsy-tournament-scoring`** (new table) PK `tournamentId`, SK `BOARD#<n>` | `pairingCodeHash`, `pairingExpiresAt`, `tokenHash`, `pairedAt`, `lastSeenAt`, `live: { matchIndex, attempt, legs: { top, bottom } } \| null` | Small and written often (pairing, leg ends). Kept off the tournament item so a leg-end save doesn't rewrite the bracket or bump the version that the organiser's changes depend on. |
 | same table, SK `MATCH#<index>` | `{ matchIndex, attempt, board, status: "live" \| "complete", match: MatchState, startedAt, completedAt }` | The match being scored, saved at each leg end. Once complete, the same item **is** the stored stats (R9). No TTL. |
 
@@ -87,6 +95,31 @@ A Lambda REQUEST authorizer was considered. It would add a second function and a
   - **waiting for the next match:** nothing is assigned to it, and some unplayed match is not yet on any board (including held matches, and matches still waiting for their players).
   - **all games complete on this board:** nothing is assigned to it and every unplayed match is already on another board, or the tournament is complete. This isn't final: if the organiser moves a match here or adds back a closed board, the device picks it up at its next poll.
   - **closed:** its number is above `boardCount`.
+  - **not drawn:** the tournament is `upcoming`. Checked after closed and before the others.
+
+### Before the draw: the same tournament item, without lines
+
+A tournament that hasn't been drawn is the **same item in the same table**, with a new status, `upcoming`. It has `players` (the names, in the order entered) and empty `lines` and `results`. **Making the draw** runs today's `makeDraw` on `players`, fills `lines` and `results`, removes `players`, and sets the status to `inProgress`, in one write on the version condition. After that it's exactly the item the rest of this spec describes.
+
+- **The draw is made once.** A second tap, or a resend after a lost response, names the old version and gets a 409. The UI reloads and shows the draw that was made. There's still no redraw (agreed for the tournaments spec): delete the tournament and create it again.
+- **The draw is made by hand, at any time**, before or after the date and time. Nothing happens by itself when the start time comes, and matches can be played before it.
+- **The scheduler needs no special case for the first matches:** it runs in `save()`, so the save that makes the draw also puts the first matches on the boards. It does need one guard. With no matches at all, "every unplayed match is on another board" is trivially true, so without a check for `upcoming` the boards would say **"All games complete"** before the tournament starts. They show `notDrawn` instead.
+- **Boards can be paired before the draw**, so the organiser can set the room up first.
+
+**The table is recreated with new indexes.** A list row needs the date and time, but both indexes sort by `createdAt` and project a fixed set of fields, and DynamoDB can't change an existing index's projection or key. Swapping them on the existing table would take four deployments, as CloudFormation adds or removes only one index at a time. The data is only test data (confirmed by the user), so the table is deleted and made again with the right indexes in one deployment (D31). `byCreatedAt` and `byVenue` are replaced by:
+
+- **`byStatus`** (PK `status`, SK `startsAt`) serves the three tabs (D32). `status` is already stored on every tournament, so each tab is a direct query of its own part of the index, and nothing is read and then filtered out.
+- **`byVenueStartsAt`** (PK `venueKey`, SK `startsAt`) serves a venue's page.
+
+**The tabs add almost nothing to the cost.** There are still two indexes, not one per tab. A page of a tab is one query of about 1 read unit, as the single list is today, or two for Upcoming. The only new work is that a tournament **moves within `byStatus`** when it's drawn and when it finishes, as the status is the index's key: about 2 extra write units in a tournament's whole life, or roughly $1 for every 800,000 tournaments.
+
+### The winner's stats: added up when they're opened
+
+The winner's stats are **worked out on request** from the tournament and the stored `MATCH#` items, not kept as a running total. A corrected or replayed match can then never leave a stale total behind. It's cheap: the winner plays at most **9 matches** (512 players), read by key in one `BatchGetItem`.
+
+- **The winner is followed through the bracket by side** (top or bottom), never by name, so renaming a player can't lose a match.
+- **Averages are total score over total darts**, not an average of each match's average, which would give a short match as much weight as a long one.
+- **Not every match has stats.** Walkovers, results entered by hand and corrected results have none, and a draw-only tournament has none at all. The sheet always shows the winner's **run** (each round, opponent and score) and legs won and lost, which come from the results. It shows scoring stats for the matches that have them, and **says how many that is** when it isn't all of them: "From 4 of 6 matches".
 
 ### Concurrency: the server merges board writes
 
@@ -107,8 +140,8 @@ The **current leg is in the browser only**, as in Play mode. A replaced device r
 
 ### Updates for viewers: faster polling, and a raised API throttle
 
-- The tournament page polls **every 20 s** while the tournament is in progress **and** has scoring. Draw-only tournaments stay at 60 s.
-- **Board devices** poll `GET /board` every 10 s while showing "next match", "waiting" or "all games complete", so they notice a move, a hold, a board count change or an unpair. While scoring they don't poll. They find out about an abandon or unpair at their next leg-end save (409 / 401).
+- The tournament page polls **every 20 s** while the tournament is in progress **and** has scoring. Draw-only tournaments, and any tournament before its draw, stay at 60 s.
+- **Board devices** poll `GET /board` every 10 s while showing "next match", "waiting" or "all games complete", so they notice a move, a hold, a board count change or an unpair. Before the draw they poll every 60 s, as a board may be paired long before the start. While scoring they don't poll. They find out about an abandon or unpair at their next leg-end save (409 / 401).
 - **The throttle matters.** Each route allows **2 requests/s**, shared by **every user of every tournament** at that moment. `GET /tournaments/{tournamentId}` at one poll every 20 s per viewer then caps all scored tournaments at about **40 viewers in total**. The board routes are fine at 2/s: 8 waiting boards polling every 10 s use 0.8/s. So **only the bracket route is raised**, to **5/s, burst 20** (about 100 viewers at once), and the pairing route is **lowered** to 1/s, burst 5 (D14). See [Cost and capacity](#cost-and-capacity) for what that can cost. The new routes come under the existing API 5xx and Lambda error alarms in DartsyMonitoring, and the bracket route gets its own request-rate alarm (D25).
 - **Board routes have no authorizer**, so a junk request reaches the Lambda (a JWT route's junk is turned away by API Gateway). The handler rejects a malformed `Authorization: Board` header **before any DynamoDB read**, so junk costs an invocation of a few milliseconds and nothing more.
 - WebSockets stay out of scope (agreed: 15–30 s is acceptable).
@@ -125,12 +158,12 @@ The **current leg is in the browser only**, as in Play mode. A replaced device r
 | # | Decision | Notes |
 |---|---|---|
 | D1 | **Create wizard:** a new choice on step 1, **Draw only / Draw and scoring**. Choosing scoring shows **Boards** (1–8, default 4) and **Starting score** (301 / 501 / 801 / 1001, default 501). `POST /tournaments` gains an optional `scoring: { startingScore, boardCount }`. | Absent = draw only. Fixed after creation, apart from `boardCount` (D9). |
-| D2 | **Stored fields** on the tournament item: `scoring`, `schedule` (map of match index → `{ board, state, attempt }`), `held: number[]`, `scored: number[]` (matches whose result came from a board, so they have stats), `corrected: number[]`. `StoredTournamentSchema` makes them optional, so existing items still parse. | |
+| D2 | **Stored fields** on the tournament item: `scoring`, `schedule` (map of match index → `{ board, state, attempt }`), `held: number[]`, `scored: number[]` (matches whose result came from a board, so they have stats), `corrected: number[]`. `StoredTournamentSchema` makes them optional: a draw-only tournament has none of them. | |
 | D3 | **New table `dartsy-tournament-scoring`**, PK `tournamentId`, SK `BOARD#<n>` / `MATCH#<index>` (zero-padded to 4 digits, so they sort in order). Capped on-demand billing like the other tables (10 RU/s each way). PITR on (stats can't be rebuilt), deletion protection, `RETAIN`, no TTL. | Mirrored in `dynamodb/init.sh` and `match-engine/test/dynamodb-local.ts`. |
 | D4 | **Pairing** as in [Pairing](#pairing-a-single-use-qr-code-swapped-for-a-revocable-board-token). The code is 128 bits, lasts 2 min and is single use. The token is 256 bits. Both are base64url and stored as SHA-256 hashes. Making a new code doesn't revoke the current token; **redeeming it does** (re-pair). **Unpair** revokes immediately. | QR made in the browser (a small QR library; no server image). |
 | D5 | **Routes, organiser (JWT, creator only):** `POST /tournaments/{id}/boards/{board}/pairing` → `{ code, expiresAt }`. `DELETE /tournaments/{id}/boards/{board}/pairing` → 204 (unpair). `PUT /tournaments/{id}/boards { boardCount, expectedVersion }`. `PUT /tournaments/{id}/matches/{index}/schedule { to: "queue" \| "hold" \| { board }, expectedVersion }`. | `schedule` covers **hold** a waiting match, **release** a held one (`queue`), **move** to a board, and **abandon** a live one (`hold` from `live`, confirmed in the UI). Moving to a board with a waiting match **swaps** the two; moving to a board with a live match is refused. |
 | D6 | **Routes, anyone signed in:** `GET /tournaments/{id}/matches/{index}/stats` → the stored match as a match-history detail (the same shape `GET /user/me/matches/{matchId}` returns, so the UI reuses `match-history-detail.tsx`). 404 if the match has no stats. | The MatchState → detail conversion is in match-completion today (`match-history.ts`). Copy the pure function into match-engine; sharing a package between the services is out of scope. |
-| D7 | **Routes, board (board token):** `GET /board` → `{ tournamentName, board, state }`, where `state` is `next` (the match: names, round name, best of, starting score), `live` (the stored MatchState), `waiting`, `allComplete`, or `closed`. `POST /board/matches/{index}/start { firstThrower: "top" \| "bottom" }`. `PUT /board/matches/{index}` (MatchState). **Pairing:** `POST /boards/pair { pairing }` → `{ token }`. | `GET /board` also updates `lastSeenAt` (at most once a minute, to save writes), which the organiser's boards panel shows. |
+| D7 | **Routes, board (board token):** `GET /board` → `{ tournamentName, board, state }`, where `state` is `next` (the match: names, round name, best of, starting score), `live` (the stored MatchState), `waiting`, `allComplete`, `closed`, or `notDrawn`. `POST /board/matches/{index}/start { firstThrower: "top" \| "bottom" }`. `PUT /board/matches/{index}` (MatchState). **Pairing:** `POST /boards/pair { pairing }` → `{ token }`. | `GET /board` also updates `lastSeenAt` (at most once a minute, to save writes), which the organiser's boards panel shows. |
 | D8 | **`GET /tournaments/{id}` additions:** `scoring`; on each match, `schedule: { state: "waiting" \| "live" \| "held", board, legs? } \| null`, `corrected: boolean` and `hasStats: boolean`. **Creator only:** `boards: [{ board, paired, pairedAt, lastSeenAt }]`. | `hasStats` is membership of `scored`, so the bracket needs no read of the match items. |
 | D9 | **Board count changes** (R14): going up opens boards that get matches immediately. Going down closes from the highest number: waiting matches on closed boards go back to the queue, and live ones finish there and are then not replaced. Tokens on closed boards stay valid: reopening the board brings the device back. | |
 | D10 | **Manual results on a scored tournament:** allowed on any match that **isn't live**, under the existing rules (D13 of the tournaments spec), **plus** a result can't be changed if the next match it feeds is **live**. Entering one removes the match from the schedule or held list. A live match must be **abandoned first** (proposal P4). | Walkovers are a manual result, so they follow the same rule. |
@@ -140,20 +173,28 @@ The **current leg is in the browser only**, as in Play mode. A replaced device r
 | D14 | **Per-route throttle** (`routeSettings`): `GET /tournaments/{tournamentId}` **5/s, burst 20**; `POST /boards/pair` **1/s, burst 5**. Every other route, the board routes included, keeps the stage default of 2/s, burst 10. | P3, revised after costing: raising every new route to 10/s would have added up to about $150 a month of worst-case abuse; this adds about $13. |
 | D15 | **Bracket cards** gain a status line: **"Waiting · Board 3"**, **"Live · Board 3"** with the legs in the score badges, **"On hold"**, and **"Corrected by organiser"**. In the code the scheduling states are named `waiting`/`live`/`held` **on the schedule**, which keeps them apart from the bracket's existing `waiting` state (player not yet known). That one is shown as an empty slot, as today. | |
 | D16 | **Tapping a card** opens a **match sheet** for anyone: names, round, result, board/status, and **View stats** when there are stats. **For the organiser it also has** Enter/Correct result, Walkover, Hold / Put back in queue, Move to board…, and Abandon match (confirmed: "Scores for this match will be lost"). It replaces today's result dialog, which becomes one panel of the sheet. | |
-| D17 | **Organiser's boards panel** on the tournament page (creator, scored tournaments): a row per board with its paired status, last seen, current match, and **Pair** (opens the QR sheet), **Re-pair**, **Unpair**, plus the **board count** stepper (1–8). | |
-| D18 | **Board screens** (`/board`): *Pairing…* → *Not paired* ("Ask the tournament director to pair this device"; shown for no token, a revoked token, or a deleted tournament) → *Next match* (the tournament name, "Board 3", "Alex Glynn v John Tough", "Last 64 · Best of 7 · 501", **Start Match**) → who throws first → scorer → *Match stats* (the existing stats component) + **Next Match** → back to *Next match* / *Waiting for the next match…* / *All games complete on this board* / *This board has been closed* / *The organiser stopped this match*. | No Back, no menu. |
+| D17 | **Organiser's management panel** on the tournament page, sent to and shown to the creator only, for every tournament: **Make the Draw** (before the draw, D28), **Edit** (before the draw, D30) and Delete. For scored tournaments it also has the **boards panel**: a row per board with its paired status, last seen, current match, and **Pair** (opens the QR sheet), **Re-pair**, **Unpair**, plus the **board count** stepper (1–8). | |
+| D18 | **Board screens** (`/board`): *Pairing…* → *Not paired* ("Ask the tournament director to pair this device"; shown for no token, a revoked token, or a deleted tournament) → *Next match* (the tournament name, "Board 3", "Alex Glynn v John Tough", "Last 64 · Best of 7 · 501", **Start Match**) → who throws first → scorer → *Match stats* (the existing stats component) + **Next Match** → back to *Next match* / *Waiting for the next match…* / *All games complete on this board* / *The draw hasn't been made yet* / *This board has been closed* / *The organiser stopped this match*. | No Back, no menu. |
 | D19 | **The scorer refactor** (`MatchSync`), with no behaviour change in Play mode, lands **before** any board UI. | Its own PR, covered by the existing unit and e2e tests. |
 | D20 | **Deleting a scored tournament** deletes its `dartsy-tournament-scoring` items **first** (Query, then `BatchWriteItem` in 25s), then the tournament as today. A retried DELETE redoes the cleanup. | At most 8 + 511 items. |
-| D21 | **Logic is mutation-tested to 100%**: in match-engine `tournament-schedule.ts` (scheduler and board-screen state), `board-access.ts` (code and token parsing, hash and expiry checks), `board-match.ts` (start, save and complete rules, result from legs), and the additions to `tournament.ts` and `tournament-bracket.ts`; in the UI `match-sync.ts`, `board-screen.ts` (which screen for which response), and the bracket status labels. | Same Stryker setup as now. |
-| D22 | **Logs** follow the existing summary-line pattern, with new events `board_paired`, `board_unpaired`, `board_match_started`, `board_match_completed`, `board_match_abandoned`, `tournament_boards_changed`. **Never log a code or a token**, nor the `Authorization` header. | Covered by the log-events checks. |
-| D23 | **Rollout:** `DartsyData` by hand (the new table) → `DartsyMatchEngine` (routes, per-route throttle, IAM, env `DYNAMODB_TOURNAMENT_SCORING_TABLE`) → UI. | As in the tournaments spec. |
+| D21 | **Logic is mutation-tested to 100%**: in match-engine `tournament-schedule.ts` (scheduler and board-screen state), `board-access.ts` (code and token parsing, hash and expiry checks), `board-match.ts` (start, save and complete rules, result from legs), `tournament-champion.ts` (the winner's run and totals), and the additions to `tournament.ts` and `tournament-bracket.ts`; in the UI `tournament-time.ts` (date and time, and the status label), `match-sync.ts`, `board-screen.ts` (which screen for which response), and the bracket status labels. | Same Stryker setup as now. |
+| D22 | **Logs** follow the existing summary-line pattern, with new events `board_paired`, `board_unpaired`, `board_match_started`, `board_match_completed`, `board_match_abandoned`, `tournament_boards_changed`, `tournament_drawn`, `tournament_edited`. **Never log a code or a token**, nor the `Authorization` header. | Covered by the log-events checks. |
+| D23 | **Rollout:** `DartsyData` by hand (the new table) → `DartsyMatchEngine` (routes, per-route throttle, IAM, env `DYNAMODB_TOURNAMENT_SCORING_TABLE`) → UI. | As in the tournaments spec. Scheduling ships first, with its own steps (D31). |
 | D24 | **An AWS Budget** on the account: **$10 a month**, alerting at 50% and 100% of actual spend and 100% of forecast, notifying the existing `dartsy-alarms` SNS topic (so the email stays out of the public repo). In `DartsyMonitoring`; the topic's policy allows `budgets.amazonaws.com` to publish. | Catches a cost surprise from any cause within a day or so, not just this feature. Two budgets per account are free. |
 | D25 | **A request-rate alarm on the bracket route**, `dartsy-bracket-requests-high`. A CloudWatch **metric filter** on match-engine's log group counts the per-request summary line for that route (`{ $.event = "request" && $.route = "GET /tournaments/{tournamentId}" }`) as the custom metric `Dartsy/BracketRequests`. The alarm fires when its **Sum over 1 hour exceeds 10,800** (3/s sustained for an hour) and notifies `dartsy-alarms`, with an OK notification when it drops back. | Uses the **10th and last free alarm** (9 are used) and **1 of the 10 free custom metrics** (none used so far). A metric filter is used rather than API Gateway's detailed per-route metrics, which would add about 6 billed metrics. A pub night (15 viewers ≈ 0.75/s) stays well below. A big open with more than about 60 viewers can trip it legitimately: the runbook's first step tells the two apart. In the worst case an hour of abuse at the 5/s ceiling is about 18,000 requests, about 3 cents. Any later alarm will need a paid slot ($0.10 a month) or a composite. |
 | D26 | **A runbook for abuse of the bracket route**, kept in this spec and linked from the alarm's description. | See [Abuse of the bracket route](#abuse-of-the-bracket-route-runbook). |
+| D27 | **Date and time.** Step 1 of the wizard gains two required inputs, **Date** and **Time** (native `date` and `time` inputs, both empty to start with, so they're always a choice). `POST /tournaments` gains a required **`startsAt`**, an ISO-8601 UTC instant, which the browser works out from its own time zone. The server accepts from **24 hours ago to 1 year ahead**, and the UI doesn't offer days before today. | 24 hours' grace allows for a tournament entered as it starts, or just after. Dates are shown in the viewer's time zone, like every other date in the app. `startsAt` replaces `createdAt` wherever a tournament's date is shown. |
+| D28 | **The draw is its own step.** `POST /tournaments` stores an `upcoming` tournament with `players`; step 2's button becomes **Create Tournament**. **`POST /tournaments/{tournamentId}/draw { expectedVersion }`** (JWT, creator only: 403 for anyone else) makes the draw and returns the tournament. 400 if it's already drawn at the version named. The UI confirms first: "Make the draw? Players can't be added or removed afterwards." | Creating still needs 4–512 players. Resending a create still returns the tournament it made. Entering results and renaming by line are a 400 before the draw. |
+| D29 | **The summary screen** is `/tournament?id=…` before the draw, so a shared link keeps working and turns into the bracket. It shows the name, venue, date and time, "Run by …", the format (best of, per round if it varies, and for a scored tournament the starting score and number of boards), and the players, **in alphabetical order** with a count, under "The draw hasn't been made yet". `GET /tournaments/{id}` gains `startsAt` and `players` (empty once drawn), and `rounds` is empty before the draw. | Alphabetical makes a name easy to find, and doesn't look like a draw order. The page picks up the draw at its next poll (60 s), or at once when it's focused. |
+| D30 | **Editing before the draw** (P5): **`PUT /tournaments/{tournamentId} { startsAt, players, expectedVersion }`**, creator only, 400 once drawn. The UI's **Edit** reuses the wizard's date, time and player inputs. | Players drop out and dates move between creating a tournament and playing it. Without this the only fix is to delete it and type everyone in again. Name, venue and format aren't editable. |
+| D31 | **Scheduling's rollout: wipe and recreate.** No migration, and no support for old items, the old UI or old API responses. In one sitting, by hand, with `--region eu-west-2`: **1)** turn off deletion protection on `dartsy-tournaments` and delete the table; delete every item in `dartsy-venues` (the table itself doesn't change). **2)** Deploy `DartsyData`, where the tournaments table has a **new construct ID** and the same name. **3)** Deploy `DartsyMatchEngine`. **4)** Merge, which deploys the UI. | The new construct ID makes CloudFormation create a table, rather than try to update the one that was deleted. The old one has `RETAIN`, so CloudFormation just stops tracking it. Venues are wiped as well because each one counts its tournaments. Tournaments don't work in production between steps 1 and 4, and an alarm may fire; nothing else in the app is affected. **Only these two tables are touched**: users, matches and game history are real data. |
+| D32 | **The list's tabs** (P6): **Live**, **Upcoming**, **Results**. `GET /tournaments?tab=live\|upcoming\|results&cursor=…`, each 30 at a time from `byStatus`, still grouped by venue, with the date and time on each row. **Live:** drawn, start time reached, not finished; latest start first. **Upcoming:** not yet drawn, **or drawn but the start is still in the future**; soonest first. **Results:** finished; latest start first, with the winner. The screen opens on Live, or on Upcoming if nothing is live. Only the open tab is loaded, and the tabs show no counts. **A venue's page** stays one list, latest start first, with each row labelled Live, Upcoming or its winner by the same rule. | Upcoming merges two queries (`upcoming`, and `inProgress` starting after now), so a tournament drawn days early isn't called Live. Both are sorted by the same key, so one cursor (`startsAt`, `tournamentId`) pages the merged list. **An undrawn tournament leaves the Upcoming tab 24 hours after its start time**, or abandoned ones would sit at the top for good. It's still on its venue's page and at its link. Counts would need a further read for every tab. |
+| D33 | **The winner's stats.** **`GET /tournaments/{tournamentId}/champion`** (JWT, anyone signed in; 404 until the tournament is complete) → `{ name, legsWon, legsLost, run: [{ matchIndex, round, opponent, result, hasStats }], stats }`. `stats` is null if no match has any; otherwise `{ matchesCounted, … }` with the totals for the three-dart average, first nine average, checkout %, highest checkout, best leg, and 180s, 140s and 100s. Byes aren't in the run. A walkover is, as "W/O", and adds no legs. | Available on every finished tournament; a draw-only one has the run and legs, and "Scoring stats are only recorded for matches scored in Dartsy". |
+| D34 | **The winner's name in the champion banner is a button**, marked as one ("View stats"), which opens the sheet. A match in the run that has stats opens its match stats (D6). | Keyboard and screen-reader accessible, like the cards. If the final's result is cleared the banner goes, and the button with it. |
 
 ## IAM (match-engine)
 
-Add `GetItem`, `PutItem`, `UpdateItem`, `DeleteItem`, `Query`, `BatchWriteItem` on `dartsy-tournament-scoring`. The existing transaction permissions cover the new items, which are authorised through the Put, Update and Delete actions inside each transaction.
+Add `GetItem`, `PutItem`, `UpdateItem`, `DeleteItem`, `Query`, `BatchGetItem`, `BatchWriteItem` on `dartsy-tournament-scoring`, and `Query` on the two new tournament indexes. The existing transaction permissions cover the new items, which are authorised through the Put, Update and Delete actions inside each transaction.
 
 ## Cost and capacity
 
@@ -222,6 +263,7 @@ For when `dartsy-bracket-requests-high` fires (D25), or the budget alert (D24) p
 | Area | File(s) | Change |
 |---|---|---|
 | Infra | `infra/lib/data-stack.ts`, `names.ts`, `dynamodb/init.sh` | The new table (D3). |
+| Infra | the same files, and `match-engine/test/dynamodb-local.ts` | The tournaments table recreated with the two new indexes (D31). |
 | Infra | `infra/lib/match-engine-stack.ts` | Board and pairing routes **without** the authorizer; per-route throttle (D14); IAM; env. |
 | Infra | `infra/lib/monitoring-stack.ts` | New events on the Usage dashboard; the budget (D24); the metric filter, custom metric and alarm for the bracket route (D25). |
 | match-engine | `src/routes.ts`, `src/handler.ts`, `src/caller.ts` | An auth kind per route; board caller; new routes. |
@@ -231,9 +273,13 @@ For when `dartsy-bracket-requests-high` fires (D25), or the budget alert (D24) p
 | match-engine | `src/board-service.ts`, `src/tournament-scoring-repository.ts` (new) | The board routes, pairing, transactions and retries. |
 | match-engine | `src/tournament.ts`, `src/tournament-bracket.ts`, `src/tournament-repository.ts` | Scoring at create, the schedule in `save()`, manual-result rules, schedule route, board count, view fields, delete cleanup. |
 | match-engine | `src/tournament-match-detail.ts` (new) | MatchState → history detail (D6), copied from match-completion. |
+| match-engine | `src/tournament.ts`, `tournament-bracket.ts`, `tournament-repository.ts`, `routes.ts`, `handler.ts` | `startsAt`, the `upcoming` status, the draw and edit routes, the list tabs (D27–D32). |
+| match-engine | `src/tournament-champion.ts` (new) | The winner's run and totals (D33). Pure. |
 | UI | `src/hooks/use-game.ts`, `src/lib/match-sync.ts` (new) | The `MatchSync` split (D19). |
 | UI | `src/app/board/page.tsx`, `src/components/board-*.tsx`, `src/lib/board-*.ts` (new) | Board mode (D18), token storage, wake lock. |
 | UI | `src/components/tournament-wizard.tsx` | Draw only / Draw and scoring, boards and starting score (D1). |
+| UI | `src/components/tournament-wizard.tsx`, `tournament-list.tsx`, `src/lib/tournament-time.ts` (new) | Date and time, Create Tournament instead of Make Draw, the tabs, dates and labels in the lists (D27, D28, D32). |
+| UI | `src/components/tournament-view.tsx`, `tournament-summary.tsx`, `tournament-manage-panel.tsx`, `tournament-champion-sheet.tsx` (new) | The summary before the draw, the management panel, the winner's stats (D17, D28–D30, D33, D34). |
 | UI | `src/components/tournament-bracket.tsx`, `tournament-view.tsx`, `tournament-match-sheet.tsx`, `tournament-boards-panel.tsx`, `pairing-qr-sheet.tsx` (new) | D15–D17, the stats view (reusing `match-history-detail.tsx`). |
 | UI | `src/hooks/use-tournament.ts`, `src/lib/tournament.ts`, `tournament-requests.ts` | 20 s polling, new fields and requests. |
 
@@ -243,7 +289,11 @@ For when `dartsy-bracket-requests-high` fires (D25), or the budget alert (D24) p
 - **Pairing and tokens:** expired, reused and wrong codes; a code for another board; re-pair revokes; unpair revokes; a token for another tournament; malformed headers; a deleted tournament; a token never accepted on a user route, nor a JWT on a board route.
 - **Board matches:** start is idempotent; a save for an old attempt gets 409; no going backwards; the final save is idempotent; the result matches the legs; concurrent finishes on two boards both land (retry); an abandon during a save.
 - **Manual changes:** a manual result removes the match from the schedule; correcting deletes the stats and marks it; no change while the next match is live; no manual result on a live match.
-- **e2e (stack):** create a scored tournament → pair two "devices" (two browser contexts, the QR link opened directly) → play both first-round matches → the bracket shows live legs, then the results → the next matches arrive → a stats sheet opens for a played match → Play mode is unaffected.
+- **Scheduling and the draw:** `startsAt` missing, malformed, too old and too far ahead; nothing drawn at creation; the draw by someone else (403), twice (409, the first draw kept), and by two devices at once; every player in the draw once; results refused before the draw; boards show `notDrawn`, not `allComplete`, and get the first matches from the save that makes the draw; labels before, at and after the start; a local time either side of a clock change.
+- **List tabs:** each status in its tab; drawn early is in Upcoming, then Live from its start; undrawn 24 hours after its start is in no tab but is on the venue's page; order in each tab; paging across Upcoming's two queries with none missed or repeated, including equal start times; a tournament changes tab when drawn and when finished, and back if the final is cleared; nothing live opens Upcoming; an unknown tab is a 400.
+- **Summary and panel:** everything in R18 is shown; a viewer's response and page have no Make the Draw; the page changes to the bracket when a poll finds the draw.
+- **The winner's stats:** every match scored; some by hand, corrected or walked over (the count is right); none (draw only); a first-round bye; the winner on different sides in different rounds; renamed after playing; averages from totals; 404 before the tournament is complete.
+- **e2e (stack):** create a scored tournament for later → a second user sees the summary and no Make the Draw → the organiser makes the draw → pair two "devices" (two browser contexts, the QR link opened directly) → play both first-round matches → the bracket shows live legs, then the results → the next matches arrive → a stats sheet opens for a played match → finish the tournament and open the winner's stats → Play mode is unaffected.
 
 ## Out of scope
 
@@ -257,33 +307,45 @@ For when `dartsy-bracket-requests-high` fires (D25), or the budget alert (D24) p
 - Ordering by player rest time or a "stage board" for the final. The organiser can move a match by hand.
 - CloudFront + AWS WAF in front of the API (per-IP rate limits). About $6–7 a month, more than the worst-case abuse it would prevent; see the runbook's step 4.
 - Splitting tournaments into their own Lambda (see [Board routes](#board-routes-without-the-jwt-authorizer-in-match-engine)).
+- Making the draw automatically at the start time, and reminders or notifications that a tournament is about to start.
+- Changing the date and time once the draw is made, and players entering themselves.
+- Whole-tournament stats for anyone but the winner.
 
 ## Open questions
 
-None. The follow-up proposals were confirmed on 2026-12-17:
+None. Confirmed on 2026-12-18:
+
+- **P5, editing before the draw: yes.** Until the draw is made, the organiser can change the date and time and add, remove or correct players (D30).
+- **P6, the order of the lists: tabs** for Live, Upcoming and Results, instead of one list (D32).
+
+The earlier proposals were confirmed on 2026-12-17:
 
 - **P1, holding a waiting match: yes.** The organiser can put a waiting match on hold, so the board moves on to the next ready match (D5).
 - **P2, which free board gets a match: the lowest-numbered free board** (see [Scheduling](#scheduling-a-pure-function-run-on-every-save)).
 - **P3, the API throttle: raised**, but after costing only the bracket route, to 5/s (D14), with a $10 monthly budget alert (D24).
 - **P4, manual results on a live match:** the tournament director must **abandon** it first. Abandon is theirs alone (D5, D10).
 
-## Complexity: 88 / 100
+## Complexity: 91 / 100
 
 Larger than the tournaments feature (79). The new parts with real risk are:
 - a second way to authenticate in the API, with its own security tests;
 - merged concurrent writes and transactions across two tables;
 - a scheduler that must stay consistent through every kind of organiser change;
-- the `use-game.ts` refactor, which touches the core of Play mode.
+- the `use-game.ts` refactor, which touches the core of Play mode;
+- a new step in how every tournament is made (the draw), which everything else builds on.
 
-There are about **70–80 files** to touch, roughly half new.
+There are about **80–95 files** to touch, roughly half new.
 
 ### Suggested PRs, in rollout order
 
-1. **infra: the `dartsy-tournament-scoring` table** (deploy `DartsyData` by hand). Small.
-2. **match-engine: scored tournaments and the schedule.** Scoring at create, the scheduler in `save()`, the schedule and board-count routes, view fields, manual-result rules, delete cleanup. No devices yet. The organiser can test the schedule with the API alone.
-3. **match-engine + infra: pairing and board routes.** Board auth, pairing, start/save/complete, stats route, per-route throttle (D14), the budget alert (D24) and the bracket-route alarm (D25) in DartsyMonitoring.
-4. **ui: `MatchSync` refactor.** No behaviour change; Play mode's tests and e2e must pass unchanged.
-5. **ui: organiser side.** Wizard option, bracket statuses, match sheet with stats, boards panel with QR pairing, 20 s polling.
-6. **ui: board mode.** `/board` and its screens, plus the stack e2e for the whole flow.
+Scheduling comes first. It's useful without scoring, and it changes how a tournament is created, which everything after it builds on.
 
-PRs 2 and 4 don't depend on each other and can be worked on in parallel.
+1. **infra + match-engine + ui: scheduled tournaments.** The recreated table; `startsAt`, `upcoming`, the draw and edit routes, the list tabs; date and time in the wizard, the summary screen, and the management panel with Make the Draw and Edit. One PR, because the full-stack CI check runs the UI against match-engine and the local tables, and fails if only one of them has changed. Rollout as in D31.
+2. **infra: the `dartsy-tournament-scoring` table** (deploy `DartsyData` by hand). Small.
+3. **match-engine: scored tournaments and the schedule.** Scoring at create, the scheduler in `save()`, the schedule and board-count routes, view fields, manual-result rules, delete cleanup. No devices yet. The organiser can test the schedule with the API alone.
+4. **match-engine + infra: pairing and board routes.** Board auth, pairing, start/save/complete, the match stats and winner's stats routes, per-route throttle (D14), the budget alert (D24) and the bracket-route alarm (D25) in DartsyMonitoring.
+5. **ui: `MatchSync` refactor.** No behaviour change; Play mode's tests and e2e must pass unchanged.
+6. **ui: organiser side.** Wizard option, bracket statuses, match sheet with stats, the winner's stats sheet, boards in the management panel with QR pairing, 20 s polling.
+7. **ui: board mode.** `/board` and its screens, plus the stack e2e for the whole flow.
+
+PR 5 doesn't depend on any of the others and can be worked on in parallel.

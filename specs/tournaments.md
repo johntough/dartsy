@@ -2,6 +2,8 @@
 
 **Status:** Built 2026-12-16 on `feat/tournaments` (infra, match-engine and UI); see "Found while building" below for where it differs from the decisions. Proposed the same day and revised with the user: **every tournament is listed for all signed-in players**, there's a **venue** for each tournament (chosen from saved venues or added), and the open questions are answered: renaming a player after the draw — **yes** (D28); walkovers — **yes** (D29); the home-screen entry is **Tournament Play → View / Create** (D21); redrawing — **no**, delete and recreate; a "Shared with me" list — **no**; an "unlisted" option — **no**. There are no open questions.
 
+**To be changed by** [tournament-board-scoring.md](tournament-board-scoring.md) (proposed, not built): a tournament will be created with a date and time and no draw, and the creator will make the draw later (its D27–D32 change D4, D5, D8, D9, D21 and D26 here).
+
 ## Goal
 
 A signed-in player can run a knockout tournament at a venue: enter the format and the players, have Dartsy make a fair random draw, and enter results as matches finish. **Every signed-in player can find any tournament**, live or finished, newest first and grouped by venue, and watch the winners move through the draw.
