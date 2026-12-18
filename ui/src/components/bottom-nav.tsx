@@ -18,7 +18,7 @@ export const BOTTOM_NAV_HEIGHT = "4rem";
  */
 export default function BottomNav() {
   const pathname = usePathname();
-  const { tabLocations, open } = useApp();
+  const { tabLocations, switchTab } = useApp();
   const current = tabOf(pathname);
 
   return (
@@ -40,7 +40,7 @@ export default function BottomNav() {
                   // A new tab or window, as with any link.
                   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
                   event.preventDefault();
-                  open(href);
+                  switchTab(href);
                 }}
                 style={{ height: BOTTOM_NAV_HEIGHT }}
                 className={cn(

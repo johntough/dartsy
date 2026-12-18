@@ -804,6 +804,51 @@ describe("Tournaments", () => {
     expect(await screen.findByRole("button", { name: /^Friday Knockout/ })).toBeInTheDocument();
   });
 
+  it.each([0, 1])("goes back to the list from a tournament the tab returned to (Back button %i)", async (button) => {
+    api.tournaments = [fakeTournament({ results: [{ top: 2, bottom: 0 }, { top: 2, bottom: 0 }, { top: 0, bottom: 2 }] })];
+    await signedInHome();
+    await tab("Tournaments");
+    await userEvent.click(screen.getByRole("tab", { name: "Results" }));
+    await click(/^Friday Knockout/);
+    await tab("Practice");
+    await tab("Tournaments");
+    await screen.findByRole("heading", { name: "Friday Knockout" });
+
+    await userEvent.click(screen.getAllByRole("button", { name: "Back to Tournaments" })[button]!);
+
+    expect(router.location).toBe("/tournaments?tab=results");
+  });
+
+  it("goes back through a venue to the list after the tab returned to the venue", async () => {
+    api.tournaments = [fakeTournament()];
+    await signedInHome();
+    await tab("Tournaments");
+    await click(/^The Crown/);
+    const venue = router.location;
+    await tab("Practice");
+    await tab("Tournaments");
+    await click(/^Friday Knockout/);
+
+    await clickFirst("Back to Tournaments");
+    expect(router.location).toBe(venue);
+    await clickFirst("Back to Tournaments");
+    expect(router.location).toBe("/tournaments");
+  });
+
+  it("goes back to the list from a tournament reached by the browser's Back from another tab", async () => {
+    api.tournaments = [fakeTournament()];
+    await signedInHome();
+    await tab("Tournaments");
+    await click(/^Friday Knockout/);
+    await tab("Practice");
+    act(() => router.back());
+    await screen.findByRole("heading", { name: "Friday Knockout" });
+
+    await clickFirst("Back to Tournaments");
+
+    expect(router.location).toBe("/tournaments");
+  });
+
   it("creates a tournament and opens its page in the wizard's place", async () => {
     await signedInHome();
     await tab("Tournaments");
@@ -833,6 +878,9 @@ describe("Tournaments", () => {
 
     await waitFor(() => expect(router.history).toEqual([`/tournament?id=${ID}`]));
     expect(sessionStorage.getItem(RETURN_TO_KEY)).toBeNull();
+    // The list, not out of the app to the sign-in page.
+    await clickFirst("Back to Tournaments");
+    expect(router.history).toEqual(["/tournaments"]);
   });
 
   it("stays on Play after an ordinary sign-in", async () => {

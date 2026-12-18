@@ -44,7 +44,8 @@
     "src/lib/venues.ts",
     "src/lib/bracket-layout.ts",
     "src/lib/return-to.ts",
-    "src/lib/tabs.ts"
+    "src/lib/tabs.ts",
+    "src/lib/trail.ts"
   ],
   "mutator": {
     "excludedMutations": [
