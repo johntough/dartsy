@@ -876,7 +876,9 @@ describe("Tournaments", () => {
 
     openApp();
 
-    await waitFor(() => expect(router.history).toEqual([`/tournament?id=${ID}`]));
+    // The page itself: the router's address changes a moment before it's drawn.
+    await screen.findAllByRole("button", { name: "Back to Tournaments" });
+    expect(router.history).toEqual([`/tournament?id=${ID}`]);
     expect(sessionStorage.getItem(RETURN_TO_KEY)).toBeNull();
     // The list, not out of the app to the sign-in page.
     await clickFirst("Back to Tournaments");
