@@ -4,7 +4,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import type { ReactNode } from "react";
-import type { PlayerStats, GameAverages } from "@/hooks/use-game";
+import type { PlayerStats, GameAverages } from "@/hooks/use-scorer";
 import { ArrowLeft, Bot, Home, User } from "lucide-react";
 import { Separator } from "./ui/separator";
 import { cn } from "@/lib/utils";

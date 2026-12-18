@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { GameAverages, LegHistory, Player } from "@/hooks/use-game";
+import type { GameAverages, LegHistory, Player } from "@/hooks/use-scorer";
 import BotThrow from "./bot-throw";
 import Numpad from "@/components/numpad";
 import Scoreboard from "./scoreboard";

@@ -241,6 +241,8 @@ Unit tests (`src/**/*.test.ts`):
   server is still owed, what's stored after a save, and which copy a refresh continues from.
 - **`match-store.test.ts`**: local storage itself, and the copy in memory that stands in when storage throws, so the
   legs are still saved to the server.
+- **`match-sync.test.ts`**: keeping a match in step with storage and the server as it's scored, whoever's it is: one save
+  at a time, what's still owed after a failure or a refusal, restoring, and leaving a match.
 - **`round-the-board.test.ts`, `round-the-board-storage.test.ts`, `dartboard.test.ts`**: Round the Board's rules
   (misses, hits, undo, the 100-dart limit at a double, the success rate), the game kept in local storage, and the
   board's geometry.
@@ -273,6 +275,8 @@ Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, 
   corrections, winning legs and the match. Saving each leg (retried when back online, a leg finished mid-save, a
   rejected save, storage that can't be used). Restoring after a refresh from the browser's or the server's copy, or
   discarding it. The bot's turn, signing in and out, the profile and lifetime stats.
+- **`hooks/use-scorer.test.tsx`**: the scorer inside `use-game`, with no one signed in and another server to save to, as
+  a tournament's board will use it.
 - **`hooks/use-round-the-board.test.tsx`**: a Round the Board game as the player plays it: stored after every dart,
   saved when double 20 is hit, kept and retried when the save fails, resumed, ended, and only ever the signed-in
   player's.
@@ -299,7 +303,7 @@ The contract tests import the services' code, so run `npm ci` in `match-engine`,
 
 Mutation tests (`npm run test:mutation`, config in `stryker.config.json`), as in match-engine: Stryker changes the
 code that decides the score, what's stored and what's saved (`visit`, `score-edit`, `match-storage`, `match-store`,
-`match-requests`, `match-responses`, the checkout rules in `bot/strategy.ts`, Round the Board's `round-the-board`,
+`match-sync`, `match-requests`, `match-responses`, the checkout rules in `bot/strategy.ts`, Round the Board's `round-the-board`,
 `round-the-board-storage` and `dartboard`, tournaments' `tournament`, `tournament-names`, `tournament-time`, `venues`,
 `bracket-layout` and `return-to`, and the bottom bar's `tabs` and screens' Back,
 `trail`), and every change must fail a unit test: the score must be 100%, in CI too. Survivors get a test, or a `// Stryker disable next-line` comment saying why
