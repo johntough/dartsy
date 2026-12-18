@@ -36,6 +36,8 @@ export const TOURNAMENTS_TABLE_NAME = 'dartsy-tournaments';
 export const TOURNAMENTS_BY_STATUS_INDEX_NAME = 'byStatus';
 export const TOURNAMENTS_BY_VENUE_STARTS_AT_INDEX_NAME = 'byVenueStartsAt';
 export const VENUES_TABLE_NAME = 'dartsy-venues';
+/** Boards and the matches scored on them (spec: tournament-board-scoring, D3). */
+export const TOURNAMENT_SCORING_TABLE_NAME = 'dartsy-tournament-scoring';
 
 // Monitoring (MonitoringStack): the topic alarms notify, and the two dashboards.
 export const ALARM_TOPIC_NAME = 'dartsy-alarms';
