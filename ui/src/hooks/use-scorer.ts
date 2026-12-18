@@ -247,8 +247,8 @@ export function useScorer(sync: MatchSync, owner: string) {
   const start = (match: MatchData) => {
     // Stored now rather than by the effect after the next render.
     sync.record(match);
-    setMatchData(match);
-    setIsGameStarted(true);
+    // Nothing unfinished in the last match is carried into this one, such as a score typed but not entered.
+    resume(match);
   };
 
   /** Takes the match off the screen and forgets the stored one, whatever state it's in. */
