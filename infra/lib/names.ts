@@ -30,6 +30,10 @@ export const ROUND_THE_BOARD_QUEUE_NAME = 'dartsy-round-the-board-complete.fifo'
 export const ROUND_THE_BOARD_DLQ_NAME = 'dartsy-round-the-board-complete-dlq.fifo';
 export const ROUND_THE_BOARD_FUNCTION_NAME = 'dartsy-round-the-board-completion';
 
+/** Bob's 27 (spec: bobs-27), keyed and indexed as Round the Board's. Its games use Round the Board's queue and function. */
+export const BOBS_27_HISTORY_TABLE_NAME = 'dartsy-bobs-27-history';
+export const BOBS_27_HISTORY_INDEX_NAME = 'byCompletedAt';
+
 // Tournaments (spec: tournaments). Created by CDK. tournament-service queries the indexes by these names
 // (tournament-service/src/tournament-repository.ts): keep the two in step by hand.
 export const TOURNAMENTS_TABLE_NAME = 'dartsy-tournaments';

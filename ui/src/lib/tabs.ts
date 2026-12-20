@@ -1,7 +1,7 @@
 /*
  * The bottom navigation bar's tabs, each a route of its own so Back and links work as in a native app. Screens within
- * a tab (a venue's tournaments, the match history) are routes under it. Full-screen tasks (a match, its setup, a Round
- * the Board game, making a tournament, the profile) have no bar.
+ * a tab (a venue's tournaments, the match history) are routes under it. Full-screen tasks (a match, its setup, a
+ * practice game, making a tournament, the profile) have no bar.
  */
 
 export type TabId = "play" | "practice" | "tournaments" | "stats";
@@ -13,7 +13,7 @@ export interface Tab {
   root: string;
   /**
    * Whether its button always goes to its first screen, never back to where it was: Stats, whose screens are opened
-   * from other tabs too (Play's tiles, Round the Board's View History), so the tab would otherwise return to one of
+   * from other tabs too (Play's tiles, a practice game's View History), so the tab would otherwise return to one of
    * them, its Back then leaving Stats.
    */
   alwaysStarts?: true;
@@ -27,7 +27,7 @@ export const TABS: readonly Tab[] = [
 ];
 
 /** Routes shown full screen, without the bar: tasks a player finishes or leaves, never somewhere a tab returns to. */
-const TASKS = ["/match", "/new-match", "/practice/round-the-board", "/tournaments/new", "/profile"];
+const TASKS = ["/match", "/new-match", "/practice/round-the-board", "/practice/bobs-27", "/tournaments/new", "/profile"];
 
 const firstSegment = (pathname: string) => pathname.split("/")[1] ?? "";
 

@@ -17,7 +17,9 @@ import {
   venuesOf,
   view,
 } from "@/test/fake-tournaments";
+import { scoreOf } from "@/lib/bobs-27";
 import type {
+  Bobs27HistoryEntry,
   LifetimeStats,
   MatchConfigRequest,
   MatchData,
@@ -72,6 +74,9 @@ export class FakeMatchEngine {
   roundTheBoardGames: { gameId: string; dartsPerDouble: number[] }[] = [];
   /** The player's finished Round the Board games, newest first, as GET /practice/roundTheBoard/history pages them. */
   roundTheBoardHistory: RoundTheBoardHistoryEntry[] = [];
+  /** The finished Bob's 27 games sent to POST /practice/bobs27, in order, and the player's history of them, newest first. */
+  bobs27Games: { gameId: string; hitsPerDouble: number[] }[] = [];
+  bobs27History: Bobs27HistoryEntry[] = [];
   /** Every tournament, by anyone: GET /tournaments?tab= lists them by startsAt, and whether they're drawn and finished. */
   tournaments: FakeTournament[] = [];
   /** Tournaments in a page of a list; the real one has 30. */
@@ -168,6 +173,24 @@ export class FakeMatchEngine {
           this.roundTheBoardHistory.length === 0
             ? null
             : Math.min(...this.roundTheBoardHistory.map((game) => game.totalDarts)),
+      });
+    }
+    if (route === "POST /practice/bobs27") {
+      const game = body as { gameId: string; hitsPerDouble: number[] };
+      this.bobs27Games.push(game);
+      this.bobs27History.unshift({ ...game, completedAt: new Date().toISOString(), score: scoreOf(game.hitsPerDouble) });
+      return new Response(null, { status: 202 });
+    }
+    const bobs27Page = path.match(/^\/practice\/bobs27\/history(?:\?cursor=(\d+))?$/);
+    if (method === "GET" && bobs27Page) {
+      const start = Number(bobs27Page[1] ?? 0);
+      const end = start + this.historyPageSize;
+      // As match-completion keeps it: the highest score of every game, but for busts.
+      const scores = this.bobs27History.map((game) => game.score).filter((score) => score > 0);
+      return json({
+        games: this.bobs27History.slice(start, end),
+        nextCursor: end < this.bobs27History.length ? String(end) : null,
+        bestScore: scores.length === 0 ? null : Math.max(...scores),
       });
     }
     if (route === "POST /match/local/configure") {
@@ -400,4 +423,13 @@ export function roundTheBoardHistoryGame(
   dartsPerDouble: number[] = [3, 1, 5, 2, 4, 6, 1, 2, 8, 3, 2, 7, 1, 4, 3, 9, 2, 5, 3, 10],
 ): RoundTheBoardHistoryEntry {
   return { gameId, completedAt, totalDarts: dartsPerDouble.reduce((total, darts) => total + darts, 0), dartsPerDouble };
+}
+
+/** A finished Bob's 27 game as GET /practice/bobs27/history returns it: by default a hit at every target, for 497. */
+export function bobs27HistoryGame(
+  gameId: string,
+  completedAt: string,
+  hitsPerDouble: number[] = Array(21).fill(1),
+): Bobs27HistoryEntry {
+  return { gameId, completedAt, score: scoreOf(hitsPerDouble), hitsPerDouble };
 }

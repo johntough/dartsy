@@ -5,6 +5,7 @@ import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { Construct } from 'constructs';
 import { USER_ATTRIBUTES } from '../../match-completion-service/src/user-attributes.ts';
 import {
+  BOBS_27_HISTORY_TABLE_NAME,
   MATCH_COMPLETION_FUNCTION_NAME,
   MATCH_COMPLETION_QUEUE_NAME,
   MATCH_HISTORY_TABLE_NAME,
@@ -18,8 +19,8 @@ import { serviceCode } from './service-code.ts';
 /**
  * The match-completion Lambda: applies completed matches from the queue to users' lifetime stats, and keeps each one
  * in the player's match history. Also the round-the-board-completion Lambda (spec: round-the-board, D9), built from the
- * same service with its own entry point, role and queue: it keeps each finished Round the Board game in the player's
- * history. That one was created by CDK, not imported, but is built the same way, so the two read alike.
+ * same service with its own entry point, role and queue: it keeps each finished Round the Board or Bob's 27 game in
+ * the player's history. That one was created by CDK, not imported, but is built the same way, so the two read alike.
  *
  * First built by hand with the AWS CLI and adopted with `cdk import`, so every property here matches what was
  * created. Some choices follow from that:
@@ -138,12 +139,17 @@ export class MatchCompletionStack extends Stack {
     this.roundTheBoardFunction = this.roundTheBoardCompletion();
   }
 
-  /** The round-the-board-completion Lambda, its log group, its role (it can only write the Round the Board history) and its trigger. */
+  /** The round-the-board-completion Lambda, its log group, its role (it can only write the two practice histories) and its trigger. */
   private roundTheBoardCompletion(): Function {
     const tableArn = this.formatArn({
       service: 'dynamodb',
       resource: 'table',
       resourceName: ROUND_THE_BOARD_HISTORY_TABLE_NAME,
+    });
+    const bobs27TableArn = this.formatArn({
+      service: 'dynamodb',
+      resource: 'table',
+      resourceName: BOBS_27_HISTORY_TABLE_NAME,
     });
     const queueArn = this.formatArn({
       service: 'sqs',
@@ -176,6 +182,12 @@ export class MatchCompletionStack extends Stack {
               actions: ['dynamodb:PutItem', 'dynamodb:UpdateItem'],
               resources: [tableArn],
             }),
+            // The same writes for a Bob's 27 game (spec: bobs-27).
+            new PolicyStatement({
+              sid: 'WriteBobs27History',
+              actions: ['dynamodb:PutItem', 'dynamodb:UpdateItem'],
+              resources: [bobs27TableArn],
+            }),
             new PolicyStatement({
               sid: 'WriteOwnLogs',
               actions: ['logs:CreateLogStream', 'logs:PutLogEvents'],
@@ -204,6 +216,7 @@ export class MatchCompletionStack extends Stack {
       timeout: Duration.seconds(10),
       environment: {
         DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: ROUND_THE_BOARD_HISTORY_TABLE_NAME,
+        DYNAMODB_BOBS_27_HISTORY_TABLE: BOBS_27_HISTORY_TABLE_NAME,
         NODE_OPTIONS: '--enable-source-maps',
       },
       role,

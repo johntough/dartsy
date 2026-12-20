@@ -14,7 +14,8 @@ import {
   type UserRepository,
   VersionConflictError,
 } from '../src/match-completion';
-import { createRoundTheBoardHandler } from '../src/round-the-board-handler';
+import { DynamoDbBobs27Repository } from '../src/bobs-27-repository';
+import { createPracticeHandler } from '../src/round-the-board-handler';
 import { DynamoDbRoundTheBoardRepository } from '../src/round-the-board-repository';
 import { DynamoDbUserRepository } from '../src/user-repository';
 import { userRepositoryContract } from './support/user-repository-contract';
@@ -69,7 +70,7 @@ async function createMatchHistoryTable(): Promise<string> {
   return tableName;
 }
 
-/** A new empty Round the Board history table, with its index, as dynamodb/init.sh creates it. */
+/** A new empty practice history table, Round the Board's or Bob's 27's, with its index, as dynamodb/init.sh creates them. */
 async function createRoundTheBoardTable(): Promise<string> {
   const tableName = `round-the-board-history-${crypto.randomUUID()}`;
   await client.send(
@@ -471,7 +472,7 @@ describe('DynamoDbMatchHistoryRepository', () => {
   });
 });
 
-describe('Round the Board with DynamoDB', () => {
+describe('practice games with DynamoDB', () => {
   const MESSAGE = readFileSync(new URL('./fixtures/round-the-board-message.json', import.meta.url), 'utf8');
   const SENT = '2026-12-10T18:30:00.000Z';
   const roundContext = { awsRequestId: 'test-request', functionName: 'round-the-board-completion' } as Context;
@@ -504,7 +505,10 @@ describe('Round the Board with DynamoDB', () => {
 
   it("keeps the game in the player's history, once, however often it arrives, listed by completedAt", async () => {
     const tableName = await createRoundTheBoardTable();
-    const handler = createRoundTheBoardHandler(new DynamoDbRoundTheBoardRepository(client, tableName));
+    const handler = createPracticeHandler({
+      roundTheBoard: new DynamoDbRoundTheBoardRepository(client, tableName),
+      bobs27: new DynamoDbBobs27Repository(client, 'unused'),
+    });
     const later = JSON.stringify({ ...JSON.parse(MESSAGE), gameId: '5a1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e' });
 
     await handler(roundEvent(MESSAGE, 'message-1', SENT), roundContext);
@@ -552,7 +556,10 @@ describe('Round the Board with DynamoDB', () => {
     expect(await best()).toEqual({ idpSubject: 'player-sub', gameId: '#best', bestTotalDarts: 64 });
 
     // The handler, through to the same item, and the history list (the index) still has only games.
-    const handler = createRoundTheBoardHandler(repository);
+    const handler = createPracticeHandler({
+      roundTheBoard: repository,
+      bobs27: new DynamoDbBobs27Repository(client, 'unused'),
+    });
     await handler(roundEvent(MESSAGE, 'message-1', SENT), roundContext);
     expect((await best())?.bestTotalDarts).toBe(64);
     const { Items = [] } = await client.send(
@@ -574,5 +581,29 @@ describe('Round the Board with DynamoDB', () => {
       repository.save({ ...message, completedAt: SENT, totalDarts: 81, version: 1 }),
     ).rejects.toThrow();
     await expect(repository.recordBest('player-sub', 81)).rejects.toThrow();
+  });
+
+  it("keeps a Bob's 27 game once, in its own table, with the player's highest score beside it", async () => {
+    const bobs27 = readFileSync(new URL('./fixtures/bobs-27-message.json', import.meta.url), 'utf8');
+    const tableName = await createRoundTheBoardTable();
+    const repository = new DynamoDbBobs27Repository(client, tableName);
+    const handler = createPracticeHandler({
+      roundTheBoard: new DynamoDbRoundTheBoardRepository(client, 'unused'),
+      bobs27: repository,
+    });
+
+    await handler(roundEvent(bobs27, 'message-1', SENT), roundContext);
+    const repeat = await handler(roundEvent(bobs27, 'message-2', '2026-12-10T19:30:00.000Z'), roundContext);
+
+    expect(repeat.batchItemFailures).toEqual([]);
+    expect(await repository.recordBest('player-sub', 99)).toBe(false);
+    expect(await repository.recordBest('player-sub', 113)).toBe(false);
+    const { gameId, hitsPerDouble } = JSON.parse(bobs27);
+    const game = { idpSubject: 'player-sub', gameId, completedAt: SENT, score: 113, hitsPerDouble, version: 1 };
+    expect(await historyItems(tableName, 'player-sub')).toEqual([
+      { idpSubject: 'player-sub', gameId: '#best', bestScore: 113 },
+      game,
+    ]);
+    expect(await repository.recordBest('player-sub', 115)).toBe(true);
   });
 });

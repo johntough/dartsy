@@ -7,6 +7,8 @@ import type { Construct } from 'constructs';
 import { ROUTE_KEYS } from '../../match-engine/src/routes.ts';
 import type { DeviceRouteKey, RouteKey as TournamentRouteKey } from '../../tournament-service/src/routes.ts';
 import {
+  BOBS_27_HISTORY_INDEX_NAME,
+  BOBS_27_HISTORY_TABLE_NAME,
   MATCHES_TABLE_NAME,
   MATCH_COMPLETION_QUEUE_NAME,
   MATCH_ENGINE_FUNCTION_NAME,
@@ -144,7 +146,18 @@ export class MatchEngineStack extends Stack {
               actions: ['dynamodb:GetItem'],
               resources: [tableArn(ROUND_THE_BOARD_HISTORY_TABLE_NAME)],
             }),
-            // POST /practice/roundTheBoard (spec: round-the-board).
+            // GET /practice/bobs27/history (spec: bobs-27): the same two reads of its own table.
+            new PolicyStatement({
+              sid: 'ReadBobs27History',
+              actions: ['dynamodb:Query'],
+              resources: [tableArn(`${BOBS_27_HISTORY_TABLE_NAME}/index/${BOBS_27_HISTORY_INDEX_NAME}`)],
+            }),
+            new PolicyStatement({
+              sid: 'ReadBobs27Best',
+              actions: ['dynamodb:GetItem'],
+              resources: [tableArn(BOBS_27_HISTORY_TABLE_NAME)],
+            }),
+            // POST /practice/roundTheBoard (spec: round-the-board) and POST /practice/bobs27, on the same queue.
             new PolicyStatement({
               sid: 'PublishRoundTheBoardGames',
               actions: ['sqs:SendMessage'],
@@ -182,6 +195,7 @@ export class MatchEngineStack extends Stack {
         DYNAMODB_MATCHES_TABLE: MATCHES_TABLE_NAME,
         DYNAMODB_MATCH_HISTORY_TABLE: MATCH_HISTORY_TABLE_NAME,
         DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: ROUND_THE_BOARD_HISTORY_TABLE_NAME,
+        DYNAMODB_BOBS_27_HISTORY_TABLE: BOBS_27_HISTORY_TABLE_NAME,
         // The JS SDK needs the queue's URL, not its name.
         MATCH_COMPLETION_QUEUE_URL: `https://sqs.${this.region}.amazonaws.com/${this.account}/${MATCH_COMPLETION_QUEUE_NAME}`,
         ROUND_THE_BOARD_QUEUE_URL: `https://sqs.${this.region}.amazonaws.com/${this.account}/${ROUND_THE_BOARD_QUEUE_NAME}`,

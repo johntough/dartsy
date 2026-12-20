@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { historyMatch, roundTheBoardHistoryGame } from "../src/test/fake-match-engine";
+import { bobs27HistoryGame, historyMatch, roundTheBoardHistoryGame } from "../src/test/fake-match-engine";
 import { dateLimits } from "../src/lib/tournament-time";
 import { fakeTournament, undrawnTournament } from "../src/test/fake-tournaments";
 import { enter, expect, openHome, openTab, test, winLegAsPlayer1 } from "./fixtures";
@@ -158,6 +158,42 @@ test("the Round the Board screens", async ({ page }) => {
   for (let double = 2; double <= 20; double++) await page.getByRole("button", { name: "Hit", exact: true }).click();
   await expect(page.getByRole("button", { name: "Play Again" })).toBeEnabled();
   await expectNoViolations(page, "the Round the Board result");
+});
+
+test("the Bob's 27 screens", async ({ page, api }) => {
+  api.bobs27History = [
+    bobs27HistoryGame("g2", "2026-12-20T18:30:00.000Z"),
+    bobs27HistoryGame("g1", "2026-12-19T18:30:00.000Z", [0, 0, 0, 0, 0]),
+  ];
+  await openHome(page);
+
+  await openTab(page, "Practice");
+  await page.getByRole("button", { name: "Start Bob's 27" }).click();
+  await page.getByRole("button", { name: "1 hit", exact: true }).click();
+  await page.getByRole("button", { name: "0 hits" }).click();
+  await expectNoViolations(page, "Bob's 27");
+
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("button", { name: "Game History" }).click();
+  await expect(page.getByRole("button", { name: "Back to Game" })).toBeVisible();
+  await expectNoViolations(page, "Bob's 27 game so far");
+  await page.getByRole("button", { name: "Back to Game" }).click();
+
+  // 29, 25, then 19, 11 and 1: double 6 busts.
+  for (let double = 3; double <= 6; double++) await page.getByRole("button", { name: "0 hits" }).click();
+  const question = page.getByRole("alertdialog", { name: "Is that a bust?" });
+  await expect(question).toBeVisible();
+  await expectNoViolations(page, "the question before a bust");
+  await question.getByRole("button", { name: "Finish" }).click();
+  await expect(page.getByRole("button", { name: "Play Again" })).toBeEnabled();
+  await expectNoViolations(page, "the Bob's 27 result");
+
+  await page.getByRole("button", { name: "View History" }).click();
+  await expect(page.getByRole("button", { name: /personal best 497/ })).toBeVisible();
+  await expectNoViolations(page, "Bob's 27 history");
+  await page.getByRole("button", { name: /personal best 497/ }).click();
+  await expect(page.getByRole("table", { name: "Hits, points and score in each round" })).toBeVisible();
+  await expectNoViolations(page, "a Bob's 27 game from the history");
 });
 
 test("the tournament screens", async ({ page, api }) => {

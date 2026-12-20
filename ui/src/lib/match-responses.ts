@@ -6,6 +6,7 @@ import type {
   MatchHistoryDetail,
   MatchHistoryPage,
   PlayerProfile,
+  Bobs27HistoryPage,
   RoundTheBoardHistoryPage,
 } from "@/lib/types";
 import { threeDartAverage } from "@/lib/visit";
@@ -132,6 +133,24 @@ export function readRoundTheBoardHistoryPage(json: unknown): RoundTheBoardHistor
       games: z.array(RoundTheBoardHistoryEntrySchema),
       nextCursor: z.string().nullable(),
       bestTotalDarts: z.number().nullable(),
+    })
+    .parse(json);
+}
+
+const Bobs27HistoryEntrySchema = z.object({
+  gameId: z.string().min(1),
+  completedAt: z.string().min(1),
+  score: z.number(),
+  hitsPerDouble: z.array(z.number()).min(1).max(21),
+});
+
+/** GET /practice/bobs27/history: a page of Bob's 27 games, newest first. Throws if it isn't one. */
+export function readBobs27HistoryPage(json: unknown): Bobs27HistoryPage {
+  return z
+    .object({
+      games: z.array(Bobs27HistoryEntrySchema),
+      nextCursor: z.string().nullable(),
+      bestScore: z.number().nullable(),
     })
     .parse(json);
 }

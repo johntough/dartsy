@@ -6,9 +6,11 @@ import {
   readMatchHistoryDetail,
   readMatchHistoryPage,
   readProfile,
+  readBobs27HistoryPage,
   readRoundTheBoardHistoryPage,
 } from "@/lib/match-responses";
 import { normaliseRestored } from "@/lib/match-storage";
+import * as bobs27 from "@/lib/bobs-27";
 import { DOUBLES, hit, miss, newGame, roundTheBoardRequest, totalDarts } from "@/lib/round-the-board";
 import { applyVisit } from "@/lib/visit";
 import { groupByVenue, lineOf, readTournament, readTournamentPage, readVenues, type Result, type Tournament } from "@/lib/tournament";
@@ -45,9 +47,12 @@ const { MatchHistoryService } = await import("../../../match-engine/src/match-hi
 const { UserService } = await import("../../../match-engine/src/user-service");
 const { RoundTheBoardService } = await import("../../../match-engine/src/round-the-board");
 const { RoundTheBoardHistoryService } = await import("../../../match-engine/src/round-the-board-history");
+const { Bobs27Service } = await import("../../../match-engine/src/bobs-27");
+const { Bobs27HistoryService } = await import("../../../match-engine/src/bobs-27-history");
 const { EMPTY_LIFETIME_STATS } = await import("../../../match-engine/src/user-repository");
 const { apiEvent } = await import("../../../match-engine/test/events");
 const {
+  FakeBobs27HistoryRepository,
   FakeMatchHistoryRepository,
   FakeMatchRepository,
   FakePublisher,
@@ -68,7 +73,10 @@ const { FakeBoardRepository, FakeCreatorNames, FakeTournamentRepository } = awai
 // What match-completion-service makes of the completed match match-engine publishes: the item it stores in the history.
 const { MatchStateSchema: CompletedMatchSchema } = await import("../../../match-completion-service/src/match-state");
 const { toHistoryItem } = await import("../../../match-completion-service/src/match-history");
-// And what it makes of a finished Round the Board game.
+// And what it makes of a finished practice game.
+const { Bobs27MessageSchema, toBobs27Item, updateBestScoreInput } = await import(
+  "../../../match-completion-service/src/bobs-27"
+);
 const { RoundTheBoardMessageSchema, toRoundTheBoardItem, updateBestInput } = await import(
   "../../../match-completion-service/src/round-the-board"
 );
@@ -81,6 +89,7 @@ let publisher: InstanceType<typeof FakePublisher>;
 let history: InstanceType<typeof FakeMatchHistoryRepository>;
 let roundTheBoard: InstanceType<typeof FakeRoundTheBoardPublisher>;
 let roundTheBoardHistory: InstanceType<typeof FakeRoundTheBoardHistoryRepository>;
+let bobs27History: InstanceType<typeof FakeBobs27HistoryRepository>;
 let handler: ReturnType<typeof createHandler>;
 let tournamentHandler: ReturnType<typeof createTournamentHandler>;
 
@@ -90,12 +99,15 @@ beforeEach(() => {
   history = new FakeMatchHistoryRepository();
   roundTheBoard = new FakeRoundTheBoardPublisher();
   roundTheBoardHistory = new FakeRoundTheBoardHistoryRepository();
+  bobs27History = new FakeBobs27HistoryRepository();
   handler = createHandler({
     matchService: new MatchService(new FakeMatchRepository(), publisher, () => "m1"),
     userService: new UserService(users, new FakeUserInfoClient({ email: "alice@example.com", name: "Alice" })),
     matchHistoryService: new MatchHistoryService(history),
     roundTheBoardService: new RoundTheBoardService(roundTheBoard),
     roundTheBoardHistoryService: new RoundTheBoardHistoryService(roundTheBoardHistory),
+    bobs27Service: new Bobs27Service(roundTheBoard),
+    bobs27HistoryService: new Bobs27HistoryService(bobs27History),
   });
   const tournaments = new FakeTournamentRepository();
   const boards = new FakeBoardRepository(tournaments);
@@ -256,6 +268,28 @@ describe("match-engine's responses, read by the UI", () => {
       ],
       nextCursor: null,
       bestTotalDarts: totalDarts(game),
+    });
+  });
+
+  it.each<[string, number[]]>([
+    ["to the bullseye", Array.from({ length: bobs27.ROUNDS }, (_, i) => (i + 1) % 4)],
+    ["to a bust", [0, 0, 1, 0, 0, 0]],
+  ])("POST /practice/bobs27, then GET /practice/bobs27/history: a game the UI played %s, as kept, with the same score", async (_, hits) => {
+    const game = hits.reduce(bobs27.enterRound, bobs27.newGame("7c1d9e2f-3a4b-4c5d-8e6f-0a1b2c3d4e5f"));
+    expect(bobs27.isFinished(game)).toBe(true);
+
+    await call("POST", "/practice/bobs27", bobs27.bobs27Request(game));
+
+    const item = toBobs27Item(Bobs27MessageSchema.parse(roundTheBoard.published[0]), "2026-12-20T12:00:00.000Z");
+    expect(item.idpSubject).toBe("sub-alice");
+    await bobs27History.seed(item);
+    const best = updateBestScoreInput("history", item.idpSubject, item.score);
+    await bobs27History.seed({ ...best.Key, bestScore: best.ExpressionAttributeValues![":score"] });
+    const score = bobs27.scoreOf(hits);
+    expect(readBobs27HistoryPage(await call("GET", "/practice/bobs27/history"))).toEqual({
+      games: [{ gameId: game.gameId, completedAt: "2026-12-20T12:00:00.000Z", score, hitsPerDouble: hits }],
+      nextCursor: null,
+      bestScore: score,
     });
   });
 

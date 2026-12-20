@@ -38,6 +38,7 @@ describe('MatchEngineStack', () => {
           DYNAMODB_MATCHES_TABLE: 'dartsy-matches',
           DYNAMODB_MATCH_HISTORY_TABLE: 'dartsy-match-history',
           DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: 'dartsy-round-the-board-history',
+          DYNAMODB_BOBS_27_HISTORY_TABLE: 'dartsy-bobs-27-history',
           MATCH_COMPLETION_QUEUE_URL: 'https://sqs.eu-west-2.amazonaws.com/111111111111/dartsy-match-completion.fifo',
           ROUND_THE_BOARD_QUEUE_URL: 'https://sqs.eu-west-2.amazonaws.com/111111111111/dartsy-round-the-board-complete.fifo',
           COGNITO_DOMAIN: 'example.auth.eu-west-2.amazoncognito.com',
@@ -187,6 +188,18 @@ describe('MatchEngineStack', () => {
         Effect: 'Allow',
         Action: 'dynamodb:GetItem',
         Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-round-the-board-history',
+      },
+      {
+        Sid: 'ReadBobs27History',
+        Effect: 'Allow',
+        Action: 'dynamodb:Query',
+        Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-bobs-27-history/index/byCompletedAt',
+      },
+      {
+        Sid: 'ReadBobs27Best',
+        Effect: 'Allow',
+        Action: 'dynamodb:GetItem',
+        Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-bobs-27-history',
       },
       {
         Sid: 'PublishRoundTheBoardGames',

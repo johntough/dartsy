@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newMatch } from "@/lib/match-requests";
-import { readLifetimeStats, readMatch, readProfile, readRoundTheBoardHistoryPage } from "@/lib/match-responses";
+import { readBobs27HistoryPage, readLifetimeStats, readMatch, readProfile, readRoundTheBoardHistoryPage } from "@/lib/match-responses";
 
 /*
  * Reading match-engine's responses. match-responses.contract.test.ts reads the real handler's responses; this runs
@@ -112,5 +112,32 @@ describe("readRoundTheBoardHistoryPage", () => {
     ["an empty completion time", { games: [{ ...game, completedAt: "" }], nextCursor: null, bestTotalDarts: 81 }],
   ])("refuses a page with %s", (_, json) => {
     expect(() => readRoundTheBoardHistoryPage(json)).toThrow();
+  });
+});
+
+describe("readBobs27HistoryPage", () => {
+  const game = { gameId: "g1", completedAt: "2026-12-20T12:00:00.000Z", score: -3, hitsPerDouble: [0, 0, 0, 0, 0] };
+
+  it("reads a page of games, dropping fields the UI doesn't use", () => {
+    expect(readBobs27HistoryPage({ games: [{ ...game, version: 1 }], nextCursor: "next", bestScore: 187 })).toEqual({
+      games: [game],
+      nextCursor: "next",
+      bestScore: 187,
+    });
+    const full = { ...game, score: 497, hitsPerDouble: Array(21).fill(1) };
+    expect(readBobs27HistoryPage({ games: [full], nextCursor: null, bestScore: null }).games).toEqual([full]);
+  });
+
+  it.each<[string, unknown]>([
+    ["no cursor", { games: [game], bestScore: 1 }],
+    ["no games", { nextCursor: null, bestScore: 1 }],
+    ["no personal best", { games: [game], nextCursor: null }],
+    ["a game with no rounds", { games: [{ ...game, hitsPerDouble: [] }], nextCursor: null, bestScore: 1 }],
+    ["22 rounds", { games: [{ ...game, hitsPerDouble: Array(22).fill(1) }], nextCursor: null, bestScore: 1 }],
+    ["no score", { games: [{ ...game, score: undefined }], nextCursor: null, bestScore: 1 }],
+    ["an empty game ID", { games: [{ ...game, gameId: "" }], nextCursor: null, bestScore: 1 }],
+    ["an empty completion time", { games: [{ ...game, completedAt: "" }], nextCursor: null, bestScore: 1 }],
+  ])("refuses a page with %s", (_, json) => {
+    expect(() => readBobs27HistoryPage(json)).toThrow();
   });
 });

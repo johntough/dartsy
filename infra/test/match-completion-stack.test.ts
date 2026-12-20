@@ -106,7 +106,7 @@ describe('MatchCompletionStack', () => {
   });
 
   describe('round-the-board-completion (spec: round-the-board)', () => {
-    it('runs the Round the Board handler from the same service: Node 26 on arm64, 256 MB, 10 s, its table from env', () => {
+    it('runs the Round the Board handler from the same service: Node 26 on arm64, 256 MB, 10 s, its tables from env', () => {
       template.hasResourceProperties('AWS::Lambda::Function', {
         FunctionName: 'dartsy-round-the-board-completion',
         Runtime: 'nodejs26.x',
@@ -117,6 +117,7 @@ describe('MatchCompletionStack', () => {
         Environment: {
           Variables: {
             DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: 'dartsy-round-the-board-history',
+            DYNAMODB_BOBS_27_HISTORY_TABLE: 'dartsy-bobs-27-history',
             NODE_OPTIONS: '--enable-source-maps',
           },
         },
@@ -143,7 +144,7 @@ describe('MatchCompletionStack', () => {
       expect(trigger.Properties).toMatchObject({ BatchSize: 10, FunctionResponseTypes: ['ReportBatchItemFailures'] });
     });
 
-    it('grants only its queue, puts to the Round the Board history, and its own logs', () => {
+    it('grants only its queue, writes to the two practice histories, and its own logs', () => {
       const [policy] = role('dartsy-round-the-board-completion').Properties.Policies;
       expect(policy.PolicyName).toBe('round-the-board-completion');
       expect(policy.PolicyDocument.Statement).toEqual([
@@ -158,6 +159,12 @@ describe('MatchCompletionStack', () => {
           Effect: 'Allow',
           Action: ['dynamodb:PutItem', 'dynamodb:UpdateItem'],
           Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-round-the-board-history',
+        },
+        {
+          Sid: 'WriteBobs27History',
+          Effect: 'Allow',
+          Action: ['dynamodb:PutItem', 'dynamodb:UpdateItem'],
+          Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-bobs-27-history',
         },
         {
           Sid: 'WriteOwnLogs',

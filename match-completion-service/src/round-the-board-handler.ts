@@ -1,5 +1,7 @@
 import type { SQSRecord } from 'aws-lambda';
-import { logger, roundTheBoardHistoryTableName } from './config';
+import { type Bobs27Repository, Bobs27MessageSchema, isBobs27Message, persistBobs27 } from './bobs-27';
+import { DynamoDbBobs27Repository } from './bobs-27-repository';
+import { bobs27HistoryTableName, logger, roundTheBoardHistoryTableName } from './config';
 import { completedAt } from './match-history';
 import { type RoundTheBoardRepository, RoundTheBoardMessageSchema, persistRoundTheBoard } from './round-the-board';
 import { DynamoDbRoundTheBoardRepository } from './round-the-board-repository';
@@ -9,28 +11,49 @@ import { createDocumentClient } from './user-repository';
 /*
  * Entry point of the second Lambda, dartsy-round-the-board-completion (spec: round-the-board, D9), triggered by the
  * round-the-board-complete.fifo event source mapping. Built from this package alongside handler.ts, with its own role:
- * it can only write the Round the Board history.
+ * it can only write the practice games' histories. Bob's 27 games come through the same queue and function (spec:
+ * bobs-27), each kept in its own table: the names are from when Round the Board was the only one.
  */
 
+/** Each practice game's history. */
+export interface PracticeRepositories {
+  roundTheBoard: RoundTheBoardRepository;
+  bobs27: Bobs27Repository;
+}
+
 /**
- * Creates a handler over the given repository. Tests pass a fake; Lambda uses the DynamoDB one below. `now` is the
+ * Creates a handler over the given repositories. Tests pass fakes; Lambda uses the DynamoDB ones below. `now` is the
  * completion time of a message without a SentTimestamp.
  */
-export function createRoundTheBoardHandler(
-  repository: RoundTheBoardRepository,
+export function createPracticeHandler(
+  repositories: PracticeRepositories,
   now: () => Date = () => new Date(),
 ) {
   return createSqsFifoHandler(async (record: SQSRecord) => {
-    const message = RoundTheBoardMessageSchema.parse(JSON.parse(record.body));
+    const body: unknown = JSON.parse(record.body);
+    const completed = completedAt(record.attributes.SentTimestamp, now);
+    if (isBobs27Message(body)) {
+      const message = Bobs27MessageSchema.parse(body);
+      logger.info(`Received Bob's 27 complete message for gameId: ${message.gameId}`, {
+        gameId: message.gameId,
+        messageId: record.messageId,
+      });
+      await persistBobs27(message, completed, repositories.bobs27);
+      return;
+    }
+    const message = RoundTheBoardMessageSchema.parse(body);
     logger.info(`Received Round the Board complete message for gameId: ${message.gameId}`, {
       gameId: message.gameId,
       messageId: record.messageId,
     });
-    await persistRoundTheBoard(message, completedAt(record.attributes.SentTimestamp, now), repository);
+    await persistRoundTheBoard(message, completed, repositories.roundTheBoard);
   });
 }
 
 // Created once per execution environment, so warm invocations reuse the client and its connections.
-export const handler = createRoundTheBoardHandler(
-  new DynamoDbRoundTheBoardRepository(createDocumentClient(), roundTheBoardHistoryTableName),
-);
+const client = createDocumentClient();
+
+export const handler = createPracticeHandler({
+  roundTheBoard: new DynamoDbRoundTheBoardRepository(client, roundTheBoardHistoryTableName),
+  bobs27: new DynamoDbBobs27Repository(client, bobs27HistoryTableName),
+});

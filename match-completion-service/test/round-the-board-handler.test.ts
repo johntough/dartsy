@@ -2,11 +2,17 @@ import { readFileSync } from 'node:fs';
 import type { Context, SQSEvent, SQSRecord } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import { logger } from '../src/config';
-import { createRoundTheBoardHandler } from '../src/round-the-board-handler';
+import type { RoundTheBoardRepository } from '../src/round-the-board';
+import { createPracticeHandler } from '../src/round-the-board-handler';
+import { FakeBobs27Repository } from './support/fake-bobs-27-repository';
 import { FakeRoundTheBoardRepository } from './support/fake-round-the-board-repository';
 
 /** What match-engine publishes for a finished game: 81 darts. */
 const MESSAGE = readFileSync(new URL('./fixtures/round-the-board-message.json', import.meta.url), 'utf8');
+
+/** The handler, for the tests of Round the Board alone. */
+const createRoundTheBoardHandler = (roundTheBoard: RoundTheBoardRepository, now?: () => Date) =>
+  createPracticeHandler({ roundTheBoard, bobs27: new FakeBobs27Repository() }, now);
 
 const NOW = new Date('2026-12-11T09:00:00.000Z');
 const context = { awsRequestId: 'test-request', functionName: 'round-the-board-completion' } as Context;
@@ -146,5 +152,36 @@ describe('Round the Board handler', () => {
 
     expect(failedIds(response)).toEqual(['message-2', 'message-3']);
     expect(save).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Bob's 27 games, on the same queue", () => {
+  const BOBS_27 = readFileSync(new URL('./fixtures/bobs-27-message.json', import.meta.url), 'utf8');
+
+  it('keeps each game in its own history, whichever order they arrive in', async () => {
+    const repositories = { roundTheBoard: new FakeRoundTheBoardRepository(), bobs27: new FakeBobs27Repository() };
+
+    const response = await createPracticeHandler(repositories)(
+      event(BOBS_27, MESSAGE, BOBS_27.replace('7c1d9e2f', '8c1d9e2f')),
+      context,
+    );
+
+    expect(failedIds(response)).toEqual([]);
+    expect(repositories.roundTheBoard.items.map((item) => item.gameId)).toEqual([JSON.parse(MESSAGE).gameId]);
+    expect(repositories.bobs27.items).toMatchObject([
+      { idpSubject: 'player-sub', completedAt: SENT, score: 113 },
+      { gameId: expect.stringMatching(/^8c1d9e2f/) },
+    ]);
+  });
+
+  it("reports one that isn't a finished game, and stores nothing", async () => {
+    const repositories = { roundTheBoard: new FakeRoundTheBoardRepository(), bobs27: new FakeBobs27Repository() };
+    const unfinished = JSON.stringify({ ...JSON.parse(BOBS_27), hitsPerDouble: [1, 2, 3] });
+
+    const response = await createPracticeHandler(repositories)(event(unfinished), context);
+
+    expect(failedIds(response)).toEqual(['message-1']);
+    expect(repositories.bobs27.items).toEqual([]);
+    expect(repositories.roundTheBoard.items).toEqual([]);
   });
 });

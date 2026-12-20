@@ -1,6 +1,6 @@
 # Spec: Bob's 27 (doubles practice)
 
-**Status:** Proposed 2026-12-20. Not started.
+**Status:** Implemented 2026-12-20 on branch `feat/bobs-27`, after the general hook and storage (PR #75). **`DartsyData` must be deployed by hand before merging** (see [Rollout](#rollout)).
 
 Decided with the user: the grade bands, with Elite from 600; the game ends with the bull; one tap a round (D3).
 
@@ -84,9 +84,9 @@ A signed-in player can play Bob's 27, a scored doubles routine, from the Practic
 | `infra` monitoring | A "Bob's 27 games" usage graph, and the table's two throttle metrics. The Health dashboard has 49 of its 50 free metrics, so "API latency p95" comes off "At a glance"; it's graphed just below. |
 | Local | The table in `dynamodb/init.sh`, and its name in `docker-compose.yaml` for both services. No new queue, container or poller. |
 | `match-engine` | The two routes, the request's rules, the publisher, and the history's service and repository. |
-| `match-completion-service` | `bobs-27.ts` (message, score, item, personal best) and its repository. `round-the-board-handler.ts` picks the game from the message. |
+| `match-completion-service` | `bobs-27.ts` (message, score, item, personal best) and its repository. `round-the-board-handler.ts` picks the game from the message, and its `createPracticeHandler` takes both repositories. |
 | `ui` | Game rules and grades, requests, the game, result and history screens, two routes, the Practice, Play and Stats links, and `/practice/bobs-27` in the full-screen routes (`tabs.ts`). |
-| `ui` shared code | Round the Board's hook and local storage become general, with each game supplying its rules. Copying them would duplicate about 225 lines, including the save and retry logic. |
+| `ui` shared code | Round the Board's hook and local storage become general, with each game supplying its rules. Copying them would duplicate about 225 lines, including the save and retry logic. Likewise the menu, result card and history list (`practice-menu.tsx`, `practice-result.tsx`, `practice-history-page.tsx`). |
 | Docs | `README.md`, and sample events for both services. |
 
 ## Tests

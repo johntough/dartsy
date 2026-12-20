@@ -2,6 +2,9 @@ import { SQSClient } from '@aws-sdk/client-sqs';
 import { type ApiRequest, type RouteHandler, createApiHandler, parseBody } from '@dartsy/shared/api-handler';
 import { type HttpResponse, empty, json, notFound, text } from '@dartsy/shared/http';
 import { MatchConfigRequestSchema, MatchStateSchema, ProfileUpdateSchema } from '@dartsy/shared/match-state';
+import { Bobs27RequestSchema, Bobs27Service } from './bobs-27';
+import { Bobs27HistoryService } from './bobs-27-history';
+import { DynamoDbBobs27HistoryRepository } from './bobs-27-history-repository';
 import { CognitoUserInfoClient } from './cognito-user-info';
 import { loadConfig, logger } from './config';
 import { SqsMatchCompletionPublisher } from './match-completion-publisher';
@@ -30,6 +33,8 @@ export interface Services {
   matchHistoryService: MatchHistoryService;
   roundTheBoardService: RoundTheBoardService;
   roundTheBoardHistoryService: RoundTheBoardHistoryService;
+  bobs27Service: Bobs27Service;
+  bobs27HistoryService: Bobs27HistoryService;
 }
 
 /** One function per route key: the Record type makes TypeScript require exactly the keys in routes.ts. */
@@ -45,6 +50,8 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
   'GET /user/me/matches/{matchId}': getMatchHistory,
   'POST /practice/roundTheBoard': completeRoundTheBoard,
   'GET /practice/roundTheBoard/history': listRoundTheBoardHistory,
+  'POST /practice/bobs27': completeBobs27,
+  'GET /practice/bobs27/history': listBobs27History,
 };
 
 async function configureMatch({ event, caller }: ApiRequest, { matchService }: Services): Promise<HttpResponse> {
@@ -113,6 +120,17 @@ async function listRoundTheBoardHistory(
   return json(200, await roundTheBoardHistoryService.list(caller.subject, event.queryStringParameters?.cursor));
 }
 
+/** A finished Bob's 27 game, for the caller's history. 202: it's stored once match-completion has it. */
+async function completeBobs27({ event, caller }: ApiRequest, { bobs27Service }: Services): Promise<HttpResponse> {
+  await bobs27Service.complete(caller.subject, parseBody(event, Bobs27RequestSchema));
+  return empty(202);
+}
+
+/** A page of the caller's finished Bob's 27 games, newest first. ?cursor= is the previous page's nextCursor. */
+async function listBobs27History({ event, caller }: ApiRequest, { bobs27HistoryService }: Services): Promise<HttpResponse> {
+  return json(200, await bobs27HistoryService.list(caller.subject, event.queryStringParameters?.cursor));
+}
+
 /** Creates a handler over the given services. Tests pass services built on fakes; Lambda uses the ones below. */
 export function createHandler(services: Services) {
   return createApiHandler(routes, services, logger);
@@ -122,6 +140,7 @@ export function createHandler(services: Services) {
 const config = loadConfig();
 const documentClient = createDocumentClient();
 const sqs = new SQSClient({});
+const practicePublisher = new SqsRoundTheBoardPublisher(sqs, config.roundTheBoardQueueUrl);
 
 export const handler = createHandler({
   matchService: new MatchService(
@@ -135,8 +154,12 @@ export const handler = createHandler({
   matchHistoryService: new MatchHistoryService(
     new DynamoDbMatchHistoryRepository(documentClient, config.matchHistoryTableName),
   ),
-  roundTheBoardService: new RoundTheBoardService(new SqsRoundTheBoardPublisher(sqs, config.roundTheBoardQueueUrl)),
+  roundTheBoardService: new RoundTheBoardService(practicePublisher),
   roundTheBoardHistoryService: new RoundTheBoardHistoryService(
     new DynamoDbRoundTheBoardHistoryRepository(documentClient, config.roundTheBoardHistoryTableName),
+  ),
+  bobs27Service: new Bobs27Service(practicePublisher),
+  bobs27HistoryService: new Bobs27HistoryService(
+    new DynamoDbBobs27HistoryRepository(documentClient, config.bobs27HistoryTableName),
   ),
 });

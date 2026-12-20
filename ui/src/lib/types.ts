@@ -166,3 +166,21 @@ export interface RoundTheBoardHistoryPage {
   /** The player's personal best over all their games, not just this page's: fewest darts. Null with no games. */
   bestTotalDarts: number | null;
 }
+
+/** A finished Bob's 27 game in the signed-in player's history: GET /practice/bobs27/history. */
+export interface Bobs27HistoryEntry {
+  gameId: string;
+  /** ISO-8601. */
+  completedAt: string;
+  score: number;
+  /** Darts that hit in each round played, double 1 first: fewer than 21 rounds if it ended in a bust. */
+  hitsPerDouble: number[];
+}
+
+/** A page of the Bob's 27 history, newest first. nextCursor fetches the next page; null on the last. */
+export interface Bobs27HistoryPage {
+  games: Bobs27HistoryEntry[];
+  nextCursor: string | null;
+  /** The player's highest score over all their games, not just this page's. Null until they finish one above 0. */
+  bestScore: number | null;
+}

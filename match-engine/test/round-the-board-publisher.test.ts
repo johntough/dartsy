@@ -6,6 +6,8 @@ import {
   BEST_GAME_ID as CONSUMER_BEST_GAME_ID,
   RoundTheBoardMessageSchema as ConsumerSchema,
 } from '../../match-completion-service/src/round-the-board';
+import { Bobs27MessageSchema as ConsumerBobs27Schema, finalScore } from '../../match-completion-service/src/bobs-27';
+import { type Bobs27Message, Bobs27Service, isFinishedGame } from '../src/bobs-27';
 import { BEST_GAME_ID } from '../src/round-the-board-history';
 import { type RoundTheBoardMessage, RoundTheBoardService } from '../src/round-the-board';
 import { SqsRoundTheBoardPublisher } from '../src/round-the-board-publisher';
@@ -63,6 +65,36 @@ describe('SqsRoundTheBoardPublisher', () => {
     await new RoundTheBoardService(new SqsRoundTheBoardPublisher(sqs as never, QUEUE_URL)).complete(idpSubject, request);
 
     expect(ConsumerSchema.parse(JSON.parse(sqs.sent[0]!.input.MessageBody!))).toEqual(CONSUMER_FIXTURE);
+  });
+});
+
+describe("Bob's 27, on the same queue", () => {
+  const FIXTURE: Bobs27Message = JSON.parse(
+    readFileSync(new URL('../../match-completion-service/test/fixtures/bobs-27-message.json', import.meta.url), 'utf8'),
+  );
+
+  it("contract: what the service publishes reads, with match-completion-service's schema, as the consumer's fixture", async () => {
+    const sqs = new FakeSqs();
+    const { idpSubject, gameId, hitsPerDouble } = FIXTURE;
+
+    await new Bobs27Service(new SqsRoundTheBoardPublisher(sqs as never, QUEUE_URL)).complete(idpSubject, {
+      gameId,
+      hitsPerDouble,
+    });
+
+    const input = sqs.sent[0]!.input;
+    expect(input).toMatchObject({ QueueUrl: QUEUE_URL, MessageGroupId: idpSubject, MessageDeduplicationId: gameId });
+    expect(ConsumerBobs27Schema.parse(JSON.parse(input.MessageBody!))).toEqual(FIXTURE);
+  });
+
+  it('contract: both services agree on which games are finished', () => {
+    // Every way to start: 0 to 3 hits in each of the first 7 rounds, where a game can first bust.
+    for (let n = 0; n < 4 ** 7; n++) {
+      const hits = Array.from({ length: 7 }, (_, round) => Math.floor(n / 4 ** round) % 4);
+      for (const game of [hits, [...hits, ...Array(14).fill(0)], [...hits, ...Array(14).fill(1)]]) {
+        if (isFinishedGame(game) !== (finalScore(game) !== null)) expect.fail(`They disagree on ${game}`);
+      }
+    }
   });
 });
 

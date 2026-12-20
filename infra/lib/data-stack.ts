@@ -3,6 +3,8 @@ import { AttributeType, Billing, ProjectionType, TableV2 } from 'aws-cdk-lib/aws
 import { Queue, QueueEncryption } from 'aws-cdk-lib/aws-sqs';
 import type { Construct } from 'constructs';
 import {
+  BOBS_27_HISTORY_INDEX_NAME,
+  BOBS_27_HISTORY_TABLE_NAME,
   MATCHES_TABLE_NAME,
   MATCH_COMPLETION_DLQ_NAME,
   MATCH_HISTORY_INDEX_NAME,
@@ -78,6 +80,8 @@ export class DataStack extends Stack {
   readonly roundTheBoardQueue: Queue;
   /** Round the Board games that failed to be stored three times. */
   readonly roundTheBoardDeadLetterQueue: Queue;
+  /** Every finished Bob's 27 game. Written by the round-the-board-completion Lambda too (spec: bobs-27). */
+  readonly bobs27HistoryTable: TableV2;
   /** Every knockout tournament, one item each. Read and written by tournament-service only (spec: tournaments). */
   readonly tournamentsTable: TableV2;
   /** The venues tournaments are played at, one item each. Read and written by tournament-service only. */
@@ -198,6 +202,24 @@ export class DataStack extends Stack {
       visibilityTimeout: Duration.seconds(60),
       encryption: QueueEncryption.SQS_MANAGED,
       deadLetterQueue: { queue: this.roundTheBoardDeadLetterQueue, maxReceiveCount: 3 },
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    // As Round the Board's history, for the same reasons. Its games come through the same queue.
+    this.bobs27HistoryTable = new TableV2(this, 'Bobs27HistoryTable', {
+      tableName: BOBS_27_HISTORY_TABLE_NAME,
+      partitionKey: { name: 'idpSubject', type: AttributeType.STRING },
+      sortKey: { name: 'gameId', type: AttributeType.STRING },
+      localSecondaryIndexes: [
+        {
+          indexName: BOBS_27_HISTORY_INDEX_NAME,
+          sortKey: { name: 'completedAt', type: AttributeType.STRING },
+          projectionType: ProjectionType.ALL,
+        },
+      ],
+      billing,
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+      deletionProtection: true,
       removalPolicy: RemovalPolicy.RETAIN,
     });
 

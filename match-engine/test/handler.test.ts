@@ -4,6 +4,8 @@ import { createHandler } from '../src/handler';
 import type { HttpResponse } from '@dartsy/shared/http';
 import { MatchHistoryService } from '../src/match-history';
 import { MatchService } from '../src/match-service';
+import { Bobs27Service } from '../src/bobs-27';
+import { Bobs27HistoryService } from '../src/bobs-27-history';
 import { RoundTheBoardService } from '../src/round-the-board';
 import { RoundTheBoardHistoryService } from '../src/round-the-board-history';
 import { EMPTY_LIFETIME_STATS } from '../src/user-repository';
@@ -13,6 +15,7 @@ import {
   FakeMatchHistoryRepository,
   FakeMatchRepository,
   FakePublisher,
+  FakeBobs27HistoryRepository,
   FakeRoundTheBoardHistoryRepository,
   FakeRoundTheBoardPublisher,
   FakeUserInfoClient,
@@ -20,6 +23,8 @@ import {
   fixtureJson,
   fixtureText,
   historyItem,
+  bobs27Best,
+  bobs27Item,
   roundTheBoardItem,
   playLegs,
   storedMatch,
@@ -37,6 +42,7 @@ let userInfo: FakeUserInfoClient;
 let history: FakeMatchHistoryRepository;
 let roundTheBoard: FakeRoundTheBoardPublisher;
 let roundTheBoardHistory: FakeRoundTheBoardHistoryRepository;
+let bobs27History: FakeBobs27HistoryRepository;
 let handler: ReturnType<typeof createHandler>;
 
 beforeEach(() => {
@@ -47,12 +53,15 @@ beforeEach(() => {
   history = new FakeMatchHistoryRepository();
   roundTheBoard = new FakeRoundTheBoardPublisher();
   roundTheBoardHistory = new FakeRoundTheBoardHistoryRepository();
+  bobs27History = new FakeBobs27HistoryRepository();
   handler = createHandler({
     matchService: new MatchService(matches, publisher, () => 'new-match-id'),
     userService: new UserService(users, userInfo),
     matchHistoryService: new MatchHistoryService(history),
     roundTheBoardService: new RoundTheBoardService(roundTheBoard),
     roundTheBoardHistoryService: new RoundTheBoardHistoryService(roundTheBoardHistory),
+    bobs27Service: new Bobs27Service(roundTheBoard),
+    bobs27HistoryService: new Bobs27HistoryService(bobs27History),
   });
 });
 
@@ -494,5 +503,58 @@ describe('GET /practice/roundTheBoard/history', () => {
     const response = await call('GET', '/practice/roundTheBoard/history', { query: { cursor: 'nonsense' } });
 
     expect(response.statusCode).toBe(400);
+  });
+});
+
+describe('POST /practice/bobs27', () => {
+  const GAME = { gameId: '7c1d9e2f-3a4b-4c5d-8e6f-0a1b2c3d4e5f', hitsPerDouble: [0, 0, 0, 0, 0] };
+
+  it("publishes the finished game as the caller's, whatever the body says, and answers 202 with no body", async () => {
+    const response = await call('POST', '/practice/bobs27', { body: { ...GAME, idpSubject: 'bob', score: 1437 } });
+
+    expect(response.statusCode).toBe(202);
+    expect(response.body).toBeUndefined();
+    expect(roundTheBoard.published).toEqual([{ game: 'bobs27', idpSubject: 'alice', ...GAME }]);
+  });
+
+  it.each<[string, unknown]>([
+    ['no body', undefined],
+    ['a game that is not finished', { ...GAME, hitsPerDouble: [0, 0, 0, 0] }],
+    ['a gameId that is not a UUID', { ...GAME, gameId: 'game-1' }],
+  ])('answers 400 for %s, publishing nothing', async (_, body) => {
+    expect((await call('POST', '/practice/bobs27', { body })).statusCode).toBe(400);
+    expect(roundTheBoard.published).toEqual([]);
+  });
+
+  it('answers 500 when the queue is unavailable, so the UI keeps the game and sends it again', async () => {
+    roundTheBoard.failWith = new Error('queue unavailable');
+
+    expect((await call('POST', '/practice/bobs27', { body: GAME })).statusCode).toBe(500);
+  });
+});
+
+describe('GET /practice/bobs27/history', () => {
+  it("lists only the caller's games, newest first, with their best, and pages with the cursor", async () => {
+    for (let i = 0; i < 21; i++) {
+      await bobs27History.seed(bobs27Item(`g${i}`, `2026-12-01T10:${String(i).padStart(2, '0')}:00.000Z`));
+    }
+    await bobs27History.seed(bobs27Item('g-bob', '2026-12-02T10:00:00.000Z', 'bob'));
+    await bobs27History.seed(bobs27Best(187));
+
+    const page = bodyOf(await call('GET', '/practice/bobs27/history'));
+    expect(page.games).toHaveLength(20);
+    expect(page.games[0]).toEqual({
+      gameId: 'g20',
+      completedAt: '2026-12-01T10:20:00.000Z',
+      score: -3,
+      hitsPerDouble: [0, 0, 0, 0, 0],
+    });
+
+    const second = bodyOf(await call('GET', '/practice/bobs27/history', { query: { cursor: page.nextCursor } }));
+    expect(second).toEqual({ games: [expect.objectContaining({ gameId: 'g0' })], nextCursor: null, bestScore: 187 });
+  });
+
+  it('answers 400 for a cursor it did not hand out', async () => {
+    expect((await call('GET', '/practice/bobs27/history', { query: { cursor: 'nonsense' } })).statusCode).toBe(400);
   });
 });

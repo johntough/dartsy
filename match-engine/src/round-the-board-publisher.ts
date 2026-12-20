@@ -1,13 +1,25 @@
 import { SendMessageCommand, type SQSClient } from '@aws-sdk/client-sqs';
 import { logger } from './config';
+import type { Bobs27Message, Bobs27Publisher } from './bobs-27';
 import type { RoundTheBoardMessage, RoundTheBoardPublisher } from './round-the-board';
 
-/** Publishes finished Round the Board games to the round-the-board-complete SQS FIFO queue (spec: round-the-board, D8). */
-export class SqsRoundTheBoardPublisher implements RoundTheBoardPublisher {
+/**
+ * Publishes finished practice games to the round-the-board-complete SQS FIFO queue: Round the Board's (spec:
+ * round-the-board, D8) and Bob's 27's, which share it (spec: bobs-27, D9).
+ */
+export class SqsRoundTheBoardPublisher implements RoundTheBoardPublisher, Bobs27Publisher {
   constructor(
     private readonly sqs: Pick<SQSClient, 'send'>,
     private readonly queueUrl: string,
   ) {}
+
+  async publishRoundTheBoardComplete(message: RoundTheBoardMessage): Promise<void> {
+    await this.publish('Round the Board', message);
+  }
+
+  async publishBobs27Complete(message: Bobs27Message): Promise<void> {
+    await this.publish("Bob's 27", message);
+  }
 
   /**
    * One message group per player: each game is a single conditional put, with nothing to read and modify, so
@@ -16,7 +28,7 @@ export class SqsRoundTheBoardPublisher implements RoundTheBoardPublisher {
    *
    * Logs and rethrows a failure: the request then fails (500), and the UI keeps the game and sends it again.
    */
-  async publishRoundTheBoardComplete(message: RoundTheBoardMessage): Promise<void> {
+  private async publish(game: string, message: RoundTheBoardMessage | Bobs27Message): Promise<void> {
     const { gameId } = message;
     try {
       await this.sqs.send(
@@ -27,9 +39,9 @@ export class SqsRoundTheBoardPublisher implements RoundTheBoardPublisher {
           MessageDeduplicationId: gameId,
         }),
       );
-      logger.info(`Round the Board complete message sent for gameId: ${gameId}`, { gameId });
+      logger.info(`${game} complete message sent for gameId: ${gameId}`, { gameId });
     } catch (error) {
-      logger.error(`Failed to send Round the Board complete message for gameId ${gameId}`, {
+      logger.error(`Failed to send ${game} complete message for gameId ${gameId}`, {
         gameId,
         error,
       });
