@@ -111,7 +111,7 @@ describe("the app", () => {
     await userEvent.click(within(winner).getByRole("button", { name: "View Match Stats" }));
 
     expect(screen.getByText("Match Statistics")).toBeInTheDocument();
-    expect(screen.getByText("Best Leg (Darts)").parentElement).toHaveTextContent("9");
+    expect(screen.getByText("Best leg (darts)").parentElement).toHaveTextContent("9");
     // The bull missed, then the 121 checkout's one dart at a double; Bob had none.
     expect(screen.getByText("Checkout %").parentElement).toHaveTextContent("50.0% (1/2)-");
     await click("Back to Home");

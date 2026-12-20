@@ -46,7 +46,7 @@ test("plays a match to the end, with the keypad in view throughout", async ({ pa
 
   await expect(page.getByText("Match Statistics")).toBeVisible();
   // Alice: 180, a bust and the 121 checkout, all in her first three visits (301 in 9 darts). Bob: 60 and 60 in 6.
-  const firstNine = page.getByText("First 9 Average", { exact: true }).locator("..");
+  const firstNine = page.getByText("First 9 average", { exact: true }).locator("..");
   await expect(firstNine).toContainText("100.33");
   await expect(firstNine).toContainText("60.00");
   // Alice: the double missed in the bust and the one that won the leg. Bob never had a dart at a double.
