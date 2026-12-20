@@ -7,11 +7,10 @@ import Bobs27Game from "@/components/bobs-27-game";
 import Bobs27Result from "@/components/bobs-27-result";
 import Finish121Game from "@/components/finish-121-game";
 import Finish121Result from "@/components/finish-121-result";
+import MenuTile from "@/components/menu-tile";
 import RoundTheBoardGame from "@/components/round-the-board-game";
 import RoundTheBoardResult from "@/components/round-the-board-result";
 import TabScreen, { TaskScreen } from "@/components/tab-screen";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import * as bobs27Rules from "@/lib/bobs-27";
 import * as finish121Rules from "@/lib/finish-121";
 import { isFinished } from "@/lib/round-the-board";
@@ -21,67 +20,61 @@ export default function PracticeScreen() {
   const { roundTheBoard, bobs27, finish121, open } = useApp();
   return (
     <TabScreen>
-      <div className="flex w-full max-w-2xl flex-col gap-4 p-4">
-        <PracticeCard
+      <nav aria-label="Practice games" className="flex w-full max-w-2xl flex-col gap-3 p-4">
+        <PracticeTile
           icon={Crosshair}
           name="Round The Board"
-          description="Every double from 1 to 20, in order: a hit moves you on to the next."
+          detail="Hit every double from 1 to 20, in order."
           canResume={roundTheBoard.canResume}
           onOpen={() => {
             roundTheBoard.open();
             open("/practice/round-the-board");
           }}
         />
-        <PracticeCard
+        <PracticeTile
           icon={Target}
           name="Bob's 27"
-          description="Start on 27, with three darts at each double, then the bullseye. Hits score, but miss with all three and you lose points."
+          detail="Three darts at each double. Miss all three and lose points."
           canResume={bobs27.canResume}
           onOpen={() => {
             bobs27.open();
             open("/practice/bobs-27");
           }}
         />
-        <PracticeCard
+        <PracticeTile
           icon={Flag}
           name="121 Finish"
-          description="Nine darts to check out 121. Each checkout moves the target up 1, and each miss down 1, but never below your base."
+          detail="Nine darts to check out 121. Hit it and the target goes up."
           canResume={finish121.canResume}
           onOpen={() => {
             finish121.open();
             open("/practice/121-finish");
           }}
         />
-      </div>
+      </nav>
     </TabScreen>
   );
 }
 
-interface PracticeCardProps {
+interface PracticeTileProps {
   icon: typeof Crosshair;
   name: string;
-  description: string;
+  detail: string;
   /** Whether there's a game to go back to, rather than a new one to start. */
   canResume: boolean;
   onOpen: () => void;
 }
 
-function PracticeCard({ icon: Icon, name, description, canResume, onOpen }: PracticeCardProps) {
+function PracticeTile({ icon, name, detail, canResume, onOpen }: PracticeTileProps) {
   return (
-    <Card className="shadow-lg">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-3 text-2xl sm:text-3xl">
-          <Icon className="h-8 w-8 text-primary" aria-hidden />
-          <h2>{name}</h2>
-        </CardTitle>
-        <CardDescription className="text-base">{description}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <Button onClick={onOpen} className="h-16 text-xl">
-          {canResume ? "Resume" : "Start"} {name}
-        </Button>
-      </CardContent>
-    </Card>
+    <MenuTile
+      icon={icon}
+      label={name}
+      detail={detail}
+      action={canResume ? "Resume" : "Start"}
+      showAction={canResume}
+      onClick={onOpen}
+    />
   );
 }
 

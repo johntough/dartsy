@@ -487,7 +487,7 @@ describe("the bottom bar", () => {
     await signedInHome();
 
     await tab("Practice");
-    expect(screen.getByRole("heading", { name: "Round The Board" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Start Round The Board/ })).toBeInTheDocument();
     await tab("Tournaments");
     expect(await screen.findByRole("heading", { name: "Tournaments" })).toBeInTheDocument();
     await tab("Stats");
@@ -553,7 +553,7 @@ describe("the bottom bar", () => {
 
 describe("Round the Board", () => {
   /** Opens Round the Board from the Practice tab. */
-  async function openRoundTheBoard(name = "Start Round The Board") {
+  async function openRoundTheBoard(name = /^Start Round The Board/) {
     await signedInHome();
     await tab("Practice");
     await click(name);
@@ -569,8 +569,20 @@ describe("Round the Board", () => {
     await signedInHome();
     await tab("Practice");
 
-    expect(screen.getByRole("button", { name: "Start Round The Board" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Start Round The Board/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Round The Board History" })).toBeNull();
+  });
+
+  it("is marked Resume on the Practice tab only while there's a game to go back to", async () => {
+    await openRoundTheBoard();
+    cleanup();
+    await signedInHome();
+    await tab("Practice");
+
+    const resumed = screen.getByRole("button", { name: "Resume Round The Board Hit every double from 1 to 20, in order." });
+    expect(resumed).toHaveTextContent(/Resume$/);
+    const fresh = screen.getByRole("button", { name: "Start Bob's 27 Three darts at each double. Miss all three and lose points." });
+    expect(fresh).not.toHaveTextContent(/Start$/);
   });
 
   it("shows the game so far from the menu, up to the double being thrown at, and goes back to it", async () => {
@@ -622,7 +634,7 @@ describe("Round the Board", () => {
     ]);
 
     await click("Done");
-    expect(screen.getByRole("button", { name: "Start Round The Board" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Start Round The Board/ })).toBeInTheDocument();
     expect(router.history).toEqual(["/", "/practice"]);
   });
 
@@ -638,7 +650,7 @@ describe("Round the Board", () => {
     expect(await screen.findByRole("button", { name: /personal best 20 darts/ })).toBeInTheDocument();
     await clickFirst("Back");
     expect(router.history).toEqual(["/", "/practice"]);
-    expect(screen.getByRole("button", { name: "Start Round The Board" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Start Round The Board/ })).toBeInTheDocument();
   });
 
   it("can't miss a 100th time at a double: that dart has to be the hit", async () => {
@@ -661,7 +673,7 @@ describe("Round the Board", () => {
     expect(await screen.findByText(/Couldn't save this game/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Play Again" })).toBeDisabled();
     await click("Done");
-    await click("Resume Round The Board");
+    await click(/^Resume Round The Board/);
 
     await click("Retry");
 
@@ -677,7 +689,7 @@ describe("Round the Board", () => {
     await click("Miss");
     cleanup();
 
-    await openRoundTheBoard("Resume Round The Board");
+    await openRoundTheBoard(/^Resume Round The Board/);
 
     expect(target()).toBe("Double 2");
     expect(stat("At this double:")).toBe("1");
@@ -723,7 +735,7 @@ describe("Round the Board", () => {
 
     openApp("/practice/round-the-board");
 
-    expect(await screen.findByRole("button", { name: "Start Round The Board" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Start Round The Board/ })).toBeInTheDocument();
     expect(router.history).toEqual(["/practice"]);
   });
 
@@ -736,7 +748,7 @@ describe("Round the Board", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "End the game?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "End game" }));
 
-    expect(screen.getByRole("button", { name: "Start Round The Board" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Start Round The Board/ })).toBeInTheDocument();
     expect(router.history).toEqual(["/", "/practice"]);
     expect(api.roundTheBoardGames).toEqual([]);
   });
@@ -754,7 +766,7 @@ describe("Round the Board", () => {
 });
 
 describe("Bob's 27", () => {
-  async function openBobs27(name = "Start Bob's 27") {
+  async function openBobs27(name = /^Start Bob's 27/) {
     await signedInHome();
     await tab("Practice");
     await click(name);
@@ -811,7 +823,7 @@ describe("Bob's 27", () => {
     expect(api.bobs27Games).toEqual([{ gameId: expect.any(String), hitsPerDouble: [2, ...Array(19).fill(1), 3] }]);
 
     await click("Done");
-    expect(screen.getByRole("button", { name: "Start Bob's 27" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Start Bob's 27/ })).toBeInTheDocument();
     expect(router.history).toEqual(["/", "/practice"]);
   });
 
@@ -864,7 +876,7 @@ describe("Bob's 27", () => {
     await answer("Finish");
     expect(await screen.findByText(/Couldn't save this game/)).toBeInTheDocument();
     await click("Done");
-    await click("Start Round The Board");
+    await click(/^Start Round The Board/);
     act(() => router.back());
     await tab("Play");
     expect(screen.getByRole("button", { name: /^Resume Round the Board/ })).toBeInTheDocument();
@@ -895,7 +907,7 @@ describe("Bob's 27", () => {
     cleanup();
 
     openApp("/practice/bobs-27");
-    expect(await screen.findByRole("button", { name: "Start Bob's 27" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Start Bob's 27/ })).toBeInTheDocument();
     expect(router.history).toEqual(["/practice"]);
   });
 });
@@ -904,7 +916,7 @@ describe("121 Finish", () => {
   async function openFinish121() {
     await signedInHome();
     await tab("Practice");
-    await click("Start 121 Finish");
+    await click(/^Start 121 Finish/);
     await screen.findByRole("group", { name: "How your attempt at 121 went" });
     expect(router.location).toBe("/practice/121-finish");
     expect(screen.queryByRole("navigation")).toBeNull();
@@ -1048,7 +1060,7 @@ describe("121 Finish", () => {
     cleanup();
 
     openApp("/practice/121-finish");
-    expect(await screen.findByRole("button", { name: "Start 121 Finish" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Start 121 Finish/ })).toBeInTheDocument();
   });
 });
 

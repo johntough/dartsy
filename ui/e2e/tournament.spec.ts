@@ -97,7 +97,7 @@ test("creates a tournament, makes its draw, enters its results to a champion, an
   // Away to another tab, and back to the tournament: its Back is still the list, not the other tab.
   const sections = page.getByRole("navigation", { name: "Sections" });
   await sections.getByRole("link", { name: "Practice" }).click();
-  await expect(page.getByRole("heading", { name: "Round The Board" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start Round The Board" })).toBeVisible();
   await sections.getByRole("link", { name: "Tournaments" }).click();
   await expect(page.getByText("Evie wins!")).toBeVisible();
 
