@@ -75,7 +75,7 @@ Finishing there gives a highest checkout of **125**, in **10** attempts.
 
 ## Screens
 
-- **Practice:** a third card, "121 Finish", with "Start 121 Finish" or "Resume 121 Finish".
+- **Practice:** a third tile, "121 Finish", with "Start 121 Finish" or "Resume 121 Finish".
 - **Play:** a resume card while a game is in progress, e.g. "On 124, base 122".
 - **Game** (`/practice/121-finish`, full screen): the target, large; the base; the attempts made; the highest checkout so far; where a checkout and a miss lead; Undo; Finish; and the four result buttons. "3 darts" is disabled at a target that can't be done in three darts. The menu has Game History, End Game and Logout. There's no dartboard, as there's no single target to light.
 - **Finish question:** "Finish the game? Your highest checkout is 124, in 8 attempts." or "You haven't checked out yet." At 170, a checkout asks "Checked out 170? That completes the game."

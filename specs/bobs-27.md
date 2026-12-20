@@ -70,7 +70,7 @@ A signed-in player can play Bob's 27, a scored doubles routine, from the Practic
 
 ## Screens
 
-- **Practice:** a second card, "Bob's 27", with "Start Bob's 27" or "Resume Bob's 27".
+- **Practice:** a second tile, "Bob's 27", with "Start Bob's 27" or "Resume Bob's 27".
 - **Game** (`/practice/bobs-27`, full screen): the target, the score, the round (e.g. 7 of 21), what a hit or a miss is worth, the dartboard, Undo and the buttons 0 to 3. The menu has the game so far, End Game and Logout.
 - **Dartboard:** Round the Board's, extended to show the bull as the target and a round with no hits as missed, not done.
 - **Result:** the score, the grade and the doubles hit, with the save state, Done, Play Again and View History. A bust also says which target ended the game.
