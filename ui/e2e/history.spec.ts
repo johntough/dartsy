@@ -7,7 +7,7 @@ import { expect, openHome, openTab, test } from "./fixtures";
  * and round-the-board-history-page.test.tsx.
  */
 
-// Names were cut short on a Pixel beside the legs won: now they have room, or wrap.
+// Names were cut short on a Pixel beside the legs won: now ordinary ones have room.
 test("shows both names in full above a match's stats", async ({ page, api }) => {
   const match = historyMatch("m2", "2026-12-10T18:30:00.000Z", { opponentIsBot: true });
   api.history = [{ ...match, player: { ...match.player, name: "John Tough" }, opponent: { ...match.opponent, name: "Bot (Level 7)" } }];

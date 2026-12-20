@@ -40,7 +40,7 @@ const percentage = ({ hit, darts }: CheckoutCount) => (darts > 0 ? hit / darts :
 type Highlight = { p1: boolean; p2: boolean };
 
 /** A player's name above the legs they won. */
-const nameClass = "line-clamp-2 min-w-0 break-words text-base font-semibold leading-tight";
+const nameClass = "min-w-0 truncate text-base font-semibold";
 
 /** A figure's share of the bar: of the larger figure, or for one where lower is better, of how far the smaller one is. */
 const shares = (val1: number | null, val2: number | null, higherIsBetter: boolean): [number, number] => {
@@ -195,7 +195,7 @@ export default function MatchStats({
             Legs won: {player1Name} {legsWon.player1}, {player2Name} {legsWon.player2}.
           </p>
           <div aria-hidden className="grid grid-cols-[1fr_auto_1fr] items-center gap-x-3 gap-y-1 text-center">
-            {/* Names only, no flag or icon: room for both on a phone. A long one wraps rather than being cut short. */}
+            {/* Names only, no flag or icon: room for both on a phone. A long one is cut short with "…". */}
             <p className={nameClass}>{player1Name}</p>
             <div className="flex gap-1.5">
               <Legs won={legsWon.player1} highlight={legsWonHighlights.p1} behind={legsWonHighlights.p2} />
