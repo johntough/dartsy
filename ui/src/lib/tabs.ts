@@ -27,7 +27,15 @@ export const TABS: readonly Tab[] = [
 ];
 
 /** Routes shown full screen, without the bar: tasks a player finishes or leaves, never somewhere a tab returns to. */
-const TASKS = ["/match", "/new-match", "/practice/round-the-board", "/practice/bobs-27", "/tournaments/new", "/profile"];
+const TASKS = [
+  "/match",
+  "/new-match",
+  "/practice/round-the-board",
+  "/practice/bobs-27",
+  "/practice/121-finish",
+  "/tournaments/new",
+  "/profile",
+];
 
 const firstSegment = (pathname: string) => pathname.split("/")[1] ?? "";
 

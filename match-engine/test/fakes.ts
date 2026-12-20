@@ -10,6 +10,14 @@ import {
 } from '../src/match-history';
 import type { MatchCompletionPublisher, MatchRepository } from '../src/match-service';
 import type { Bobs27Message, Bobs27Publisher } from '../src/bobs-27';
+import type { Finish121Message, Finish121Publisher } from '../src/finish-121';
+import {
+  type BestCheckout,
+  type Finish121HistoryEntry,
+  type Finish121HistoryRepository,
+  toBestCheckout,
+  toFinish121Entry,
+} from '../src/finish-121-history';
 import {
   type Bobs27HistoryEntry,
   type Bobs27HistoryRepository,
@@ -108,9 +116,9 @@ export class FakePublisher implements MatchCompletionPublisher {
   }
 }
 
-/** Records what would go to the round-the-board-complete queue: both practice games' messages. */
-export class FakeRoundTheBoardPublisher implements RoundTheBoardPublisher, Bobs27Publisher {
-  readonly published: (RoundTheBoardMessage | Bobs27Message)[] = [];
+/** Records what would go to the round-the-board-complete queue: every practice game's messages. */
+export class FakeRoundTheBoardPublisher implements RoundTheBoardPublisher, Bobs27Publisher, Finish121Publisher {
+  readonly published: (RoundTheBoardMessage | Bobs27Message | Finish121Message)[] = [];
   /** Set to make publishing fail, as the real publisher does when SQS is unavailable. */
   failWith: Error | undefined;
 
@@ -122,7 +130,11 @@ export class FakeRoundTheBoardPublisher implements RoundTheBoardPublisher, Bobs2
     this.publish(message);
   }
 
-  private publish(message: RoundTheBoardMessage | Bobs27Message): void {
+  async publishFinish121Complete(message: Finish121Message): Promise<void> {
+    this.publish(message);
+  }
+
+  private publish(message: RoundTheBoardMessage | Bobs27Message | Finish121Message): void {
     if (this.failWith !== undefined) {
       throw this.failWith;
     }
@@ -338,5 +350,30 @@ export class FakeBobs27HistoryRepository extends FakePracticeHistory implements 
 
   async best(idpSubject: string): Promise<number | null> {
     return toBestScore(this.bestItem(idpSubject));
+  }
+}
+
+/** A finished 121 Finish game as match-completion-service stores it: 121 at the second attempt. Alice's unless said. */
+export function finish121Item(gameId: string, completedAt: string, idpSubject = 'alice'): Record<string, any> {
+  return { idpSubject, gameId, completedAt, highestCheckout: 121, attemptsToHighest: 2, attempts: [0, 6, 0], version: 1 };
+}
+
+/** A player's personal best item for 121 Finish, as match-completion-service keeps it. */
+export function finish121Best({ checkout, attempts }: BestCheckout, idpSubject = 'alice'): Record<string, any> {
+  return { idpSubject, gameId: BEST_GAME_ID, bestCheckout: checkout, bestAttempts: attempts };
+}
+
+/** An in-memory 121 Finish history table with the same rules as DynamoDbFinish121HistoryRepository. */
+export class FakeFinish121HistoryRepository extends FakePracticeHistory implements Finish121HistoryRepository {
+  async list(
+    idpSubject: string,
+    after: RoundTheBoardHistoryKey | undefined,
+    limit: number,
+  ): Promise<Finish121HistoryEntry[]> {
+    return this.query(idpSubject, after, limit).map(toFinish121Entry);
+  }
+
+  async best(idpSubject: string): Promise<BestCheckout | null> {
+    return toBestCheckout(this.bestItem(idpSubject));
   }
 }

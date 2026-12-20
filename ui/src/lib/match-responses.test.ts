@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newMatch } from "@/lib/match-requests";
-import { readBobs27HistoryPage, readLifetimeStats, readMatch, readProfile, readRoundTheBoardHistoryPage } from "@/lib/match-responses";
+import { readBobs27HistoryPage, readFinish121HistoryPage, readLifetimeStats, readMatch, readProfile, readRoundTheBoardHistoryPage } from "@/lib/match-responses";
 
 /*
  * Reading match-engine's responses. match-responses.contract.test.ts reads the real handler's responses; this runs
@@ -139,5 +139,35 @@ describe("readBobs27HistoryPage", () => {
     ["an empty completion time", { games: [{ ...game, completedAt: "" }], nextCursor: null, bestScore: 1 }],
   ])("refuses a page with %s", (_, json) => {
     expect(() => readBobs27HistoryPage(json)).toThrow();
+  });
+});
+
+describe("readFinish121HistoryPage", () => {
+  const game = { gameId: "g1", completedAt: "2026-12-20T12:00:00.000Z", highestCheckout: 121, attemptsToHighest: 2, attempts: [0, 6] };
+  const best = { checkout: 130, attempts: 24 };
+
+  it("reads a page of games, with or without a checkout, dropping fields the UI doesn't use", () => {
+    const none = { ...game, highestCheckout: null, attemptsToHighest: null, attempts: [0] };
+    expect(readFinish121HistoryPage({ games: [{ ...game, version: 1 }, none], nextCursor: "next", best })).toEqual({
+      games: [game, none],
+      nextCursor: "next",
+      best,
+    });
+    expect(readFinish121HistoryPage({ games: [none], nextCursor: null, best: null }).best).toBeNull();
+  });
+
+  it.each<[string, unknown]>([
+    ["no cursor", { games: [game], best }],
+    ["no games", { nextCursor: null, best }],
+    ["no personal best", { games: [game], nextCursor: null }],
+    ["a personal best with no attempts", { games: [game], nextCursor: null, best: { checkout: 130 } }],
+    ["a personal best with no checkout", { games: [game], nextCursor: null, best: { attempts: 24 } }],
+    ["a game with no attempts", { games: [{ ...game, attempts: [] }], nextCursor: null, best }],
+    ["no highest checkout", { games: [{ ...game, highestCheckout: undefined }], nextCursor: null, best }],
+    ["no attempts to it", { games: [{ ...game, attemptsToHighest: undefined }], nextCursor: null, best }],
+    ["an empty game ID", { games: [{ ...game, gameId: "" }], nextCursor: null, best }],
+    ["an empty completion time", { games: [{ ...game, completedAt: "" }], nextCursor: null, best }],
+  ])("refuses a page with %s", (_, json) => {
+    expect(() => readFinish121HistoryPage(json)).toThrow();
   });
 });

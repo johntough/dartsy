@@ -1,6 +1,8 @@
 import { bobs27HistoryRepositoryContract } from './bobs-27-history-repository-contract';
+import { finish121HistoryRepositoryContract } from './finish-121-history-repository-contract';
 import {
   FakeBobs27HistoryRepository,
+  FakeFinish121HistoryRepository,
   FakeMatchHistoryRepository,
   FakeMatchRepository,
   FakeRoundTheBoardHistoryRepository,
@@ -28,6 +30,11 @@ roundTheBoardHistoryRepositoryContract('in-memory fake', async () => {
 
 bobs27HistoryRepositoryContract('in-memory fake', async () => {
   const repository = new FakeBobs27HistoryRepository();
+  return { repository, seed: (item) => repository.seed(item) };
+});
+
+finish121HistoryRepositoryContract('in-memory fake', async () => {
+  const repository = new FakeFinish121HistoryRepository();
   return { repository, seed: (item) => repository.seed(item) };
 });
 

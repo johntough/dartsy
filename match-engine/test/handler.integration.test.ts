@@ -8,6 +8,9 @@ import { MatchService } from '../src/match-service';
 import { Bobs27Service } from '../src/bobs-27';
 import { Bobs27HistoryService } from '../src/bobs-27-history';
 import { DynamoDbBobs27HistoryRepository } from '../src/bobs-27-history-repository';
+import { Finish121Service } from '../src/finish-121';
+import { Finish121HistoryService } from '../src/finish-121-history';
+import { DynamoDbFinish121HistoryRepository } from '../src/finish-121-history-repository';
 import { RoundTheBoardService } from '../src/round-the-board';
 import { RoundTheBoardHistoryService } from '../src/round-the-board-history';
 import { DynamoDbRoundTheBoardHistoryRepository } from '../src/round-the-board-history-repository';
@@ -46,6 +49,10 @@ beforeEach(async () => {
     bobs27Service: new Bobs27Service(new FakeRoundTheBoardPublisher()),
     bobs27HistoryService: new Bobs27HistoryService(
       new DynamoDbBobs27HistoryRepository(dynamo.client, await dynamo.createRoundTheBoardHistoryTable()),
+    ),
+    finish121Service: new Finish121Service(new FakeRoundTheBoardPublisher()),
+    finish121HistoryService: new Finish121HistoryService(
+      new DynamoDbFinish121HistoryRepository(dynamo.client, await dynamo.createRoundTheBoardHistoryTable()),
     ),
   });
 });

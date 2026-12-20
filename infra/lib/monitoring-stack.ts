@@ -23,6 +23,7 @@ import type { RouteKey } from '../../tournament-service/src/routes.ts';
 import {
   ALARM_TOPIC_NAME,
   BOBS_27_HISTORY_TABLE_NAME,
+  FINISH_121_HISTORY_TABLE_NAME,
   HEALTH_DASHBOARD_NAME,
   MATCHES_TABLE_NAME,
   MATCH_COMPLETION_DLQ_NAME,
@@ -65,6 +66,7 @@ const TABLES = [
   MATCH_HISTORY_TABLE_NAME,
   ROUND_THE_BOARD_HISTORY_TABLE_NAME,
   BOBS_27_HISTORY_TABLE_NAME,
+  FINISH_121_HISTORY_TABLE_NAME,
   TOURNAMENTS_TABLE_NAME,
   VENUES_TABLE_NAME,
   TOURNAMENT_SCORING_TABLE_NAME,
@@ -359,8 +361,9 @@ export class MonitoringStack extends Stack {
           'stats count(*) as invocations, max(@maxMemoryUsed / 1000 / 1000) as maxMemoryMB, max(@memorySize / 1000 / 1000) as memorySizeMB, count(@initDuration) as coldStarts, avg(@initDuration) as avgInitMs by @log',
         ],
       }),
-      new GraphWidget({ title: 'Oldest message on the queues (s)', width: 6, height: 5, left: queueAge }),
-      new GraphWidget({ title: 'Dead-lettered messages', width: 6, height: 5, left: deadLetters }),
+      // No graph of dead-lettered messages: "At a glance" has them, and each queue its alarm. Leaving it out keeps the
+      // dashboard within the free 50 metrics.
+      new GraphWidget({ title: 'Oldest message on the queues (s)', width: 12, height: 5, left: queueAge }),
     );
 
     health.addWidgets(
@@ -468,12 +471,16 @@ export class MonitoringStack extends Stack {
     );
 
     usage.addWidgets(
-      daily('Matches started', 'match_started', matchEngineLogGroup, 6),
+      daily('Matches started', 'match_started', matchEngineLogGroup, 12),
       // Once per player per match, so a two-player match counts twice.
-      daily('Matches completed (per player)', 'match_completed', matchCompletionLogGroup, 6),
-      daily('Round the Board games', 'round_the_board_completed', roundTheBoardLogGroup, 6),
-      // The same function: it keeps both practice games.
-      daily("Bob's 27 games", 'bobs_27_completed', roundTheBoardLogGroup, 6),
+      daily('Matches completed (per player)', 'match_completed', matchCompletionLogGroup, 12),
+    );
+
+    usage.addWidgets(
+      daily('Round the Board games', 'round_the_board_completed', roundTheBoardLogGroup),
+      // The same function: it keeps every practice game.
+      daily("Bob's 27 games", 'bobs_27_completed', roundTheBoardLogGroup),
+      daily('121 Finish games', 'finish_121_completed', roundTheBoardLogGroup),
     );
 
     usage.addWidgets(

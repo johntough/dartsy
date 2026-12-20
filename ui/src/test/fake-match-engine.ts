@@ -18,8 +18,10 @@ import {
   view,
 } from "@/test/fake-tournaments";
 import { scoreOf } from "@/lib/bobs-27";
+import { highestOf } from "@/lib/finish-121";
 import type {
   Bobs27HistoryEntry,
+  Finish121HistoryEntry,
   LifetimeStats,
   MatchConfigRequest,
   MatchData,
@@ -77,6 +79,9 @@ export class FakeMatchEngine {
   /** The finished Bob's 27 games sent to POST /practice/bobs27, in order, and the player's history of them, newest first. */
   bobs27Games: { gameId: string; hitsPerDouble: number[] }[] = [];
   bobs27History: Bobs27HistoryEntry[] = [];
+  /** And the same for 121 Finish. */
+  finish121Games: { gameId: string; attempts: number[] }[] = [];
+  finish121History: Finish121HistoryEntry[] = [];
   /** Every tournament, by anyone: GET /tournaments?tab= lists them by startsAt, and whether they're drawn and finished. */
   tournaments: FakeTournament[] = [];
   /** Tournaments in a page of a list; the real one has 30. */
@@ -191,6 +196,26 @@ export class FakeMatchEngine {
         games: this.bobs27History.slice(start, end),
         nextCursor: end < this.bobs27History.length ? String(end) : null,
         bestScore: scores.length === 0 ? null : Math.max(...scores),
+      });
+    }
+    if (route === "POST /practice/finish121") {
+      const game = body as { gameId: string; attempts: number[] };
+      this.finish121Games.push(game);
+      this.finish121History.unshift(finish121HistoryGame(game.gameId, new Date().toISOString(), game.attempts));
+      return new Response(null, { status: 202 });
+    }
+    const finish121Page = path.match(/^\/practice\/finish121\/history(?:\?cursor=(\d+))?$/);
+    if (method === "GET" && finish121Page) {
+      const start = Number(finish121Page[1] ?? 0);
+      const end = start + this.historyPageSize;
+      // As match-completion keeps it: the highest checkout of every game, then the fewest attempts.
+      const [best] = this.finish121History
+        .flatMap((game) => highestOf(game.attempts) ?? [])
+        .sort((a, b) => b.checkout - a.checkout || a.attempts - b.attempts);
+      return json({
+        games: this.finish121History.slice(start, end),
+        nextCursor: end < this.finish121History.length ? String(end) : null,
+        best: best ?? null,
       });
     }
     if (route === "POST /match/local/configure") {
@@ -432,4 +457,20 @@ export function bobs27HistoryGame(
   hitsPerDouble: number[] = Array(21).fill(1),
 ): Bobs27HistoryEntry {
   return { gameId, completedAt, score: scoreOf(hitsPerDouble), hitsPerDouble };
+}
+
+/** A finished 121 Finish game as GET /practice/finish121/history returns it: by default 122, in 3 attempts. */
+export function finish121HistoryGame(
+  gameId: string,
+  completedAt: string,
+  attempts: number[] = [0, 6, 9],
+): Finish121HistoryEntry {
+  const highest = highestOf(attempts);
+  return {
+    gameId,
+    completedAt,
+    highestCheckout: highest?.checkout ?? null,
+    attemptsToHighest: highest?.attempts ?? null,
+    attempts,
+  };
 }

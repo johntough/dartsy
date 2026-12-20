@@ -20,9 +20,11 @@ export interface Config {
   roundTheBoardHistoryTableName: string;
   /** Finished Bob's 27 games, as Round the Board's. */
   bobs27HistoryTableName: string;
+  /** Finished 121 Finish games, as Round the Board's. */
+  finish121HistoryTableName: string;
   /** The match-completion FIFO queue's URL. The JS SDK needs a URL, not a name (D9). */
   matchCompletionQueueUrl: string;
-  /** The round-the-board-complete FIFO queue's URL (spec: round-the-board). Bob's 27 games go on it too. */
+  /** The round-the-board-complete FIFO queue's URL (spec: round-the-board). Bob's 27 and 121 Finish games go on it too. */
   roundTheBoardQueueUrl: string;
   /**
    * Cognito's userInfo endpoint, from COGNITO_DOMAIN (without https://). COGNITO_USER_INFO_URL replaces it only in the
@@ -39,6 +41,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     matchHistoryTableName: env.DYNAMODB_MATCH_HISTORY_TABLE || 'match-history',
     roundTheBoardHistoryTableName: env.DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE || 'round-the-board-history',
     bobs27HistoryTableName: env.DYNAMODB_BOBS_27_HISTORY_TABLE || 'bobs-27-history',
+    finish121HistoryTableName: env.DYNAMODB_FINISH_121_HISTORY_TABLE || 'finish-121-history',
     matchCompletionQueueUrl: required(env, 'MATCH_COMPLETION_QUEUE_URL'),
     roundTheBoardQueueUrl: required(env, 'ROUND_THE_BOARD_QUEUE_URL'),
     userInfoUrl: env.COGNITO_USER_INFO_URL || userInfoUrl(required(env, 'COGNITO_DOMAIN')),

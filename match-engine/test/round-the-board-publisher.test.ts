@@ -7,7 +7,9 @@ import {
   RoundTheBoardMessageSchema as ConsumerSchema,
 } from '../../match-completion-service/src/round-the-board';
 import { Bobs27MessageSchema as ConsumerBobs27Schema, finalScore } from '../../match-completion-service/src/bobs-27';
+import { Finish121MessageSchema as ConsumerFinish121Schema, readGame } from '../../match-completion-service/src/finish-121';
 import { type Bobs27Message, Bobs27Service, isFinishedGame } from '../src/bobs-27';
+import { type Finish121Request, Finish121Service, isPossibleGame } from '../src/finish-121';
 import { BEST_GAME_ID } from '../src/round-the-board-history';
 import { type RoundTheBoardMessage, RoundTheBoardService } from '../src/round-the-board';
 import { SqsRoundTheBoardPublisher } from '../src/round-the-board-publisher';
@@ -101,5 +103,36 @@ describe("Bob's 27, on the same queue", () => {
 describe('the personal best item', () => {
   it('is read by the key match-completion-service writes it under', () => {
     expect(BEST_GAME_ID).toBe(CONSUMER_BEST_GAME_ID);
+  });
+});
+
+describe('121 Finish, on the same queue', () => {
+  const FIXTURE: Finish121Request & { idpSubject: string } = JSON.parse(
+    readFileSync(new URL('../../match-completion-service/test/fixtures/finish-121-message.json', import.meta.url), 'utf8'),
+  );
+
+  it("contract: what the service publishes reads, with match-completion-service's schema, as the consumer's fixture", async () => {
+    const sqs = new FakeSqs();
+    const { idpSubject, gameId, attempts } = FIXTURE;
+
+    await new Finish121Service(new SqsRoundTheBoardPublisher(sqs as never, QUEUE_URL)).complete(idpSubject, {
+      gameId,
+      attempts,
+    });
+
+    const input = sqs.sent[0]!.input;
+    expect(input).toMatchObject({ QueueUrl: QUEUE_URL, MessageGroupId: idpSubject, MessageDeduplicationId: gameId });
+    expect(ConsumerFinish121Schema.parse(JSON.parse(input.MessageBody!))).toEqual(FIXTURE);
+  });
+
+  it('contract: both services agree on which games are possible', () => {
+    // From each target up to 170, reached without a miss: every way the next five attempts can go.
+    for (let checkouts = 0; checkouts < 50; checkouts++) {
+      for (let n = 0; n < 3 ** 5; n++) {
+        const next = Array.from({ length: 5 }, (_, attempt) => [0, 3, 6][Math.floor(n / 3 ** attempt) % 3]!);
+        const game = [...Array(checkouts).fill(6), ...next];
+        if (isPossibleGame(game) !== readGame(game).possible) expect.fail(`They disagree on ${game}`);
+      }
+    }
   });
 });

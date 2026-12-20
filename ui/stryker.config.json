@@ -38,6 +38,8 @@
     "src/lib/practice-storage.ts",
     "src/lib/bobs-27.ts",
     "src/lib/bobs-27-storage.ts",
+    "src/lib/finish-121.ts",
+    "src/lib/finish-121-storage.ts",
     "src/lib/round-the-board.ts",
     "src/lib/round-the-board-storage.ts",
     "src/lib/dartboard.ts",

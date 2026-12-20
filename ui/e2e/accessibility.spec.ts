@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { bobs27HistoryGame, historyMatch, roundTheBoardHistoryGame } from "../src/test/fake-match-engine";
+import { bobs27HistoryGame, finish121HistoryGame, historyMatch, roundTheBoardHistoryGame } from "../src/test/fake-match-engine";
 import { dateLimits } from "../src/lib/tournament-time";
 import { fakeTournament, undrawnTournament } from "../src/test/fake-tournaments";
 import { enter, expect, openHome, openTab, test, winLegAsPlayer1 } from "./fixtures";
@@ -194,6 +194,40 @@ test("the Bob's 27 screens", async ({ page, api }) => {
   await page.getByRole("button", { name: /personal best 497/ }).click();
   await expect(page.getByRole("table", { name: "Hits, points and score in each round" })).toBeVisible();
   await expectNoViolations(page, "a Bob's 27 game from the history");
+});
+
+test("the 121 Finish screens", async ({ page, api }) => {
+  api.finish121History = [
+    finish121HistoryGame("g2", "2026-12-20T18:30:00.000Z"),
+    finish121HistoryGame("g1", "2026-12-19T18:30:00.000Z", [0, 0]),
+  ];
+  await openHome(page);
+
+  await openTab(page, "Practice");
+  await page.getByRole("button", { name: "Start 121 Finish" }).click();
+  await page.getByRole("button", { name: "Missed" }).click();
+  await expectNoViolations(page, "121 Finish");
+
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("button", { name: "Game History" }).click();
+  await expect(page.getByRole("button", { name: "Back to Game" })).toBeVisible();
+  await expectNoViolations(page, "121 Finish game so far");
+  await page.getByRole("button", { name: "Back to Game" }).click();
+
+  await page.getByRole("button", { name: "Finish", exact: true }).click();
+  const question = page.getByRole("alertdialog", { name: "Finish the game?" });
+  await expect(question).toBeVisible();
+  await expectNoViolations(page, "the question before finishing 121 Finish");
+  await question.getByRole("button", { name: "Finish" }).click();
+  await expect(page.getByRole("button", { name: "Play Again" })).toBeEnabled();
+  await expectNoViolations(page, "the 121 Finish result");
+
+  await page.getByRole("button", { name: "View History" }).click();
+  await expect(page.getByRole("button", { name: /personal best/ })).toBeVisible();
+  await expectNoViolations(page, "121 Finish history");
+  await page.getByRole("button", { name: /personal best/ }).click();
+  await expect(page.getByRole("table", { name: "Target and result of each attempt" })).toBeVisible();
+  await expectNoViolations(page, "a 121 Finish game from the history");
 });
 
 test("the tournament screens", async ({ page, api }) => {

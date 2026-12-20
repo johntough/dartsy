@@ -9,12 +9,14 @@ import {
 } from "../../../shared/src/match-state";
 import { implausibility } from "../../../shared/src/match-rules";
 import { Bobs27RequestSchema } from "../../../match-engine/src/bobs-27";
+import { Finish121RequestSchema } from "../../../match-engine/src/finish-121";
 import { RoundTheBoardRequestSchema } from "../../../match-engine/src/round-the-board";
 import { skillFor, throwVisit } from "@/lib/bot";
 import { mulberry32 } from "@/lib/bot/rng";
 import { configureRequest, newMatch, profileUpdate } from "@/lib/match-requests";
 import { legsPlayed } from "@/lib/match-storage";
 import * as bobs27 from "@/lib/bobs-27";
+import * as finish121 from "@/lib/finish-121";
 import { DOUBLES, MAX_DARTS_PER_DOUBLE, hit, miss, newGame, roundTheBoardRequest } from "@/lib/round-the-board";
 import { type DoublesRange, botDartsAtDouble, dartsAtDoubleRange, type DoublesVisit } from "@/lib/doubles";
 import { editVisit } from "@/lib/score-edit";
@@ -143,6 +145,21 @@ describe("request bodies, read with match-engine's schemas", () => {
       }
       expect(sendThrough(Bobs27RequestSchema, bobs27.bobs27Request(game)).hitsPerDouble).toEqual(game.hits);
     }
+  });
+
+  it("POST /practice/finish121: every attempt the UI offers at each target, and none it doesn't", () => {
+    let game = finish121.newGame("9e3f1a4b-5c6d-4e7f-8a9b-2c3d4e5f6a7b");
+    while (!finish121.isFinished(game)) {
+      for (const result of finish121.RESULTS) {
+        const attempts = [...game.attempts, result];
+        const offered = finish121.enterAttempt(game, result) !== game;
+        expect(finish121.isPossible(attempts)).toBe(offered);
+        expect(Finish121RequestSchema.safeParse(finish121.finish121Request({ ...game, attempts })).success).toBe(offered);
+      }
+      game = finish121.enterAttempt(game, 6);
+    }
+    expect(sendThrough(Finish121RequestSchema, finish121.finish121Request(game)).attempts).toEqual(Array(50).fill(6));
+    expect(Finish121RequestSchema.safeParse(finish121.finish121Request({ ...game, attempts: [...game.attempts, 0] })).success).toBe(false);
   });
 
   it("would catch a field match-engine doesn't know (a rename on either side)", () => {

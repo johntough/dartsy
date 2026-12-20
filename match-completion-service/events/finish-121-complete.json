@@ -1,0 +1,23 @@
+{
+  "Records": [
+    {
+      "messageId": "00000000-0000-0000-0000-000000000001",
+      "receiptHandle": "manual-invoke",
+      "body": "{\"game\":\"finish121\",\"idpSubject\":\"player-sub\",\"gameId\":\"9e3f1a4b-5c6d-4e7f-8a9b-2c3d4e5f6a7b\",\"attempts\":[0,9,3,0,6,6,9,0,6,9,0,0]}",
+      "attributes": {
+        "ApproximateReceiveCount": "1",
+        "SentTimestamp": "1796472000000",
+        "SenderId": "local",
+        "ApproximateFirstReceiveTimestamp": "0",
+        "MessageGroupId": "player-sub",
+        "MessageDeduplicationId": "9e3f1a4b-5c6d-4e7f-8a9b-2c3d4e5f6a7b",
+        "SequenceNumber": "1"
+      },
+      "messageAttributes": {},
+      "md5OfBody": "",
+      "eventSource": "aws:sqs",
+      "eventSourceARN": "arn:aws:sqs:eu-west-2:000000000000:round-the-board-complete.fifo",
+      "awsRegion": "eu-west-2"
+    }
+  ]
+}

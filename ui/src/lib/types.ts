@@ -184,3 +184,27 @@ export interface Bobs27HistoryPage {
   /** The player's highest score over all their games, not just this page's. Null until they finish one above 0. */
   bestScore: number | null;
 }
+
+/** A finished 121 Finish game in the signed-in player's history: GET /practice/finish121/history. */
+export interface Finish121HistoryEntry {
+  gameId: string;
+  /** ISO-8601. */
+  completedAt: string;
+  /** Null, as attemptsToHighest is, if nothing was checked out. */
+  highestCheckout: number | null;
+  /** Every attempt up to and including the first that checked it out. */
+  attemptsToHighest: number | null;
+  /** Each attempt, in order: 0 for a miss, or the darts it was checked out within. */
+  attempts: number[];
+}
+
+/** A page of the 121 Finish history, newest first. nextCursor fetches the next page; null on the last. */
+export interface Finish121HistoryPage {
+  games: Finish121HistoryEntry[];
+  nextCursor: string | null;
+  /**
+   * The player's best over all their games, not just this page's: the highest checkout, and the fewest attempts it took.
+   * Null until they finish a game with a checkout.
+   */
+  best: { checkout: number; attempts: number } | null;
+}

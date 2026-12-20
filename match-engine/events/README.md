@@ -17,4 +17,5 @@ pointing at a queue that exists, as in docker compose.
 `get-round-the-board-history.json` lists alice's finished Round the Board games: invoke match-completion-service's
 `round-the-board-complete.json` first (as `player-sub`, so change the `sub` claim to match).
 `complete-bobs-27.json` and `get-bobs-27-history.json` do the same for Bob's 27 (a game that ends on 113), with
-`bobs-27-complete.json`.
+`bobs-27-complete.json`. `complete-finish-121.json` and `get-finish-121-history.json` do the same for 121 Finish (a highest
+checkout of 125, in 10 attempts), with `finish-121-complete.json`.
