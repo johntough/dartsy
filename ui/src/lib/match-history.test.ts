@@ -6,6 +6,7 @@ import {
   formatCompletedDate,
   legRounds,
   loserLeft,
+  winnerDarts,
   matchAverage,
   playerName,
   resultText,
@@ -117,5 +118,10 @@ describe("a leg", () => {
   it("left the loser with what they hadn't scored", () => {
     expect(loserLeft(leg, 501)).toBe(361);
     expect(loserLeft({ ...leg, winner: "challenged" }, 501)).toBe(0);
+  });
+
+  it("counts the winner's darts: three a visit, and the checkout's in the last", () => {
+    expect(winnerDarts(leg)).toBe(7);
+    expect(winnerDarts({ ...leg, winner: "challenged", checkoutDarts: 2, challenged: [60, 60, 20, 361] })).toBe(11);
   });
 });

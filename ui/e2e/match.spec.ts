@@ -7,7 +7,7 @@ import { enter, expect, openHome, startMatch, test, winLegAsPlayer1 } from "./fi
 
 test("plays a match to the end, with the keypad in view throughout", async ({ page, api }) => {
   await openHome(page);
-  await startMatch(page, "Local 2 Player Game", { player2: "Bob" });
+  await startMatch(page, "Someone here", { player2: "Bob" });
   await expect(page.getByText("Bob", { exact: true })).toBeVisible();
 
   const keypad = [page.getByRole("button", { name: "1", exact: true }), page.getByRole("button", { name: "Enter score" })];
@@ -59,7 +59,7 @@ test("plays a match to the end, with the keypad in view throughout", async ({ pa
 
 test("comes back after a refresh mid-leg, with the same scores and thrower", async ({ page, api }) => {
   await openHome(page);
-  await startMatch(page, "Local 2 Player Game");
+  await startMatch(page, "Someone here");
   await enter(page, 100);
   await enter(page, 45);
 
@@ -80,7 +80,7 @@ test("comes back after a refresh mid-leg, with the same scores and thrower", asy
 
 test("saves a leg finished offline once the browser is back online", async ({ page, network, api }) => {
   await openHome(page);
-  await startMatch(page, "Local 2 Player Game", { legs: 3 });
+  await startMatch(page, "Someone here", { legs: 3 });
 
   await network.setOffline(true);
   await winLegAsPlayer1(page);

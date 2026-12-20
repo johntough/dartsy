@@ -153,7 +153,7 @@ export async function openTab(page: Page, name: "Play" | "Practice" | "Tournamen
  */
 export async function startMatch(
   page: Page,
-  opponent: "Play Against Bot" | "Local 2 Player Game",
+  opponent: "The bot" | "Someone here",
   { startingScore = "301", legs = 1, player2 }: { startingScore?: string; legs?: number; player2?: string } = {},
 ) {
   await page.getByRole("button", { name: "New Match" }).click();

@@ -27,11 +27,10 @@ test("opens a past match from the Stats tab and shows it leg by leg", async ({ p
   await page.screenshot({ path: test.info().outputPath("detail.png") });
   await expect(page.getByText("Match Stats", { exact: true })).toBeVisible();
   const leg1 = page.getByRole("table", { name: /^Leg 1:/ });
-  // The darts beside the checkout, and what the loser had left, sit outside the table: still on screen on a phone.
-  for (const badge of [leg1.getByLabel("checked out with 2 darts"), leg1.getByLabel("211 left")]) {
-    await badge.scrollIntoViewIfNeeded();
-    await expect(badge).toBeInViewport({ ratio: 1 });
-  }
+  // What the loser had left sits beside their last visit: still on screen on a phone.
+  const left = leg1.getByText("211 left");
+  await left.scrollIntoViewIfNeeded();
+  await expect(left).toBeInViewport({ ratio: 1 });
   await page.getByRole("heading", { name: "Leg 1" }).locator("../..").screenshot({ path: test.info().outputPath("leg-1.png") });
 
   // The Back at the bottom, beneath the legs.
@@ -75,7 +74,7 @@ test("opens a past Round the Board game from the Stats tab and shows every doubl
 test("the in-match menu has no history or lifetime stats", async ({ page }) => {
   await openHome(page);
   await page.getByRole("button", { name: "New Match" }).click();
-  await page.getByRole("button", { name: "Local 2 Player Game" }).click();
+  await page.getByRole("button", { name: "Someone here" }).click();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Start Game" }).click();

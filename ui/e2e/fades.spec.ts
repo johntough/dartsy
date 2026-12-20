@@ -23,7 +23,7 @@ const transitionsStarted = (page: Page) =>
 test("a score and a dialog fade in once, even if something changes meanwhile", async ({ page }) => {
   await watchTransitions(page);
   await openHome(page);
-  for (const name of ["New Match", "Local 2 Player Game", "Next", "Next"]) {
+  for (const name of ["New Match", "Someone here", "Next", "Next"]) {
     await page.getByRole("button", { name }).click();
   }
 

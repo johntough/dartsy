@@ -5,7 +5,9 @@ import { Trophy } from "lucide-react";
 import TournamentPlayersInput from "@/components/tournament-players-input";
 import TournamentStartInput from "@/components/tournament-start-input";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardFooter } from "@/components/ui/card";
+import ScreenHeading from "@/components/screen-heading";
+import StepBar from "@/components/step-bar";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
@@ -112,19 +114,13 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
 
   return (
     // One screen high: the step scrolls, the buttons stay at the bottom.
-    <div className="flex h-[100dvh] w-full flex-col items-center justify-center bg-secondary p-2 sm:p-4">
+    <div className="flex h-[100dvh] w-full flex-col items-center bg-secondary p-2 sm:p-4">
       <Card className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden shadow-2xl">
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <CardHeader className="p-4 sm:p-8">
-            <div className="mb-2 flex justify-center sm:mb-6">
-              <Trophy className="h-10 w-10 text-primary sm:h-16 sm:w-16" />
-            </div>
-            <CardTitle className="text-center text-3xl sm:text-4xl">Create Tournament</CardTitle>
-            <CardDescription className="text-center text-base sm:text-lg">
-              {step === 1 ? "Step 1 of 2: Name, Venue, Date and Format" : "Step 2 of 2: Players"}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="px-4 sm:px-8">
+          {/* Cancel and Back are at the bottom, with Next: a form's buttons, together. */}
+          <ScreenHeading icon={Trophy} title="New Tournament" />
+          <StepBar step={step} of={2} name={step === 1 ? "Name, venue, date and format" : "Players"} />
+          <CardContent className="px-4 pt-5 sm:px-6">
             {step === 1 ? (
               <div className="space-y-6">
                 <div className="space-y-2">

@@ -51,9 +51,9 @@ async function signedInHome() {
 }
 
 /** Sets up a best-of-1 match from Play. */
-async function startMatch(opponent: "Play Against Bot" | "Local 2 Player Game", startingScore = "301") {
+async function startMatch(opponent: "The bot" | "Someone here", startingScore = "301") {
   await click("New Match");
-  await click(opponent);
+  await click(new RegExp(`^${opponent}`));
   await click("Next");
   await userEvent.click(screen.getByRole("tab", { name: startingScore }));
   await click("Next");
@@ -88,7 +88,7 @@ describe("the app", () => {
 
   it("plays a local match to the end: scores, a bust, the checkout, the winner, the stats, then Play", async () => {
     await signedInHome();
-    await startMatch("Local 2 Player Game");
+    await startMatch("Someone here");
 
     expect(screen.getByText(/^Best of/)).toHaveTextContent("Best of1");
     await enter(180);
@@ -125,7 +125,7 @@ describe("the app", () => {
     await signedInHome();
 
     await click("New Match");
-    await click("Local 2 Player Game");
+    await click(/^Someone here/);
     await click("Next");
     await click("Next");
     await click("Start Game");
@@ -158,7 +158,7 @@ describe("the app", () => {
 
   it("corrects a visit by selecting it in the history", async () => {
     await signedInHome();
-    await startMatch("Local 2 Player Game");
+    await startMatch("Someone here");
     await enter(100);
 
     await click("Correct Player 1's score of 100 at 3 darts");
@@ -169,7 +169,7 @@ describe("the app", () => {
 
   it("chooses who throws first before the first visit, asking first", async () => {
     await signedInHome();
-    await startMatch("Local 2 Player Game");
+    await startMatch("Someone here");
     const panel = (name: string) => screen.getByRole("button", { name: `Make ${name} throw first` }).parentElement;
     expect(screen.queryByRole("button", { name: "Make Alice throw first" })).toBeNull();
 
@@ -192,7 +192,7 @@ describe("the app", () => {
 
   it("lets the bot throw first", { timeout: 10_000 }, async () => {
     await signedInHome();
-    await startMatch("Play Against Bot", "501");
+    await startMatch("The bot", "501");
 
     await click(/^Make Bot .* throw first$/);
     await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Confirm" }));
@@ -204,7 +204,7 @@ describe("the app", () => {
 
   it("plays against a bot, which throws its own visits", { timeout: 10_000 }, async () => {
     await signedInHome();
-    await startMatch("Play Against Bot", "501");
+    await startMatch("The bot", "501");
     expect(screen.getByLabelText("Bot")).toBeInTheDocument();
 
     await enter(60);
@@ -225,7 +225,7 @@ describe("the app", () => {
 
   it("opens the match stats and averages from the match menu, and ends the match", async () => {
     await signedInHome();
-    await startMatch("Local 2 Player Game");
+    await startMatch("Someone here");
     await enter(180);
 
     await click("Menu");
@@ -248,7 +248,7 @@ describe("the app", () => {
 
   it("keeps a match while away from it: Play offers it to resume", async () => {
     await signedInHome();
-    await startMatch("Local 2 Player Game");
+    await startMatch("Someone here");
     await enter(100);
 
     act(() => router.back());
@@ -260,7 +260,7 @@ describe("the app", () => {
 
   it("offers a won match's stats from Play until it's left", async () => {
     await signedInHome();
-    await startMatch("Local 2 Player Game");
+    await startMatch("Someone here");
     await enter(180);
     await enter(0);
     await enter(121);
@@ -280,7 +280,7 @@ describe("the app", () => {
 
   it("waits for the stored match on a refresh, and shows it", async () => {
     await signedInHome();
-    await startMatch("Local 2 Player Game");
+    await startMatch("Someone here");
     await enter(100);
     cleanup();
 
@@ -350,14 +350,14 @@ describe("the app", () => {
 
     expect(router.location).toBe("/stats/lifetime");
     expect(currentTab()).toBe("Stats");
-    expect(await screen.findByText("Games Won")).toBeInTheDocument();
+    expect(await screen.findByText("Doubles hit")).toBeInTheDocument();
   });
 
   it("opens Stats at its menu from the bar after a tile opened the lifetime stats, and Back", async () => {
     await signedInHome();
     const tiles = within(screen.getByRole("region", { name: "Your stats" })).getAllByRole("button");
     await userEvent.click(tiles[0]!);
-    expect(await screen.findByText("Games Won")).toBeInTheDocument();
+    expect(await screen.findByText("Doubles hit")).toBeInTheDocument();
     await clickFirst("Back");
     expect(router.location).toBe("/");
 
@@ -396,10 +396,10 @@ describe("the app", () => {
 
     expect(router.location).toBe("/stats/lifetime");
     const row = (label: string) => screen.getByText(label).parentElement;
-    expect(await screen.findByText("Games Won")).toBeInTheDocument();
-    expect(row("Games Won")).toHaveTextContent("1 (33.3%)");
-    expect(row("Highest Checkout")).toHaveTextContent("121");
-    expect(row("Lifetime Average")).toHaveTextContent("50.00");
+    expect(await screen.findByText("Won")).toBeInTheDocument();
+    expect(row("Won")).toHaveTextContent("1 (33.3%)");
+    expect(row("Highest checkout")).toHaveTextContent("121");
+    expect(row("Average")).toHaveTextContent("50.00");
     await clickFirst("Back");
     expect(router.history).toEqual(["/", "/stats"]);
   });
@@ -413,7 +413,7 @@ describe("the app", () => {
     expect(await screen.findByRole("status", { name: "Loading your stats" })).toBeInTheDocument();
     expect(api.requests.filter((r) => r.path === "/user/me/lifetimeStats")).toHaveLength(1);
     release();
-    expect(await screen.findByText("Games Won")).toBeInTheDocument();
+    expect(await screen.findByText("Doubles hit")).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Loading your stats" })).toBeNull();
     expect(currentTab()).toBe("Stats");
   });

@@ -12,6 +12,7 @@ import {
   matchAverage,
   playerName,
   resultText,
+  winnerDarts,
 } from "@/lib/match-history";
 import type { HistoryPlayer, Leg, LegSide, MatchHistoryDetail as Detail } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -127,80 +128,66 @@ interface LegCardProps {
   names: Record<LegSide, string>;
 }
 
-const text = "text-2xl font-bold sm:text-3xl";
-
-/** One leg, a round per row: the player's visit, darts thrown so far, the opponent's visit. A bust shows as "-". */
+/**
+ * One leg, a round per row: the player's visit, darts thrown so far, the opponent's visit. A bust shows as "-". The
+ * winner's checkout is in green, and what the loser had left is beside their last visit.
+ */
 function LegCard({ leg, number, startingScore, names }: LegCardProps) {
   const rounds = legRounds(leg);
   const lastRow = (side: LegSide) => leg[side].length - 1;
   const loser: LegSide = leg.winner === "initiator" ? "challenged" : "initiator";
-  const left = loserLeft(leg, startingScore);
 
   const cell = (side: LegSide, row: number, score: number | undefined) => {
-    if (score === undefined) return <td className="py-1" />;
+    if (score === undefined) return <td className="py-1.5" />;
     const checkout = side === leg.winner && row === lastRow(side);
     const lastOfLoser = side === loser && row === lastRow(side);
-    // Badges sit on the outside of each column: the darts beside the checkout, what the loser had left beside theirs.
-    const outside = side === "initiator" ? "right-full mr-1 sm:mr-2" : "left-full ml-1 sm:ml-2";
     return (
-      <td className="py-1">
-        <span
-          className={cn(
-            "relative mx-auto flex w-fit min-w-[3.5ch] items-center justify-center rounded-md px-2",
-            text,
-            checkout && "bg-green-600 text-white",
-          )}
-        >
-          {score > 0 ? score : "-"}
-          {checkout && (
-            <span
-              className={cn(
-                "absolute top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-muted text-base font-bold text-foreground",
-                outside,
-              )}
-              aria-label={`checked out with ${leg.checkoutDarts} ${leg.checkoutDarts === 1 ? "dart" : "darts"}`}
-            >
-              {leg.checkoutDarts}
-            </span>
-          )}
+      <td className="py-1.5">
+        {/* Each score sits against the darts column, so every leg's line up; what was left goes on the outside. */}
+        <div className={cn("flex items-center gap-3", side === "initiator" && "flex-row-reverse")}>
+          <span className={cn("text-lg font-semibold", checkout && "-mx-2 rounded-md bg-green-700 px-2 py-0.5 text-white")}>
+            {score > 0 ? score : "-"}
+          </span>
           {lastOfLoser && (
-            <span
-              className={cn(
-                "absolute top-1/2 -translate-y-1/2 rounded-sm bg-red-700 px-2 text-base font-bold text-white",
-                outside,
-              )}
-              aria-label={`${left} left`}
-            >
-              {left}
+            <span className="whitespace-nowrap rounded bg-red-700 px-1.5 py-0.5 text-xs font-semibold text-white">
+              {loserLeft(leg, startingScore)} left
             </span>
           )}
-        </span>
+        </div>
       </td>
     );
   };
 
   return (
     <Card className="w-[calc(100%-1rem)] max-w-4xl shadow-lg">
-      <CardHeader className="p-4 pb-2 text-center">
-        <h2 className="text-xl font-semibold leading-none tracking-tight sm:text-2xl">Leg {number}</h2>
+      <CardHeader className="flex-row items-baseline justify-between gap-3 space-y-0 px-4 pb-2 pt-4">
+        <h2 className="text-lg font-semibold leading-none">Leg {number}</h2>
+        <p className="text-sm text-muted-foreground">
+          {names[leg.winner]} in {winnerDarts(leg)} darts
+        </p>
       </CardHeader>
-      <CardContent className="px-12 pb-4 sm:px-20">
-        <table className="w-full table-fixed text-center tabular-nums">
+      <CardContent className="px-3 pb-3">
+        <table className="w-full table-fixed tabular-nums">
           <caption className="sr-only">
             Leg {number}: {names.initiator}&apos;s and {names.challenged}&apos;s scores, visit by visit
           </caption>
-          <thead className="sr-only">
+          <colgroup>
+            <col />
+            <col className="w-[4.5rem]" />
+            <col />
+          </colgroup>
+          <thead className="text-sm text-muted-foreground">
             <tr>
-              <th scope="col">{names.initiator}</th>
-              <th scope="col">Darts</th>
-              <th scope="col">{names.challenged}</th>
+              <th scope="col" className="truncate pb-1 text-right font-medium">{names.initiator}</th>
+              <th scope="col" className="pb-1 text-center font-medium">Darts</th>
+              <th scope="col" className="truncate pb-1 text-left font-medium">{names.challenged}</th>
             </tr>
           </thead>
           <tbody>
             {rounds.map((round, i) => (
-              <tr key={i} className="border-b last:border-b-0">
+              <tr key={i} className="border-t">
                 {cell("initiator", i, round.initiator)}
-                <td className="w-16 bg-muted/50 py-1 text-lg text-muted-foreground">{(i + 1) * 3}</td>
+                <td className="py-1.5 text-center text-sm text-muted-foreground">{(i + 1) * 3}</td>
                 {cell("challenged", i, round.challenged)}
               </tr>
             ))}
