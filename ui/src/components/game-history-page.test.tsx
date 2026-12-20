@@ -128,7 +128,7 @@ describe("GameHistoryPage", () => {
       expect(screen.queryByText(/Best of 3/)).toBeNull();
       expect(screen.getByRole("heading", { level: 1, name: "Won 2–1 vs Bob" })).toHaveClass("sr-only");
       expect(screen.getByText("Match Stats")).toBeInTheDocument();
-      expect(screen.getByText("Match Average").parentElement).toHaveTextContent("95.54");
+      expect(screen.getByText("Three-dart average").parentElement).toHaveTextContent("95.54");
       // Alice won two legs with 4 darts at a double; Bob one with 3.
       expect(screen.getByText("Checkout %").parentElement).toHaveTextContent("50.0% (2/4)33.3% (1/3)");
       expect(screen.getAllByRole("table")).toHaveLength(3);

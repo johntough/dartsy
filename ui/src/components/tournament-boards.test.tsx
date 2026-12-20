@@ -135,7 +135,7 @@ describe("a match's sheet", () => {
 
     await userEvent.click(inSheet("View Stats"));
 
-    expect(await screen.findByRole("heading", { name: /Match Stats|Alice/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Won 2–1 vs Bob" })).toBeInTheDocument();
     expect(api.requests.at(-1)?.path).toBe(`/tournaments/${ID}/matches/0/stats`);
     expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
     expect(screen.queryByRole("alertdialog")).toBeNull();
