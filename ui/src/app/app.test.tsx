@@ -332,6 +332,23 @@ describe("the app", () => {
     expect(router.history).toEqual(["/"]);
   });
 
+  it("turns dark mode on and off from the profile, straight away and without saving the profile", async () => {
+    await signedInHome();
+    await click(/Edit profile$/);
+
+    const dark = screen.getByRole("switch", { name: "Dark mode" });
+    expect(dark).toHaveAccessibleDescription("Changes straight away, on this device.");
+    expect(dark).not.toBeChecked();
+    await userEvent.click(dark);
+    expect(dark).toBeChecked();
+    expect(document.documentElement).toHaveClass("dark");
+
+    await userEvent.click(dark);
+    expect(document.documentElement).not.toHaveClass("dark");
+    expect(api.requests.some((r) => r.path === "/user/me/profile")).toBe(false);
+    expect(router.location).toBe("/profile");
+  });
+
   it("shows the logo, title and tagline on Play", async () => {
     await signedInHome();
 

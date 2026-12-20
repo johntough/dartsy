@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import RootLayout, { metadata, viewport } from "@/app/layout";
+import { THEME_SCRIPT } from "@/lib/theme-script";
 
 const nextHeaders = vi.hoisted(() => ({ headers: vi.fn(async () => new Headers()) }));
 
@@ -14,6 +15,15 @@ describe("RootLayout", () => {
     const html = renderToStaticMarkup(page);
     expect(html).toMatch(/^<html lang="en">/);
     expect(html).toContain("<main>Dartsy</main>");
+  });
+
+  it("draws the page in the player's theme from the start, with a script the CSP allows", async () => {
+    nextHeaders.headers.mockResolvedValueOnce(new Headers({ "x-nonce": "abc123" }));
+    const html = renderToStaticMarkup(await RootLayout({ children: null }));
+
+    // In the head: React puts the font links before it, which don't change how the page is drawn.
+    const head = html.slice(html.indexOf("<head>"), html.indexOf("</head>"));
+    expect(head).toContain(`<script nonce="abc123">${THEME_SCRIPT}</script>`);
   });
 
   it("gives link previews an absolute image URL", () => {

@@ -9,7 +9,10 @@ import { APP_URL, COGNITO, MATCH_ENGINE_URL, PORT } from "./e2e/settings";
  * The build goes to .next, as `npm run build`'s does, but with the test settings below: run `npm run build` again
  * before `npm start`.
  */
-export default defineConfig({
+/** The options e2e/fixtures.ts offers, which a project can set. */
+type Options = { signedIn: boolean; dark: boolean };
+
+export default defineConfig<Options>({
   testDir: "e2e",
   // Each test has its own browser context, storage and fake match-engine.
   fullyParallel: true,
@@ -31,6 +34,9 @@ export default defineConfig({
     { name: "android-phone", use: { ...devices["Pixel 7"] } },
     { name: "iphone", use: { ...devices["iPhone 15"] } },
     { name: "ipad-landscape", use: { ...devices["iPad Pro 11 landscape"] } },
+    // Every screen's accessibility again with dark mode on, for its contrast: an iPhone, as the dark colours are the
+    // same on every device.
+    { name: "iphone-dark", use: { ...devices["iPhone 15"], dark: true }, testMatch: "accessibility.spec.ts" },
   ],
   webServer: {
     command: `npm run build && npx next start -p ${PORT}`,

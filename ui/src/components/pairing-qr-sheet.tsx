@@ -91,7 +91,7 @@ export default function PairingQrSheet({ tournamentId, board, onRefresh, onClose
         </AlertDialogHeader>
         <div className="flex min-h-64 items-center justify-center">
           {isPaired ? (
-            <CheckCircle2 className="h-24 w-24 text-green-700" aria-hidden />
+            <CheckCircle2 className="h-24 w-24 text-green-700 dark:text-green-400" aria-hidden />
           ) : pairing === "loading" ? (
             <div role="status" aria-label="Making a code">
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />

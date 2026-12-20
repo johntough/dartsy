@@ -126,7 +126,7 @@ export default function TournamentResultDialog({
         </div>
         <AlertDialogFooter className="flex-col gap-2 sm:flex-row sm:justify-between">
           {stored !== null && (
-            <Button variant="outline" className="h-12 text-red-700" disabled={isSaving} onClick={() => onSave(null)}>
+            <Button variant="outline" className="h-12 text-red-700 dark:text-red-300" disabled={isSaving} onClick={() => onSave(null)}>
               Clear result
             </Button>
           )}

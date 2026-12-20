@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import './globals.css';
 import { Toaster } from "@/components/ui/toaster"
+import { THEME_SCRIPT } from '@/lib/theme-script';
 
 const title = 'Dartsy';
 const description = 'The ultimate darts scoring app.';
@@ -43,11 +44,14 @@ export default async function RootLayout({
 }>) {
   // Reading the request headers makes every page render per request, which the CSP nonce set in proxy.ts needs:
   // Next adds the nonce to its own inline scripts only when it renders the page.
-  await headers();
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
 
   return (
-    <html lang="en">
+    // The theme script may add the dark class before React hydrates the page.
+    <html lang="en" suppressHydrationWarning>
       <head>
+        {/* First, so the page is drawn in the player's theme from the start. */}
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />

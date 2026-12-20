@@ -190,7 +190,7 @@ export default function TournamentMatchSheet({
               </Action>
             )}
             {live && (
-              <Action icon={XCircle} onClick={() => setPanel("abandon")} disabled={isSaving} className="text-red-700">
+              <Action icon={XCircle} onClick={() => setPanel("abandon")} disabled={isSaving} className="text-red-700 dark:text-red-300">
                 Abandon Match
               </Action>
             )}

@@ -268,7 +268,7 @@ function PagedTournaments({ load, what, onNone, render }: PagedTournamentsProps)
       )}
       {list.nextCursor !== null && (
         <div className="mt-4 flex flex-col items-center gap-2">
-          {moreFailed && <p className="text-sm text-red-700">More tournaments couldn&apos;t be loaded.</p>}
+          {moreFailed && <p className="text-sm text-red-700 dark:text-red-300">More tournaments couldn&apos;t be loaded.</p>}
           <Button variant="outline" onClick={loadMore} disabled={isLoadingMore} className="h-12 px-6 text-base">
             {isLoadingMore && <Loader2 className="mr-2 h-5 w-5 animate-spin" />}
             Load more

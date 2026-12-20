@@ -64,7 +64,7 @@ export default function TournamentPlayersInput({ players, onChange }: Tournament
         </Button>
       </form>
       {refused.length > 0 && (
-        <ul className="space-y-1 text-sm text-red-700" aria-live="polite">
+        <ul className="space-y-1 text-sm text-red-700 dark:text-red-300" aria-live="polite">
           {refused.map(({ name, problem }) => (
             <li key={name}>{problem}</li>
           ))}

@@ -50,7 +50,7 @@ interface RowProps {
 
 function Row({ double, darts, success, isCurrent = false }: RowProps) {
   return (
-    <tr className={cn(isCurrent && "bg-amber-100")} aria-current={isCurrent ? "step" : undefined}>
+    <tr className={cn(isCurrent && "bg-amber-100 dark:bg-amber-300/15")} aria-current={isCurrent ? "step" : undefined}>
       <th scope="row" className="py-2 pl-1 text-left font-semibold">
         D{double}
       </th>

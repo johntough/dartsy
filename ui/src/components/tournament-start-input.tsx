@@ -52,7 +52,7 @@ export default function TournamentStartInput({ value, onChange, problem }: Tourn
         </div>
       </div>
       {problem !== null && (
-        <p id="startProblem" className="text-sm text-red-700" aria-live="polite">
+        <p id="startProblem" className="text-sm text-red-700 dark:text-red-300" aria-live="polite">
           {problem}
         </p>
       )}

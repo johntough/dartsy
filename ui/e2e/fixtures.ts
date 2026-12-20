@@ -2,6 +2,7 @@ import type { BrowserContext, Route } from "@playwright/test";
 import { ALICE, FakeMatchEngine } from "../src/test/fake-match-engine";
 import { answer as answerFrom, corsHeaders, storeSession as storeSessionIn, test as checked } from "./browser";
 import { APP_URL, COGNITO, MATCH_ENGINE_URL } from "./settings";
+import { THEME_KEY } from "../src/lib/theme-script";
 
 /*
  * The mocked browser tests' fixtures, on top of the checks every browser test gets (browser.ts):
@@ -59,8 +60,18 @@ async function fulfil(route: Route, response: Response): Promise<void> {
   });
 }
 
-export const test = checked.extend<{ signedIn: boolean; network: Network; api: FakeMatchEngine }>({
+export const test = checked.extend<{ signedIn: boolean; dark: boolean; darkMode: void; network: Network; api: FakeMatchEngine }>({
   signedIn: [true, { option: true }],
+
+  /** Whether the device has chosen dark mode, as the Profile's switch keeps it: the iphone-dark project's. */
+  dark: [false, { option: true }],
+  darkMode: [
+    async ({ context, dark }, use) => {
+      if (dark) await context.addInitScript((key) => localStorage.setItem(key, "dark"), THEME_KEY);
+      await use();
+    },
+    { auto: true },
+  ],
 
   // Playwright answers intercepted requests even while the browser is offline (context.setOffline), so the routes here
   // check this themselves.

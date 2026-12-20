@@ -7,9 +7,11 @@ import { Card, CardContent } from "@/components/ui/card";
 import ScreenHeading from "@/components/screen-heading";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectSeparator } from "@/components/ui/select";
 import type { PlayerProfile } from "@/hooks/use-game";
 import { NAME_INPUT_PROPS } from "@/lib/name-input";
+import { useTheme } from "@/lib/theme";
 import { PRIORITY_COUNTRIES, OTHER_COUNTRIES } from "@/lib/countries";
 import { ArrowLeft, User, X } from "lucide-react";
 
@@ -24,6 +26,7 @@ interface ProfilePageProps {
 export default function ProfilePage({ profile, setProfile, onSave, onCancel }: ProfilePageProps) {
   const nameInputRef = useRef<HTMLInputElement>(null);
   const trimmedName = profile.name.trim();
+  const [theme, setTheme] = useTheme();
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -102,6 +105,19 @@ export default function ProfilePage({ profile, setProfile, onSave, onCancel }: P
               </div>
               <Button type="submit" disabled={!trimmedName} className="w-full h-14 text-lg">Save Profile</Button>
             </form>
+            {/* Outside the form: it changes straight away, and isn't saved with the profile but on this device. */}
+            <div className="mt-6 space-y-2 sm:mt-8">
+              <div className="flex items-center justify-between gap-4 rounded-md border p-4">
+                <Label htmlFor="darkMode" className="text-lg">Dark mode</Label>
+                <Switch
+                  id="darkMode"
+                  checked={theme === "dark"}
+                  onCheckedChange={(on) => setTheme(on ? "dark" : "light")}
+                  aria-describedby="darkModeNote"
+                />
+              </div>
+              <p id="darkModeNote" className="text-sm text-muted-foreground">Changes straight away, on this device.</p>
+            </div>
           </CardContent>
         </div>
 
