@@ -84,3 +84,8 @@ export function loserLeft(leg: Leg, startingScore: number): number {
   const loser: LegSide = leg.winner === "initiator" ? "challenged" : "initiator";
   return startingScore - leg[loser].reduce((sum, score) => sum + score, 0);
 }
+
+/** The darts the leg's winner threw: three a visit, and in the last only those the checkout took. */
+export function winnerDarts(leg: Leg): number {
+  return (leg[leg.winner].length - 1) * 3 + leg.checkoutDarts;
+}

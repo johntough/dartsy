@@ -54,7 +54,7 @@ describe("TournamentWizard", () => {
       expect(screen.getByRole("switch", { name: "Keep format throughout tournament" })).toBeChecked();
       expect(screen.getByRole("slider", { name: "Best of" })).toHaveAttribute("aria-valuenow", "5");
       expect(screen.getByText("Tournaments are visible to all Dartsy players.")).toBeInTheDocument();
-      expect(screen.getByText("Step 1 of 2: Name, Venue, Date and Format")).toBeInTheDocument();
+      expect(screen.getByText("Step 1 of 2: Name, venue, date and format")).toBeInTheDocument();
     });
 
     it("needs a name, a venue, a date and a time to go on, the last two empty to start with", async () => {

@@ -23,7 +23,7 @@ test("a first sign-in registers the player from Cognito's profile", async ({ pag
 
 test("a finished match is saved, and reaches the player's lifetime stats through the queue", async ({ page }) => {
   await openHome(page);
-  await startMatch(page, "Local 2 Player Game");
+  await startMatch(page, "Someone here");
 
   const finalSave = page.waitForResponse(
     (response) => response.url().startsWith(`${STACK.matchEngine}/match/local/`) && response.request().method() === "PUT",
@@ -39,22 +39,23 @@ test("a finished match is saved, and reaches the player's lifetime stats through
     await openTab(page, "Play");
     await openTab(page, "Stats");
     await page.getByRole("button", { name: "Lifetime Stats" }).click();
-    await expect(lifetimeStat(page, "Games Played")).toHaveText("1", { timeout: 1_000 });
+    await expect(lifetimeStat(page, "Played")).toHaveText("1", { timeout: 1_000 });
   }).toPass({ timeout: 30_000 });
-  await expect(lifetimeStat(page, "Games Won")).toHaveText("1 (100%)");
-  await expect(lifetimeStat(page, "Highest Checkout")).toHaveText("121");
+  await expect(lifetimeStat(page, "Won")).toHaveText("1 (100%)");
+  await expect(lifetimeStat(page, "Highest checkout")).toHaveText("121");
   // 180, then the 121 checkout: the 60 between them was player 2's.
-  await expect(lifetimeStat(page, "Total Darts Thrown")).toHaveText("6");
-  await expect(lifetimeStat(page, "180 Scores")).toHaveText("1");
+  await expect(lifetimeStat(page, "Darts thrown")).toHaveText("6");
+  await expect(lifetimeStat(page, "180s")).toHaveText("1");
   // Both visits were among the leg's first three: 301 in 6 darts.
-  await expect(lifetimeStat(page, "First 9 Average")).toHaveText("150.50");
+  await expect(lifetimeStat(page, "First 9 average")).toHaveText("150.50");
   // 121 in three darts: only the last was at a double, and it hit.
-  await expect(lifetimeStat(page, "Checkout %")).toHaveText("100.0% (1/1)");
+  await expect(lifetimeStat(page, "Checkout %")).toHaveText("100.0%");
+  await expect(lifetimeStat(page, "Doubles hit")).toHaveText("1 of 1");
 });
 
 test("a refresh after a saved leg is checked against the server's copy, and carries on", async ({ page, player }) => {
   await openHome(page);
-  await startMatch(page, "Local 2 Player Game", { legs: 3 });
+  await startMatch(page, "Someone here", { legs: 3 });
   const legSave = page.waitForResponse(
     (response) => response.url().startsWith(`${STACK.matchEngine}/match/local/`) && response.request().method() === "PUT",
   );
@@ -398,6 +399,6 @@ await expect(viewer.getByLabel(new RegExp(`${winners[0]} 1, \\S+ 0.*Live`))).toB
   await openHome(page);
   await openTab(page, "Stats");
   await page.getByRole("button", { name: "Lifetime Stats" }).click();
-  await expect(lifetimeStat(page, "Games Played")).toHaveText("0");
+  await expect(lifetimeStat(page, "Played")).toHaveText("0");
   await Promise.all([viewing.close(), ...devices.map((device) => device.context().close())]);
 });

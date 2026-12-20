@@ -3,9 +3,12 @@
 
 import { useState, useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardFooter } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Bot, Trophy, Users, X } from "lucide-react";
+import { Bot, Plus, Users, X } from "lucide-react";
+import MenuTile from "@/components/menu-tile";
+import ScreenHeading from "@/components/screen-heading";
+import StepBar from "@/components/step-bar";
 import type { GameConfig, PlayerProfile } from "@/hooks/use-game";
 import { Slider } from "./ui/slider";
 import { Input } from "@/components/ui/input";
@@ -27,6 +30,9 @@ type Opponent = "bot" | "local";
 
 const DEFAULT_BOT_LEVEL = 3;
 
+/** Each step's heading, under the step bar. */
+const stepHeading = "text-base font-semibold";
+
 export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: GameSetupWizardProps) {
   const [step, setStep] = useState(1);
   const [opponent, setOpponent] = useState<Opponent | null>(null);
@@ -44,12 +50,9 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
     setStep(prev => Math.min(prev + 1, MAX_STEPS));
   };
 
+  // Only from step 2 on: the first has no Back, as choosing an opponent goes on, and the cross leaves.
   const handleBack = () => {
-    if (step === 1) {
-      onCancel();
-      return;
-    }
-    setStep(prev => Math.max(prev - 1, 1));
+    setStep(prev => prev - 1);
   };
 
   const handleStartGame = async () => {
@@ -83,19 +86,21 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
     switch(step) {
       case 1:
         return (
-          <div className="space-y-4 text-center">
-            <h3 className="text-xl font-medium">Choose Your Opponent</h3>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <OpponentButton
-                icon={<Bot className="h-10 w-10" />}
-                label="Play Against Bot"
-                selected={opponent === "bot"}
+          <div className="space-y-3">
+            <h3 className={stepHeading}>Who are you playing?</h3>
+            <div className="flex flex-col gap-3">
+              <MenuTile
+                icon={Bot}
+                label="The bot"
+                detail="Choose how good it is, and play on your own."
+                pressed={opponent === "bot"}
                 onClick={() => chooseOpponent("bot")}
               />
-              <OpponentButton
-                icon={<Users className="h-10 w-10" />}
-                label="Local 2 Player Game"
-                selected={opponent === "local"}
+              <MenuTile
+                icon={Users}
+                label="Someone here"
+                detail="Two players taking turns on this device."
+                pressed={opponent === "local"}
                 onClick={() => chooseOpponent("local")}
               />
             </div>
@@ -104,8 +109,8 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
       case 2:
         if (opponent === "bot") {
           return (
-            <div className="space-y-4 text-center">
-              <h3 className="text-xl font-medium">Choose Bot Level</h3>
+            <div className="space-y-3">
+              <h3 className={stepHeading}>Choose the bot&apos;s level</h3>
               <p className="text-sm text-muted-foreground">Level 1 is the easiest, level 10 the hardest.</p>
               <div className="flex flex-col gap-1.5 text-left" role="radiogroup" aria-label="Bot level">
                 {BOT_LEVELS.map(({ level, label, targetAverage }) => {
@@ -133,8 +138,8 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
           );
         }
         return (
-          <div className="space-y-6 text-left">
-            <h3 className="text-xl font-medium text-center">Enter Player Names</h3>
+          <div className="space-y-6">
+            <h3 className={stepHeading}>Player names</h3>
             <div className="space-y-2">
               <Label htmlFor="player1Name" className="text-lg">Player 1</Label>
               <div className="relative">
@@ -178,8 +183,8 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
         );
       case 3:
         return (
-          <div className="space-y-4 text-center">
-            <h3 className="text-xl font-medium">Select Starting Score</h3>
+          <div className="space-y-3">
+            <h3 className={stepHeading}>Starting score</h3>
             <Tabs
               value={initialScore}
               onValueChange={setInitialScore}
@@ -198,9 +203,9 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
         );
       case 4:
         return (
-          <div className="space-y-8 text-center pt-4">
+          <div className="space-y-8 text-center">
             <div className="space-y-2">
-              <h3 className="text-xl font-medium">Best of</h3>
+              <h3 className="text-base font-semibold">Best of</h3>
               <p className="text-7xl font-bold text-primary">{legs}</p>
             </div>
             <Slider
@@ -219,50 +224,34 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
     }
   }
 
-  const getStepDescription = () => {
-    switch(step) {
-      case 1:
-        return `Step 1 of ${MAX_STEPS}: Choose Your Opponent`;
-      case 2:
-        return opponent === "bot"
-          ? `Step 2 of ${MAX_STEPS}: Choose Bot Level`
-          : `Step 2 of ${MAX_STEPS}: Enter Player Names`;
-      case 3:
-        return `Step 3 of ${MAX_STEPS}: Select Starting Score`;
-      case 4:
-        return `Step 4 of ${MAX_STEPS}: Set Number of Legs`;
-      default:
-        return '';
-    }
-  }
+  const stepName = ["Opponent", opponent === "bot" ? "Bot level" : "Players", "Starting score", "Legs"][step - 1]!;
 
   const needsNames = opponent === "local";
   const isStartGameDisabled = step < MAX_STEPS || !player1Name || (needsNames && !trimmedPlayer2Name) || isStarting;
-  const isNextDisabled = (step === 1 && opponent === null) || (step === 2 && needsNames && !trimmedPlayer2Name);
+  const isNextDisabled = step === 2 && needsNames && !trimmedPlayer2Name;
 
   return (
     // One screen high: the steps scroll, the buttons stay at the bottom.
-    <div className="flex h-[100dvh] w-full flex-col items-center justify-center bg-secondary p-2 sm:p-4">
+    <div className="flex h-[100dvh] w-full flex-col items-center bg-secondary p-2 sm:p-4">
       <Card className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden shadow-2xl">
         <div className="min-h-0 flex-1 overflow-y-auto">
-            <CardHeader className="p-4 sm:p-8">
-              <div className="flex justify-center mb-2 sm:mb-6">
-                 <Trophy className="h-10 w-10 text-primary sm:h-16 sm:w-16"/>
-              </div>
-              <CardTitle className="text-center text-3xl sm:text-4xl">Game Setup</CardTitle>
-              <CardDescription className="text-center text-base sm:text-lg">
-                {getStepDescription()}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="px-4 sm:min-h-[320px] sm:px-8">
+            <ScreenHeading icon={Plus} title="New Match">
+              <Button onClick={onCancel} disabled={isStarting} variant="outline" size="icon" className="h-12 w-12 shrink-0">
+                <X className="h-6 w-6" />
+                <span className="sr-only">Cancel</span>
+              </Button>
+            </ScreenHeading>
+            <StepBar step={step} of={MAX_STEPS} name={stepName} />
+            <CardContent className="px-4 pb-6 pt-5 sm:px-6">
               {renderStepContent()}
             </CardContent>
         </div>
 
+        {step > 1 && (
         <div className="shrink-0 bg-background">
             <CardFooter className="flex justify-between border-t p-4 sm:p-6">
               <Button variant="outline" onClick={handleBack} disabled={isStarting} className="h-14 px-8 text-lg">
-                {step === 1 ? "Cancel" : "Back"}
+                Back
               </Button>
               {step < MAX_STEPS ? (
                 <Button onClick={handleNext} disabled={isNextDisabled} className="h-14 px-8 text-lg">
@@ -275,26 +264,8 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
               )}
             </CardFooter>
         </div>
+        )}
       </Card>
     </div>
-  );
-}
-
-function OpponentButton({ icon, label, selected, onClick }: {
-  icon: React.ReactNode;
-  label: string;
-  selected: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <Button
-      variant="outline"
-      onClick={onClick}
-      aria-pressed={selected}
-      className={cn("h-28 flex-col gap-2 text-xl sm:h-40", selected && "border-primary ring-2 ring-primary")}
-    >
-      {icon}
-      {label}
-    </Button>
   );
 }

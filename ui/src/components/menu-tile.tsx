@@ -1,5 +1,6 @@
 import { ChevronRight, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 interface MenuTileProps {
   icon: LucideIcon;
@@ -10,13 +11,23 @@ interface MenuTileProps {
   action?: string;
   /** Whether to show the action on the tile too, for one that's out of the ordinary ("Resume"). */
   showAction?: boolean;
+  /** For a choice: whether it's the one chosen, outlined when it is. */
+  pressed?: boolean;
   onClick: () => void;
 }
 
-/** One choice in a tab that's a short menu (Practice, Stats): the whole tile is the button. */
-export default function MenuTile({ icon: Icon, label, detail, action, showAction = false, onClick }: MenuTileProps) {
+/** One choice in a short menu (the Practice and Stats tabs, a match's opponent): the whole tile is the button. */
+export default function MenuTile({ icon: Icon, label, detail, action, showAction = false, pressed, onClick }: MenuTileProps) {
   return (
-    <Button variant="outline" onClick={onClick} className="h-auto w-full justify-start gap-4 bg-card px-4 py-4 text-left shadow-md">
+    <Button
+      variant="outline"
+      onClick={onClick}
+      aria-pressed={pressed}
+      className={cn(
+        "h-auto w-full justify-start gap-4 bg-card px-4 py-4 text-left shadow-md",
+        pressed && "border-primary ring-2 ring-primary",
+      )}
+    >
       {/* Important: Button sizes every icon in it, and would win. */}
       <Icon className="size-7! text-primary" />
       {/* Spaced, so the button's name (read from its text, all of it, for voice control) reads as words. */}

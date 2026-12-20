@@ -132,21 +132,22 @@ describe("GameHistoryPage", () => {
       // Alice won two legs with 4 darts at a double; Bob one with 3.
       expect(screen.getByText("Checkout %").parentElement).toHaveTextContent("50.0% (2/4)33.3% (1/3)");
       expect(screen.getAllByRole("table")).toHaveLength(3);
-      // Alice's visits | darts | Bob's: the checkout carries its darts, the loser's last visit what they had left.
+      // Alice's visits | darts | Bob's: the loser's last visit carries what they had left; the winner's darts head the leg.
       expect(cells(leg(1))).toEqual([
         ["100", "3", "60"],
         ["140", "6", "45"],
         ["60", "9", "100"],
-        ["81", "12", "85211"],
-        ["1202", "15", ""],
+        ["81", "12", "85211 left"],
+        ["120", "15", ""],
       ]);
-      expect(within(leg(1)).getByLabelText("checked out with 2 darts")).toHaveTextContent("2");
-      expect(within(leg(1)).getByLabelText("211 left")).toBeInTheDocument();
+      expect(within(leg(1)).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Alice", "Darts", "Bob"]);
+      expect(screen.getByText("Alice in 14 darts")).toBeInTheDocument();
+      expect(screen.getByText("Bob in 15 darts")).toBeInTheDocument();
       expect(screen.queryByText(/threw first/)).toBeNull();
-      // A bust shows as "-"; a one-dart checkout says "dart".
+      // A bust shows as "-"; a one-dart checkout counts one.
       expect(cells(leg(3))[1]).toEqual(["140", "6", "-"]);
-      expect(within(leg(3)).getByLabelText("checked out with 1 dart")).toBeInTheDocument();
-      expect(within(leg(2)).getByLabelText("261 left")).toBeInTheDocument();
+      expect(screen.getByText("Alice in 13 darts")).toBeInTheDocument();
+      expect(cells(leg(2))[3]).toEqual(["60261 left", "12", "121"]);
     });
 
     // One Back above the match, one below it.

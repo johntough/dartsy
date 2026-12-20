@@ -70,7 +70,7 @@ test("Play, setup, game, match stats, lifetime stats and profile screens", async
 
   await page.getByRole("button", { name: "New Match" }).click();
   await expectNoViolations(page, "setup: opponent");
-  await page.getByRole("button", { name: "Local 2 Player Game" }).click();
+  await page.getByRole("button", { name: "Someone here" }).click();
   await page.getByRole("button", { name: "Next" }).click();
   await expectNoViolations(page, "setup: starting score");
   await page.getByRole("button", { name: "Next" }).click();
@@ -98,12 +98,12 @@ test("Play, setup, game, match stats, lifetime stats and profile screens", async
   await openTab(page, "Stats");
   await expectNoViolations(page, "Stats");
   await page.getByRole("button", { name: "Lifetime Stats" }).click();
-  await expect(page.getByText("Games Played")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Lifetime Stats" })).toBeVisible();
   await expectNoViolations(page, "lifetime stats");
 
   await page.getByRole("button", { name: "Edit profile" }).click();
   // Until it's open, the title checked for is still the last screen's.
-  await expect(page.getByText("Your Profile")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Profile", exact: true })).toBeVisible();
   await expectNoViolations(page, "profile");
 });
 

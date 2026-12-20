@@ -3,14 +3,15 @@
 
 import { useRef } from 'react';
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
+import ScreenHeading from "@/components/screen-heading";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectSeparator } from "@/components/ui/select";
 import type { PlayerProfile } from "@/hooks/use-game";
 import { NAME_INPUT_PROPS } from "@/lib/name-input";
 import { PRIORITY_COUNTRIES, OTHER_COUNTRIES } from "@/lib/countries";
-import { ArrowLeft, X } from "lucide-react";
+import { ArrowLeft, User, X } from "lucide-react";
 
 interface ProfilePageProps {
     profile: PlayerProfile;
@@ -37,22 +38,16 @@ export default function ProfilePage({ profile, setProfile, onSave, onCancel }: P
 
   return (
     // One screen high: the form scrolls.
-    <div className="flex h-[100dvh] w-full flex-col items-center justify-center bg-secondary p-2 sm:p-4">
+    <div className="flex h-[100dvh] w-full flex-col items-center bg-secondary p-2 sm:p-4">
       <Card className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden shadow-2xl">
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <CardHeader className="p-4 sm:p-6">
-              <div className='flex justify-between items-center'>
-                  <CardTitle className="text-3xl sm:text-4xl">Your Profile</CardTitle>
-                  <Button onClick={onCancel} variant="outline" size="icon" className='h-12 w-12'>
-                      <ArrowLeft className="h-6 w-6" />
-                      <span className="sr-only">Back</span>
-                  </Button>
-              </div>
-            <CardDescription>
-              Update your name and location. Your country flag will be shown during matches.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="px-4 sm:px-6">
+          <ScreenHeading icon={User} title="Profile">
+            <Button onClick={onCancel} variant="outline" size="icon" className="h-12 w-12 shrink-0">
+              <ArrowLeft className="h-6 w-6" />
+              <span className="sr-only">Back</span>
+            </Button>
+          </ScreenHeading>
+          <CardContent className="px-4 pb-6 sm:px-6">
             <form onSubmit={handleSubmit} className="space-y-6 sm:space-y-8">
               <div className="space-y-2">
                 <Label htmlFor="name" className="text-lg">Player Name</Label>

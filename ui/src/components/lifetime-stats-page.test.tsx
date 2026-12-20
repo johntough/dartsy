@@ -29,31 +29,49 @@ describe("LifetimeStatsPage", () => {
   it("shows - for what a new player hasn't done yet, rather than 0", () => {
     render(<LifetimeStatsPage stats={NONE} onBack={() => {}} />);
 
-    expect(row("Games Won")).toHaveTextContent("0 (0%)");
-    expect(row("Highest Checkout")).toHaveTextContent("-");
-    expect(row("Best Leg (501 games only)")).toHaveTextContent("-");
-    expect(row("Lifetime Average")).toHaveTextContent("-");
-    expect(row("First 9 Average")).toHaveTextContent("-");
+    expect(row("Won")).toHaveTextContent("0 (0%)");
+    expect(row("Highest checkout")).toHaveTextContent("-");
+    expect(row("Best leg (501 only)")).toHaveTextContent("-");
+    expect(row("Average")).toHaveTextContent("-");
+    expect(row("First 9 average")).toHaveTextContent("-");
     expect(row("Checkout %")).toHaveTextContent("-");
+    expect(row("Doubles hit")).toHaveTextContent("-");
   });
 
-  it("shows the checkout % to one place, with the doubles hit and darts at a double", () => {
+  it("shows the checkout % to one place, and the doubles hit of the darts at a double beneath", () => {
     render(<LifetimeStatsPage stats={{ ...NONE, doublesHit: 2, dartsAtDouble: 6 }} onBack={() => {}} />);
 
-    expect(row("Checkout %")).toHaveTextContent("33.3% (2/6)");
+    expect(row("Checkout %")).toHaveTextContent(/^Checkout %33\.3%$/);
+    expect(row("Doubles hit")).toHaveTextContent("2 of 6");
+  });
+
+  it("shows the big counts with thousands separated", () => {
+    render(<LifetimeStatsPage stats={{ ...NONE, numberOfDartsThrown: 4212, totalScore: 89040, gamesPlayed: 1200 }} onBack={() => {}} />);
+
+    expect(row("Darts thrown")).toHaveTextContent("4,212");
+    expect(row("Points scored")).toHaveTextContent("89,040");
+    expect(row("Played")).toHaveTextContent("1,200");
+  });
+
+  it("puts the average, checkout % and 180s first, and the rest under headings", () => {
+    render(<LifetimeStatsPage stats={{ ...NONE, oneHundredEightyScores: 9, lifetimeAverage: 63.4166 }} onBack={() => {}} />);
+
+    expect(row("Average")).toHaveTextContent("63.42");
+    expect(row("180s")).toHaveTextContent("9");
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Matches", "Scoring", "Finishing", "All time"]);
   });
 
   it("shows the first 9 average to two places", () => {
     render(<LifetimeStatsPage stats={{ ...NONE, firstNineScore: 1000, firstNineDartsThrown: 27, firstNineAverage: 111.111 }} onBack={() => {}} />);
 
-    expect(row("First 9 Average")).toHaveTextContent("111.11");
+    expect(row("First 9 average")).toHaveTextContent("111.11");
   });
 
   it("shows a whole win percentage without decimals", () => {
     render(<LifetimeStatsPage stats={{ ...NONE, gamesPlayed: 4, gamesWon: 2, winPercentage: 50, bestLeg: 12 }} onBack={() => {}} />);
 
-    expect(row("Games Won")).toHaveTextContent("2 (50%)");
-    expect(row("Best Leg (501 games only)")).toHaveTextContent("12");
+    expect(row("Won")).toHaveTextContent("2 (50%)");
+    expect(row("Best leg (501 only)")).toHaveTextContent("12 darts");
   });
 
   it("has a Back at the top and another below the stats, as the histories do", async () => {
@@ -63,7 +81,7 @@ describe("LifetimeStatsPage", () => {
     const backs = screen.getAllByRole("button", { name: "Back" });
     expect(backs).toHaveLength(2);
     // The first before the stats, the second after them.
-    const stat = screen.getByText("Games Played");
+    const stat = screen.getByText("Played");
     expect(backs[0]!.compareDocumentPosition(stat) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(backs[1]!.compareDocumentPosition(stat) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     for (const back of backs) await userEvent.click(back);
