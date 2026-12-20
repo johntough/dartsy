@@ -15,6 +15,7 @@ import {
   VersionConflictError,
 } from '../src/match-completion';
 import { DynamoDbBobs27Repository } from '../src/bobs-27-repository';
+import { DynamoDbFinish121Repository } from '../src/finish-121-repository';
 import { createPracticeHandler } from '../src/round-the-board-handler';
 import { DynamoDbRoundTheBoardRepository } from '../src/round-the-board-repository';
 import { DynamoDbUserRepository } from '../src/user-repository';
@@ -70,7 +71,7 @@ async function createMatchHistoryTable(): Promise<string> {
   return tableName;
 }
 
-/** A new empty practice history table, Round the Board's or Bob's 27's, with its index, as dynamodb/init.sh creates them. */
+/** A new empty practice history table, whichever game's, with its index, as dynamodb/init.sh creates them. */
 async function createRoundTheBoardTable(): Promise<string> {
   const tableName = `round-the-board-history-${crypto.randomUUID()}`;
   await client.send(
@@ -508,6 +509,7 @@ describe('practice games with DynamoDB', () => {
     const handler = createPracticeHandler({
       roundTheBoard: new DynamoDbRoundTheBoardRepository(client, tableName),
       bobs27: new DynamoDbBobs27Repository(client, 'unused'),
+      finish121: new DynamoDbFinish121Repository(client, 'unused'),
     });
     const later = JSON.stringify({ ...JSON.parse(MESSAGE), gameId: '5a1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e' });
 
@@ -559,6 +561,7 @@ describe('practice games with DynamoDB', () => {
     const handler = createPracticeHandler({
       roundTheBoard: repository,
       bobs27: new DynamoDbBobs27Repository(client, 'unused'),
+      finish121: new DynamoDbFinish121Repository(client, 'unused'),
     });
     await handler(roundEvent(MESSAGE, 'message-1', SENT), roundContext);
     expect((await best())?.bestTotalDarts).toBe(64);
@@ -590,6 +593,7 @@ describe('practice games with DynamoDB', () => {
     const handler = createPracticeHandler({
       roundTheBoard: new DynamoDbRoundTheBoardRepository(client, 'unused'),
       bobs27: repository,
+      finish121: new DynamoDbFinish121Repository(client, 'unused'),
     });
 
     await handler(roundEvent(bobs27, 'message-1', SENT), roundContext);
@@ -605,5 +609,44 @@ describe('practice games with DynamoDB', () => {
       game,
     ]);
     expect(await repository.recordBest('player-sub', 115)).toBe(true);
+  });
+
+  it("keeps a 121 Finish game once, in its own table, with the player's best checkout beside it", async () => {
+    const finish121 = readFileSync(new URL('./fixtures/finish-121-message.json', import.meta.url), 'utf8');
+    const tableName = await createRoundTheBoardTable();
+    const repository = new DynamoDbFinish121Repository(client, tableName);
+    const handler = createPracticeHandler({
+      roundTheBoard: new DynamoDbRoundTheBoardRepository(client, 'unused'),
+      bobs27: new DynamoDbBobs27Repository(client, 'unused'),
+      finish121: repository,
+    });
+
+    await handler(roundEvent(finish121, 'message-1', SENT), roundContext);
+    const repeat = await handler(roundEvent(finish121, 'message-2', '2026-12-10T19:30:00.000Z'), roundContext);
+
+    expect(repeat.batchItemFailures).toEqual([]);
+    const { gameId, attempts } = JSON.parse(finish121);
+    const best = { idpSubject: 'player-sub', gameId: '#best', bestCheckout: 125, bestAttempts: 10 };
+    expect(await historyItems(tableName, 'player-sub')).toEqual([
+      best,
+      {
+        idpSubject: 'player-sub',
+        gameId,
+        completedAt: SENT,
+        highestCheckout: 125,
+        attemptsToHighest: 10,
+        attempts,
+        version: 1,
+      },
+    ]);
+
+    // Lower, however few attempts; the same in as many, or more; then the two that beat it.
+    expect(await repository.recordBest('player-sub', { checkout: 124, attempts: 1 })).toBe(false);
+    expect(await repository.recordBest('player-sub', { checkout: 125, attempts: 10 })).toBe(false);
+    expect(await repository.recordBest('player-sub', { checkout: 125, attempts: 11 })).toBe(false);
+    expect((await historyItems(tableName, 'player-sub'))[0]).toEqual(best);
+    expect(await repository.recordBest('player-sub', { checkout: 125, attempts: 9 })).toBe(true);
+    expect(await repository.recordBest('player-sub', { checkout: 130, attempts: 40 })).toBe(true);
+    expect((await historyItems(tableName, 'player-sub'))[0]).toMatchObject({ bestCheckout: 130, bestAttempts: 40 });
   });
 });

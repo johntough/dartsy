@@ -380,10 +380,10 @@ describe("the app", () => {
 
     await tab("Stats");
 
-    // These four, in this order, and nothing else.
+    // These five, in this order, and nothing else.
     const stats = within(screen.getByRole("navigation", { name: "Stats" }));
     expect(stats.getAllByRole("button")).toEqual(
-      [/^Match History /, /^Round The Board History /, /^Bob's 27 History /, /^Lifetime Stats /].map((name) => stats.getByRole("button", { name })),
+      [/^Match History /, /^Round The Board History /, /^Bob's 27 History /, /^121 Finish History /, /^Lifetime Stats /].map((name) => stats.getByRole("button", { name })),
     );
   });
 
@@ -897,6 +897,158 @@ describe("Bob's 27", () => {
     openApp("/practice/bobs-27");
     expect(await screen.findByRole("button", { name: "Start Bob's 27" })).toBeInTheDocument();
     expect(router.history).toEqual(["/practice"]);
+  });
+});
+
+describe("121 Finish", () => {
+  async function openFinish121() {
+    await signedInHome();
+    await tab("Practice");
+    await click("Start 121 Finish");
+    await screen.findByRole("group", { name: "How your attempt at 121 went" });
+    expect(router.location).toBe("/practice/121-finish");
+    expect(screen.queryByRole("navigation")).toBeNull();
+  }
+
+  const stat = (name: string) => screen.getByText(name).nextElementSibling?.textContent;
+  const aimingAt = (target: number) =>
+    expect(screen.getByRole("group", { name: `How your attempt at ${target} went` })).toBeInTheDocument();
+  /** Answers the question that finishing asks. */
+  const answer = async (name: string) =>
+    userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name }));
+  const saved = () => waitFor(() => expect(screen.getByRole("button", { name: "Play Again" })).toBeEnabled());
+
+  it("plays an attempt a tap, with an undo, until the player finishes, then shows the highest checkout, saved", async () => {
+    await openFinish121();
+    expect(stat("Base:")).toBe("121");
+    expect(stat("Highest:")).toBe("–");
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Finish" })).toBeDisabled();
+
+    await click("Missed");
+    aimingAt(121);
+    await click("Within 9");
+    aimingAt(122);
+    expect(stat("Base:")).toBe("121");
+    await click("3 darts");
+    aimingAt(123);
+    expect(stat("Base:")).toBe("122");
+    expect(stat("Attempts:")).toBe("3");
+    expect(screen.getByText("Nine darts. Check it out for 124, miss for 122.")).toBeInTheDocument();
+    await click("Within 6");
+    aimingAt(124);
+    await click("Undo");
+    aimingAt(123);
+    expect(stat("Highest:")).toBe("122");
+    await click("Missed");
+
+    await click("Finish");
+    expect(await screen.findByRole("alertdialog", { name: "Finish the game?" })).toHaveTextContent(
+      "Your highest checkout is 122, in 3 attempts.",
+    );
+    await answer("Go back");
+    aimingAt(122);
+    await click("Finish");
+    await answer("Finish");
+
+    expect(await screen.findByText("Game finished")).toBeInTheDocument();
+    expect(screen.getByText(/^Highest checkout/)).toHaveTextContent("Highest checkout 122");
+    expect(screen.getByText("in 3 attempts")).toBeInTheDocument();
+    expect(screen.getByText("4 attempts in all")).toBeInTheDocument();
+    await saved();
+    expect(api.finish121Games).toEqual([{ gameId: expect.any(String), attempts: [0, 9, 3, 0] }]);
+
+    await click("View History");
+    expect(router.location).toBe("/stats/121-finish");
+    expect(await screen.findByRole("button", { name: /personal best ?122 ?3 attempts/ })).toBeInTheDocument();
+    await clickFirst("Back");
+    expect(router.history).toEqual(["/", "/practice"]);
+
+    await tab("Stats");
+    await userEvent.click(screen.getByRole("button", { name: /^121 Finish History/ }));
+    expect(router.location).toBe("/stats/121-finish");
+    expect(await screen.findByRole("button", { name: /personal best/ })).toBeInTheDocument();
+  });
+
+  it("is completed by checking out 170, asking first; three darts isn't offered where it can't be done", async () => {
+    await openFinish121();
+    for (let target = 121; target < 159; target++) await click("Within 6");
+    expect(screen.getByRole("button", { name: "3 darts" })).toBeDisabled();
+    for (let target = 159; target < 170; target++) await click("Within 6");
+    aimingAt(170);
+    expect(screen.getByText("Nine darts. Check it out to complete the game, miss for 169.")).toBeInTheDocument();
+
+    await click("3 darts");
+    expect(await screen.findByRole("alertdialog", { name: "Checked out 170?" })).toHaveTextContent("That completes the game.");
+    await answer("Go back");
+    aimingAt(170);
+    await click("3 darts");
+    await answer("Finish");
+
+    expect(await screen.findByText("Game complete!")).toBeInTheDocument();
+    expect(screen.getByText("in 50 attempts")).toBeInTheDocument();
+    await saved();
+    expect(api.finish121Games).toEqual([{ gameId: expect.any(String), attempts: [...Array(49).fill(6), 3] }]);
+  });
+
+  it("shows the game so far from the menu, and goes back to it", async () => {
+    await openFinish121();
+    await click("Menu");
+    await click("Game History");
+    expect(screen.getByText("No attempts yet. You start on 121.")).toBeInTheDocument();
+    await click("Back to Game");
+    await click("Within 6");
+    await click("Menu");
+    await click("Game History");
+    expect(screen.getByRole("table", { name: "Target and result of each attempt" })).toHaveTextContent("1121Within 6");
+    await click("Back to Game");
+    aimingAt(122);
+  });
+
+  it("keeps a game that couldn't be saved, even with no checkout, to resume from Play", async () => {
+    api.fail("POST", /finish121/, 500);
+    await openFinish121();
+    await click("Missed");
+    await click("Finish");
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("You haven't checked out yet.");
+    await answer("Finish");
+    expect(await screen.findByText("No checkouts this time")).toBeInTheDocument();
+    expect(await screen.findByText(/Couldn't save this game/)).toBeInTheDocument();
+    await click("Done");
+    await tab("Play");
+
+    await click("Resume 121 Finish 121 Finish Finished: not saved yet");
+    await click("Retry");
+    await saved();
+    expect(api.finish121Games).toHaveLength(1);
+
+    await click("Play Again");
+    await click("3 darts");
+    act(() => router.back());
+    await click("Resume 121 Finish 121 Finish On 122, base 121");
+    aimingAt(122);
+  });
+
+  it("shows the game on a refresh, full at 500 attempts; ended from the menu, it isn't saved", async () => {
+    await openFinish121();
+    await click("Missed");
+    cleanup();
+    const stored = JSON.parse(localStorage.getItem("dartsy.finish121")!);
+    stored.game.attempts = Array(500).fill(0);
+    localStorage.setItem("dartsy.finish121", JSON.stringify(stored));
+
+    openApp("/practice/121-finish");
+    expect(await screen.findByText("That's 500 attempts, the most a game can have.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Missed" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Finish" })).toBeEnabled();
+    await click("Menu");
+    await click("End Game");
+    await answer("End game");
+    expect(api.finish121Games).toEqual([]);
+    cleanup();
+
+    openApp("/practice/121-finish");
+    expect(await screen.findByRole("button", { name: "Start 121 Finish" })).toBeInTheDocument();
   });
 });
 

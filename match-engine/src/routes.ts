@@ -21,6 +21,8 @@ export const ROUTE_KEYS = [
   'GET /practice/roundTheBoard/history',
   'POST /practice/bobs27',
   'GET /practice/bobs27/history',
+  'POST /practice/finish121',
+  'GET /practice/finish121/history',
 ] as const;
 
 export type RouteKey = (typeof ROUTE_KEYS)[number];

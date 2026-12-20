@@ -5,14 +5,22 @@ import { logger } from '../src/config';
 import type { RoundTheBoardRepository } from '../src/round-the-board';
 import { createPracticeHandler } from '../src/round-the-board-handler';
 import { FakeBobs27Repository } from './support/fake-bobs-27-repository';
+import { FakeFinish121Repository } from './support/fake-finish-121-repository';
 import { FakeRoundTheBoardRepository } from './support/fake-round-the-board-repository';
 
 /** What match-engine publishes for a finished game: 81 darts. */
 const MESSAGE = readFileSync(new URL('./fixtures/round-the-board-message.json', import.meta.url), 'utf8');
 
+/** An empty history for each practice game. */
+const fakes = () => ({
+  roundTheBoard: new FakeRoundTheBoardRepository(),
+  bobs27: new FakeBobs27Repository(),
+  finish121: new FakeFinish121Repository(),
+});
+
 /** The handler, for the tests of Round the Board alone. */
 const createRoundTheBoardHandler = (roundTheBoard: RoundTheBoardRepository, now?: () => Date) =>
-  createPracticeHandler({ roundTheBoard, bobs27: new FakeBobs27Repository() }, now);
+  createPracticeHandler({ ...fakes(), roundTheBoard }, now);
 
 const NOW = new Date('2026-12-11T09:00:00.000Z');
 const context = { awsRequestId: 'test-request', functionName: 'round-the-board-completion' } as Context;
@@ -159,7 +167,7 @@ describe("Bob's 27 games, on the same queue", () => {
   const BOBS_27 = readFileSync(new URL('./fixtures/bobs-27-message.json', import.meta.url), 'utf8');
 
   it('keeps each game in its own history, whichever order they arrive in', async () => {
-    const repositories = { roundTheBoard: new FakeRoundTheBoardRepository(), bobs27: new FakeBobs27Repository() };
+    const repositories = fakes();
 
     const response = await createPracticeHandler(repositories)(
       event(BOBS_27, MESSAGE, BOBS_27.replace('7c1d9e2f', '8c1d9e2f')),
@@ -175,7 +183,7 @@ describe("Bob's 27 games, on the same queue", () => {
   });
 
   it("reports one that isn't a finished game, and stores nothing", async () => {
-    const repositories = { roundTheBoard: new FakeRoundTheBoardRepository(), bobs27: new FakeBobs27Repository() };
+    const repositories = fakes();
     const unfinished = JSON.stringify({ ...JSON.parse(BOBS_27), hitsPerDouble: [1, 2, 3] });
 
     const response = await createPracticeHandler(repositories)(event(unfinished), context);
@@ -183,5 +191,33 @@ describe("Bob's 27 games, on the same queue", () => {
     expect(failedIds(response)).toEqual(['message-1']);
     expect(repositories.bobs27.items).toEqual([]);
     expect(repositories.roundTheBoard.items).toEqual([]);
+  });
+});
+
+describe('121 Finish games, on the same queue', () => {
+  const FINISH_121 = readFileSync(new URL('./fixtures/finish-121-message.json', import.meta.url), 'utf8');
+  const BOBS_27 = readFileSync(new URL('./fixtures/bobs-27-message.json', import.meta.url), 'utf8');
+
+  it('keeps each of the three games in its own history', async () => {
+    const repositories = fakes();
+
+    const response = await createPracticeHandler(repositories)(event(FINISH_121, MESSAGE, BOBS_27), context);
+
+    expect(failedIds(response)).toEqual([]);
+    expect(repositories.finish121.items).toMatchObject([
+      { idpSubject: 'player-sub', completedAt: SENT, highestCheckout: 125, attemptsToHighest: 10 },
+    ]);
+    expect(repositories.roundTheBoard.items.map((item) => item.gameId)).toEqual([JSON.parse(MESSAGE).gameId]);
+    expect(repositories.bobs27.items.map((item) => item.gameId)).toEqual([JSON.parse(BOBS_27).gameId]);
+  });
+
+  it("reports one that isn't a possible game, and stores nothing", async () => {
+    const repositories = fakes();
+    const impossible = JSON.stringify({ ...JSON.parse(FINISH_121), attempts: [...Array(50).fill(6), 0] });
+
+    const response = await createPracticeHandler(repositories)(event(impossible), context);
+
+    expect(failedIds(response)).toEqual(['message-1']);
+    expect(repositories.finish121.items).toEqual([]);
   });
 });

@@ -13,7 +13,7 @@ export interface DynamoDbLocal {
   createTable(prefix: string, key: string): Promise<string>;
   /** A match history table, with its index, as dynamodb/init.sh creates it. */
   createMatchHistoryTable(): Promise<string>;
-  /** A practice history table, Round the Board's or Bob's 27's, with its index, as dynamodb/init.sh creates them. */
+  /** A practice history table, whichever game's, with its index, as dynamodb/init.sh creates them. */
   createRoundTheBoardHistoryTable(): Promise<string>;
 }
 

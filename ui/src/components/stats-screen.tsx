@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect } from "react";
-import { BarChart3, ChevronRight, Crosshair, Loader2, Target, Trophy } from "lucide-react";
+import { BarChart3, ChevronRight, Crosshair, Flag, Loader2, Target, Trophy } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import Bobs27HistoryPage from "@/components/bobs-27-history-page";
+import Finish121HistoryPage from "@/components/finish-121-history-page";
 import GameHistoryPage from "@/components/game-history-page";
 import LifetimeStatsPage from "@/components/lifetime-stats-page";
 import RoundTheBoardHistoryPage from "@/components/round-the-board-history-page";
@@ -31,6 +32,12 @@ export default function StatsScreen() {
           label="Bob's 27 History"
           detail="Every game's score and grade, and your best."
           onClick={() => open("/stats/bobs-27")}
+        />
+        <StatsLink
+          icon={Flag}
+          label="121 Finish History"
+          detail="Every game's highest checkout, and your best."
+          onClick={() => open("/stats/121-finish")}
         />
         <StatsLink icon={BarChart3} label="Lifetime Stats" detail="Your all-time performance overview." onClick={() => open("/stats/lifetime")} />
       </nav>
@@ -108,6 +115,16 @@ export function Bobs27HistoryScreen() {
   return (
     <TabScreen>
       <Bobs27HistoryPage onBack={() => back("/stats")} />
+    </TabScreen>
+  );
+}
+
+/** 121 Finish's finished games (/stats/121-finish), under Stats. */
+export function Finish121HistoryScreen() {
+  const { back } = useApp();
+  return (
+    <TabScreen>
+      <Finish121HistoryPage onBack={() => back("/stats")} />
     </TabScreen>
   );
 }

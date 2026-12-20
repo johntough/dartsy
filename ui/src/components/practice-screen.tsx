@@ -1,21 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Crosshair, Target } from "lucide-react";
+import { Crosshair, Flag, Target } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import Bobs27Game from "@/components/bobs-27-game";
 import Bobs27Result from "@/components/bobs-27-result";
+import Finish121Game from "@/components/finish-121-game";
+import Finish121Result from "@/components/finish-121-result";
 import RoundTheBoardGame from "@/components/round-the-board-game";
 import RoundTheBoardResult from "@/components/round-the-board-result";
 import TabScreen, { TaskScreen } from "@/components/tab-screen";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import * as bobs27Rules from "@/lib/bobs-27";
+import * as finish121Rules from "@/lib/finish-121";
 import { isFinished } from "@/lib/round-the-board";
 
 /** Practice, the second tab: each practice game, to start or resume. Their histories are under Stats. */
 export default function PracticeScreen() {
-  const { roundTheBoard, bobs27, open } = useApp();
+  const { roundTheBoard, bobs27, finish121, open } = useApp();
   return (
     <TabScreen>
       <div className="flex w-full max-w-2xl flex-col gap-4 p-4">
@@ -37,6 +40,16 @@ export default function PracticeScreen() {
           onOpen={() => {
             bobs27.open();
             open("/practice/bobs-27");
+          }}
+        />
+        <PracticeCard
+          icon={Flag}
+          name="121 Finish"
+          description="Nine darts to check out 121. Each checkout moves the target up 1, and each miss down 1, but never below your base."
+          canResume={finish121.canResume}
+          onOpen={() => {
+            finish121.open();
+            open("/practice/121-finish");
           }}
         />
       </div>
@@ -90,6 +103,15 @@ export function Bobs27Screen() {
   return (
     <TaskScreen>
       <Bobs27 />
+    </TaskScreen>
+  );
+}
+
+/** A 121 Finish game (/practice/121-finish), full screen: opened and left as Round the Board is. */
+export function Finish121Screen() {
+  return (
+    <TaskScreen>
+      <Finish121 />
     </TaskScreen>
   );
 }
@@ -181,6 +203,37 @@ function Bobs27() {
           game={game}
           onEnterRound={bobs27.enterRound}
           onUndo={bobs27.undo}
+          onEndGame={onEndGame}
+          onLogout={match.handleLogout}
+        />
+      )}
+    </div>
+  );
+}
+
+function Finish121() {
+  const { game: match, finish121 } = useApp();
+  const { game } = finish121;
+  const { onDone, onViewHistory, onEndGame } = usePracticeExits(finish121, "/stats/121-finish");
+
+  if (game === null) return null;
+  return (
+    <div className="flex min-h-[100dvh] w-full flex-col items-center bg-secondary">
+      {finish121Rules.isFinished(game) ? (
+        <Finish121Result
+          game={game}
+          saveState={finish121.saveState}
+          onRetry={finish121.retrySave}
+          onPlayAgain={finish121.playAgain}
+          onDone={onDone}
+          onViewHistory={onViewHistory}
+        />
+      ) : (
+        <Finish121Game
+          game={game}
+          onEnterAttempt={finish121.enterAttempt}
+          onUndo={finish121.undo}
+          onFinish={finish121.finish}
           onEndGame={onEndGame}
           onLogout={match.handleLogout}
         />

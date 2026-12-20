@@ -34,6 +34,10 @@ export const ROUND_THE_BOARD_FUNCTION_NAME = 'dartsy-round-the-board-completion'
 export const BOBS_27_HISTORY_TABLE_NAME = 'dartsy-bobs-27-history';
 export const BOBS_27_HISTORY_INDEX_NAME = 'byCompletedAt';
 
+/** 121 Finish (spec: 121-finish): the same again. */
+export const FINISH_121_HISTORY_TABLE_NAME = 'dartsy-finish-121-history';
+export const FINISH_121_HISTORY_INDEX_NAME = 'byCompletedAt';
+
 // Tournaments (spec: tournaments). Created by CDK. tournament-service queries the indexes by these names
 // (tournament-service/src/tournament-repository.ts): keep the two in step by hand.
 export const TOURNAMENTS_TABLE_NAME = 'dartsy-tournaments';

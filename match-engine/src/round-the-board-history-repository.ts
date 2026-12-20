@@ -60,18 +60,18 @@ export async function queryGames(
   return Items;
 }
 
-/** A user's personal best item in a practice game's history table, with only `attribute`; undefined with none. */
+/** A user's personal best item in a practice game's history table, with only `attributes` (names, with commas); undefined with none. */
 export async function getBestItem(
   client: DynamoDBDocumentClient,
   tableName: string,
   idpSubject: string,
-  attribute: string,
+  attributes: string,
 ): Promise<Record<string, unknown> | undefined> {
   const { Item } = await client.send(
     new GetCommand({
       TableName: tableName,
       Key: { idpSubject, gameId: BEST_GAME_ID },
-      ProjectionExpression: attribute,
+      ProjectionExpression: attributes,
     }),
   );
   return Item;

@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect } from "react";
-import { ChevronRight, Crosshair, Plus, Target } from "lucide-react";
+import { ChevronRight, Crosshair, Flag, Plus, Target } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import TabScreen from "@/components/tab-screen";
 import { Button } from "@/components/ui/button";
 import * as bobs27Rules from "@/lib/bobs-27";
 import { formatCheckoutPercentage } from "@/lib/doubles";
+import * as finish121Rules from "@/lib/finish-121";
 import { isFinished, targetDouble } from "@/lib/round-the-board";
 
 /**
@@ -14,7 +15,7 @@ import { isFinished, targetDouble } from "@/lib/round-the-board";
  * player's lifetime stats, loaded afresh each time it's shown.
  */
 export default function PlayScreen() {
-  const { game, roundTheBoard, bobs27, open } = useApp();
+  const { game, roundTheBoard, bobs27, finish121, open } = useApp();
   const { isLoggedIn, loadLifetimeStats } = game;
 
   useEffect(() => {
@@ -63,6 +64,22 @@ export default function PlayScreen() {
               onResume={() => {
                 bobs27.open();
                 open("/practice/bobs-27");
+              }}
+            />
+          )}
+          {finish121.canResume && finish121.game !== null && (
+            <ResumeCard
+              icon={<Flag className="h-7 w-7" aria-hidden />}
+              title="121 Finish"
+              detail={
+                finish121Rules.isFinished(finish121.game)
+                  ? "Finished: not saved yet"
+                  : `On ${finish121Rules.standingOf(finish121.game.attempts).target}, base ${finish121Rules.standingOf(finish121.game.attempts).base}`
+              }
+              action="Resume 121 Finish"
+              onResume={() => {
+                finish121.open();
+                open("/practice/121-finish");
               }}
             />
           )}

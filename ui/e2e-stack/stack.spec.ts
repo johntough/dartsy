@@ -135,6 +135,29 @@ test("a finished Bob's 27 game is saved through the same queue, and shown in its
   }).toPass({ timeout: 30_000 });
 });
 
+test("a finished 121 Finish game is saved through the same queue, and shown in its own history", async ({ page }) => {
+  await openHome(page);
+  await openTab(page, "Practice");
+  await page.getByRole("button", { name: "Start 121 Finish" }).click();
+  for (const result of ["Missed", "Within 6", "3 darts"]) await page.getByRole("button", { name: result }).click();
+  await page.getByRole("button", { name: "Finish", exact: true }).click();
+  const save = page.waitForResponse(
+    (response) => response.url() === `${STACK.matchEngine}/practice/finish121` && response.request().method() === "POST",
+  );
+  await page.getByRole("alertdialog").getByRole("button", { name: "Finish" }).click();
+
+  expect((await save).status()).toBe(202);
+  await expect(page.getByRole("button", { name: "Play Again" })).toBeEnabled();
+
+  // As for Round the Board: it arrives a moment after the save.
+  await page.getByRole("button", { name: "View History" }).click();
+  await expect(async () => {
+    await openTab(page, "Stats");
+    await page.getByRole("button", { name: "121 Finish History" }).click();
+    await expect(page.getByRole("button", { name: /personal best ?122 ?3 attempts/ }).first()).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+});
+
 test("a tournament is stored and drawn by tournament-service, takes a result, and is found in the list", async ({ page, player }) => {
   // A venue of this run's own, so the list's group is this test's tournament alone.
   const venue = `Stack Venue ${player.name}`;
