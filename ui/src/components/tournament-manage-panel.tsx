@@ -72,7 +72,7 @@ export default function TournamentManagePanel({
           variant="outline"
           onClick={() => setConfirming("delete")}
           disabled={isSaving}
-          className="h-12 text-base text-red-700"
+          className="h-12 text-base text-red-700 dark:text-red-300"
         >
           <Trash2 className="mr-2 h-5 w-5" />
           Delete

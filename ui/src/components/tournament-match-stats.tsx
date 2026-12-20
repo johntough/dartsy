@@ -20,7 +20,7 @@ export default function TournamentMatchStats({ tournamentId, matchIndex, onBack 
   const { state, retry } = useLoaded(load);
 
   if (state.kind === "ready") {
-    return <MatchHistoryDetail match={state.value} playerLocation={null} onBack={onBack} backLabel="Back to Tournament" />;
+    return <MatchHistoryDetail match={state.value} onBack={onBack} backLabel="Back to Tournament" />;
   }
   return (
     <TournamentScreen title="Match Stats" backLabel="Back to Tournament" onBack={onBack}>

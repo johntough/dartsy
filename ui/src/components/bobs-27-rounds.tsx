@@ -30,7 +30,7 @@ export default function Bobs27Rounds({ hits }: Bobs27RoundsProps) {
               {targetName(round.round)}
             </th>
             <td className="py-2 text-right">{round.hits}</td>
-            <td className={cn("py-2 text-right", round.points > 0 ? "text-emerald-700" : "text-red-700")}>
+            <td className={cn("py-2 text-right", round.points > 0 ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-300")}>
               {formatPoints(round.points)}
             </td>
             <td className="py-2 pr-1 text-right font-semibold">{formatScore(round.score)}</td>

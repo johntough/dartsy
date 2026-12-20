@@ -17,8 +17,6 @@ import type { MatchHistoryDetail as Detail, MatchHistoryEntry } from "@/lib/type
 import { cn } from "@/lib/utils";
 
 interface GameHistoryPageProps {
-  /** The signed-in player's location now, for a match that didn't record one (null until they set it). */
-  playerLocation: string | null;
   onBack: () => void;
 }
 
@@ -28,7 +26,7 @@ type ListState = { kind: "loading" } | { kind: "error" } | { kind: "ready"; matc
  * The signed-in player's completed matches, newest first, 20 at a time. Selecting one shows it leg by leg; going back
  * returns to the list as it was, without loading it again.
  */
-export default function GameHistoryPage({ playerLocation, onBack }: GameHistoryPageProps) {
+export default function GameHistoryPage({ onBack }: GameHistoryPageProps) {
   const [list, setList] = useState<ListState>({ kind: "loading" });
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [moreFailed, setMoreFailed] = useState(false);
@@ -84,7 +82,7 @@ export default function GameHistoryPage({ playerLocation, onBack }: GameHistoryP
   };
 
   if (selected !== null && typeof selected.detail === "object") {
-    return <MatchHistoryDetail match={selected.detail} playerLocation={playerLocation} onBack={() => setSelected(null)} />;
+    return <MatchHistoryDetail match={selected.detail} onBack={() => setSelected(null)} />;
   }
 
   return (

@@ -24,7 +24,6 @@ function renderStats(p1: Partial<PlayerStats>, p2: Partial<PlayerStats>, legsWon
       stats={{ player1: player(p1), player2: player(p2) }}
       player1Name="Alice"
       player2Name="Bob"
-      player1Location="none"
       matchAverages={{ player1: 90, player2: 60 }}
       firstNineAverages={{ player1: 100, player2: 100 }}
       checkoutPercentages={{ player1: { hit: 1, darts: 4 }, player2: { hit: 0, darts: 0 } }}

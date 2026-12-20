@@ -74,8 +74,6 @@ export default function MatchScorer({ scorer, menu, onLeave, leaveLabel, winNote
             stats={stats}
             player1Name={player1Name}
             player2Name={player2Name}
-            player1Location={gameConfig.player1Location}
-            player2IsBot={isBotMatch}
             matchAverages={matchAverages}
             firstNineAverages={firstNineAverages}
             checkoutPercentages={checkoutPercentages}

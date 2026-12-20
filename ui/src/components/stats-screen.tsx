@@ -69,10 +69,10 @@ export function LifetimeStatsScreen() {
 
 /** The player's finished matches, Match History (/stats/matches), under Stats. */
 export function MatchHistoryScreen() {
-  const { game, back } = useApp();
+  const { back } = useApp();
   return (
     <TabScreen>
-      <GameHistoryPage playerLocation={game.profile.location} onBack={() => back("/stats")} />
+      <GameHistoryPage onBack={() => back("/stats")} />
     </TabScreen>
   );
 }

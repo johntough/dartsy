@@ -59,7 +59,7 @@ export default function RenamePlayerDialog({ name, others, isSaving, onSave, onC
               aria-describedby={problem === null ? undefined : "renameProblem"}
             />
             {problem !== null && (
-              <p id="renameProblem" className="text-sm text-red-700">
+              <p id="renameProblem" className="text-sm text-red-700 dark:text-red-300">
                 {problem}
               </p>
             )}

@@ -30,7 +30,7 @@ export default function Finish121Attempts({ attempts }: Finish121AttemptsProps) 
               {index + 1}
             </th>
             <td className="py-2 text-right font-semibold">{target}</td>
-            <td className={cn("py-2 pr-1 text-right", attempts[index] === MISSED ? "text-red-700" : "text-emerald-700")}>
+            <td className={cn("py-2 pr-1 text-right", attempts[index] === MISSED ? "text-red-700 dark:text-red-300" : "text-emerald-700 dark:text-emerald-400")}>
               {formatResult(attempts[index]!)}
             </td>
           </tr>

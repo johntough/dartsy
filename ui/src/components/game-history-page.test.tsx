@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import GameHistoryPage from "@/components/game-history-page";
@@ -13,9 +13,9 @@ beforeEach(() => {
 
 const at = (day: number) => `2026-12-${String(day).padStart(2, "0")}T18:30:00.000Z`;
 
-function renderPage(playerLocation: string | null = "GB") {
+function renderPage() {
   const onBack = vi.fn();
-  render(<GameHistoryPage playerLocation={playerLocation} onBack={onBack} />);
+  render(<GameHistoryPage onBack={onBack} />);
   return { onBack };
 }
 
@@ -193,37 +193,17 @@ describe("GameHistoryPage", () => {
       expect(screen.queryAllByRole("table")).toHaveLength(0);
     });
 
-    it("shows the player's flag, and a person for an opponent who isn't a bot", async () => {
-      await openFirst();
-
-      expect(screen.getByText("🇬🇧")).toBeInTheDocument();
-      expect(screen.queryByLabelText("Bot")).toBeNull();
-    });
-
-    it("shows a bot as one", async () => {
-      api.history = [historyMatch("m3", at(11), { opponentIsBot: true })];
+    // Names only, for room on a phone: the flag is on the scoreboard, and a bot's name says it's one.
+    it("names the players above the legs, with no flag or icon, a bot by its name", async () => {
+      api.history = [historyMatch("m3", at(11), { opponentIsBot: true, opponent: { ...historyMatch("m3", at(11)).opponent, name: "Bot (Level 7)" } })];
       renderPage();
       await waitFor(() => expect(rows()).toHaveLength(1));
 
       await userEvent.click(rows()[0]);
 
-      expect(await screen.findByLabelText("Bot")).toBeInTheDocument();
-    });
-
-    it("shows the player's flag now for a match that didn't record one, and none if they haven't set one", async () => {
-      const match = historyMatch("m3", at(11));
-      api.history = [{ ...match, player: { ...match.player, location: null } }];
-      renderPage("US");
-      await waitFor(() => expect(rows()).toHaveLength(1));
-      await userEvent.click(rows()[0]);
-      expect(await screen.findByText("🇺🇸")).toBeInTheDocument();
-      cleanup();
-
-      renderPage(null);
-      await waitFor(() => expect(rows()).toHaveLength(1));
-      await userEvent.click(rows()[0]);
-      await screen.findByText("Match Stats");
-      expect(screen.queryByText(/🇺🇸|🇬🇧/)).toBeNull();
+      expect(await screen.findByText("Bot (Level 7)", { selector: "p" })).toBeInTheDocument();
+      expect(screen.queryByText("🇬🇧")).toBeNull();
+      expect(screen.queryByLabelText("Bot")).toBeNull();
     });
   });
 });

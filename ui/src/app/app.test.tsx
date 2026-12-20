@@ -215,12 +215,13 @@ describe("the app", () => {
     await waitFor(() => expect(screen.queryByText("Throwing…")).toBeNull(), { timeout: 4000 });
     expect(screen.getByRole("button", { name: "1" })).toBeEnabled();
 
-    // The match stats show the bot as one, and the player's flag, as the scoreboard does.
+    // The match stats name the players, with no flag or icon: the bot's name says it's one.
     await click("Menu");
     await click("Match Stats");
     expect(screen.getByText("Match Statistics")).toBeInTheDocument();
-    expect(screen.getByLabelText("Bot")).toBeInTheDocument();
-    expect(screen.getByText("🇬🇧")).toBeInTheDocument();
+    expect(screen.getByText("Bot (Level 3)", { selector: "p" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Bot")).toBeNull();
+    expect(screen.queryByText("🇬🇧")).toBeNull();
   });
 
   it("opens the match stats and averages from the match menu, and ends the match", async () => {
@@ -330,6 +331,23 @@ describe("the app", () => {
 
     expect(api.requests.some((r) => r.path === "/user/me/profile")).toBe(false);
     expect(router.history).toEqual(["/"]);
+  });
+
+  it("turns dark mode on and off from the profile, straight away and without saving the profile", async () => {
+    await signedInHome();
+    await click(/Edit profile$/);
+
+    const dark = screen.getByRole("switch", { name: "Dark mode" });
+    expect(dark).toHaveAccessibleDescription("Changes straight away, on this device.");
+    expect(dark).not.toBeChecked();
+    await userEvent.click(dark);
+    expect(dark).toBeChecked();
+    expect(document.documentElement).toHaveClass("dark");
+
+    await userEvent.click(dark);
+    expect(document.documentElement).not.toHaveClass("dark");
+    expect(api.requests.some((r) => r.path === "/user/me/profile")).toBe(false);
+    expect(router.location).toBe("/profile");
   });
 
   it("shows the logo, title and tagline on Play", async () => {
