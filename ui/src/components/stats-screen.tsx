@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
-import { BarChart3, ChevronRight, Loader2, Target, Trophy } from "lucide-react";
+import { BarChart3, ChevronRight, Crosshair, Loader2, Target, Trophy } from "lucide-react";
 import { useApp } from "@/components/app-provider";
+import Bobs27HistoryPage from "@/components/bobs-27-history-page";
 import GameHistoryPage from "@/components/game-history-page";
 import LifetimeStatsPage from "@/components/lifetime-stats-page";
 import RoundTheBoardHistoryPage from "@/components/round-the-board-history-page";
@@ -11,7 +12,7 @@ import { Button } from "@/components/ui/button";
 
 /**
  * Stats, the fourth tab: a way to each of the player's looks back, every one a screen of its own: the match history,
- * the Round the Board history, and lifetime stats.
+ * each practice game's history, and lifetime stats.
  */
 export default function StatsScreen() {
   const { open } = useApp();
@@ -20,10 +21,16 @@ export default function StatsScreen() {
       <nav aria-label="Stats" className="flex w-full max-w-2xl flex-col gap-3 p-4">
         <StatsLink icon={Trophy} label="Match History" detail="Every match you've finished, leg by leg." onClick={() => open("/stats/matches")} />
         <StatsLink
-          icon={Target}
+          icon={Crosshair}
           label="Round The Board History"
           detail="Every game you've finished, and your best."
           onClick={() => open("/stats/round-the-board")}
+        />
+        <StatsLink
+          icon={Target}
+          label="Bob's 27 History"
+          detail="Every game's score and grade, and your best."
+          onClick={() => open("/stats/bobs-27")}
         />
         <StatsLink icon={BarChart3} label="Lifetime Stats" detail="Your all-time performance overview." onClick={() => open("/stats/lifetime")} />
       </nav>
@@ -91,6 +98,16 @@ export function RoundTheBoardHistoryScreen() {
   return (
     <TabScreen>
       <RoundTheBoardHistoryPage onBack={() => back("/stats")} />
+    </TabScreen>
+  );
+}
+
+/** Bob's 27's finished games (/stats/bobs-27), under Stats. */
+export function Bobs27HistoryScreen() {
+  const { back } = useApp();
+  return (
+    <TabScreen>
+      <Bobs27HistoryPage onBack={() => back("/stats")} />
     </TabScreen>
   );
 }

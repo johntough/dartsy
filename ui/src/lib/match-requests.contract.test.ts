@@ -8,11 +8,13 @@ import {
   ProfileUpdateSchema,
 } from "../../../shared/src/match-state";
 import { implausibility } from "../../../shared/src/match-rules";
+import { Bobs27RequestSchema } from "../../../match-engine/src/bobs-27";
 import { RoundTheBoardRequestSchema } from "../../../match-engine/src/round-the-board";
 import { skillFor, throwVisit } from "@/lib/bot";
 import { mulberry32 } from "@/lib/bot/rng";
 import { configureRequest, newMatch, profileUpdate } from "@/lib/match-requests";
 import { legsPlayed } from "@/lib/match-storage";
+import * as bobs27 from "@/lib/bobs-27";
 import { DOUBLES, MAX_DARTS_PER_DOUBLE, hit, miss, newGame, roundTheBoardRequest } from "@/lib/round-the-board";
 import { type DoublesRange, botDartsAtDouble, dartsAtDoubleRange, type DoublesVisit } from "@/lib/doubles";
 import { editVisit } from "@/lib/score-edit";
@@ -130,6 +132,17 @@ describe("request bodies, read with match-engine's schemas", () => {
     expect(sendThrough(RoundTheBoardRequestSchema, roundTheBoardRequest(slowest)).dartsPerDouble).toEqual(
       Array(20).fill(MAX_DARTS_PER_DOUBLE),
     );
+  });
+
+  it("POST /practice/bobs27: every game the UI can finish, and none it can't", () => {
+    for (const hits of [0, 1, 2, 3]) {
+      let game = bobs27.newGame("7c1d9e2f-3a4b-4c5d-8e6f-0a1b2c3d4e5f");
+      while (!bobs27.isFinished(game)) {
+        expect(Bobs27RequestSchema.safeParse(bobs27.bobs27Request(game)).success).toBe(false);
+        game = bobs27.enterRound(game, hits);
+      }
+      expect(sendThrough(Bobs27RequestSchema, bobs27.bobs27Request(game)).hitsPerDouble).toEqual(game.hits);
+    }
   });
 
   it("would catch a field match-engine doesn't know (a rename on either side)", () => {

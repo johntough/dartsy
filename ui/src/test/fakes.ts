@@ -12,7 +12,7 @@ import { router } from "@/test/fake-router";
  * this fake only has to answer the way it does, and fail when a test asks it to.
  */
 
-export { ALICE, FakeMatchEngine, MATCH_ENGINE_URL, historyMatch, roundTheBoardHistoryGame } from "@/test/fake-match-engine";
+export { ALICE, bobs27HistoryGame, FakeMatchEngine, MATCH_ENGINE_URL, historyMatch, roundTheBoardHistoryGame } from "@/test/fake-match-engine";
 export { fakeTournament, FUTURE, undrawnTournament } from "@/test/fake-tournaments";
 export { navigationModule, router } from "@/test/fake-router";
 

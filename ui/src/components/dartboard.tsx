@@ -2,18 +2,21 @@ import { BOARD_ORDER, RADII, polar, segmentCentre, segmentPath } from "@/lib/dar
 import { cn } from "@/lib/utils";
 
 interface DartboardProps {
-  /** The double being aimed at, 1 to 20; null when there's none (the game is finished). */
-  target: number | null;
-  /** How many doubles have been hit, from double 1: those are shown as done. */
+  /** The double being aimed at, 1 to 20, or the bullseye; null when there's none (the game is finished). */
+  target: number | "bullseye" | null;
+  /** How many doubles have been thrown at and left, from double 1: those are shown as done, but for any in `missed`. */
   doublesHit: number;
+  /** The doubles left without a hit (Bob's 27; in Round the Board every one is hit): shown as missed. */
+  missed?: readonly number[];
   className?: string;
 }
 
-/** How a double is shown: the one being aimed at, one already hit, or one still to come. */
-export type DoubleState = "target" | "done" | "todo";
+/** How a double is shown: the one being aimed at, one already hit, one left without a hit, or one to come. */
+export type DoubleState = "target" | "done" | "missed" | "todo";
 
-export function doubleState(number: number, target: number | null, doublesHit: number): DoubleState {
+export function doubleState(number: number, target: DartboardProps["target"], doublesHit: number, missed: readonly number[] = []): DoubleState {
   if (number === target) return "target";
+  if (missed.includes(number)) return "missed";
   return number <= doublesHit ? "done" : "todo";
 }
 
@@ -24,7 +27,7 @@ interface SegmentFill {
   double: string;
 }
 
-/** The target's segment (amber) and the doubles hit (green): darker from the singles out to the double. */
+/** The target's segment (amber), the doubles hit (green) and those missed (red): darker from the singles out to the double. */
 const LIT: Record<Exclude<DoubleState, "todo">, SegmentFill> = {
   target: {
     single: "fill-amber-200",
@@ -32,6 +35,7 @@ const LIT: Record<Exclude<DoubleState, "todo">, SegmentFill> = {
     double: "fill-amber-400 stroke-amber-200 animate-pulse motion-reduce:animate-none",
   },
   done: { single: "fill-emerald-200", treble: "fill-emerald-400", double: "fill-emerald-600" },
+  missed: { single: "fill-red-200", treble: "fill-red-400", double: "fill-red-600" },
 };
 
 /** A double still to come: the board's own black and white, with a grey double ring. */
@@ -42,18 +46,23 @@ function unlit(index: number): SegmentFill {
 }
 
 /**
- * A dartboard for Round the Board (spec: round-the-board, D15): every segment is shown by its double's state: the
- * target (amber, the double pulsing), done (green) or still to come (the board's own colours, the double grey), with
- * the single, treble and double in different shades. Only a picture: darts are entered with the Miss and Hit buttons.
+ * A dartboard for the practice games (specs: round-the-board, D15; bobs-27): every segment is shown by its double's state: the
+ * target (amber, the double pulsing), done (green), missed (red) or still to come (the board's own colours, the double grey), with
+ * the single, treble and double in different shades. The
+ * bullseye is lit as the target in the same way. Only a picture: darts are entered with the buttons below it.
  */
-export default function Dartboard({ target, doublesHit, className }: DartboardProps) {
-  const label = target === null ? "Dartboard: every double hit" : `Dartboard: aiming at double ${target}`;
+export default function Dartboard({ target, doublesHit, missed, className }: DartboardProps) {
+  const label =
+    target === null
+      ? "Dartboard: every double hit"
+      : `Dartboard: aiming at ${target === "bullseye" ? "the bullseye" : `double ${target}`}`;
+  const atBullseye = target === "bullseye";
   const r = RADII;
   return (
     <svg viewBox="-205 -205 410 410" role="img" aria-label={label} className={cn("select-none", className)}>
       <circle r={205} className="fill-slate-900" />
       {BOARD_ORDER.map((number, index) => {
-        const state = doubleState(number, target, doublesHit);
+        const state = doubleState(number, target, doublesHit, missed);
         const fill = state === "todo" ? unlit(index) : LIT[state];
         const numberAt = polar(r.numbers, segmentCentre(number));
         return (
@@ -79,8 +88,8 @@ export default function Dartboard({ target, doublesHit, className }: DartboardPr
           </g>
         );
       })}
-      <circle r={r.outerBull} className="fill-slate-600" />
-      <circle r={r.innerBull} className="fill-slate-400" />
+      <circle r={r.outerBull} className={atBullseye ? LIT.target.single : "fill-slate-600"} />
+      <circle r={r.innerBull} data-bullseye={atBullseye ? "target" : "todo"} className={atBullseye ? LIT.target.double : "fill-slate-400"} />
     </svg>
   );
 }

@@ -9,6 +9,13 @@ import {
   toEntry,
 } from '../src/match-history';
 import type { MatchCompletionPublisher, MatchRepository } from '../src/match-service';
+import type { Bobs27Message, Bobs27Publisher } from '../src/bobs-27';
+import {
+  type Bobs27HistoryEntry,
+  type Bobs27HistoryRepository,
+  toBestScore,
+  toBobs27Entry,
+} from '../src/bobs-27-history';
 import type { RoundTheBoardMessage, RoundTheBoardPublisher } from '../src/round-the-board';
 import {
   BEST_GAME_ID,
@@ -101,13 +108,21 @@ export class FakePublisher implements MatchCompletionPublisher {
   }
 }
 
-/** Records what would go to the round-the-board-complete queue. */
-export class FakeRoundTheBoardPublisher implements RoundTheBoardPublisher {
-  readonly published: RoundTheBoardMessage[] = [];
+/** Records what would go to the round-the-board-complete queue: both practice games' messages. */
+export class FakeRoundTheBoardPublisher implements RoundTheBoardPublisher, Bobs27Publisher {
+  readonly published: (RoundTheBoardMessage | Bobs27Message)[] = [];
   /** Set to make publishing fail, as the real publisher does when SQS is unavailable. */
   failWith: Error | undefined;
 
   async publishRoundTheBoardComplete(message: RoundTheBoardMessage): Promise<void> {
+    this.publish(message);
+  }
+
+  async publishBobs27Complete(message: Bobs27Message): Promise<void> {
+    this.publish(message);
+  }
+
+  private publish(message: RoundTheBoardMessage | Bobs27Message): void {
     if (this.failWith !== undefined) {
       throw this.failWith;
     }
@@ -260,8 +275,8 @@ export function roundTheBoardBest(bestTotalDarts: number, idpSubject = 'alice'):
   return { idpSubject, gameId: BEST_GAME_ID, bestTotalDarts };
 }
 
-/** An in-memory Round the Board history table with the same rules as DynamoDbRoundTheBoardHistoryRepository. */
-export class FakeRoundTheBoardHistoryRepository implements RoundTheBoardHistoryRepository {
+/** The items of a practice game's history table, queried as its repositories query DynamoDB. */
+class FakePracticeHistory {
   readonly items: Record<string, any>[] = [];
 
   /** Stores an item as match-completion-service would. */
@@ -269,11 +284,7 @@ export class FakeRoundTheBoardHistoryRepository implements RoundTheBoardHistoryR
     this.items.push(structuredClone(item));
   }
 
-  async list(
-    idpSubject: string,
-    after: RoundTheBoardHistoryKey | undefined,
-    limit: number,
-  ): Promise<RoundTheBoardHistoryEntry[]> {
+  protected query(idpSubject: string, after: RoundTheBoardHistoryKey | undefined, limit: number): Record<string, any>[] {
     // As the index: only items with a completedAt, so not the personal best.
     const newestFirst = this.items
       .filter((item) => item.idpSubject === idpSubject && item.completedAt !== undefined)
@@ -282,10 +293,50 @@ export class FakeRoundTheBoardHistoryRepository implements RoundTheBoardHistoryR
       after === undefined
         ? 0
         : newestFirst.findIndex((item) => item.completedAt === after.completedAt && item.gameId === after.gameId) + 1;
-    return newestFirst.slice(start, start + limit).map((item) => toRoundTheBoardEntry(structuredClone(item)));
+    return structuredClone(newestFirst.slice(start, start + limit));
+  }
+
+  protected bestItem(idpSubject: string): Record<string, any> | undefined {
+    return this.items.find((item) => item.idpSubject === idpSubject && item.gameId === BEST_GAME_ID);
+  }
+}
+
+/** An in-memory Round the Board history table with the same rules as DynamoDbRoundTheBoardHistoryRepository. */
+export class FakeRoundTheBoardHistoryRepository extends FakePracticeHistory implements RoundTheBoardHistoryRepository {
+  async list(
+    idpSubject: string,
+    after: RoundTheBoardHistoryKey | undefined,
+    limit: number,
+  ): Promise<RoundTheBoardHistoryEntry[]> {
+    return this.query(idpSubject, after, limit).map(toRoundTheBoardEntry);
   }
 
   async best(idpSubject: string): Promise<number | null> {
-    return toBest(this.items.find((item) => item.idpSubject === idpSubject && item.gameId === BEST_GAME_ID));
+    return toBest(this.bestItem(idpSubject));
+  }
+}
+
+/** A finished Bob's 27 game as match-completion-service stores it: a bust at double 5, on -3. Alice's unless said. */
+export function bobs27Item(gameId: string, completedAt: string, idpSubject = 'alice'): Record<string, any> {
+  return { idpSubject, gameId, completedAt, score: -3, hitsPerDouble: [0, 0, 0, 0, 0], version: 1 };
+}
+
+/** A player's personal best item for Bob's 27, as match-completion-service keeps it. */
+export function bobs27Best(bestScore: number, idpSubject = 'alice'): Record<string, any> {
+  return { idpSubject, gameId: BEST_GAME_ID, bestScore };
+}
+
+/** An in-memory Bob's 27 history table with the same rules as DynamoDbBobs27HistoryRepository. */
+export class FakeBobs27HistoryRepository extends FakePracticeHistory implements Bobs27HistoryRepository {
+  async list(
+    idpSubject: string,
+    after: RoundTheBoardHistoryKey | undefined,
+    limit: number,
+  ): Promise<Bobs27HistoryEntry[]> {
+    return this.query(idpSubject, after, limit).map(toBobs27Entry);
+  }
+
+  async best(idpSubject: string): Promise<number | null> {
+    return toBestScore(this.bestItem(idpSubject));
   }
 }

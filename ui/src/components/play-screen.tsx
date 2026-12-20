@@ -5,15 +5,16 @@ import { ChevronRight, Crosshair, Plus, Target } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import TabScreen from "@/components/tab-screen";
 import { Button } from "@/components/ui/button";
+import * as bobs27Rules from "@/lib/bobs-27";
 import { formatCheckoutPercentage } from "@/lib/doubles";
 import { isFinished, targetDouble } from "@/lib/round-the-board";
 
 /**
- * Play, the first tab: the logo, title and tagline, as the home screen had them, then what to pick up (a match or a Round the Board game in progress), a new match, and three of the
+ * Play, the first tab: the logo, title and tagline, as the home screen had them, then what to pick up (a match or a practice game in progress), a new match, and three of the
  * player's lifetime stats, loaded afresh each time it's shown.
  */
 export default function PlayScreen() {
-  const { game, roundTheBoard, open } = useApp();
+  const { game, roundTheBoard, bobs27, open } = useApp();
   const { isLoggedIn, loadLifetimeStats } = game;
 
   useEffect(() => {
@@ -46,6 +47,22 @@ export default function PlayScreen() {
               onResume={() => {
                 roundTheBoard.open();
                 open("/practice/round-the-board");
+              }}
+            />
+          )}
+          {bobs27.canResume && bobs27.game !== null && (
+            <ResumeCard
+              icon={<Target className="h-7 w-7" aria-hidden />}
+              title="Bob's 27"
+              detail={
+                bobs27Rules.isFinished(bobs27.game)
+                  ? "Finished: not saved yet"
+                  : `On ${bobs27Rules.scoreOf(bobs27.game.hits)}, throwing at ${bobs27Rules.targetName(bobs27.game.hits.length + 1).toLowerCase()}`
+              }
+              action="Resume Bob's 27"
+              onResume={() => {
+                bobs27.open();
+                open("/practice/bobs-27");
               }}
             />
           )}

@@ -1,45 +1,74 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Crosshair } from "lucide-react";
+import { Crosshair, Target } from "lucide-react";
 import { useApp } from "@/components/app-provider";
+import Bobs27Game from "@/components/bobs-27-game";
+import Bobs27Result from "@/components/bobs-27-result";
 import RoundTheBoardGame from "@/components/round-the-board-game";
 import RoundTheBoardResult from "@/components/round-the-board-result";
 import TabScreen, { TaskScreen } from "@/components/tab-screen";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import * as bobs27Rules from "@/lib/bobs-27";
 import { isFinished } from "@/lib/round-the-board";
 
-/** Practice, the second tab: Round the Board, to start or resume. Its history is under Stats. */
+/** Practice, the second tab: each practice game, to start or resume. Their histories are under Stats. */
 export default function PracticeScreen() {
-  const { roundTheBoard, open } = useApp();
+  const { roundTheBoard, bobs27, open } = useApp();
   return (
     <TabScreen>
-      <div className="w-full max-w-2xl p-4">
-        <Card className="shadow-lg">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-3 text-2xl sm:text-3xl">
-              <Crosshair className="h-8 w-8 text-primary" aria-hidden />
-              <h2>Round The Board</h2>
-            </CardTitle>
-            <CardDescription className="text-base">
-              Every double from 1 to 20, in order: a hit moves you on to the next.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <Button
-              onClick={() => {
-                roundTheBoard.open();
-                open("/practice/round-the-board");
-              }}
-              className="h-16 text-xl"
-            >
-              {roundTheBoard.canResume ? "Resume Round The Board" : "Start Round The Board"}
-            </Button>
-          </CardContent>
-        </Card>
+      <div className="flex w-full max-w-2xl flex-col gap-4 p-4">
+        <PracticeCard
+          icon={Crosshair}
+          name="Round The Board"
+          description="Every double from 1 to 20, in order: a hit moves you on to the next."
+          canResume={roundTheBoard.canResume}
+          onOpen={() => {
+            roundTheBoard.open();
+            open("/practice/round-the-board");
+          }}
+        />
+        <PracticeCard
+          icon={Target}
+          name="Bob's 27"
+          description="Start on 27, with three darts at each double, then the bullseye. Hits score, but miss with all three and you lose points."
+          canResume={bobs27.canResume}
+          onOpen={() => {
+            bobs27.open();
+            open("/practice/bobs-27");
+          }}
+        />
       </div>
     </TabScreen>
+  );
+}
+
+interface PracticeCardProps {
+  icon: typeof Crosshair;
+  name: string;
+  description: string;
+  /** Whether there's a game to go back to, rather than a new one to start. */
+  canResume: boolean;
+  onOpen: () => void;
+}
+
+function PracticeCard({ icon: Icon, name, description, canResume, onOpen }: PracticeCardProps) {
+  return (
+    <Card className="shadow-lg">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-3 text-2xl sm:text-3xl">
+          <Icon className="h-8 w-8 text-primary" aria-hidden />
+          <h2>{name}</h2>
+        </CardTitle>
+        <CardDescription className="text-base">{description}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <Button onClick={onOpen} className="h-16 text-xl">
+          {canResume ? "Resume" : "Start"} {name}
+        </Button>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -56,21 +85,55 @@ export function RoundTheBoardScreen() {
   );
 }
 
-function RoundTheBoard() {
-  const { game: match, roundTheBoard, swap, back } = useApp();
-  const { game } = roundTheBoard;
+/** A Bob's 27 game (/practice/bobs-27), full screen: opened and left as Round the Board is. */
+export function Bobs27Screen() {
+  return (
+    <TaskScreen>
+      <Bobs27 />
+    </TaskScreen>
+  );
+}
+
+/** A practice game as its screen needs it, from useApp. */
+interface Practice {
+  game: object | null;
+  leave: () => void;
+  endGame: () => void;
+}
+
+/** The ways out of a practice game's screen; and, when it was opened with no game, straight back to Practice. */
+function usePracticeExits(practice: Practice, history: string) {
+  const { swap, back } = useApp();
   // Only as it opens: a game ended here goes back instead.
-  const [openedWithGame] = useState(game !== null);
+  const [openedWithGame] = useState(practice.game !== null);
 
   useEffect(() => {
     if (!openedWithGame) swap("/practice");
   }, [openedWithGame, swap]);
 
-  if (game === null) return null;
-  const done = () => {
-    roundTheBoard.leave();
-    back("/practice");
+  return {
+    onDone: () => {
+      practice.leave();
+      back("/practice");
+    },
+    onViewHistory: () => {
+      practice.leave();
+      // In the game's place, as Done leaves it: Back from the history goes to where the game was opened from.
+      swap(history);
+    },
+    onEndGame: () => {
+      practice.endGame();
+      back("/practice");
+    },
   };
+}
+
+function RoundTheBoard() {
+  const { game: match, roundTheBoard } = useApp();
+  const { game } = roundTheBoard;
+  const { onDone, onViewHistory, onEndGame } = usePracticeExits(roundTheBoard, "/stats/round-the-board");
+
+  if (game === null) return null;
   return (
     <div className="flex min-h-[100dvh] w-full flex-col items-center bg-secondary">
       {isFinished(game) ? (
@@ -79,12 +142,8 @@ function RoundTheBoard() {
           saveState={roundTheBoard.saveState}
           onRetry={roundTheBoard.retrySave}
           onPlayAgain={roundTheBoard.playAgain}
-          onDone={done}
-          onViewHistory={() => {
-            roundTheBoard.leave();
-            // In the game's place, as Done leaves it: Back from the history goes to where the game was opened from.
-            swap("/stats/round-the-board");
-          }}
+          onDone={onDone}
+          onViewHistory={onViewHistory}
         />
       ) : (
         <RoundTheBoardGame
@@ -92,10 +151,37 @@ function RoundTheBoard() {
           onMiss={roundTheBoard.miss}
           onHit={roundTheBoard.hit}
           onUndo={roundTheBoard.undo}
-          onEndGame={() => {
-            roundTheBoard.endGame();
-            back("/practice");
-          }}
+          onEndGame={onEndGame}
+          onLogout={match.handleLogout}
+        />
+      )}
+    </div>
+  );
+}
+
+function Bobs27() {
+  const { game: match, bobs27 } = useApp();
+  const { game } = bobs27;
+  const { onDone, onViewHistory, onEndGame } = usePracticeExits(bobs27, "/stats/bobs-27");
+
+  if (game === null) return null;
+  return (
+    <div className="flex min-h-[100dvh] w-full flex-col items-center bg-secondary">
+      {bobs27Rules.isFinished(game) ? (
+        <Bobs27Result
+          game={game}
+          saveState={bobs27.saveState}
+          onRetry={bobs27.retrySave}
+          onPlayAgain={bobs27.playAgain}
+          onDone={onDone}
+          onViewHistory={onViewHistory}
+        />
+      ) : (
+        <Bobs27Game
+          game={game}
+          onEnterRound={bobs27.enterRound}
+          onUndo={bobs27.undo}
+          onEndGame={onEndGame}
           onLogout={match.handleLogout}
         />
       )}

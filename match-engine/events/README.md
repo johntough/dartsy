@@ -16,3 +16,5 @@ names `match-123`, the match in match-completion-service's sample event: invoke 
 pointing at a queue that exists, as in docker compose.
 `get-round-the-board-history.json` lists alice's finished Round the Board games: invoke match-completion-service's
 `round-the-board-complete.json` first (as `player-sub`, so change the `sub` claim to match).
+`complete-bobs-27.json` and `get-bobs-27-history.json` do the same for Bob's 27 (a game that ends on 113), with
+`bobs-27-complete.json`.

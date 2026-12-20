@@ -46,6 +46,23 @@ describe("Dartboard", () => {
     );
   });
 
+  it("shows the doubles missed in red, apart from those hit", () => {
+    const { container } = render(<Dartboard target={4} doublesHit={3} missed={[2]} />);
+
+    expect([1, 2, 3, 4, 5].map((n) => doubleOf(container, n))).toEqual(["done", "missed", "done", "target", "todo"]);
+    expect(container.querySelector('[data-number="2"] [data-double]')).toHaveClass("fill-red-600");
+  });
+
+  it("lights the bullseye as the target", () => {
+    const { container, rerender } = render(<Dartboard target="bullseye" doublesHit={20} />);
+    const bullseye = () => container.querySelector("[data-bullseye]")!.getAttribute("data-bullseye");
+
+    expect(screen.getByRole("img", { name: "Dartboard: aiming at the bullseye" })).toBeInTheDocument();
+    expect(bullseye()).toBe("target");
+    rerender(<Dartboard target={20} doublesHit={19} />);
+    expect(bullseye()).toBe("todo");
+  });
+
   it("doubleState: the target, then hit or not", () => {
     expect(doubleState(7, 7, 6)).toBe("target");
     expect(doubleState(6, 7, 6)).toBe("done");

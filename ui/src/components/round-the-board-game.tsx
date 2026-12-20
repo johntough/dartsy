@@ -1,21 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, ListOrdered, LogOut, Menu, RotateCcw, Undo2 } from "lucide-react";
+import { ArrowLeft, Undo2 } from "lucide-react";
 import Dartboard from "@/components/dartboard";
+import PracticeMenu from "@/components/practice-menu";
 import RoundTheBoardDoubles from "@/components/round-the-board-doubles";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import {
   DOUBLES,
   MAX_DARTS_PER_DOUBLE,
@@ -36,29 +26,12 @@ interface RoundTheBoardGameProps {
   onLogout: () => void;
 }
 
-type Confirm = "end" | "logout" | null;
-
-const CONFIRM_TEXT = {
-  end: {
-    title: "End the game?",
-    description: "This game won't be saved. You'll go back to the start screen.",
-    action: "End game",
-  },
-  logout: {
-    title: "Log out?",
-    description: "Your game is kept on this device, to carry on when you log back in.",
-    action: "Log out",
-  },
-} as const;
-
 /**
  * Round the Board in play (spec: round-the-board, D14, D15): the board with the target double lit, the darts so far,
  * and a button for each dart, Miss or Hit, with Undo for a mistap. As in a match, there's no header: the game's
  * history so far, End Game and Logout are in the menu, and the last two ask first.
  */
 export default function RoundTheBoardGame({ game, onMiss, onHit, onUndo, onEndGame, onLogout }: RoundTheBoardGameProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [confirm, setConfirm] = useState<Confirm>(null);
   const [isHistoryVisible, setIsHistoryVisible] = useState(false);
   const target = targetDouble(game);
   const atLimit = target !== null && !canMiss(game);
@@ -67,49 +40,16 @@ export default function RoundTheBoardGame({ game, onMiss, onHit, onUndo, onEndGa
     return <GameSoFar game={game} onBack={() => setIsHistoryVisible(false)} />;
   }
 
-  const showHistory = () => {
-    setMenuOpen(false);
-    setIsHistoryVisible(true);
-  };
-
-  const ask = (which: Exclude<Confirm, null>) => () => {
-    setMenuOpen(false);
-    setConfirm(which);
-  };
-  const item = "h-14 w-full justify-start gap-3 px-4 text-lg [&_svg]:size-5";
-
   return (
     <main className="flex h-[100dvh] w-full max-w-xl flex-col gap-3 overflow-hidden p-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold">Round The Board</h1>
-        <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
-          <SheetTrigger asChild>
-            <Button variant="outline" className="h-10 px-4 text-base [&_svg]:size-5">
-              <Menu />
-              Menu
-            </Button>
-          </SheetTrigger>
-          <SheetContent side="right" className="flex w-72 flex-col gap-2 p-4 pt-12 sm:max-w-xs">
-            <SheetHeader className="sr-only">
-              <SheetTitle>Round the Board menu</SheetTitle>
-              <SheetDescription>The game so far, and leaving the game.</SheetDescription>
-            </SheetHeader>
-            <Button variant="ghost" className={item} onClick={showHistory}>
-              <ListOrdered />
-              Game History
-            </Button>
-            <div className="mt-auto flex flex-col gap-2 border-t pt-2">
-              <Button variant="ghost" className={item} onClick={ask("end")}>
-                <RotateCcw />
-                End Game
-              </Button>
-              <Button variant="ghost" className={item} onClick={ask("logout")}>
-                <LogOut />
-                Logout
-              </Button>
-            </div>
-          </SheetContent>
-        </Sheet>
+        <PracticeMenu
+          game="Round the Board"
+          onShowHistory={() => setIsHistoryVisible(true)}
+          onEndGame={onEndGame}
+          onLogout={onLogout}
+        />
       </div>
 
       <div className="text-center">
@@ -163,26 +103,6 @@ export default function RoundTheBoardGame({ game, onMiss, onHit, onUndo, onEndGa
           </Button>
         </div>
       </div>
-
-      <AlertDialog open={confirm !== null} onOpenChange={(isOpen) => !isOpen && setConfirm(null)}>
-        {confirm && (
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{CONFIRM_TEXT[confirm].title}</AlertDialogTitle>
-              <AlertDialogDescription>{CONFIRM_TEXT[confirm].description}</AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter className="gap-2">
-              <AlertDialogCancel className="h-12">Cancel</AlertDialogCancel>
-              <AlertDialogAction
-                className="h-12 bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                onClick={confirm === "end" ? onEndGame : onLogout}
-              >
-                {CONFIRM_TEXT[confirm].action}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        )}
-      </AlertDialog>
     </main>
   );
 }

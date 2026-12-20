@@ -22,6 +22,7 @@ import type { Construct } from 'constructs';
 import type { RouteKey } from '../../tournament-service/src/routes.ts';
 import {
   ALARM_TOPIC_NAME,
+  BOBS_27_HISTORY_TABLE_NAME,
   HEALTH_DASHBOARD_NAME,
   MATCHES_TABLE_NAME,
   MATCH_COMPLETION_DLQ_NAME,
@@ -63,6 +64,7 @@ const TABLES = [
   MATCHES_TABLE_NAME,
   MATCH_HISTORY_TABLE_NAME,
   ROUND_THE_BOARD_HISTORY_TABLE_NAME,
+  BOBS_27_HISTORY_TABLE_NAME,
   TOURNAMENTS_TABLE_NAME,
   VENUES_TABLE_NAME,
   TOURNAMENT_SCORING_TABLE_NAME,
@@ -276,15 +278,14 @@ export class MonitoringStack extends Stack {
         setPeriodToTimeRange: true,
         metrics: [
           api5xx.with({ label: 'API 5xx' }),
-          // No Lambda errors: they're graphed below, and the alarms beside this cover them. Leaving them out keeps the
-          // dashboard within the free 50 metrics.
+          // No Lambda errors, which are graphed below and have the alarms beside this, nor API latency, also graphed
+          // below. Leaving them out keeps the dashboard within the free 50 metrics.
           new MathExpression({
             expression: `MAX([${deadLetters.map((_, i) => `d${i}`).join(', ')}])`,
             usingMetrics: Object.fromEntries(deadLetters.map((m, i) => [`d${i}`, m])),
             label: 'Dead-lettered messages (should be 0)',
             period: PERIOD,
           }),
-          apiLatencyP95.with({ label: 'API latency p95 (ms)' }),
         ],
       }),
       new AlarmStatusWidget({ title: 'Alarms', width: 6, height: 4, alarms }),
@@ -467,10 +468,12 @@ export class MonitoringStack extends Stack {
     );
 
     usage.addWidgets(
-      daily('Matches started', 'match_started', matchEngineLogGroup),
+      daily('Matches started', 'match_started', matchEngineLogGroup, 6),
       // Once per player per match, so a two-player match counts twice.
-      daily('Matches completed (per player)', 'match_completed', matchCompletionLogGroup),
-      daily('Round the Board games', 'round_the_board_completed', roundTheBoardLogGroup),
+      daily('Matches completed (per player)', 'match_completed', matchCompletionLogGroup, 6),
+      daily('Round the Board games', 'round_the_board_completed', roundTheBoardLogGroup, 6),
+      // The same function: it keeps both practice games.
+      daily("Bob's 27 games", 'bobs_27_completed', roundTheBoardLogGroup, 6),
     );
 
     usage.addWidgets(

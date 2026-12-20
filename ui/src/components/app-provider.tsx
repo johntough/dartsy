@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useBobs27 } from "@/hooks/use-bobs-27";
 import { useGame } from "@/hooks/use-game";
 import { useRoundTheBoard } from "@/hooks/use-round-the-board";
 import { useSignedInUser } from "@/hooks/use-signed-in-user";
@@ -12,6 +13,7 @@ import { arrived, backFrom, opened, startTrail, swapped, switchedTab } from "@/l
 interface AppContextValue {
   game: ReturnType<typeof useGame>;
   roundTheBoard: ReturnType<typeof useRoundTheBoard>;
+  bobs27: ReturnType<typeof useBobs27>;
   /** Where each tab was last (lib/tabs.ts). */
   tabLocations: TabLocations;
   /** Goes to a screen, adding it to the history. */
@@ -34,8 +36,8 @@ export function useApp(): AppContextValue {
 }
 
 /**
- * What every screen shares, kept for as long as the app is open: the signed-in player, their match and their Round the
- * Board game (one of each, wherever they are in the app), and where each tab was.
+ * What every screen shares, kept for as long as the app is open: the signed-in player, their match and their
+ * practice games (one of each, wherever they are in the app), and where each tab was.
  */
 export default function AppProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -46,7 +48,9 @@ export default function AppProvider({ children }: { children: React.ReactNode })
   const game = useGame();
   // Here, not on a screen, so it keeps listening whichever screen is showing.
   useSignedInUser(game.setIsLoggedIn, game.setProfile);
-  const roundTheBoard = useRoundTheBoard(game.isLoggedIn ? game.profile.idpSubject : "");
+  const subject = game.isLoggedIn ? game.profile.idpSubject : "";
+  const roundTheBoard = useRoundTheBoard(subject);
+  const bobs27 = useBobs27(subject);
 
   // Kept as each screen is shown, not as a link is followed: Back and the browser's own buttons count too. And what's
   // behind the screen showing, for `back`.
@@ -97,7 +101,7 @@ export default function AppProvider({ children }: { children: React.ReactNode })
   }, [game.isLoggedIn, router]);
 
   return (
-    <AppContext.Provider value={{ game, roundTheBoard, tabLocations, open, swap, switchTab, back }}>
+    <AppContext.Provider value={{ game, roundTheBoard, bobs27, tabLocations, open, swap, switchTab, back }}>
       {children}
     </AppContext.Provider>
   );

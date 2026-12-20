@@ -26,7 +26,7 @@ export class DynamoDbRoundTheBoardRepository implements RoundTheBoardRepository 
 }
 
 /** A conditional write: true if it was made, false if its condition failed. Throws on any other error. */
-async function unlessConditionFails(write: Promise<unknown>): Promise<boolean> {
+export async function unlessConditionFails(write: Promise<unknown>): Promise<boolean> {
   try {
     await write;
     return true;

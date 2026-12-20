@@ -26,32 +26,53 @@ export class DynamoDbRoundTheBoardHistoryRepository implements RoundTheBoardHist
     after: RoundTheBoardHistoryKey | undefined,
     limit: number,
   ): Promise<RoundTheBoardHistoryEntry[]> {
-    const { Items = [] } = await this.client.send(
-      new QueryCommand({
-        TableName: this.tableName,
-        IndexName: BY_COMPLETED_AT_INDEX,
-        KeyConditionExpression: '#idpSubject = :idpSubject',
-        ExpressionAttributeNames: { '#idpSubject': 'idpSubject' },
-        ExpressionAttributeValues: { ':idpSubject': idpSubject },
-        ScanIndexForward: false,
-        Limit: limit,
-        // An index's start key names the table's key and the index's. The partition is always the caller's.
-        ...(after !== undefined && {
-          ExclusiveStartKey: { idpSubject, gameId: after.gameId, completedAt: after.completedAt },
-        }),
-      }),
-    );
-    return Items.map(toRoundTheBoardEntry);
+    return (await queryGames(this.client, this.tableName, idpSubject, after, limit)).map(toRoundTheBoardEntry);
   }
 
   async best(idpSubject: string): Promise<number | null> {
-    const { Item } = await this.client.send(
-      new GetCommand({
-        TableName: this.tableName,
-        Key: { idpSubject, gameId: BEST_GAME_ID },
-        ProjectionExpression: 'bestTotalDarts',
-      }),
-    );
-    return toBest(Item);
+    return toBest(await getBestItem(this.client, this.tableName, idpSubject, 'bestTotalDarts'));
   }
+}
+
+/** A user's items in a practice game's history table, newest first by its byCompletedAt index: at most `limit`. */
+export async function queryGames(
+  client: DynamoDBDocumentClient,
+  tableName: string,
+  idpSubject: string,
+  after: RoundTheBoardHistoryKey | undefined,
+  limit: number,
+): Promise<Record<string, unknown>[]> {
+  const { Items = [] } = await client.send(
+    new QueryCommand({
+      TableName: tableName,
+      IndexName: BY_COMPLETED_AT_INDEX,
+      KeyConditionExpression: '#idpSubject = :idpSubject',
+      ExpressionAttributeNames: { '#idpSubject': 'idpSubject' },
+      ExpressionAttributeValues: { ':idpSubject': idpSubject },
+      ScanIndexForward: false,
+      Limit: limit,
+      // An index's start key names the table's key and the index's. The partition is always the caller's.
+      ...(after !== undefined && {
+        ExclusiveStartKey: { idpSubject, gameId: after.gameId, completedAt: after.completedAt },
+      }),
+    }),
+  );
+  return Items;
+}
+
+/** A user's personal best item in a practice game's history table, with only `attribute`; undefined with none. */
+export async function getBestItem(
+  client: DynamoDBDocumentClient,
+  tableName: string,
+  idpSubject: string,
+  attribute: string,
+): Promise<Record<string, unknown> | undefined> {
+  const { Item } = await client.send(
+    new GetCommand({
+      TableName: tableName,
+      Key: { idpSubject, gameId: BEST_GAME_ID },
+      ProjectionExpression: attribute,
+    }),
+  );
+  return Item;
 }

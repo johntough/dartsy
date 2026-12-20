@@ -375,15 +375,15 @@ describe("the app", () => {
     expect(tiles.map((t) => t.textContent)).toEqual(["-3-Dart Average", "-Checkout %", "0180s"]);
   });
 
-  it("offers the match history, the Round the Board history and lifetime stats on the Stats tab", async () => {
+  it("offers the match history, each practice game's history and lifetime stats on the Stats tab", async () => {
     await signedInHome();
 
     await tab("Stats");
 
-    // These three, in this order, and nothing else.
+    // These four, in this order, and nothing else.
     const stats = within(screen.getByRole("navigation", { name: "Stats" }));
     expect(stats.getAllByRole("button")).toEqual(
-      [/^Match History /, /^Round The Board History /, /^Lifetime Stats /].map((name) => stats.getByRole("button", { name })),
+      [/^Match History /, /^Round The Board History /, /^Bob's 27 History /, /^Lifetime Stats /].map((name) => stats.getByRole("button", { name })),
     );
   });
 
@@ -750,6 +750,153 @@ describe("Round the Board", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Log out" }));
 
     expect(await screen.findByText("Please log in to start playing.")).toBeInTheDocument();
+  });
+});
+
+describe("Bob's 27", () => {
+  async function openBobs27(name = "Start Bob's 27") {
+    await signedInHome();
+    await tab("Practice");
+    await click(name);
+    await screen.findByRole("img", { name: /^Dartboard/ });
+    expect(router.location).toBe("/practice/bobs-27");
+    expect(screen.queryByRole("navigation")).toBeNull();
+  }
+
+  const stat = (name: string) => screen.getByText(name).nextElementSibling?.textContent;
+  const aimingAt = (target: string) =>
+    expect(screen.getByRole("img", { name: `Dartboard: aiming at ${target}` })).toBeInTheDocument();
+  /** Answers the question a round that ends the game asks. */
+  const answer = async (name: string) =>
+    userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name }));
+  const saved = () => waitFor(() => expect(screen.getByRole("button", { name: "Play Again" })).toBeEnabled());
+
+  it("plays from double 1 to the bullseye, a tap a round, with an undo, then shows the score and grade, saved", async () => {
+    await openBobs27();
+    aimingAt("double 1");
+    expect(stat("Score:")).toBe("27");
+    expect(stat("Round:")).toBe("1/21");
+    expect(screen.getByText("+2 for each hit, −2 for none")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+
+    await click("2 hits");
+    aimingAt("double 2");
+    expect(stat("Score:")).toBe("31");
+    await click("0 hits");
+    expect(stat("Score:")).toBe("27");
+    await click("Undo");
+    aimingAt("double 2");
+    expect(stat("Score:")).toBe("31");
+
+    for (let round = 2; round <= 20; round++) await click("1 hit");
+    aimingAt("the bullseye");
+    expect(screen.getByText("Bullseye")).toBeInTheDocument();
+    expect(stat("Score:")).toBe("449");
+
+    // The last round asks, as the game is then saved with no undo.
+    await click("3 hits");
+    expect(await screen.findByRole("alertdialog", { name: "Finish the game?" })).toHaveTextContent(
+      "3 hits at the bullseye: you finish on 599.",
+    );
+    await answer("Go back");
+    expect(stat("Score:")).toBe("449");
+    await click("3 hits");
+    await answer("Finish");
+
+    expect(await screen.findByText("Game complete!")).toBeInTheDocument();
+    expect(screen.getByText(/^You scored/)).toHaveTextContent("You scored 599");
+    expect(screen.getByText("Strong")).toBeInTheDocument();
+    expect(screen.getByText("24 of 63 darts hit")).toBeInTheDocument();
+    await saved();
+    expect(api.bobs27Games).toEqual([{ gameId: expect.any(String), hitsPerDouble: [2, ...Array(19).fill(1), 3] }]);
+
+    await click("Done");
+    expect(screen.getByRole("button", { name: "Start Bob's 27" })).toBeInTheDocument();
+    expect(router.history).toEqual(["/", "/practice"]);
+  });
+
+  it("ends in a bust, asking first, and saves and grades it; its history is then under Stats", async () => {
+    await openBobs27();
+    for (let round = 1; round <= 4; round++) await click("0 hits");
+    expect(stat("Score:")).toBe("7");
+
+    await click("0 hits");
+    expect(await screen.findByRole("alertdialog", { name: "Is that a bust?" })).toHaveTextContent(
+      "0 hits at double 5: you finish on −3.",
+    );
+    await answer("Finish");
+
+    expect(await screen.findByText("Bust!")).toBeInTheDocument();
+    expect(screen.getByText("Off day")).toBeInTheDocument();
+    expect(screen.getByText("0 of 15 darts hit, out at double 5")).toBeInTheDocument();
+    await saved();
+    expect(api.bobs27Games).toHaveLength(1);
+
+    await click("View History");
+    expect(router.location).toBe("/stats/bobs-27");
+    expect(await screen.findByRole("button", { name: /−3 ?Off day/ })).toBeInTheDocument();
+    await clickFirst("Back");
+    expect(router.history).toEqual(["/", "/practice"]);
+  });
+
+  it("shows the game so far from the menu, and goes back to it", async () => {
+    await openBobs27();
+    await click("Menu");
+    await click("Game History");
+    expect(screen.getByText("No rounds yet. You start on 27.")).toBeInTheDocument();
+    await click("Back to Game");
+    await click("1 hit");
+    await click("0 hits");
+
+    await click("Menu");
+    await click("Game History");
+
+    const rows = within(screen.getByRole("table", { name: "Hits, points and score in each round" })).getAllByRole("row");
+    expect(rows.slice(1).map((row) => row.textContent)).toEqual(["Double 11+229", "Double 20−425"]);
+    await click("Back to Game");
+    aimingAt("double 3");
+  });
+
+  it("keeps a game that couldn't be saved, and one of each practice game, to resume from Play", async () => {
+    api.fail("POST", /bobs27/, 500);
+    await openBobs27();
+    for (let round = 1; round <= 5; round++) await click("0 hits");
+    await answer("Finish");
+    expect(await screen.findByText(/Couldn't save this game/)).toBeInTheDocument();
+    await click("Done");
+    await click("Start Round The Board");
+    act(() => router.back());
+    await tab("Play");
+    expect(screen.getByRole("button", { name: /^Resume Round the Board/ })).toBeInTheDocument();
+
+    await click("Resume Bob's 27 Bob's 27 Finished: not saved yet");
+    await click("Retry");
+    await saved();
+    expect(api.bobs27Games).toHaveLength(1);
+
+    await click("Play Again");
+    await click("1 hit");
+    act(() => router.back());
+    await click("Resume Bob's 27 Bob's 27 On 29, throwing at double 2");
+    aimingAt("double 2");
+  });
+
+  it("shows the game on a refresh; ended from the menu it isn't saved, and its address is then Practice", async () => {
+    await openBobs27();
+    await click("3 hits");
+    cleanup();
+
+    openApp("/practice/bobs-27");
+    await screen.findByRole("img", { name: "Dartboard: aiming at double 2" });
+    await click("Menu");
+    await click("End Game");
+    await answer("End game");
+    expect(api.bobs27Games).toEqual([]);
+    cleanup();
+
+    openApp("/practice/bobs-27");
+    expect(await screen.findByRole("button", { name: "Start Bob's 27" })).toBeInTheDocument();
+    expect(router.history).toEqual(["/practice"]);
   });
 });
 

@@ -75,6 +75,23 @@ else
   echo "Created table round-the-board-history (idpSubject, gameId; index byCompletedAt)"
 fi
 
+# Bob's 27: the same, in its own table (spec: bobs-27).
+if ddb describe-table --table-name bobs-27-history >/dev/null 2>&1; then
+  echo "Table bobs-27-history already exists"
+else
+  ddb create-table \
+    --table-name bobs-27-history \
+    --attribute-definitions \
+      AttributeName=idpSubject,AttributeType=S \
+      AttributeName=gameId,AttributeType=S \
+      AttributeName=completedAt,AttributeType=S \
+    --key-schema AttributeName=idpSubject,KeyType=HASH AttributeName=gameId,KeyType=RANGE \
+    --local-secondary-indexes \
+      'IndexName=byCompletedAt,KeySchema=[{AttributeName=idpSubject,KeyType=HASH},{AttributeName=completedAt,KeyType=RANGE}],Projection={ProjectionType=ALL}' \
+    --billing-mode PAY_PER_REQUEST >/dev/null
+  echo "Created table bobs-27-history (idpSubject, gameId; index byCompletedAt)"
+fi
+
 # Tournaments: one item per tournament, and two global indexes listing them by start (startOrder is
 # "<startsAt>#<tournamentId>"), by status and by venue. Venues: one item per venue under one partition key. Mirrors
 # infra/lib/data-stack.ts.
