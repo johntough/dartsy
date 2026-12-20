@@ -5,10 +5,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import type { ReactNode } from "react";
 import type { PlayerStats, GameAverages } from "@/hooks/use-scorer";
-import { ArrowLeft, ArrowRight, BarChart3, Bot, Home, User } from "lucide-react";
+import { ArrowLeft, ArrowRight, BarChart3, Home } from "lucide-react";
 import { Separator } from "./ui/separator";
 import { cn } from "@/lib/utils";
-import { ALL_COUNTRIES } from "@/lib/countries";
 import { formatCheckoutPercentage } from "@/lib/doubles";
 import type { CheckoutCount } from "@/lib/match-history";
 
@@ -16,9 +15,6 @@ interface MatchStatsProps {
   stats: { player1: PlayerStats; player2: PlayerStats };
   player1Name: string;
   player2Name: string;
-  player1Location: string;
-  /** A bot is shown as one, as on the scoreboard. */
-  player2IsBot?: boolean;
   matchAverages: GameAverages;
   firstNineAverages: GameAverages;
   /**
@@ -41,13 +37,10 @@ interface MatchStatsProps {
 
 const percentage = ({ hit, darts }: CheckoutCount) => (darts > 0 ? hit / darts : -1);
 
-const getFlag = (locationCode: string) => {
-    if (!locationCode || locationCode === 'none') return null;
-    const country = ALL_COUNTRIES.find(c => c.code === locationCode);
-    return country?.flag;
-};
-
 type Highlight = { p1: boolean; p2: boolean };
+
+/** A player's name above the legs they won. */
+const nameClass = "line-clamp-2 min-w-0 break-words text-base font-semibold leading-tight";
 
 /** A figure's share of the bar: of the larger figure, or for one where lower is better, of how far the smaller one is. */
 const shares = (val1: number | null, val2: number | null, higherIsBetter: boolean): [number, number] => {
@@ -135,8 +128,6 @@ export default function MatchStats({
   stats,
   player1Name,
   player2Name,
-  player1Location,
-  player2IsBot = false,
   matchAverages,
   firstNineAverages,
   checkoutPercentages,
@@ -149,7 +140,6 @@ export default function MatchStats({
 }: MatchStatsProps) {
   const p1 = stats.player1;
   const p2 = stats.player2;
-  const player1Flag = getFlag(player1Location);
 
   const compare = (val1: number, val2: number, higherIsBetter = true) => {
     if (val1 === val2) return { p1: false, p2: false };
@@ -185,14 +175,6 @@ export default function MatchStats({
   // No best leg yet (null) never counts as the better one.
   const bestLegHighlights = compare(p1.bestLeg ?? Infinity, p2.bestLeg ?? Infinity, false);
 
-  const playerIcon = (isBot: boolean, flag: string | null | undefined) =>
-    flag ? (
-      <span className="text-lg leading-none">{flag}</span>
-    ) : isBot ? (
-      <Bot className="h-5 w-5 shrink-0 text-primary" aria-label="Bot" />
-    ) : (
-      <User className="h-5 w-5 shrink-0 text-primary" />
-    );
   const p1Checkout = checkoutPercentages && percentage(checkoutPercentages.player1);
   const p2Checkout = checkoutPercentages && percentage(checkoutPercentages.player2);
 
@@ -213,18 +195,13 @@ export default function MatchStats({
             Legs won: {player1Name} {legsWon.player1}, {player2Name} {legsWon.player2}.
           </p>
           <div aria-hidden className="grid grid-cols-[1fr_auto_1fr] items-center gap-x-3 gap-y-1 text-center">
-            <p className="flex min-w-0 items-center justify-center gap-1.5 text-lg font-semibold">
-              {playerIcon(false, player1Flag)}
-              <span className="truncate">{player1Name}</span>
-            </p>
+            {/* Names only, no flag or icon: room for both on a phone. A long one wraps rather than being cut short. */}
+            <p className={nameClass}>{player1Name}</p>
             <div className="flex gap-1.5">
               <Legs won={legsWon.player1} highlight={legsWonHighlights.p1} behind={legsWonHighlights.p2} />
               <Legs won={legsWon.player2} highlight={legsWonHighlights.p2} behind={legsWonHighlights.p1} />
             </div>
-            <p className="flex min-w-0 items-center justify-center gap-1.5 text-lg font-semibold">
-              <span className="truncate">{player2Name}</span>
-              {playerIcon(player2IsBot, null)}
-            </p>
+            <p className={nameClass}>{player2Name}</p>
             <p className="text-sm text-muted-foreground">{matchAverages.player1.toFixed(2)} Avg</p>
             <span />
             <p className="text-sm text-muted-foreground">{matchAverages.player2.toFixed(2)} Avg</p>

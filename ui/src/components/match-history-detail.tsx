@@ -20,8 +20,6 @@ import { threeDartAverage } from "@/lib/visit";
 
 interface MatchHistoryDetailProps {
   match: Detail;
-  /** The signed-in player's location now: their flag for a match started before they set one. */
-  playerLocation: string | null;
   onBack: () => void;
   /** What both Backs say. */
   backLabel?: string;
@@ -49,7 +47,6 @@ const toStats = (player: HistoryPlayer): PlayerStats => ({
  */
 export default function MatchHistoryDetail({
   match,
-  playerLocation,
   onBack,
   backLabel = "Back to History",
 }: MatchHistoryDetailProps) {
@@ -73,8 +70,6 @@ export default function MatchHistoryDetail({
         stats={{ player1: toStats(match.player), player2: toStats(match.opponent) }}
         player1Name={me}
         player2Name={opponent}
-        player1Location={match.player.location ?? playerLocation ?? "none"}
-        player2IsBot={match.opponentIsBot}
         matchAverages={{ player1: matchAverage(match.player), player2: matchAverage(match.opponent) }}
         firstNineAverages={{
           player1: threeDartAverage(match.player.firstNineScore, match.player.firstNineDartsThrown),

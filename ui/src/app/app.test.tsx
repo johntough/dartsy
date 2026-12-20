@@ -215,12 +215,13 @@ describe("the app", () => {
     await waitFor(() => expect(screen.queryByText("Throwing…")).toBeNull(), { timeout: 4000 });
     expect(screen.getByRole("button", { name: "1" })).toBeEnabled();
 
-    // The match stats show the bot as one, and the player's flag, as the scoreboard does.
+    // The match stats name the players, with no flag or icon: the bot's name says it's one.
     await click("Menu");
     await click("Match Stats");
     expect(screen.getByText("Match Statistics")).toBeInTheDocument();
-    expect(screen.getByLabelText("Bot")).toBeInTheDocument();
-    expect(screen.getByText("🇬🇧")).toBeInTheDocument();
+    expect(screen.getByText("Bot (Level 3)", { selector: "p" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Bot")).toBeNull();
+    expect(screen.queryByText("🇬🇧")).toBeNull();
   });
 
   it("opens the match stats and averages from the match menu, and ends the match", async () => {

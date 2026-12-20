@@ -7,6 +7,21 @@ import { expect, openHome, openTab, test } from "./fixtures";
  * and round-the-board-history-page.test.tsx.
  */
 
+// Names were cut short on a Pixel beside the legs won: now they have room, or wrap.
+test("shows both names in full above a match's stats", async ({ page, api }) => {
+  const match = historyMatch("m2", "2026-12-10T18:30:00.000Z", { opponentIsBot: true });
+  api.history = [{ ...match, player: { ...match.player, name: "John Tough" }, opponent: { ...match.opponent, name: "Bot (Level 7)" } }];
+  await page.goto("/stats/matches");
+  await page.getByRole("list", { name: "Completed matches" }).getByRole("button").first().click();
+
+  for (const name of ["John Tough", "Bot (Level 7)"]) {
+    // The summary's, not the legs' column headings.
+    const shown = page.getByText(name, { exact: true }).and(page.locator("p"));
+    await expect(shown).toBeVisible();
+    expect(await shown.evaluate((p) => p.scrollWidth <= p.clientWidth && p.scrollHeight <= p.clientHeight), name).toBe(true);
+  }
+});
+
 test("opens a past match from the Stats tab and shows it leg by leg", async ({ page, api }) => {
   api.history = [
     historyMatch("m2", "2026-12-10T18:30:00.000Z", { opponentIsBot: true }),
@@ -23,7 +38,6 @@ test("opens a past match from the Stats tab and shows it leg by leg", async ({ p
 
   await matches.first().click();
   await expect(page.getByText("Match Stats", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Bot")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("detail.png") });
   await expect(page.getByText("Match Stats", { exact: true })).toBeVisible();
   const leg1 = page.getByRole("table", { name: /^Leg 1:/ });
