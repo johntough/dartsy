@@ -3,7 +3,7 @@
 import { Check, ChevronRight, Loader2, RotateCcw, Target } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { SaveState } from "@/hooks/use-round-the-board";
+import type { SaveState } from "@/hooks/use-practice-game";
 import { successRate, totalDarts, type RoundTheBoardGame } from "@/lib/round-the-board";
 
 interface RoundTheBoardResultProps {

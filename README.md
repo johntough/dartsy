@@ -244,8 +244,8 @@ Unit tests (`src/**/*.test.ts`):
 - **`match-sync.test.ts`**: keeping a match in step with storage and the server as it's scored, whoever's it is: one save
   at a time, what's still owed after a failure or a refusal, restoring, and leaving a match.
 - **`round-the-board.test.ts`, `round-the-board-storage.test.ts`, `dartboard.test.ts`**: Round the Board's rules
-  (misses, hits, undo, the 100-dart limit at a double, the success rate), the game kept in local storage, and the
-  board's geometry.
+  (misses, hits, undo, the 100-dart limit at a double, the success rate), the game kept in local storage
+  (`practice-storage.ts`, which any practice game can use), and the board's geometry.
 - **`tournament.test.ts`, `tournament-names.test.ts`, `tournament-time.test.ts`, `venues.test.ts`, `bracket-layout.test.ts`,
   `return-to.test.ts`**: tournaments: reading match-engine's responses, which scores are possible, players' names
   (checked as match-engine checks them, and pasted lists), venues suggested as they're typed (with the same keys as
@@ -284,7 +284,7 @@ Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, 
   a tournament's board uses it.
 - **`hooks/use-round-the-board.test.tsx`**: a Round the Board game as the player plays it: stored after every dart,
   saved when double 20 is hit, kept and retried when the save fails, resumed, ended, and only ever the signed-in
-  player's.
+  player's. All but the darts is `use-practice-game.ts`, which any practice game can use.
 - **`hooks/use-signed-in-user.test.tsx`**: loading or registering the signed-in user, and following Amplify's events.
 - **`components/*.test.tsx`**: the setup wizard, keypad, score history, checkout dialog, match menu, lifetime stats,
   the dartboard and both histories. For tournaments: creating one (venue, date and time, format, players, retried with
@@ -314,7 +314,7 @@ The contract tests import the services' code, so run `npm ci` in `match-engine`,
 
 Mutation tests (`npm run test:mutation`, config in `stryker.config.json`), as in match-engine: Stryker changes the
 code that decides the score, what's stored and what's saved (`visit`, `score-edit`, `match-storage`, `match-store`,
-`match-sync`, `match-requests`, `match-responses`, the checkout rules in `bot/strategy.ts`, Round the Board's `round-the-board`,
+`match-sync`, `match-requests`, `match-responses`, the checkout rules in `bot/strategy.ts`, `practice-storage`, Round the Board's `round-the-board`,
 `round-the-board-storage` and `dartboard`, tournaments' `tournament`, `tournament-boards`, `pairing-code`, `board-device`, `board-client`, `tournament-names`, `tournament-time`, `venues`,
 `bracket-layout` and `return-to`, and the bottom bar's `tabs` and screens' Back,
 `trail`), and every change must fail a unit test: the score must be 100%, in CI too. Survivors get a test, or a `// Stryker disable next-line` comment saying why

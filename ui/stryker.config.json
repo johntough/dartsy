@@ -35,6 +35,7 @@
     "src/lib/match-responses.ts",
     "src/lib/match-requests.ts",
     "src/lib/match-history.ts",
+    "src/lib/practice-storage.ts",
     "src/lib/round-the-board.ts",
     "src/lib/round-the-board-storage.ts",
     "src/lib/dartboard.ts",
