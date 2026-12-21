@@ -162,6 +162,21 @@ describe("GameHistoryPage", () => {
       expect(api.requests.map((r) => r.path)).toEqual(["/user/me/matches", "/user/me/matches/m2"]);
     });
 
+    it("opens the match at the top, and goes back to where the list was", async () => {
+      vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+      renderPage();
+      await waitFor(() => expect(rows()).toHaveLength(2));
+      Object.defineProperty(window, "scrollY", { value: 480, configurable: true });
+
+      await userEvent.click(rows()[0]);
+      await screen.findByRole("heading", { name: /Won 2–1 vs Bob/ });
+      expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
+
+      await userEvent.click(screen.getAllByRole("button", { name: "Back to History" })[0]!);
+      expect(window.scrollTo).toHaveBeenLastCalledWith(0, 480);
+      expect(rows()).toHaveLength(2);
+    });
+
     it("says when the match can't be opened, and opens it on a second try", async () => {
       renderPage();
       await waitFor(() => expect(rows()).toHaveLength(2));
