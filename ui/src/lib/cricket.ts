@@ -17,7 +17,7 @@ export const DARTS_PER_VISIT = 3;
 /** Visits each, at most: a game that gets this far can only be undone or ended. */
 export const MAX_ROUNDS = 50;
 export const MIN_BOT_LEVEL = 1;
-export const MAX_BOT_LEVEL = 5;
+export const MAX_BOT_LEVEL = 6;
 
 /** A dart that missed the cricket targets. */
 export const MISS = "M";
@@ -213,7 +213,7 @@ export function closingOrder(side: Side): { target: CricketTarget; dart: number 
 /** "Bull" or the number. */
 export const targetName = (target: CricketTarget): string => (target === 25 ? "Bull" : String(target));
 
-/** The bot's level is one of the five. */
+/** The bot's level is one of the six. */
 export const isBotLevel = (level: unknown): level is number =>
   Number.isInteger(level) && (level as number) >= MIN_BOT_LEVEL && (level as number) <= MAX_BOT_LEVEL;
 

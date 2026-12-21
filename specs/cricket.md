@@ -2,7 +2,7 @@
 
 **Status:** In progress. PR 1, the rules and the bot (no UI), done 2026-12-21 on branch `feat/cricket-bot`: unit tests pass, with 100% coverage and mutation score on `lib/cricket.ts` and `lib/bot/cricket-strategy.ts`. PR 2, the game, is not started. Complexity: **70 / 100** ([why](#complexity-70--100)). The visual mock-up is a private design canvas (link in the PR description), in the app's own light and dark colours.
 
-Decided with the user: **against a bot, with 5 levels** (D1, D6); **the board is the input**: tapping a number asks single, double or treble (D10); the result screen keeps the "closed out" design (D17).
+Decided with the user: **against a bot, with 6 levels**, named and targeted as the user chose (D1, D6); **the board is the input**: tapping a number asks single, double or treble (D10); the result screen keeps the "closed out" design (D17).
 
 ## Goal
 
@@ -40,7 +40,7 @@ A signed-in player can play standard Cricket against a bot from the Practice tab
 | D3 | **The game is `{ gameId, botLevel, firstThrower, visits: Dart[][] }`**, a dart being `"S20"`, `"D20"`, `"T20"` … `"S25"`, `"D25"` or `"M"`. Visits alternate, starting with `firstThrower`. Marks, points, whose turn it is, the winner and MPR are all worked out from it. | As the other practice games: one list, nothing to get out of step. Kept in local storage (`dartsy.cricket`) through the shared hook and storage, unchanged. |
 | D4 | **The bot throws in the browser**, with the x01 bot's engine (`lib/bot/`: `board.ts`, `gaussian.ts`, `rng.ts`). Only the strategy and the levels are new. | No server work. Its visit is stored with yours, so a refresh or resume doesn't change it. |
 | D5 | **The bot's strategy:** with points behind and a number it can score on (closed by it, open for you), it scores there. Otherwise it closes: first the highest number you're scoring on, then its highest open number. It always aims for the treble, and for the bullseye at the bull. | It's the usual way to play, and it's simple enough to test. As with x01, every level plays the same way: weaker bots throw worse, they don't choose worse. `bot/cricket-strategy.ts`. |
-| D6 | **5 levels, calibrated by MPR** against a bot of the same level: 1 Novice ~0.8, 2 Pub ~1.4, 3 League ~2.0, 4 County ~2.7, 5 Pro ~3.4. Each has one spread (σ<sub>x</sub>, σ<sub>y</sub> = 1.2 × σ<sub>x</sub>), found by bisection in a `calibrate:cricket-bot` script. A test re-runs a smaller seeded simulation, within ±0.15 of each target. | Confirmed (5 levels). The targets are a first guess, to agree by playing it, as the x01 levels were. Cricket has no doubles to finish on, so one spread is enough. Default: level 3. |
+| D6 | **6 levels, calibrated by MPR** against a bot of the same level: 1 Beginner ~0.8, 2 Pub player ~1.5, 3 Club player ~2.5, 4 County ~3.0, 5 Elite amateur ~3.5, 6 Tour card ~4.0. Each has one spread (σ<sub>x</sub>, σ<sub>y</sub> = 1.2 × σ<sub>x</sub>), found by bisection in a `calibrate:cricket-bot` script. A test re-runs a smaller seeded simulation, within ±0.15 of each target. | The names and targets are the user's (first proposed as 5 levels, 0.8 to 3.4). Cricket has no doubles to finish on, so one spread is enough. Default: level 3. |
 | D7 | **The bot's visit is seeded**: `mulberry32` from the game ID and the visit's number. | So Undo, then the same darts again, gives the bot the same visit back. There's no rethrowing for a kinder one. |
 | D8 | **The bot's turn takes about 1.5 s**: "Throwing…" (`bot-throw.tsx`) while its card pulses, then its three darts appear on the board one by one as numbered dots, and its marks and points update. The dots stay until your first dart. | Unlike x01, what the bot hit is shown, because in cricket it changes what you aim at next. The board isn't tappable during its turn. Reduced motion: no pulse, and all three dots at once. |
 | D9 | **After your third dart, the bot waits 1 s before throwing**, and Undo in that time cancels it. **Undo after the bot has thrown** takes back its visit and your last dart together. | You can correct a mistap before the bot reacts to it. Seeding (D7) makes it safe to take back a bot visit. |
@@ -50,7 +50,7 @@ A signed-in player can play standard Cricket against a bot from the Practice tab
 | D13 | **The board shows your own progress**: a target you have 1 mark on is light amber, 2 marks amber, and closed green. An open bull is stone and slate, like an open number: the app's board draws the bull grey (slate-600/400), which here would look dimmed. A dead target is dimmed like the 13 non-cricket numbers. The bot's progress is on the scoreboard, not the board. | The app's existing board colours (slate and stone, amber, emerald). Showing two players' marks on one board was tried in the mock-up and was unreadable. |
 | D14 | **A dart that ends the game asks first**, e.g. "Bullseye? That closes the bull and wins the game." | As Bob's 27 (D4) and 121 Finish (D1): a finished game is saved straight away and can't be undone. A loss ends on the bot's dart, after the dots are shown. |
 | D15 | **`POST /practice/cricket`** with `{ gameId, botLevel, firstThrower, visits }`, answered 202. | The player comes from the sign-in token. The server replays the visits to work out the result, marks and points. |
-| D16 | **Only a finished game is accepted:** level 1 to 5, at most 50 rounds each, valid darts, every visit 3 darts but the last, and the game ending exactly when someone wins. Checked in match-engine and again in the Lambda. | The server doesn't re-run the bot to check its darts: it's practice, with nothing to gain by cheating. The UI checks a stored game the same way, so it never keeps resending one that would be refused. |
+| D16 | **Only a finished game is accepted:** level 1 to 6, at most 50 rounds each, valid darts, every visit 3 darts but the last, and the game ending exactly when someone wins. Checked in match-engine and again in the Lambda. | The server doesn't re-run the bot to check its darts: it's practice, with nothing to gain by cheating. The UI checks a stored game the same way, so it never keeps resending one that would be refused. |
 | D17 | **The result screen keeps the mock-up's "closed out" layout**, in the app's colours: "You won" or "The bot won", with your darts, MPR, the score in points, the bot's level, and the order you closed the targets as bars. The "Cricket · closed out" line, the MPR and points figures, the target pills and the bars are in the theme's primary (`text-primary`, `bg-primary`: blue, or yellow in dark mode). The MPR box keeps its green background (`bg-green-100`, `dark:bg-green-900/40`). | Confirmed. Built inside the shared `PracticeResult` card, so saving, Retry, Done, Play Again and View History work as in the other games. |
 | D18 | **It goes through the existing Lambda and queue** (`dartsy-round-the-board-completion`, `dartsy-round-the-board-complete.fifo`), marked `game: "cricket"`. | The same Lambda as the other practice games, as asked. A message with no `game` is still Round the Board's. |
 | D19 | **New table `dartsy-cricket-history`**, with the same keys, `byCompletedAt` index, recovery, protection and throughput cap as the other three. | |
@@ -65,19 +65,20 @@ A signed-in player can play standard Cricket against a bot from the Practice tab
 
 | Level | Target MPR | σ<sub>x</sub> (mm) | MPR | Rounds a game | Beats the level below |
 |---|---|---|---|---|---|
-| 1 Novice | 0.8 | 42.6 | 0.80 | 28.9 (1.8% reach the 50-round limit) | |
-| 2 Pub | 1.4 | 25.0 | 1.40 | 15.4 | 96% |
-| 3 League | 2.0 | 18.1 | 1.99 | 10.8 | 88% |
-| 4 County | 2.7 | 13.7 | 2.67 | 8.1 | 85% |
-| 5 Pro | 3.4 | 10.6 | 3.39 | 6.4 | 80% |
+| 1 Beginner | 0.8 | 42.6 | 0.80 | 28.9 (1.8% reach the 50-round limit) | |
+| 2 Pub player | 1.5 | 23.5 | 1.50 | 14.4 | 97% |
+| 3 Club player | 2.5 | 14.6 | 2.51 | 8.6 | 96% |
+| 4 County | 3.0 | 12.2 | 3.00 | 7.2 | 74% |
+| 5 Elite amateur | 3.5 | 10.2 | 3.51 | 6.2 | 73% |
+| 6 Tour card | 4.0 | 8.6 | 4.02 | 5.4 | 68% |
 
-A Novice game is long: about 29 rounds, as most of its darts miss 15 to 20. To agree by playing it.
+A Beginner game is long: about 29 rounds, as most of its darts miss 15 to 20. The top three levels are close together (0.5 MPR apart), so each beats the one below only about 70% of the time. To agree by playing it.
 
 ## Screens
 
 - **Practice:** a fourth tile, "Cricket", with the detail "Close 20 to 15 and the bull before the bot does." It shows Start or Resume.
-- **Set-up** (a sheet): the 5 levels as a list (number, name, ~MPR), as the x01 bot's level step, then You or Bot to throw first, and Start.
-- **Play:** a resume card while a game is in progress, e.g. "Cricket against League bot: you 40, bot 15".
+- **Set-up** (a sheet): the 6 levels as a list (number, name, ~MPR), as the x01 bot's level step, then You or Bot to throw first, and Start.
+- **Play:** a resume card while a game is in progress, e.g. "Cricket against Club player bot: you 40, bot 15".
 - **Game** (`/practice/cricket`, full screen), in the app's colours, light and dark:
   - *Phone:* two scoreboard rows (You, Bot) of marks under the seven targets, with points on the right. Below it: the board, as large as fits; the visit's three dart slots; Undo and Miss.
   - *Tablet, landscape:* as in the inspiration image. The two player cards are on the left, with the visit, Undo and Miss under them, and the board fills the right.
@@ -122,7 +123,7 @@ Suggested PRs: first the cricket bot (strategy, levels, calibration, simulation)
 
 - Two people on one device, cut-throat, and other variants.
 - The server re-running the bot to check its darts (D16).
-- A win record per level (e.g. "won 4 of 6 at League"), and totals across games, such as the hit rate on each number. The stored visits allow these later.
+- A win record per level (e.g. "won 4 of 6 against Club player"), and totals across games, such as the hit rate on each number. The stored visits allow these later.
 
 ## Complexity: 70 / 100
 
@@ -133,7 +134,7 @@ For comparison, 121 Finish was 35, Bob's 27 45, Round the Board 50 (plus 30 for 
   - The shared hook, storage, menu, result card and history list need no changes.
   - The bot's throwing engine already exists and is calibrated.
 - **What drives it up:**
-  - **The bot:** a new strategy, 5 levels calibrated against each other, seeded visits, and a timed turn that Undo can interrupt or take back.
+  - **The bot:** a new strategy, 6 levels calibrated against each other, seeded visits, and a timed turn that Undo can interrupt or take back.
   - **Two-player rules** with points, dead targets and a win that depends on both. They must agree in three places: the app, match-engine and the Lambda.
   - **The board becomes the input:** wedge hit areas, the popover, keyboard access and new colour states. It's the first interactive board in the app.
   - Two layouts, phone and tablet, each in both themes.

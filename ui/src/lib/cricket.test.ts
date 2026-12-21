@@ -331,7 +331,7 @@ describe("a possible game", () => {
 
   it.each<[string, Partial<CricketGame>]>([
     ["level 0", { botLevel: 0 }],
-    ["level 6", { botLevel: 6 }],
+    ["level 7", { botLevel: 7 }],
     ["level 2.5", { botLevel: 2.5 }],
     ["an unknown first thrower", { firstThrower: "someone" as Thrower }],
     ["more than 50 rounds each", { visits: Array.from({ length: 2 * MAX_ROUNDS + 1 }, () => MISSES) }],
@@ -344,9 +344,9 @@ describe("a possible game", () => {
     expect(isPossible({ ...gameOf([]), ...change })).toBe(false);
   });
 
-  it("has a level from 1 to 5", () => {
-    expect([1, 2, 3, 4, 5].every(isBotLevel)).toBe(true);
-    expect([0, 6, 1.5, "3", null].some(isBotLevel)).toBe(false);
+  it("has a level from 1 to 6", () => {
+    expect([1, 2, 3, 4, 5, 6].every(isBotLevel)).toBe(true);
+    expect([0, 7, 1.5, "3", null].some(isBotLevel)).toBe(false);
   });
 });
 

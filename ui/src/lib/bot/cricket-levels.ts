@@ -12,14 +12,17 @@ export interface CricketBotLevel {
 }
 
 /**
- * Calibrated 2026-12-21 (10,000 games a level against the same level): each level beats the one below 80–96% of the
- * time; a Novice game takes about 29 rounds, a Pro one about 6. The sigma values come from `npm run calibrate:cricket-bot`; re-run it after changing a target or the strategy. */
+ * Calibrated 2026-12-21 (10,000 games a level against the same level): each level beats the one below 68–97% of the
+ * time; a Beginner game takes about 29 rounds, a Tour card one about 5. The sigma values come from
+ * `npm run calibrate:cricket-bot`; re-run it after changing a target or the strategy.
+ */
 export const CRICKET_BOT_LEVELS: readonly CricketBotLevel[] = [
-  { level: 1, label: "Novice", targetMpr: 0.8, sigmaX: 42.6 },
-  { level: 2, label: "Pub", targetMpr: 1.4, sigmaX: 25.0 },
-  { level: 3, label: "League", targetMpr: 2.0, sigmaX: 18.1 },
-  { level: 4, label: "County", targetMpr: 2.7, sigmaX: 13.7 },
-  { level: 5, label: "Pro", targetMpr: 3.4, sigmaX: 10.6 },
+  { level: 1, label: "Beginner", targetMpr: 0.8, sigmaX: 42.6 },
+  { level: 2, label: "Pub player", targetMpr: 1.5, sigmaX: 23.5 },
+  { level: 3, label: "Club player", targetMpr: 2.5, sigmaX: 14.6 },
+  { level: 4, label: "County", targetMpr: 3.0, sigmaX: 12.2 },
+  { level: 5, label: "Elite amateur", targetMpr: 3.5, sigmaX: 10.2 },
+  { level: 6, label: "Tour card", targetMpr: 4.0, sigmaX: 8.6 },
 ];
 
 export function cricketBotLevel(level: number): CricketBotLevel {

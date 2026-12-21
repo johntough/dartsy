@@ -114,11 +114,18 @@ describe("seeds", () => {
 });
 
 describe("the cricket bot's levels", () => {
-  it("are five, by name", () => {
-    expect(CRICKET_BOT_LEVELS.map((l) => `${l.level} ${l.label}`)).toEqual(["1 Novice", "2 Pub", "3 League", "4 County", "5 Pro"]);
-    expect(cricketBotLevel(3).label).toBe("League");
-    expect(() => cricketBotLevel(6)).toThrow("No cricket bot level 6");
-    expect(cricketSpreadFor(5)).toEqual({ x: 10.6, y: 10.6 * 1.2 });
+  it("are six, by name", () => {
+    expect(CRICKET_BOT_LEVELS.map((l) => `${l.level} ${l.label}`)).toEqual([
+      "1 Beginner",
+      "2 Pub player",
+      "3 Club player",
+      "4 County",
+      "5 Elite amateur",
+      "6 Tour card",
+    ]);
+    expect(cricketBotLevel(3).label).toBe("Club player");
+    expect(() => cricketBotLevel(7)).toThrow("No cricket bot level 7");
+    expect(cricketSpreadFor(6)).toEqual({ x: 8.6, y: 8.6 * 1.2 });
   });
 
   it("throw within 0.15 of their target MPR, rising with the level", () => {
