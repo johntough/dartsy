@@ -8,8 +8,9 @@ export default function BotThrow({ isThrowing }: { isThrowing: boolean }) {
     <p className="mr-auto flex min-w-0 items-center gap-1.5 text-base font-semibold text-muted-foreground" aria-live="polite">
       {isThrowing && (
         <>
-          <Bot className="h-5 w-5 shrink-0 animate-pulse" aria-hidden />
-          <span className="animate-pulse">Throwing…</span>
+          {/* Only the icon pulses: faded, the words would be too faint to read. And not at all with reduced motion. */}
+          <Bot className="h-5 w-5 shrink-0 motion-safe:animate-pulse" aria-hidden />
+          <span>Throwing…</span>
         </>
       )}
     </p>

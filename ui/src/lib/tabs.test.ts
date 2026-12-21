@@ -29,13 +29,14 @@ describe("tabs", () => {
     ["/stats/round-the-board", "stats"],
     ["/stats/bobs-27", "stats"],
     ["/stats/121-finish", "stats"],
+    ["/stats/cricket", "stats"],
     ["/statsx", "play"],
   ])("puts %s under %s", (pathname, id) => {
     expect(tabOf(pathname)).toBe(id);
   });
 
   it("knows the full-screen tasks", () => {
-    expect(["/match", "/new-match", "/practice/round-the-board", "/practice/bobs-27", "/practice/121-finish", "/tournaments/new", "/profile"].every(isTask)).toBe(true);
+    expect(["/match", "/new-match", "/practice/round-the-board", "/practice/bobs-27", "/practice/121-finish", "/practice/cricket", "/tournaments/new", "/profile"].every(isTask)).toBe(true);
     expect(["/", "/practice", "/tournaments", "/tournament", "/stats/matches", "/match/x"].some(isTask)).toBe(false);
   });
 

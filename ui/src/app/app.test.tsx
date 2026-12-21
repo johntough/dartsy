@@ -398,10 +398,10 @@ describe("the app", () => {
 
     await tab("Stats");
 
-    // These five, in this order, and nothing else.
+    // These six, in this order, and nothing else.
     const stats = within(screen.getByRole("navigation", { name: "Stats" }));
     expect(stats.getAllByRole("button")).toEqual(
-      [/^Match History /, /^Round The Board History /, /^Bob's 27 History /, /^121 Finish History /, /^Lifetime Stats /].map((name) => stats.getByRole("button", { name })),
+      [/^Match History /, /^Round The Board History /, /^Bob's 27 History /, /^121 Finish History /, /^Cricket History /, /^Lifetime Stats /].map((name) => stats.getByRole("button", { name })),
     );
   });
 

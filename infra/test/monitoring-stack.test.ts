@@ -210,6 +210,7 @@ describe('MonitoringStack', () => {
       'dartsy-round-the-board-history',
       'dartsy-bobs-27-history',
       'dartsy-finish-121-history',
+      'dartsy-cricket-history',
       'dartsy-tournaments',
       'dartsy-venues',
       'dartsy-tournament-scoring',
@@ -241,6 +242,7 @@ describe('MonitoringStack', () => {
     ['round_the_board_completed', '/aws/lambda/dartsy-round-the-board-completion'],
     ['bobs_27_completed', '/aws/lambda/dartsy-round-the-board-completion'],
     ['finish_121_completed', '/aws/lambda/dartsy-round-the-board-completion'],
+    ['cricket_completed', '/aws/lambda/dartsy-round-the-board-completion'],
   ])('counts %s daily on the Usage dashboard, from %s', (event, logGroup) => {
     expect(queries('Dartsy-Usage')).toContainEqual(
       `SOURCE '${logGroup}' | filter event = "${event}"\n| stats count(*) as count by bin(1d)`,

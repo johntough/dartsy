@@ -8,6 +8,9 @@ import { MatchService } from '../src/match-service';
 import { Bobs27Service } from '../src/bobs-27';
 import { Bobs27HistoryService } from '../src/bobs-27-history';
 import { DynamoDbBobs27HistoryRepository } from '../src/bobs-27-history-repository';
+import { CricketService } from '../src/cricket';
+import { CricketHistoryService } from '../src/cricket-history';
+import { DynamoDbCricketHistoryRepository } from '../src/cricket-history-repository';
 import { Finish121Service } from '../src/finish-121';
 import { Finish121HistoryService } from '../src/finish-121-history';
 import { DynamoDbFinish121HistoryRepository } from '../src/finish-121-history-repository';
@@ -53,6 +56,10 @@ beforeEach(async () => {
     finish121Service: new Finish121Service(new FakeRoundTheBoardPublisher()),
     finish121HistoryService: new Finish121HistoryService(
       new DynamoDbFinish121HistoryRepository(dynamo.client, await dynamo.createRoundTheBoardHistoryTable()),
+    ),
+    cricketService: new CricketService(new FakeRoundTheBoardPublisher()),
+    cricketHistoryService: new CricketHistoryService(
+      new DynamoDbCricketHistoryRepository(dynamo.client, await dynamo.createRoundTheBoardHistoryTable()),
     ),
   });
 });

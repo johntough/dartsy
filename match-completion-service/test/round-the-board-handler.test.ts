@@ -5,6 +5,7 @@ import { logger } from '../src/config';
 import type { RoundTheBoardRepository } from '../src/round-the-board';
 import { createPracticeHandler } from '../src/round-the-board-handler';
 import { FakeBobs27Repository } from './support/fake-bobs-27-repository';
+import { FakeCricketRepository } from './support/fake-cricket-repository';
 import { FakeFinish121Repository } from './support/fake-finish-121-repository';
 import { FakeRoundTheBoardRepository } from './support/fake-round-the-board-repository';
 
@@ -16,6 +17,7 @@ const fakes = () => ({
   roundTheBoard: new FakeRoundTheBoardRepository(),
   bobs27: new FakeBobs27Repository(),
   finish121: new FakeFinish121Repository(),
+  cricket: new FakeCricketRepository(),
 });
 
 /** The handler, for the tests of Round the Board alone. */
@@ -219,5 +221,38 @@ describe('121 Finish games, on the same queue', () => {
 
     expect(failedIds(response)).toEqual(['message-1']);
     expect(repositories.finish121.items).toEqual([]);
+  });
+});
+
+describe('Cricket games, on the same queue', () => {
+  const CRICKET = readFileSync(new URL('./fixtures/cricket-message.json', import.meta.url), 'utf8');
+  const FINISH_121 = readFileSync(new URL('./fixtures/finish-121-message.json', import.meta.url), 'utf8');
+  const BOBS_27 = readFileSync(new URL('./fixtures/bobs-27-message.json', import.meta.url), 'utf8');
+
+  it('keeps each of the four games in its own history', async () => {
+    const repositories = fakes();
+
+    const response = await createPracticeHandler(repositories)(event(CRICKET, MESSAGE, BOBS_27, FINISH_121), context);
+
+    expect(failedIds(response)).toEqual([]);
+    expect(repositories.cricket.items).toMatchObject([
+      { idpSubject: 'player-sub', completedAt: SENT, botLevel: 3, won: true, darts: 15, marks: 22, points: 20, botPoints: 17 },
+    ]);
+    expect(repositories.cricket.best.get('player-sub')).toBe(440);
+    expect(repositories.roundTheBoard.items.map((item) => item.gameId)).toEqual([JSON.parse(MESSAGE).gameId]);
+    expect(repositories.bobs27.items.map((item) => item.gameId)).toEqual([JSON.parse(BOBS_27).gameId]);
+    expect(repositories.finish121.items.map((item) => item.gameId)).toEqual([JSON.parse(FINISH_121).gameId]);
+  });
+
+  it("reports one that isn't finished, and stores nothing", async () => {
+    const repositories = fakes();
+    const json = JSON.parse(CRICKET);
+    const unfinished = JSON.stringify({ ...json, visits: json.visits.slice(0, -1) });
+
+    const response = await createPracticeHandler(repositories)(event(unfinished), context);
+
+    expect(failedIds(response)).toEqual(['message-1']);
+    expect(repositories.cricket.items).toEqual([]);
+    expect(repositories.roundTheBoard.items).toEqual([]);
   });
 });

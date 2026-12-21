@@ -119,6 +119,7 @@ describe('MatchCompletionStack', () => {
             DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: 'dartsy-round-the-board-history',
             DYNAMODB_BOBS_27_HISTORY_TABLE: 'dartsy-bobs-27-history',
             DYNAMODB_FINISH_121_HISTORY_TABLE: 'dartsy-finish-121-history',
+            DYNAMODB_CRICKET_HISTORY_TABLE: 'dartsy-cricket-history',
             NODE_OPTIONS: '--enable-source-maps',
           },
         },
@@ -145,7 +146,7 @@ describe('MatchCompletionStack', () => {
       expect(trigger.Properties).toMatchObject({ BatchSize: 10, FunctionResponseTypes: ['ReportBatchItemFailures'] });
     });
 
-    it('grants only its queue, writes to the three practice histories, and its own logs', () => {
+    it('grants only its queue, writes to the four practice histories, and its own logs', () => {
       const [policy] = role('dartsy-round-the-board-completion').Properties.Policies;
       expect(policy.PolicyName).toBe('round-the-board-completion');
       expect(policy.PolicyDocument.Statement).toEqual([
@@ -172,6 +173,12 @@ describe('MatchCompletionStack', () => {
           Effect: 'Allow',
           Action: ['dynamodb:PutItem', 'dynamodb:UpdateItem'],
           Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-finish-121-history',
+        },
+        {
+          Sid: 'WriteCricketHistory',
+          Effect: 'Allow',
+          Action: ['dynamodb:PutItem', 'dynamodb:UpdateItem'],
+          Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-cricket-history',
         },
         {
           Sid: 'WriteOwnLogs',

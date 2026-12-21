@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect } from "react";
-import { BarChart3, Crosshair, Flag, Loader2, Target, Trophy } from "lucide-react";
+import { BarChart3, CircleDot, Crosshair, Flag, Loader2, Target, Trophy } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import Bobs27HistoryPage from "@/components/bobs-27-history-page";
+import CricketHistoryPage from "@/components/cricket-history-page";
 import Finish121HistoryPage from "@/components/finish-121-history-page";
 import GameHistoryPage from "@/components/game-history-page";
 import LifetimeStatsPage from "@/components/lifetime-stats-page";
@@ -38,6 +39,12 @@ export default function StatsScreen() {
           label="121 Finish History"
           detail="Every game's highest checkout, and your best."
           onClick={() => open("/stats/121-finish")}
+        />
+        <MenuTile
+          icon={CircleDot}
+          label="Cricket History"
+          detail="Every game against the bot, its score and MPR, and your best."
+          onClick={() => open("/stats/cricket")}
         />
         <MenuTile icon={BarChart3} label="Lifetime Stats" detail="Your all-time performance overview." onClick={() => open("/stats/lifetime")} />
       </nav>
@@ -103,6 +110,16 @@ export function Finish121HistoryScreen() {
   return (
     <TabScreen>
       <Finish121HistoryPage onBack={() => back("/stats")} />
+    </TabScreen>
+  );
+}
+
+/** Cricket's finished games (/stats/cricket), under Stats. */
+export function CricketHistoryScreen() {
+  const { back } = useApp();
+  return (
+    <TabScreen>
+      <CricketHistoryPage onBack={() => back("/stats")} />
     </TabScreen>
   );
 }

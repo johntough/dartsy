@@ -6,6 +6,8 @@ import { MatchHistoryService } from '../src/match-history';
 import { MatchService } from '../src/match-service';
 import { Bobs27Service } from '../src/bobs-27';
 import { Bobs27HistoryService } from '../src/bobs-27-history';
+import { CricketService } from '../src/cricket';
+import { CricketHistoryService } from '../src/cricket-history';
 import { Finish121Service } from '../src/finish-121';
 import { Finish121HistoryService } from '../src/finish-121-history';
 import { RoundTheBoardService } from '../src/round-the-board';
@@ -18,6 +20,7 @@ import {
   FakeMatchRepository,
   FakePublisher,
   FakeBobs27HistoryRepository,
+  FakeCricketHistoryRepository,
   FakeFinish121HistoryRepository,
   FakeRoundTheBoardHistoryRepository,
   FakeRoundTheBoardPublisher,
@@ -28,6 +31,8 @@ import {
   historyItem,
   bobs27Best,
   bobs27Item,
+  cricketBest,
+  cricketItem,
   finish121Best,
   finish121Item,
   roundTheBoardItem,
@@ -49,6 +54,7 @@ let roundTheBoard: FakeRoundTheBoardPublisher;
 let roundTheBoardHistory: FakeRoundTheBoardHistoryRepository;
 let bobs27History: FakeBobs27HistoryRepository;
 let finish121History: FakeFinish121HistoryRepository;
+let cricketHistory: FakeCricketHistoryRepository;
 let handler: ReturnType<typeof createHandler>;
 
 beforeEach(() => {
@@ -61,6 +67,7 @@ beforeEach(() => {
   roundTheBoardHistory = new FakeRoundTheBoardHistoryRepository();
   bobs27History = new FakeBobs27HistoryRepository();
   finish121History = new FakeFinish121HistoryRepository();
+  cricketHistory = new FakeCricketHistoryRepository();
   handler = createHandler({
     matchService: new MatchService(matches, publisher, () => 'new-match-id'),
     userService: new UserService(users, userInfo),
@@ -71,6 +78,8 @@ beforeEach(() => {
     bobs27HistoryService: new Bobs27HistoryService(bobs27History),
     finish121Service: new Finish121Service(roundTheBoard),
     finish121HistoryService: new Finish121HistoryService(finish121History),
+    cricketService: new CricketService(roundTheBoard),
+    cricketHistoryService: new CricketHistoryService(cricketHistory),
   });
 });
 
@@ -619,5 +628,62 @@ describe('GET /practice/finish121/history', () => {
 
   it('answers 400 for a cursor it did not hand out', async () => {
     expect((await call('GET', '/practice/finish121/history', { query: { cursor: 'nonsense' } })).statusCode).toBe(400);
+  });
+});
+
+describe('POST /practice/cricket', () => {
+  const MISSES = ['M', 'M', 'M'];
+  const GAME = {
+    gameId: '4b8e2f1c-7d3a-4e9b-a5c6-1f2e3d4c5b6a',
+    botLevel: 3,
+    firstThrower: 'player',
+    visits: [['T20', 'T19', 'T18'], MISSES, ['T17', 'T16', 'T15'], MISSES, ['D25', 'S25']],
+  };
+
+  it("publishes the finished game as the caller's, whatever the body says, and answers 202 with no body", async () => {
+    const response = await call('POST', '/practice/cricket', { body: { ...GAME, idpSubject: 'bob', won: false } });
+
+    expect(response.statusCode).toBe(202);
+    expect(response.body).toBeUndefined();
+    expect(roundTheBoard.published).toEqual([{ game: 'cricket', idpSubject: 'alice', ...GAME }]);
+  });
+
+  it.each<[string, unknown]>([
+    ['no body', undefined],
+    ['an unfinished game', { ...GAME, visits: GAME.visits.slice(0, -1) }],
+    ['level 7', { ...GAME, botLevel: 7 }],
+    ['a gameId that is not a UUID', { ...GAME, gameId: 'game-1' }],
+  ])('answers 400 for %s, publishing nothing', async (_, body) => {
+    expect((await call('POST', '/practice/cricket', { body })).statusCode).toBe(400);
+    expect(roundTheBoard.published).toEqual([]);
+  });
+
+  it('answers 500 when the queue is unavailable, so the UI keeps the game and sends it again', async () => {
+    roundTheBoard.failWith = new Error('queue unavailable');
+
+    expect((await call('POST', '/practice/cricket', { body: GAME })).statusCode).toBe(500);
+  });
+});
+
+describe('GET /practice/cricket/history', () => {
+  it("lists only the caller's games, newest first, with their best, and pages with the cursor", async () => {
+    for (let i = 0; i < 21; i++) {
+      await cricketHistory.seed(cricketItem(`g${i}`, `2026-12-01T10:${String(i).padStart(2, '0')}:00.000Z`));
+    }
+    await cricketHistory.seed(cricketItem('g-bob', '2026-12-02T10:00:00.000Z', 'bob'));
+    await cricketHistory.seed(cricketBest(788));
+
+    const page = bodyOf(await call('GET', '/practice/cricket/history'));
+    expect(page.games).toHaveLength(20);
+    const { idpSubject: _, version: __, ...newest } = cricketItem('g20', '2026-12-01T10:20:00.000Z');
+    expect(page.games[0]).toEqual(newest);
+    expect(page.best).toBe(788);
+
+    const second = bodyOf(await call('GET', '/practice/cricket/history', { query: { cursor: page.nextCursor } }));
+    expect(second).toEqual({ games: [expect.objectContaining({ gameId: 'g0' })], nextCursor: null, best: 788 });
+  });
+
+  it('answers 400 for a cursor it did not hand out', async () => {
+    expect((await call('GET', '/practice/cricket/history', { query: { cursor: 'nonsense' } })).statusCode).toBe(400);
   });
 });

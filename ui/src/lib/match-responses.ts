@@ -7,6 +7,7 @@ import type {
   MatchHistoryPage,
   PlayerProfile,
   Bobs27HistoryPage,
+  CricketHistoryPage,
   Finish121HistoryPage,
   RoundTheBoardHistoryPage,
 } from "@/lib/types";
@@ -172,5 +173,25 @@ export function readFinish121HistoryPage(json: unknown): Finish121HistoryPage {
       nextCursor: z.string().nullable(),
       best: z.object({ checkout: z.number(), attempts: z.number() }).nullable(),
     })
+    .parse(json);
+}
+
+const CricketHistoryEntrySchema = z.object({
+  gameId: z.string().min(1),
+  completedAt: z.string().min(1),
+  botLevel: z.number(),
+  firstThrower: z.enum(["player", "bot"]),
+  won: z.boolean(),
+  darts: z.number(),
+  marks: z.number(),
+  points: z.number(),
+  botPoints: z.number(),
+  visits: z.array(z.array(z.string())).min(1),
+});
+
+/** GET /practice/cricket/history: a page of Cricket games, newest first. Throws if it isn't one. */
+export function readCricketHistoryPage(json: unknown): CricketHistoryPage {
+  return z
+    .object({ games: z.array(CricketHistoryEntrySchema), nextCursor: z.string().nullable(), best: z.number().nullable() })
     .parse(json);
 }

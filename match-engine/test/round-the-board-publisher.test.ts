@@ -8,7 +8,12 @@ import {
 } from '../../match-completion-service/src/round-the-board';
 import { Bobs27MessageSchema as ConsumerBobs27Schema, finalScore } from '../../match-completion-service/src/bobs-27';
 import { Finish121MessageSchema as ConsumerFinish121Schema, readGame } from '../../match-completion-service/src/finish-121';
+import {
+  CricketMessageSchema as ConsumerCricketSchema,
+  readGame as readCricketGame,
+} from '../../match-completion-service/src/cricket';
 import { type Bobs27Message, Bobs27Service, isFinishedGame } from '../src/bobs-27';
+import { type CricketMessage, CricketService, isFinishedGame as isFinishedCricketGame } from '../src/cricket';
 import { type Finish121Request, Finish121Service, isPossibleGame } from '../src/finish-121';
 import { BEST_GAME_ID } from '../src/round-the-board-history';
 import { type RoundTheBoardMessage, RoundTheBoardService } from '../src/round-the-board';
@@ -134,5 +139,56 @@ describe('121 Finish, on the same queue', () => {
         if (isPossibleGame(game) !== readGame(game).possible) expect.fail(`They disagree on ${game}`);
       }
     }
+  });
+});
+
+describe('Cricket, on the same queue', () => {
+  const FIXTURE: CricketMessage = JSON.parse(
+    readFileSync(new URL('../../match-completion-service/test/fixtures/cricket-message.json', import.meta.url), 'utf8'),
+  );
+
+  it("contract: what the service publishes reads, with match-completion-service's schema, as the consumer's fixture", async () => {
+    const sqs = new FakeSqs();
+    const { game: _, idpSubject, ...request } = FIXTURE;
+
+    await new CricketService(new SqsRoundTheBoardPublisher(sqs as never, QUEUE_URL)).complete(idpSubject, request);
+
+    const input = sqs.sent[0]!.input;
+    expect(input).toMatchObject({ QueueUrl: QUEUE_URL, MessageGroupId: idpSubject, MessageDeduplicationId: request.gameId });
+    expect(ConsumerCricketSchema.parse(JSON.parse(input.MessageBody!))).toEqual(FIXTURE);
+  });
+
+  it('contract: both services agree on which games are finished', () => {
+    // Random games of darts at the targets and around them, cut at every length, from either thrower: the finished
+    // ones, the unfinished, and those that go on past the win.
+    const valid = ['M', 'S25', 'D25', ...[20, 19, 18, 17, 16, 15].flatMap((n) => [`S${n}`, `D${n}`, `T${n}`])];
+    // One game in ten has darts that aren't cricket's too.
+    const invalid = [...valid, 'T25', 'S14'];
+    let seed = 2015;
+    const random = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+    let finished = 0;
+    for (let game = 0; game < 300; game++) {
+      const visits = Array.from({ length: 40 }, () =>
+        Array.from({ length: 3 }, () => {
+          const darts = game % 10 === 0 ? invalid : valid;
+          return darts[Math.floor(random() * darts.length)]!;
+        }),
+      );
+      for (let length = 1; length <= visits.length; length++) {
+        for (const firstThrower of ['player', 'bot'] as const) {
+          const cut = visits.slice(0, length);
+          for (const last of [3, 2, 1]) {
+            const shaped = [...cut.slice(0, -1), cut.at(-1)!.slice(0, last)];
+            const { possible, winner } = readCricketGame(firstThrower, shaped);
+            const consumer = possible && winner !== null;
+            if (isFinishedCricketGame(shaped) !== consumer) {
+              expect.fail(`They disagree on ${JSON.stringify({ firstThrower, shaped })}`);
+            }
+            if (consumer) finished += 1;
+          }
+        }
+      }
+    }
+    expect(finished).toBeGreaterThan(100);
   });
 });

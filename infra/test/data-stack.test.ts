@@ -15,8 +15,8 @@ const table = (name: string) => {
 };
 
 describe('DataStack', () => {
-  it('has exactly the nine tables', () => {
-    expect(Object.keys(tables)).toHaveLength(9);
+  it('has exactly the ten tables', () => {
+    expect(Object.keys(tables)).toHaveLength(10);
   });
 
   // Same keys as dynamodb/init.sh and the Lambdas' repositories.
@@ -32,7 +32,7 @@ describe('DataStack', () => {
     expect(t.Properties.Replicas[0].DeletionProtectionEnabled).toBe(true);
   });
 
-  it.each(['dartsy-users', 'dartsy-matches', 'dartsy-match-history', 'dartsy-round-the-board-history', 'dartsy-bobs-27-history', 'dartsy-finish-121-history', 'dartsy-venues'])('%s has a throughput ceiling of 10 request units a second', (name) => {
+  it.each(['dartsy-users', 'dartsy-matches', 'dartsy-match-history', 'dartsy-round-the-board-history', 'dartsy-bobs-27-history', 'dartsy-finish-121-history', 'dartsy-cricket-history', 'dartsy-venues'])('%s has a throughput ceiling of 10 request units a second', (name) => {
     const t = table(name);
     expect(t.Properties.WriteOnDemandThroughputSettings).toEqual({ MaxWriteRequestUnits: 10 });
     expect(t.Properties.Replicas[0].ReadOnDemandThroughputSettings).toEqual({ MaxReadRequestUnits: 10 });
@@ -53,6 +53,7 @@ describe('DataStack', () => {
     expect(pitr('dartsy-round-the-board-history')).toBe(true);
     expect(pitr('dartsy-bobs-27-history')).toBe(true);
     expect(pitr('dartsy-finish-121-history')).toBe(true);
+    expect(pitr('dartsy-cricket-history')).toBe(true);
     expect(pitr('dartsy-tournaments')).toBe(true);
     expect(pitr('dartsy-venues')).toBe(true);
     expect(pitr('dartsy-tournament-scoring')).toBe(true);
@@ -95,10 +96,12 @@ describe('DataStack', () => {
     ['Round the Board', 'dartsy-round-the-board-history'],
     ["Bob's 27", 'dartsy-bobs-27-history'],
     ['121 Finish', 'dartsy-finish-121-history'],
+    ['Cricket', 'dartsy-cricket-history'],
   ])('%s history', (_, name) => {
     const history = () => table(name);
 
-    // Same keys as dynamodb/init.sh and match-completion-service/src/round-the-board.ts, bobs-27.ts and finish-121.ts.
+    // Same keys as dynamodb/init.sh and match-completion-service/src/round-the-board.ts, bobs-27.ts, finish-121.ts and
+    // cricket.ts.
     it('is keyed on idpSubject and gameId, on demand, and can never be deleted by a deploy', () => {
       const t = history();
       expect(t.Properties.KeySchema).toEqual([

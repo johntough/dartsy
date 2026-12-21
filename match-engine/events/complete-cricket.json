@@ -1,0 +1,44 @@
+{
+  "version": "2.0",
+  "routeKey": "POST /practice/cricket",
+  "rawPath": "/practice/cricket",
+  "rawQueryString": "",
+  "headers": {
+    "authorization": "Bearer replace-with-an-access-token",
+    "content-type": "application/json"
+  },
+  "requestContext": {
+    "accountId": "000000000000",
+    "apiId": "local",
+    "domainName": "localhost",
+    "domainPrefix": "localhost",
+    "http": {
+      "method": "POST",
+      "path": "/practice/cricket",
+      "protocol": "HTTP/1.1",
+      "sourceIp": "127.0.0.1",
+      "userAgent": "curl"
+    },
+    "requestId": "sample-request",
+    "routeKey": "POST /practice/cricket",
+    "stage": "$default",
+    "time": "05/Dec/2026:12:00:00 +0000",
+    "timeEpoch": 1796472000000,
+    "authorizer": {
+      "principalId": "",
+      "integrationLatency": 0,
+      "jwt": {
+        "claims": {
+          "sub": "alice",
+          "token_use": "access",
+          "client_id": "local-client"
+        },
+        "scopes": [
+          "openid"
+        ]
+      }
+    }
+  },
+  "isBase64Encoded": false,
+  "body": "{\"gameId\":\"4b8e2f1c-7d3a-4e9b-a5c6-1f2e3d4c5b6a\",\"botLevel\":3,\"firstThrower\":\"player\",\"visits\":[[\"T20\",\"S20\",\"M\"],[\"S19\",\"S19\",\"M\"],[\"T19\",\"M\",\"S18\"],[\"S19\",\"T17\",\"M\"],[\"D18\",\"S17\",\"M\"],[\"S17\",\"T16\",\"M\"],[\"D17\",\"T16\",\"S16\"],[\"T15\",\"M\",\"M\"],[\"T15\",\"D25\",\"S25\"]]}"
+}

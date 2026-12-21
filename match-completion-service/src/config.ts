@@ -16,5 +16,8 @@ export const bobs27HistoryTableName = process.env.DYNAMODB_BOBS_27_HISTORY_TABLE
 /** Every finished 121 Finish game, kept for its player (spec: 121-finish). */
 export const finish121HistoryTableName = process.env.DYNAMODB_FINISH_121_HISTORY_TABLE ?? 'finish-121-history';
 
+/** Every finished Cricket game, kept for its player (spec: cricket). */
+export const cricketHistoryTableName = process.env.DYNAMODB_CRICKET_HISTORY_TABLE ?? 'cricket-history';
+
 /** JSON logs with the Lambda request ID. Level from POWERTOOLS_LOG_LEVEL (default INFO). */
 export const logger = new Logger({ serviceName: 'match-completion-service' });

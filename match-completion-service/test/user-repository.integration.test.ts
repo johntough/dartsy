@@ -15,6 +15,7 @@ import {
   VersionConflictError,
 } from '../src/match-completion';
 import { DynamoDbBobs27Repository } from '../src/bobs-27-repository';
+import { DynamoDbCricketRepository } from '../src/cricket-repository';
 import { DynamoDbFinish121Repository } from '../src/finish-121-repository';
 import { createPracticeHandler } from '../src/round-the-board-handler';
 import { DynamoDbRoundTheBoardRepository } from '../src/round-the-board-repository';
@@ -510,6 +511,7 @@ describe('practice games with DynamoDB', () => {
       roundTheBoard: new DynamoDbRoundTheBoardRepository(client, tableName),
       bobs27: new DynamoDbBobs27Repository(client, 'unused'),
       finish121: new DynamoDbFinish121Repository(client, 'unused'),
+      cricket: new DynamoDbCricketRepository(client, 'unused'),
     });
     const later = JSON.stringify({ ...JSON.parse(MESSAGE), gameId: '5a1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e' });
 
@@ -562,6 +564,7 @@ describe('practice games with DynamoDB', () => {
       roundTheBoard: repository,
       bobs27: new DynamoDbBobs27Repository(client, 'unused'),
       finish121: new DynamoDbFinish121Repository(client, 'unused'),
+      cricket: new DynamoDbCricketRepository(client, 'unused'),
     });
     await handler(roundEvent(MESSAGE, 'message-1', SENT), roundContext);
     expect((await best())?.bestTotalDarts).toBe(64);
@@ -594,6 +597,7 @@ describe('practice games with DynamoDB', () => {
       roundTheBoard: new DynamoDbRoundTheBoardRepository(client, 'unused'),
       bobs27: repository,
       finish121: new DynamoDbFinish121Repository(client, 'unused'),
+      cricket: new DynamoDbCricketRepository(client, 'unused'),
     });
 
     await handler(roundEvent(bobs27, 'message-1', SENT), roundContext);
@@ -619,6 +623,7 @@ describe('practice games with DynamoDB', () => {
       roundTheBoard: new DynamoDbRoundTheBoardRepository(client, 'unused'),
       bobs27: new DynamoDbBobs27Repository(client, 'unused'),
       finish121: repository,
+      cricket: new DynamoDbCricketRepository(client, 'unused'),
     });
 
     await handler(roundEvent(finish121, 'message-1', SENT), roundContext);
@@ -648,5 +653,47 @@ describe('practice games with DynamoDB', () => {
     expect(await repository.recordBest('player-sub', { checkout: 125, attempts: 9 })).toBe(true);
     expect(await repository.recordBest('player-sub', { checkout: 130, attempts: 40 })).toBe(true);
     expect((await historyItems(tableName, 'player-sub'))[0]).toMatchObject({ bestCheckout: 130, bestAttempts: 40 });
+  });
+  it("keeps a Cricket game once, in its own table, with the player's best MPR beside it", async () => {
+    const cricket = readFileSync(new URL('./fixtures/cricket-message.json', import.meta.url), 'utf8');
+    const tableName = await createRoundTheBoardTable();
+    const repository = new DynamoDbCricketRepository(client, tableName);
+    const handler = createPracticeHandler({
+      roundTheBoard: new DynamoDbRoundTheBoardRepository(client, 'unused'),
+      bobs27: new DynamoDbBobs27Repository(client, 'unused'),
+      finish121: new DynamoDbFinish121Repository(client, 'unused'),
+      cricket: repository,
+    });
+
+    await handler(roundEvent(cricket, 'message-1', SENT), roundContext);
+    const repeat = await handler(roundEvent(cricket, 'message-2', '2026-12-10T19:30:00.000Z'), roundContext);
+
+    expect(repeat.batchItemFailures).toEqual([]);
+    const { gameId, visits } = JSON.parse(cricket);
+    const best = { idpSubject: 'player-sub', gameId: '#best', bestMprHundredths: 440 };
+    expect(await historyItems(tableName, 'player-sub')).toEqual([
+      best,
+      {
+        idpSubject: 'player-sub',
+        gameId,
+        completedAt: SENT,
+        botLevel: 3,
+        firstThrower: 'player',
+        won: true,
+        darts: 15,
+        marks: 22,
+        points: 20,
+        botPoints: 17,
+        visits,
+        version: 1,
+      },
+    ]);
+
+    // Lower, or the same; then higher.
+    expect(await repository.recordBest('player-sub', 439)).toBe(false);
+    expect(await repository.recordBest('player-sub', 440)).toBe(false);
+    expect((await historyItems(tableName, 'player-sub'))[0]).toEqual(best);
+    expect(await repository.recordBest('player-sub', 441)).toBe(true);
+    expect((await historyItems(tableName, 'player-sub'))[0]).toMatchObject({ bestMprHundredths: 441 });
   });
 });
