@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { LineChart, LogOut, Menu, RotateCcw } from "lucide-react";
+import DarkModeSwitch from "@/components/dark-mode-switch";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -92,6 +93,7 @@ export default function MatchMenu({
             </Label>
             <Switch id="average-toggle" checked={showAverage} onCheckedChange={onToggleAverage} />
           </div>
+          <DarkModeSwitch id="match-dark-mode" className="h-14 px-4" />
 
           <div className="mt-auto flex flex-col gap-2 border-t pt-2">
             <Button variant="ghost" className={item} onClick={ask("reset")}>

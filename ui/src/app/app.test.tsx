@@ -338,7 +338,7 @@ describe("the app", () => {
     await click(/Edit profile$/);
 
     const dark = screen.getByRole("switch", { name: "Dark mode" });
-    expect(dark).toHaveAccessibleDescription("Changes straight away, on this device.");
+    expect(dark).not.toHaveAccessibleDescription();
     expect(dark).not.toBeChecked();
     await userEvent.click(dark);
     expect(dark).toBeChecked();
@@ -867,6 +867,17 @@ describe("Bob's 27", () => {
     expect(await screen.findByRole("button", { name: /−3 ?Off day/ })).toBeInTheDocument();
     await clickFirst("Back");
     expect(router.history).toEqual(["/", "/practice"]);
+  });
+
+  it("turns dark mode on and off from a practice game's menu", async () => {
+    await openBobs27();
+    await click("Menu");
+
+    const dark = within(screen.getByRole("dialog", { name: "Bob's 27 menu" })).getByRole("switch", { name: "Dark mode" });
+    await userEvent.click(dark);
+    expect(document.documentElement).toHaveClass("dark");
+    await userEvent.click(dark);
+    expect(document.documentElement).not.toHaveClass("dark");
   });
 
   it("shows the game so far from the menu, and goes back to it", async () => {
