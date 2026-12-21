@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, Loader2, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -69,7 +69,18 @@ export default function GameHistoryPage({ onBack }: GameHistoryPageProps) {
     }
   };
 
+  // The match opens at the top, and going back returns to where the list was.
+  const listScroll = useRef(0);
+  const shownMatch = selected !== null && typeof selected.detail === "object" ? selected.detail : null;
+  const isShowingMatch = shownMatch !== null;
+  useLayoutEffect(() => {
+    if (!isShowingMatch) return;
+    window.scrollTo(0, 0);
+    return () => window.scrollTo(0, listScroll.current);
+  }, [isShowingMatch]);
+
   const open = async (matchId: string) => {
+    listScroll.current = window.scrollY;
     setSelected({ matchId, detail: "loading" });
     try {
       const detail = await fetchMatchHistoryDetail(matchId);
@@ -81,8 +92,8 @@ export default function GameHistoryPage({ onBack }: GameHistoryPageProps) {
     }
   };
 
-  if (selected !== null && typeof selected.detail === "object") {
-    return <MatchHistoryDetail match={selected.detail} onBack={() => setSelected(null)} />;
+  if (shownMatch !== null) {
+    return <MatchHistoryDetail match={shownMatch} onBack={() => setSelected(null)} />;
   }
 
   return (

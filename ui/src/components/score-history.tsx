@@ -23,7 +23,7 @@ const PLAYER_LABEL: Record<Player, string> = { player1: "Player 1", player2: "Pl
 
 /**
  * This leg's visits, one row per round: player 1's score, darts thrown so far, player 2's score. A bust shows as "-".
- * The score being typed shows in place, in a blue box: in the thrower's next row, or in the visit being corrected.
+ * The score being typed shows in place, in a blue box (yellow in dark mode): in the thrower's next row, or in the visit being corrected.
  * Keeps the newest round in view.
  */
 export default function ScoreHistory({
@@ -51,12 +51,12 @@ export default function ScoreHistory({
   // The box the keypad types into. `was` is the score being corrected, shown faintly until a new one is typed.
   const entryBox = (label: string, was?: number) => (
     <output
-      className={`mx-auto flex h-[1.25em] w-fit min-w-[3.5ch] items-center justify-center rounded-md bg-blue-600/10 px-1 text-blue-700 ring-2 ring-blue-600 ${text}`}
+      className={`mx-auto flex h-[1.25em] w-fit min-w-[3.5ch] items-center justify-center rounded-md bg-blue-600/10 px-1 text-blue-700 ring-2 ring-blue-600 dark:bg-yellow-400/10 dark:text-yellow-300 dark:ring-yellow-400 ${text}`}
       aria-live="polite"
       aria-label={label}
     >
       {inputValue || (was !== undefined && <span className="opacity-30">{show(was)}</span>)}
-      <span className="ml-0.5 h-[0.8em] w-0.5 animate-pulse bg-blue-600" aria-hidden />
+      <span className="ml-0.5 h-[0.8em] w-0.5 animate-pulse bg-blue-600 dark:bg-yellow-400" aria-hidden />
     </output>
   );
 
@@ -94,7 +94,7 @@ export default function ScoreHistory({
       <td className="py-0.5">
         <button
           type="button"
-          className={`w-full rounded-md ${text} active:bg-blue-600/10`}
+          className={`w-full rounded-md ${text} active:bg-blue-600/10 dark:active:bg-yellow-400/10`}
           onClick={() => onEditVisit(player, row)}
           aria-label={`Correct ${PLAYER_LABEL[player]}'s score of ${visit.roundScore} at ${darts} darts`}
         >
