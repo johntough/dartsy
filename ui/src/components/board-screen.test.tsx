@@ -249,6 +249,22 @@ describe("what a board shows between matches", () => {
     await waitFor(() => expect(asks()).toBe(before + 1));
   });
 
+  it("turns dark mode on between matches and off during one, without a menu", async () => {
+    scan();
+    await heading("Ann v Bob");
+
+    await user().click(screen.getByRole("switch", { name: "Dark mode" }));
+    expect(document.documentElement).toHaveClass("dark");
+    expect(screen.getByRole("switch", { name: "Dark mode" })).toBeChecked();
+
+    await start("Bob");
+    const dark = screen.getByRole("switch", { name: "Dark mode" });
+    expect(dark).toBeChecked();
+    await user().click(dark);
+    expect(document.documentElement).not.toHaveClass("dark");
+    expect(dark).not.toBeChecked();
+  });
+
   it("explains how to lock the device to the page", async () => {
     scan();
     await heading("Ann v Bob");

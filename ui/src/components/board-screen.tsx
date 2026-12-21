@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { CheckCircle2, CircleSlash, Clock, Hand, Link2Off, Loader2, QrCode, Shuffle, WifiOff } from "lucide-react";
 import BoardLockHelp from "@/components/board-lock-help";
 import BoardNextMatch from "@/components/board-next-match";
+import { DarkModeButton } from "@/components/dark-mode-switch";
 import MatchScorer from "@/components/match-scorer";
 import { Button } from "@/components/ui/button";
 import { useBoard } from "@/hooks/use-board";
@@ -12,7 +13,7 @@ import { useWakeLock } from "@/hooks/use-wake-lock";
 /**
  * Board mode (/board): a device that scores one board of a tournament, without signing in (spec:
  * tournament-board-scoring, D18). It's outside the app's layout, and has no header, bar, menu or Back: there's nothing
- * here but the board's matches.
+ * here but the board's matches, and a dark mode button at the top.
  */
 export default function BoardScreen() {
   const {
@@ -76,10 +77,13 @@ export default function BoardScreen() {
         leaveLabel="Next Match"
         winNote="The result goes straight into the bracket."
         menu={
-          <p className="mr-auto min-w-0 px-1 text-sm font-semibold" role="status">
-            {name}
-            {unsaved && <span className="font-normal"> · {unsaved}</span>}
-          </p>
+          <>
+            <p className="mr-auto min-w-0 px-1 text-sm font-semibold" role="status">
+              {name}
+              {unsaved && <span className="font-normal"> · {unsaved}</span>}
+            </p>
+            <DarkModeButton />
+          </>
         }
         statsNote={
           unsaved && (
@@ -145,7 +149,11 @@ const Spinner = () => <Loader2 className="animate-spin" />;
 function Frame({ heading, footer, children }: { heading?: string; footer?: ReactNode; children: ReactNode }) {
   return (
     <main className="flex min-h-[100dvh] w-full flex-col items-center bg-secondary p-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-center">
-      {heading && <p className="max-w-full break-words py-2 text-lg font-semibold">{heading}</p>}
+      {/* The heading centred, dark mode at the side: as wide again on the left, so the heading stays in the middle. */}
+      <div className="grid w-full grid-cols-[2.5rem_minmax(0,1fr)_2.5rem] items-start gap-2">
+        <p className="col-start-2 break-words py-2 text-lg font-semibold">{heading}</p>
+        <DarkModeButton />
+      </div>
       <div className="flex w-full max-w-2xl flex-1 flex-col items-center justify-center gap-4">{children}</div>
       <div className="flex flex-col items-center gap-2">{footer}</div>
     </main>

@@ -38,7 +38,20 @@ describe("MatchMenu", () => {
       "Logout",
       "Close",
     ]);
-    expect(menu.getByRole("switch", { name: "Show averages" })).toBeInTheDocument();
+    expect(menu.getAllByRole("switch").map((item) => item.getAttribute("id"))).toEqual(["average-toggle", "match-dark-mode"]);
+  });
+
+  it("turns dark mode on and off", async () => {
+    renderMenu();
+    await openMenu();
+
+    const dark = screen.getByRole("switch", { name: "Dark mode" });
+    await userEvent.click(dark);
+    expect(dark).toBeChecked();
+    expect(document.documentElement).toHaveClass("dark");
+
+    await userEvent.click(dark);
+    expect(document.documentElement).not.toHaveClass("dark");
   });
 
   it("switches the averages on", async () => {

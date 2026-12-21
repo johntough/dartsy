@@ -14,6 +14,8 @@ Element.prototype.scrollIntoView ??= () => {};
 
 beforeEach(() => {
   localStorage.clear();
+  // Dark mode is a class on <html>, which outlives each test's render.
+  document.documentElement.classList.remove("dark");
   // The app logs expected failures (a save that fails, a match that can't be restored); tests check what the user sees.
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
