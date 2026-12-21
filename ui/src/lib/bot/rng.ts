@@ -12,3 +12,13 @@ export function mulberry32(seed: number): Rng {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+/**
+ * A seed from text (FNV-1a), with a number mixed in: a cricket bot's visit is seeded from the game ID and the visit's
+ * number (spec: cricket, D7), so the same visit is thrown again after an undo or a refresh.
+ */
+export function seedOf(text: string, n: number): number {
+  let hash = 0x811c9dc5;
+  for (const char of `${text}#${n}`) hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193) >>> 0;
+  return hash;
+}

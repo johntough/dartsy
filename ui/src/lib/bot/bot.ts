@@ -1,4 +1,6 @@
 import { type Hit, type Target, aimPoint, isFinishingTarget, scoreAt, targetScore } from "./board";
+import { DARTS_PER_VISIT, MISS, type Standing, hasWon, throwDart } from "@/lib/cricket";
+import { chooseCricketTarget } from "./cricket-strategy";
 import { type Spread, sampleLanding } from "./gaussian";
 import type { Rng } from "./rng";
 import { chooseTarget } from "./strategy";
@@ -45,4 +47,28 @@ export function throwVisit(left: number, skill: Skill, rng: Rng = Math.random): 
     if (remaining < 2) return { kind: "bust", darts };
   }
   return { kind: "score", darts, score: left - remaining };
+}
+
+/** The cricket dart a hit is: anything off 15 to 20 and the bull is a miss. */
+export function cricketDartOf(hit: Hit): string {
+  if (hit.ring === "bull") return "D25";
+  if (hit.ring === "outerBull") return "S25";
+  if (hit.ring === "miss" || hit.number < 15) return MISS;
+  return `${hit.ring === "single" ? "S" : hit.ring === "double" ? "D" : "T"}${hit.number}`;
+}
+
+/**
+ * A cricket bot's visit (spec: cricket, D4, D5): up to three darts, each aimed by the strategy at the standing it left,
+ * stopping at the dart that wins the game.
+ */
+export function throwCricketVisit(standing: Standing, spread: Spread, rng: Rng = Math.random): string[] {
+  const darts: string[] = [];
+  let now = standing;
+  for (let dart = 0; dart < DARTS_PER_VISIT && !hasWon(now, "bot"); dart++) {
+    const aim = chooseCricketTarget(now.bot, now.player);
+    const thrown = cricketDartOf(scoreAt(sampleLanding(aimPoint(aim), spread, rng)));
+    darts.push(thrown);
+    now = throwDart(now, "bot", thrown);
+  }
+  return darts;
 }
