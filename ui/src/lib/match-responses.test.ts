@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newMatch } from "@/lib/match-requests";
-import { readBobs27HistoryPage, readFinish121HistoryPage, readLifetimeStats, readMatch, readProfile, readRoundTheBoardHistoryPage } from "@/lib/match-responses";
+import { readBobs27HistoryPage, readCricketHistoryPage, readFinish121HistoryPage, readLifetimeStats, readMatch, readProfile, readRoundTheBoardHistoryPage } from "@/lib/match-responses";
 
 /*
  * Reading match-engine's responses. match-responses.contract.test.ts reads the real handler's responses; this runs
@@ -169,5 +169,43 @@ describe("readFinish121HistoryPage", () => {
     ["an empty completion time", { games: [{ ...game, completedAt: "" }], nextCursor: null, best }],
   ])("refuses a page with %s", (_, json) => {
     expect(() => readFinish121HistoryPage(json)).toThrow();
+  });
+});
+
+describe("readCricketHistoryPage", () => {
+  const game = {
+    gameId: "g1",
+    completedAt: "2026-12-21T12:00:00.000Z",
+    botLevel: 3,
+    firstThrower: "bot",
+    won: false,
+    darts: 3,
+    marks: 3,
+    points: 0,
+    botPoints: 0,
+    visits: [["T20", "T19", "T18"], ["T20", "M", "M"], ["T17", "T16", "T15"]],
+  };
+
+  it("reads a page of games, either side throwing first, dropping fields the UI doesn't use", () => {
+    const playerFirst = { ...game, gameId: "g2", firstThrower: "player", won: true };
+    expect(readCricketHistoryPage({ games: [{ ...game, version: 1 }, playerFirst], nextCursor: "next", best: 788 })).toEqual({
+      games: [game, playerFirst],
+      nextCursor: "next",
+      best: 788,
+    });
+    expect(readCricketHistoryPage({ games: [game], nextCursor: null, best: null }).best).toBeNull();
+  });
+
+  it.each<[string, unknown]>([
+    ["no cursor", { games: [game], best: 788 }],
+    ["no games", { nextCursor: null, best: 788 }],
+    ["no personal best", { games: [game], nextCursor: null }],
+    ["a game with no visits", { games: [{ ...game, visits: [] }], nextCursor: null, best: null }],
+    ["a game thrown first by neither", { games: [{ ...game, firstThrower: "both" }], nextCursor: null, best: null }],
+    ["no result", { games: [{ ...game, won: undefined }], nextCursor: null, best: null }],
+    ["an empty game ID", { games: [{ ...game, gameId: "" }], nextCursor: null, best: null }],
+    ["an empty completion time", { games: [{ ...game, completedAt: "" }], nextCursor: null, best: null }],
+  ])("refuses a page with %s", (_, json) => {
+    expect(() => readCricketHistoryPage(json)).toThrow();
   });
 });

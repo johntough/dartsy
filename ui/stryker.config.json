@@ -45,6 +45,7 @@
     "src/lib/dartboard.ts",
     "src/lib/bot/strategy.ts",
     "src/lib/cricket.ts",
+    "src/lib/cricket-storage.ts",
     "src/lib/bot/cricket-strategy.ts",
     "src/lib/tournament.ts",
     "src/lib/tournament-boards.ts",

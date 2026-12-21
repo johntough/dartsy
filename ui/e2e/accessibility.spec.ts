@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { bobs27HistoryGame, finish121HistoryGame, historyMatch, roundTheBoardHistoryGame } from "../src/test/fake-match-engine";
+import { bobs27HistoryGame, cricketHistoryGame, finish121HistoryGame, historyMatch, roundTheBoardHistoryGame } from "../src/test/fake-match-engine";
 import { dateLimits } from "../src/lib/tournament-time";
 import { fakeTournament, undrawnTournament } from "../src/test/fake-tournaments";
 import { enter, expect, openHome, openTab, test, winLegAsPlayer1 } from "./fixtures";
@@ -228,6 +228,69 @@ test("the 121 Finish screens", async ({ page, api }) => {
   await page.getByRole("button", { name: /personal best/ }).click();
   await expect(page.getByRole("table", { name: "Target and result of each attempt" })).toBeVisible();
   await expectNoViolations(page, "a 121 Finish game from the history");
+});
+
+test("the Cricket screens", async ({ page, api }) => {
+  api.cricketHistory = [
+    cricketHistoryGame("g2", "2026-12-20T18:30:00.000Z"),
+    cricketHistoryGame("g1", "2026-12-19T18:30:00.000Z", {
+      botLevel: 6,
+      firstThrower: "bot",
+      visits: [["T20", "T19", "T18"], ["M", "M", "M"], ["T17", "T16", "T15"], ["S20", "M", "M"], ["D25", "S25"]],
+    }),
+  ];
+  await openHome(page);
+
+  await openTab(page, "Practice");
+  await page.getByRole("button", { name: "Start Cricket" }).click();
+  await expect(page.getByRole("button", { name: "Start", exact: true })).toBeVisible();
+  await expectNoViolations(page, "Cricket's settings");
+  await page.getByRole("button", { name: /Beginner/ }).click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+
+  await page.getByRole("button", { name: /^20, / }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expectNoViolations(page, "the choice of bed");
+  await page.getByRole("dialog").getByRole("button", { name: /^Treble/ }).click();
+  await expectNoViolations(page, "Cricket, part way through a visit");
+  for (const target of ["19", "18"]) {
+    await page.getByRole("button", { name: new RegExp(`^${target}, `) }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Treble/ }).click();
+  }
+  await expect(page.getByText("Throwing…")).toBeVisible();
+  await expectNoViolations(page, "Cricket, the bot throwing");
+  await expect(page.getByText("Dart 1")).toBeVisible({ timeout: 10_000 });
+  await expectNoViolations(page, "Cricket, the bot's darts on the board");
+
+  await page.getByRole("button", { name: "Menu" }).click();
+  await page.getByRole("button", { name: "Game History" }).click();
+  await expect(page.getByRole("button", { name: "Back to Game" })).toBeVisible();
+  await expectNoViolations(page, "Cricket game so far");
+  await page.getByRole("button", { name: "Back to Game" }).click();
+
+  for (const target of ["17", "16", "15"]) {
+    await page.getByRole("button", { name: new RegExp(`^${target}, `) }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Treble/ }).click();
+  }
+  await expect(page.getByText("Dart 1")).toBeVisible({ timeout: 10_000 });
+  for (const bed of ["Bullseye", "Outer bull"]) {
+    await page.getByRole("button", { name: /^Bull, / }).click();
+    await page.getByRole("dialog").getByRole("button", { name: new RegExp(`^${bed}`) }).click();
+  }
+  const question = page.getByRole("alertdialog", { name: "Outer bull?" });
+  await expect(question).toBeVisible();
+  await expectNoViolations(page, "the question before the winning dart");
+  await question.getByRole("button", { name: "Win the game" }).click();
+  await expect(page.getByRole("button", { name: "Play Again" })).toBeEnabled();
+  await expectNoViolations(page, "the Cricket result");
+
+  await page.getByRole("button", { name: "View History" }).click();
+  // This game and g2 share the best MPR, so both are marked.
+  await expect(page.getByRole("button", { name: /personal best/ })).toHaveCount(2);
+  await expectNoViolations(page, "Cricket history");
+  await page.getByRole("button", { name: /Lost/ }).click();
+  await expect(page.getByRole("table")).toBeVisible();
+  await expectNoViolations(page, "a lost Cricket game from the history");
 });
 
 test("the tournament screens", async ({ page, api }) => {

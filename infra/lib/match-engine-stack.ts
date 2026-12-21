@@ -9,6 +9,8 @@ import type { DeviceRouteKey, RouteKey as TournamentRouteKey } from '../../tourn
 import {
   BOBS_27_HISTORY_INDEX_NAME,
   BOBS_27_HISTORY_TABLE_NAME,
+  CRICKET_HISTORY_INDEX_NAME,
+  CRICKET_HISTORY_TABLE_NAME,
   FINISH_121_HISTORY_INDEX_NAME,
   FINISH_121_HISTORY_TABLE_NAME,
   MATCHES_TABLE_NAME,
@@ -170,7 +172,19 @@ export class MatchEngineStack extends Stack {
               actions: ['dynamodb:GetItem'],
               resources: [tableArn(FINISH_121_HISTORY_TABLE_NAME)],
             }),
-            // POST /practice/roundTheBoard (spec: round-the-board), /practice/bobs27 and /practice/finish121, on the same queue.
+            // GET /practice/cricket/history (spec: cricket): and of its own.
+            new PolicyStatement({
+              sid: 'ReadCricketHistory',
+              actions: ['dynamodb:Query'],
+              resources: [tableArn(`${CRICKET_HISTORY_TABLE_NAME}/index/${CRICKET_HISTORY_INDEX_NAME}`)],
+            }),
+            new PolicyStatement({
+              sid: 'ReadCricketBest',
+              actions: ['dynamodb:GetItem'],
+              resources: [tableArn(CRICKET_HISTORY_TABLE_NAME)],
+            }),
+            // POST /practice/roundTheBoard (spec: round-the-board), /practice/bobs27, /practice/finish121 and
+            // /practice/cricket, on the same queue.
             new PolicyStatement({
               sid: 'PublishRoundTheBoardGames',
               actions: ['sqs:SendMessage'],
@@ -210,6 +224,7 @@ export class MatchEngineStack extends Stack {
         DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: ROUND_THE_BOARD_HISTORY_TABLE_NAME,
         DYNAMODB_BOBS_27_HISTORY_TABLE: BOBS_27_HISTORY_TABLE_NAME,
         DYNAMODB_FINISH_121_HISTORY_TABLE: FINISH_121_HISTORY_TABLE_NAME,
+        DYNAMODB_CRICKET_HISTORY_TABLE: CRICKET_HISTORY_TABLE_NAME,
         // The JS SDK needs the queue's URL, not its name.
         MATCH_COMPLETION_QUEUE_URL: `https://sqs.${this.region}.amazonaws.com/${this.account}/${MATCH_COMPLETION_QUEUE_NAME}`,
         ROUND_THE_BOARD_QUEUE_URL: `https://sqs.${this.region}.amazonaws.com/${this.account}/${ROUND_THE_BOARD_QUEUE_NAME}`,

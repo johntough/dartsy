@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect } from "react";
-import { ChevronRight, Crosshair, Flag, Plus, Target } from "lucide-react";
+import { ChevronRight, CircleDot, Crosshair, Flag, Plus, Target } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import TabScreen from "@/components/tab-screen";
 import { Button } from "@/components/ui/button";
 import * as bobs27Rules from "@/lib/bobs-27";
+import { cricketBotLevel } from "@/lib/bot/cricket-levels";
+import * as cricketRules from "@/lib/cricket";
 import { formatCheckoutPercentage } from "@/lib/doubles";
 import * as finish121Rules from "@/lib/finish-121";
 import { isFinished, targetDouble } from "@/lib/round-the-board";
@@ -15,7 +17,7 @@ import { isFinished, targetDouble } from "@/lib/round-the-board";
  * player's lifetime stats, loaded afresh each time it's shown.
  */
 export default function PlayScreen() {
-  const { game, roundTheBoard, bobs27, finish121, open } = useApp();
+  const { game, roundTheBoard, bobs27, finish121, cricket, open } = useApp();
   const { isLoggedIn, loadLifetimeStats } = game;
 
   useEffect(() => {
@@ -80,6 +82,22 @@ export default function PlayScreen() {
               onResume={() => {
                 finish121.open();
                 open("/practice/121-finish");
+              }}
+            />
+          )}
+          {cricket.canResume && cricket.game !== null && (
+            <ResumeCard
+              icon={<CircleDot className="h-7 w-7" aria-hidden />}
+              title="Cricket"
+              detail={
+                cricketRules.isFinished(cricket.game)
+                  ? "Finished: not saved yet"
+                  : `Against ${cricketBotLevel(cricket.game.botLevel).label} bot: you ${cricketRules.standingOf(cricket.game).player.points}, bot ${cricketRules.standingOf(cricket.game).bot.points}`
+              }
+              action="Resume Cricket"
+              onResume={() => {
+                cricket.open();
+                open("/practice/cricket");
               }}
             />
           )}

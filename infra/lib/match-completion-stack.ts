@@ -6,6 +6,7 @@ import type { Construct } from 'constructs';
 import { USER_ATTRIBUTES } from '../../match-completion-service/src/user-attributes.ts';
 import {
   BOBS_27_HISTORY_TABLE_NAME,
+  CRICKET_HISTORY_TABLE_NAME,
   FINISH_121_HISTORY_TABLE_NAME,
   MATCH_COMPLETION_FUNCTION_NAME,
   MATCH_COMPLETION_QUEUE_NAME,
@@ -157,6 +158,11 @@ export class MatchCompletionStack extends Stack {
       resource: 'table',
       resourceName: FINISH_121_HISTORY_TABLE_NAME,
     });
+    const cricketTableArn = this.formatArn({
+      service: 'dynamodb',
+      resource: 'table',
+      resourceName: CRICKET_HISTORY_TABLE_NAME,
+    });
     const queueArn = this.formatArn({
       service: 'sqs',
       resource: ROUND_THE_BOARD_QUEUE_NAME,
@@ -200,6 +206,12 @@ export class MatchCompletionStack extends Stack {
               actions: ['dynamodb:PutItem', 'dynamodb:UpdateItem'],
               resources: [finish121TableArn],
             }),
+            // And for a Cricket game (spec: cricket).
+            new PolicyStatement({
+              sid: 'WriteCricketHistory',
+              actions: ['dynamodb:PutItem', 'dynamodb:UpdateItem'],
+              resources: [cricketTableArn],
+            }),
             new PolicyStatement({
               sid: 'WriteOwnLogs',
               actions: ['logs:CreateLogStream', 'logs:PutLogEvents'],
@@ -230,6 +242,7 @@ export class MatchCompletionStack extends Stack {
         DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: ROUND_THE_BOARD_HISTORY_TABLE_NAME,
         DYNAMODB_BOBS_27_HISTORY_TABLE: BOBS_27_HISTORY_TABLE_NAME,
         DYNAMODB_FINISH_121_HISTORY_TABLE: FINISH_121_HISTORY_TABLE_NAME,
+        DYNAMODB_CRICKET_HISTORY_TABLE: CRICKET_HISTORY_TABLE_NAME,
         NODE_OPTIONS: '--enable-source-maps',
       },
       role,

@@ -1,8 +1,9 @@
 import { type Hit, type Target, aimPoint, isFinishingTarget, scoreAt, targetScore } from "./board";
-import { DARTS_PER_VISIT, MISS, type Standing, hasWon, throwDart } from "@/lib/cricket";
+import { type CricketGame, DARTS_PER_VISIT, MISS, type Standing, hasWon, standingOf, throwDart } from "@/lib/cricket";
+import { cricketSpreadFor } from "./cricket-levels";
 import { chooseCricketTarget } from "./cricket-strategy";
 import { type Spread, sampleLanding } from "./gaussian";
-import type { Rng } from "./rng";
+import { type Rng, mulberry32, seedOf } from "./rng";
 import { chooseTarget } from "./strategy";
 
 /** One dart: where the bot aimed and what it hit. */
@@ -71,4 +72,13 @@ export function throwCricketVisit(standing: Standing, spread: Spread, rng: Rng =
     now = throwDart(now, "bot", thrown);
   }
   return darts;
+}
+
+/**
+ * The bot's next visit in a game, at its level, seeded from the game ID and the visit's number (D7): the same visit
+ * every time it's thrown at the same point, after an undo or a refresh.
+ */
+export function botVisitFor(game: CricketGame): string[] {
+  const rng = mulberry32(seedOf(game.gameId, game.visits.length));
+  return throwCricketVisit(standingOf(game), cricketSpreadFor(game.botLevel), rng);
 }

@@ -29,6 +29,8 @@
     "src/match-service.ts",
     "src/bobs-27.ts",
     "src/bobs-27-history.ts",
+    "src/cricket.ts",
+    "src/cricket-history.ts",
     "src/finish-121.ts",
     "src/finish-121-history.ts",
     "src/round-the-board.ts",

@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Crosshair, Flag, Target } from "lucide-react";
+import { CircleDot, Crosshair, Flag, Target } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import Bobs27Game from "@/components/bobs-27-game";
 import Bobs27Result from "@/components/bobs-27-result";
+import CricketGame from "@/components/cricket-game";
+import CricketResult from "@/components/cricket-result";
+import CricketSetup from "@/components/cricket-setup";
 import Finish121Game from "@/components/finish-121-game";
 import Finish121Result from "@/components/finish-121-result";
 import MenuTile from "@/components/menu-tile";
@@ -12,12 +15,13 @@ import RoundTheBoardGame from "@/components/round-the-board-game";
 import RoundTheBoardResult from "@/components/round-the-board-result";
 import TabScreen, { TaskScreen } from "@/components/tab-screen";
 import * as bobs27Rules from "@/lib/bobs-27";
+import * as cricketRules from "@/lib/cricket";
 import * as finish121Rules from "@/lib/finish-121";
 import { isFinished } from "@/lib/round-the-board";
 
 /** Practice, the second tab: each practice game, to start or resume. Their histories are under Stats. */
 export default function PracticeScreen() {
-  const { roundTheBoard, bobs27, finish121, open } = useApp();
+  const { roundTheBoard, bobs27, finish121, cricket, open } = useApp();
   return (
     <TabScreen>
       <nav aria-label="Practice games" className="flex w-full max-w-2xl flex-col gap-3 p-4">
@@ -49,6 +53,17 @@ export default function PracticeScreen() {
           onOpen={() => {
             finish121.open();
             open("/practice/121-finish");
+          }}
+        />
+        <PracticeTile
+          icon={CircleDot}
+          name="Cricket"
+          detail="Close 20 to 15 and the bull before the bot does."
+          canResume={cricket.canResume}
+          onOpen={() => {
+            // With no game to go back to, the screen starts with the set-up.
+            if (cricket.canResume) cricket.open();
+            open("/practice/cricket");
           }}
         />
       </nav>
@@ -105,6 +120,18 @@ export function Finish121Screen() {
   return (
     <TaskScreen>
       <Finish121 />
+    </TaskScreen>
+  );
+}
+
+/**
+ * A Cricket game (/practice/cricket), full screen: the game to resume, or else the set-up (level and who throws first)
+ * and then the game. Left as Round the Board is.
+ */
+export function CricketScreen() {
+  return (
+    <TaskScreen>
+      <Cricket />
     </TaskScreen>
   );
 }
@@ -228,6 +255,60 @@ function Finish121() {
           onUndo={finish121.undo}
           onFinish={finish121.finish}
           onEndGame={onEndGame}
+          onLogout={match.handleLogout}
+        />
+      )}
+    </div>
+  );
+}
+
+function Cricket() {
+  const { game: match, cricket, back, swap } = useApp();
+  const { game } = cricket;
+  // Only as it opens: a game finished here shows its result, not the set-up.
+  const [isSettingUp, setIsSettingUp] = useState(!cricket.canResume);
+
+  if (isSettingUp || game === null) {
+    return (
+      <div className="flex min-h-[100dvh] w-full flex-col items-center bg-secondary">
+        <CricketSetup
+          initial={cricket.settings}
+          onStart={(settings) => {
+            cricket.start(settings);
+            setIsSettingUp(false);
+          }}
+          onBack={() => back("/practice")}
+        />
+      </div>
+    );
+  }
+  return (
+    <div className="flex min-h-[100dvh] w-full flex-col items-center bg-secondary">
+      {cricketRules.isFinished(game) ? (
+        <CricketResult
+          game={game}
+          saveState={cricket.saveState}
+          onRetry={cricket.retrySave}
+          onPlayAgain={cricket.playAgain}
+          onDone={() => {
+            cricket.leave();
+            back("/practice");
+          }}
+          onViewHistory={() => {
+            cricket.leave();
+            swap("/stats/cricket");
+          }}
+        />
+      ) : (
+        <CricketGame
+          game={game}
+          onEnterDart={cricket.enterDart}
+          onBotVisit={cricket.addBotVisit}
+          onUndo={cricket.undo}
+          onEndGame={() => {
+            cricket.endGame();
+            back("/practice");
+          }}
           onLogout={match.handleLogout}
         />
       )}

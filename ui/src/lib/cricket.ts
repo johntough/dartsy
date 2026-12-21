@@ -193,6 +193,60 @@ export function undo(game: CricketGame): CricketGame {
   return { ...game, visits: last.length === 1 ? visits.slice(0, -1) : [...visits.slice(0, -1), last.slice(0, -1)] };
 }
 
+/** A target both players have closed: nothing more on it counts. */
+export const isDead = (standing: Standing, target: CricketTarget): boolean =>
+  isClosed(standing.player, target) && isClosed(standing.bot, target);
+
+/** What a dart would do for a thrower: the marks they'd have on its target after it, and the points it would score. */
+export interface Effect {
+  target: CricketTarget;
+  marksAfter: number;
+  /** Whether it closes the target, which was open. */
+  closes: boolean;
+  points: number;
+}
+
+/** What a dart would do for a thrower, from the standing. Null for a miss. */
+export function effectOf(standing: Standing, thrower: Thrower, dart: string): Effect | null {
+  const hit = hitOf(dart);
+  if (hit === null) return null;
+  const before = standing[thrower];
+  const after = throwDart(standing, thrower, dart)[thrower];
+  return {
+    target: hit.target,
+    marksAfter: after.marks[hit.target],
+    closes: !isClosed(before, hit.target) && isClosed(after, hit.target),
+    points: after.points - before.points,
+  };
+}
+
+/** What a dart would do, as the choice of bed says it: "Closes 18 · +18", "+40 points" or "2 of 3 marks". */
+export function describeEffect({ target, marksAfter, closes, points }: Effect): string {
+  if (closes) return points > 0 ? `Closes ${targetName(target)} · +${points}` : `Closes ${targetName(target)}`;
+  if (points > 0) return `+${points} points`;
+  if (marksAfter < MARKS_TO_CLOSE) return `${marksAfter} of 3 marks`;
+  return "No points";
+}
+
+/** A dart as a visit's slot shows it: "T20", "25" (the outer bull), "Bull" (the bullseye) or "Miss". */
+export function dartLabel(dart: string): string {
+  if (dart === MISS) return "Miss";
+  if (dart === "S25") return "25";
+  if (dart === "D25") return "Bull";
+  return dart;
+}
+
+/**
+ * The darts the board shows (D8): the player's in the visit they're throwing, or else the bot's last visit, which stays
+ * until the player's first dart. None before anyone has thrown.
+ */
+export function shownDarts(game: CricketGame): { thrower: Thrower; darts: readonly string[] } | null {
+  const last = lastOf(game);
+  if (last === undefined) return null;
+  // The last visit is the other player's to the one who'd throw the next.
+  return { thrower: opponentOf(throwerOf(game.firstThrower, game.visits.length)), darts: last };
+}
+
 /** Marks per round, to two decimal places when shown: the marks that counted, per three darts. 0 before any dart. */
 export function mprOf(side: Side): number {
   return side.darts === 0 ? 0 : (side.counted / side.darts) * DARTS_PER_VISIT;

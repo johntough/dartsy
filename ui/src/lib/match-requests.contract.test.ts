@@ -9,6 +9,7 @@ import {
 } from "../../../shared/src/match-state";
 import { implausibility } from "../../../shared/src/match-rules";
 import { Bobs27RequestSchema } from "../../../match-engine/src/bobs-27";
+import { CricketRequestSchema } from "../../../match-engine/src/cricket";
 import { Finish121RequestSchema } from "../../../match-engine/src/finish-121";
 import { RoundTheBoardRequestSchema } from "../../../match-engine/src/round-the-board";
 import { skillFor, throwVisit } from "@/lib/bot";
@@ -16,6 +17,8 @@ import { mulberry32 } from "@/lib/bot/rng";
 import { configureRequest, newMatch, profileUpdate } from "@/lib/match-requests";
 import { legsPlayed } from "@/lib/match-storage";
 import * as bobs27 from "@/lib/bobs-27";
+import { botVisitFor } from "@/lib/bot/bot";
+import * as cricket from "@/lib/cricket";
 import * as finish121 from "@/lib/finish-121";
 import { DOUBLES, MAX_DARTS_PER_DOUBLE, hit, miss, newGame, roundTheBoardRequest } from "@/lib/round-the-board";
 import { type DoublesRange, botDartsAtDouble, dartsAtDoubleRange, type DoublesVisit } from "@/lib/doubles";
@@ -160,6 +163,34 @@ describe("request bodies, read with match-engine's schemas", () => {
     }
     expect(sendThrough(Finish121RequestSchema, finish121.finish121Request(game)).attempts).toEqual(Array(50).fill(6));
     expect(Finish121RequestSchema.safeParse(finish121.finish121Request({ ...game, attempts: [...game.attempts, 0] })).success).toBe(false);
+  });
+
+  it("POST /practice/cricket: a game the UI played is accepted once it's won, and not before or after", () => {
+    // The player throws random darts at the targets, the bot its own visits: 40 games, at every level, either first.
+    const darts = ["M", "S25", "D25", ...[20, 19, 18, 17, 16, 15].flatMap((n) => [`S${n}`, `D${n}`, `T${n}`])];
+    const random = mulberry32(2015);
+    let finished = 0;
+    for (let n = 0; n < 40; n++) {
+      let game = cricket.newGame(`4b8e2f1c-7d3a-4e9b-a5c6-1f2e3d4c5b${String(n).padStart(2, "0")}`, (n % 6) + 1, n % 2 === 0 ? "player" : "bot");
+      while (cricket.canThrow(game)) {
+        game =
+          cricket.toThrow(game) === "bot"
+            ? cricket.addBotVisit(game, botVisitFor(game))
+            : cricket.enterDart(game, darts[Math.floor(random() * darts.length)]!);
+        expect(CricketRequestSchema.safeParse(cricket.cricketRequest(game)).success).toBe(cricket.isFinished(game));
+      }
+      if (!cricket.isFinished(game)) continue;
+      finished += 1;
+      const sent = sendThrough(CricketRequestSchema, cricket.cricketRequest(game));
+      expect(sent.visits).toEqual(game.visits);
+      const after = { ...game, visits: [...game.visits.slice(0, -1), [...game.visits.at(-1)!, "M"].slice(0, 3)] };
+      const another = { ...game, visits: [...game.visits, ["M"]] };
+      for (const past of [after, another]) {
+        if (past.visits.flat().length === game.visits.flat().length) continue;
+        expect(CricketRequestSchema.safeParse(cricket.cricketRequest(past)).success).toBe(false);
+      }
+    }
+    expect(finished).toBeGreaterThan(30);
   });
 
   it("would catch a field match-engine doesn't know (a rename on either side)", () => {

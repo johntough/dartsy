@@ -5,6 +5,8 @@ import type { Construct } from 'constructs';
 import {
   BOBS_27_HISTORY_INDEX_NAME,
   BOBS_27_HISTORY_TABLE_NAME,
+  CRICKET_HISTORY_INDEX_NAME,
+  CRICKET_HISTORY_TABLE_NAME,
   FINISH_121_HISTORY_INDEX_NAME,
   FINISH_121_HISTORY_TABLE_NAME,
   MATCHES_TABLE_NAME,
@@ -86,6 +88,8 @@ export class DataStack extends Stack {
   readonly bobs27HistoryTable: TableV2;
   /** Every finished 121 Finish game, written by the same Lambda (spec: 121-finish). */
   readonly finish121HistoryTable: TableV2;
+  /** Every finished Cricket game, written by the same Lambda (spec: cricket). */
+  readonly cricketHistoryTable: TableV2;
   /** Every knockout tournament, one item each. Read and written by tournament-service only (spec: tournaments). */
   readonly tournamentsTable: TableV2;
   /** The venues tournaments are played at, one item each. Read and written by tournament-service only. */
@@ -235,6 +239,24 @@ export class DataStack extends Stack {
       localSecondaryIndexes: [
         {
           indexName: FINISH_121_HISTORY_INDEX_NAME,
+          sortKey: { name: 'completedAt', type: AttributeType.STRING },
+          projectionType: ProjectionType.ALL,
+        },
+      ],
+      billing,
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+      deletionProtection: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    // And again, for Cricket.
+    this.cricketHistoryTable = new TableV2(this, 'CricketHistoryTable', {
+      tableName: CRICKET_HISTORY_TABLE_NAME,
+      partitionKey: { name: 'idpSubject', type: AttributeType.STRING },
+      sortKey: { name: 'gameId', type: AttributeType.STRING },
+      localSecondaryIndexes: [
+        {
+          indexName: CRICKET_HISTORY_INDEX_NAME,
           sortKey: { name: 'completedAt', type: AttributeType.STRING },
           projectionType: ProjectionType.ALL,
         },

@@ -7,6 +7,8 @@ import type { SaveState } from "@/hooks/use-practice-game";
 
 export interface PracticeResultProps {
   title: string;
+  /** A short line above the title, in the theme's primary (Cricket's "Cricket · closed out"). */
+  eyebrow?: string;
   /** How the game went. */
   children: React.ReactNode;
   saveState: SaveState;
@@ -24,11 +26,12 @@ export interface PracticeResultProps {
  * been saved. View History, beneath them, leaves the game as Done does and opens the game's own history, to compare it
  * with past games: like Done, it's always there.
  */
-export default function PracticeResult({ title, children, saveState, onRetry, onPlayAgain, onDone, onViewHistory }: PracticeResultProps) {
+export default function PracticeResult({ title, eyebrow, children, saveState, onRetry, onPlayAgain, onDone, onViewHistory }: PracticeResultProps) {
   return (
     <main className="flex min-h-screen w-full flex-col items-center justify-center p-4">
       <Card className="w-full max-w-md text-center">
         <CardHeader>
+          {eyebrow !== undefined && <p className="text-sm font-semibold text-primary">{eyebrow}</p>}
           <CardTitle className="text-3xl">{title}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">

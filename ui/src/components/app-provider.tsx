@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useBobs27 } from "@/hooks/use-bobs-27";
+import { useCricket } from "@/hooks/use-cricket";
 import { useFinish121 } from "@/hooks/use-finish-121";
 import { useGame } from "@/hooks/use-game";
 import { useRoundTheBoard } from "@/hooks/use-round-the-board";
@@ -16,6 +17,7 @@ interface AppContextValue {
   roundTheBoard: ReturnType<typeof useRoundTheBoard>;
   bobs27: ReturnType<typeof useBobs27>;
   finish121: ReturnType<typeof useFinish121>;
+  cricket: ReturnType<typeof useCricket>;
   /** Where each tab was last (lib/tabs.ts). */
   tabLocations: TabLocations;
   /** Goes to a screen, adding it to the history. */
@@ -54,6 +56,7 @@ export default function AppProvider({ children }: { children: React.ReactNode })
   const roundTheBoard = useRoundTheBoard(subject);
   const bobs27 = useBobs27(subject);
   const finish121 = useFinish121(subject);
+  const cricket = useCricket(subject);
 
   // Kept as each screen is shown, not as a link is followed: Back and the browser's own buttons count too. And what's
   // behind the screen showing, for `back`.
@@ -104,7 +107,7 @@ export default function AppProvider({ children }: { children: React.ReactNode })
   }, [game.isLoggedIn, router]);
 
   return (
-    <AppContext.Provider value={{ game, roundTheBoard, bobs27, finish121, tabLocations, open, swap, switchTab, back }}>
+    <AppContext.Provider value={{ game, roundTheBoard, bobs27, finish121, cricket, tabLocations, open, swap, switchTab, back }}>
       {children}
     </AppContext.Provider>
   );

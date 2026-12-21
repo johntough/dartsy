@@ -10,6 +10,13 @@ import {
 } from '../src/match-history';
 import type { MatchCompletionPublisher, MatchRepository } from '../src/match-service';
 import type { Bobs27Message, Bobs27Publisher } from '../src/bobs-27';
+import type { CricketMessage, CricketPublisher } from '../src/cricket';
+import {
+  type CricketHistoryEntry,
+  type CricketHistoryRepository,
+  toBestMpr,
+  toCricketEntry,
+} from '../src/cricket-history';
 import type { Finish121Message, Finish121Publisher } from '../src/finish-121';
 import {
   type BestCheckout,
@@ -117,8 +124,10 @@ export class FakePublisher implements MatchCompletionPublisher {
 }
 
 /** Records what would go to the round-the-board-complete queue: every practice game's messages. */
-export class FakeRoundTheBoardPublisher implements RoundTheBoardPublisher, Bobs27Publisher, Finish121Publisher {
-  readonly published: (RoundTheBoardMessage | Bobs27Message | Finish121Message)[] = [];
+export class FakeRoundTheBoardPublisher
+  implements RoundTheBoardPublisher, Bobs27Publisher, Finish121Publisher, CricketPublisher
+{
+  readonly published: (RoundTheBoardMessage | Bobs27Message | Finish121Message | CricketMessage)[] = [];
   /** Set to make publishing fail, as the real publisher does when SQS is unavailable. */
   failWith: Error | undefined;
 
@@ -134,7 +143,11 @@ export class FakeRoundTheBoardPublisher implements RoundTheBoardPublisher, Bobs2
     this.publish(message);
   }
 
-  private publish(message: RoundTheBoardMessage | Bobs27Message | Finish121Message): void {
+  async publishCricketComplete(message: CricketMessage): Promise<void> {
+    this.publish(message);
+  }
+
+  private publish(message: RoundTheBoardMessage | Bobs27Message | Finish121Message | CricketMessage): void {
     if (this.failWith !== undefined) {
       throw this.failWith;
     }
@@ -375,5 +388,39 @@ export class FakeFinish121HistoryRepository extends FakePracticeHistory implemen
 
   async best(idpSubject: string): Promise<BestCheckout | null> {
     return toBestCheckout(this.bestItem(idpSubject));
+  }
+}
+
+/** A finished Cricket game as match-completion-service stores it: won in 8 darts against level 3. Alice's unless said. */
+export function cricketItem(gameId: string, completedAt: string, idpSubject = 'alice'): Record<string, any> {
+  return {
+    idpSubject,
+    gameId,
+    completedAt,
+    botLevel: 3,
+    firstThrower: 'player',
+    won: true,
+    darts: 8,
+    marks: 21,
+    points: 0,
+    botPoints: 0,
+    visits: [['T20', 'T19', 'T18'], ['M', 'M', 'M'], ['T17', 'T16', 'T15'], ['M', 'M', 'M'], ['D25', 'S25']],
+    version: 1,
+  };
+}
+
+/** A player's personal best item for Cricket, as match-completion-service keeps it: MPR in hundredths. */
+export function cricketBest(bestMprHundredths: number, idpSubject = 'alice'): Record<string, any> {
+  return { idpSubject, gameId: BEST_GAME_ID, bestMprHundredths };
+}
+
+/** An in-memory Cricket history table with the same rules as DynamoDbCricketHistoryRepository. */
+export class FakeCricketHistoryRepository extends FakePracticeHistory implements CricketHistoryRepository {
+  async list(idpSubject: string, after: RoundTheBoardHistoryKey | undefined, limit: number): Promise<CricketHistoryEntry[]> {
+    return this.query(idpSubject, after, limit).map(toCricketEntry);
+  }
+
+  async best(idpSubject: string): Promise<number | null> {
+    return toBestMpr(this.bestItem(idpSubject));
   }
 }

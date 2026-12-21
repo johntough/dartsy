@@ -159,6 +159,41 @@ test("a finished 121 Finish game is saved through the same queue, and shown in i
   }).toPass({ timeout: 30_000 });
 });
 
+test("a finished Cricket game against the bot is saved through the same queue, and shown in its own history", async ({ page }) => {
+  await openHome(page);
+  await openTab(page, "Practice");
+  await page.getByRole("button", { name: "Start Cricket" }).click();
+  await page.getByRole("button", { name: /Beginner/ }).click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  const hit = async (target: string, bed: string) => {
+    await page.getByRole("button", { name: new RegExp(`^${target}, `) }).click();
+    await page.getByRole("dialog").getByRole("button", { name: new RegExp(`^${bed}`) }).click();
+  };
+  // Every target closed in three visits, the real bot throwing in between (too few darts for a Beginner to win).
+  for (const visit of [["20", "19", "18"], ["17", "16", "15"]]) {
+    await expect(page.getByText("Dart 1")).toBeVisible({ timeout: 10_000 });
+    for (const target of visit) await hit(target, "Treble");
+  }
+  await expect(page.getByText("Dart 1")).toBeVisible({ timeout: 10_000 });
+  await hit("Bull", "Bullseye");
+  await hit("Bull", "Outer bull");
+  const save = page.waitForResponse(
+    (response) => response.url() === `${STACK.matchEngine}/practice/cricket` && response.request().method() === "POST",
+  );
+  await page.getByRole("alertdialog").getByRole("button", { name: "Win the game" }).click();
+
+  expect((await save).status()).toBe(202);
+  await expect(page.getByRole("button", { name: "Play Again" })).toBeEnabled();
+
+  // As for Round the Board: it arrives a moment after the save. 21 marks in 8 darts: 7.88 marks per round.
+  await page.getByRole("button", { name: "View History" }).click();
+  await expect(async () => {
+    await openTab(page, "Stats");
+    await page.getByRole("button", { name: "Cricket History" }).click();
+    await expect(page.getByRole("button", { name: /personal best.*Won.*7\.88/ }).first()).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+});
+
 test("a tournament is stored and drawn by tournament-service, takes a result, and is found in the list", async ({ page, player }) => {
   // A venue of this run's own, so the list's group is this test's tournament alone.
   const venue = `Stack Venue ${player.name}`;

@@ -208,3 +208,29 @@ export interface Finish121HistoryPage {
    */
   best: { checkout: number; attempts: number } | null;
 }
+
+/** A finished Cricket game in the signed-in player's history: GET /practice/cricket/history. */
+export interface CricketHistoryEntry {
+  gameId: string;
+  /** ISO-8601. */
+  completedAt: string;
+  /** 1 to 6. */
+  botLevel: number;
+  firstThrower: "player" | "bot";
+  won: boolean;
+  /** The player's darts, the marks of theirs that counted, and their points. */
+  darts: number;
+  marks: number;
+  points: number;
+  botPoints: number;
+  /** Each visit, in order, the player's and the bot's taking turns from firstThrower. */
+  visits: string[][];
+}
+
+/** A page of the Cricket history, newest first. nextCursor fetches the next page; null on the last. */
+export interface CricketHistoryPage {
+  games: CricketHistoryEntry[];
+  nextCursor: string | null;
+  /** The player's best marks per round over all their games, won or lost, in hundredths. Null until they finish one. */
+  best: number | null;
+}

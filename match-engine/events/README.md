@@ -19,3 +19,5 @@ pointing at a queue that exists, as in docker compose.
 `complete-bobs-27.json` and `get-bobs-27-history.json` do the same for Bob's 27 (a game that ends on 113), with
 `bobs-27-complete.json`. `complete-finish-121.json` and `get-finish-121-history.json` do the same for 121 Finish (a highest
 checkout of 125, in 10 attempts), with `finish-121-complete.json`.
+`complete-cricket.json` and `get-cricket-history.json` do the same for Cricket (won 20–17 against level 3, at 4.40 marks
+per round), with `cricket-complete.json`.

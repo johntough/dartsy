@@ -1,7 +1,7 @@
 # darts-app
 
 Dartsy: score darts matches against a friend or a bot, keep your lifetime stats, practise with
-Round the Board, Bob's 27 and 121 Finish, and run knockout tournaments that every player can follow. Live at
+Round the Board, Bob's 27, 121 Finish and Cricket against a bot, and run knockout tournaments that every player can follow. Live at
 [www.dartsy.co.uk](https://www.dartsy.co.uk).
 
 ## Architecture
@@ -12,12 +12,12 @@ Everything runs in AWS `eu-west-2` (London).
 
 | Service | What it's responsible for |
 |---|---|
-| `ui` | The Next.js web app, hosted on Amplify Hosting. It handles sign-in with Cognito, runs the match in the browser (scoring, checkouts, the bot) and keeps the match in local storage, so a refresh doesn't lose it. It saves to match-engine at the end of each leg. Round the Board (doubles 1 to 20, a hit or a miss per dart), Bob's 27 (three darts at each double, for points) and 121 Finish (nine darts to check out a target that moves up and down) also run in the browser and are each sent once, when finished. `/board` is board mode: a device paired by a QR code scores one board of a tournament, with no menu or other screens. `src/proxy.ts` sets a per-request Content-Security-Policy. |
-| `match-engine` | The HTTP API, a TypeScript Lambda behind an API Gateway HTTP API. A Cognito JWT authorizer checks every request first. It registers users on first sign-in (reading their details from Cognito's userInfo endpoint), stores profiles and in-progress matches in DynamoDB, and returns lifetime stats. When a match finishes, it puts the match on the match-completion queue, and a finished practice game, Round the Board, Bob's 27 or 121 Finish, on the round-the-board-complete queue. It lists a player's match history and each practice game's history, read-only. See `specs/match-engine-to-typescript-lambda-mvp.md`. |
+| `ui` | The Next.js web app, hosted on Amplify Hosting. It handles sign-in with Cognito, runs the match in the browser (scoring, checkouts, the bot) and keeps the match in local storage, so a refresh doesn't lose it. It saves to match-engine at the end of each leg. Round the Board (doubles 1 to 20, a hit or a miss per dart), Bob's 27 (three darts at each double, for points) 121 Finish (nine darts to check out a target that moves up and down) and Cricket (20 to 15 and the bull against a bot of six levels, entered by tapping the board) also run in the browser and are each sent once, when finished. `/board` is board mode: a device paired by a QR code scores one board of a tournament, with no menu or other screens. `src/proxy.ts` sets a per-request Content-Security-Policy. |
+| `match-engine` | The HTTP API, a TypeScript Lambda behind an API Gateway HTTP API. A Cognito JWT authorizer checks every request first. It registers users on first sign-in (reading their details from Cognito's userInfo endpoint), stores profiles and in-progress matches in DynamoDB, and returns lifetime stats. When a match finishes, it puts the match on the match-completion queue, and a finished practice game, Round the Board, Bob's 27, 121 Finish or Cricket, on the round-the-board-complete queue. It lists a player's match history and each practice game's history, read-only. See `specs/match-engine-to-typescript-lambda-mvp.md`. |
 | `tournament-service` | Tournaments and venues: a second TypeScript Lambda on match-engine's HTTP API, with its own `/tournaments` and `/venues` routes behind the same Cognito checks, and `/board` routes for the devices that score a tournament's boards: each has a token for one board, checked by the function. It keeps tournaments, scheduled for a date and time, makes their draws when their organisers ask, puts their matches onto boards, keeps their results, stats and venues, and lists them for every player: live, upcoming and finished. From the users table it can read only a player's name. See `specs/tournaments.md` and `specs/tournament-board-scoring.md`. |
 | `shared` | Code match-engine and tournament-service both use, bundled into each (a `file:` dependency, never deployed by itself): the match and its plausibility rules, and the HTTP API's requests, routes, callers and responses. `shared/testing` has the event and match fixtures their tests share. |
-| `match-completion-service` | Two TypeScript Lambdas, each triggered by its own SQS FIFO queue. `dartsy-match-completion` adds each completed match to the player's lifetime stats in the users table, and keeps it in their match history. A version check (optimistic locking) stops two updates at once from overwriting each other. `dartsy-round-the-board-completion` (`src/round-the-board-handler.ts`) keeps each finished practice game in the player's history: Round the Board's, Bob's 27's and 121 Finish's share the queue and the function, each with its own table. A message that fails three times moves to its queue's dead-letter queue. See `specs/match-completion-service-to-typescript-lambda.md`, `specs/round-the-board.md`, `specs/bobs-27.md` and `specs/121-finish.md`. |
-| `infra` | AWS CDK app with five stacks. `DartsyData` holds the DynamoDB tables (`dartsy-users`, `dartsy-matches`, `dartsy-match-history`, `dartsy-round-the-board-history`, `dartsy-bobs-27-history`, `dartsy-finish-121-history`, `dartsy-tournaments`, `dartsy-venues`, `dartsy-tournament-scoring`) and the two SQS queues and their dead-letter queues; it is only ever deployed by hand. `DartsyMatchEngine` holds the match-engine Lambda and the HTTP API. `DartsyTournamentService` holds the tournament-service Lambda and adds its routes to that API, found by its ID. `DartsyMatchCompletion` holds both match-completion-service Lambdas and their queue triggers. `DartsyMonitoring` holds the `Dartsy-Health` and `Dartsy-Usage` CloudWatch dashboards, the alarms and a monthly budget, which notify the `dartsy-alarms` SNS topic (its email subscription is added by hand). |
+| `match-completion-service` | Two TypeScript Lambdas, each triggered by its own SQS FIFO queue. `dartsy-match-completion` adds each completed match to the player's lifetime stats in the users table, and keeps it in their match history. A version check (optimistic locking) stops two updates at once from overwriting each other. `dartsy-round-the-board-completion` (`src/round-the-board-handler.ts`) keeps each finished practice game in the player's history: Round the Board's, Bob's 27's, 121 Finish's and Cricket's share the queue and the function, each with its own table. A message that fails three times moves to its queue's dead-letter queue. See `specs/match-completion-service-to-typescript-lambda.md`, `specs/round-the-board.md`, `specs/bobs-27.md`, `specs/121-finish.md` and `specs/cricket.md`. |
+| `infra` | AWS CDK app with five stacks. `DartsyData` holds the DynamoDB tables (`dartsy-users`, `dartsy-matches`, `dartsy-match-history`, `dartsy-round-the-board-history`, `dartsy-bobs-27-history`, `dartsy-finish-121-history`, `dartsy-cricket-history`, `dartsy-tournaments`, `dartsy-venues`, `dartsy-tournament-scoring`) and the two SQS queues and their dead-letter queues; it is only ever deployed by hand. `DartsyMatchEngine` holds the match-engine Lambda and the HTTP API. `DartsyTournamentService` holds the tournament-service Lambda and adds its routes to that API, found by its ID. `DartsyMatchCompletion` holds both match-completion-service Lambdas and their queue triggers. `DartsyMonitoring` holds the `Dartsy-Health` and `Dartsy-Usage` CloudWatch dashboards, the alarms and a monthly budget, which notify the `dartsy-alarms` SNS topic (its email subscription is added by hand). |
 
 ## Tests
 
@@ -64,6 +64,9 @@ Unit tests (`test/*.test.ts`):
   against match-completion-service's schema and fixture.
 - **`bobs-27.test.ts`, `bobs-27-history.test.ts`**: the same for Bob's 27: which games are finished, and its history.
 - **`finish-121.test.ts`, `finish-121-history.test.ts`**: and for 121 Finish: which games are possible, and its history.
+- **`cricket.test.ts`, `cricket-history.test.ts`**: and for Cricket: which games are finished (every dart a real bed, no
+  dart after the win), and its history with the best marks per round. The publisher's contract test also plays random
+  games through both services' checks, which must agree.
 - **`round-the-board-history.test.ts`**: the Round the Board history: newest first, 20 a page, its cursors (a 400 for
   one it didn't hand out), and only ever the caller's games. The repository's contract
   (`round-the-board-history-repository-contract.ts`) runs against the fake and, as an integration test, DynamoDB Local.
@@ -82,7 +85,7 @@ reruns match-engine's checks whenever match-completion-service or `shared` chang
 
 Mutation tests (`npm run test:mutation`, config in `stryker.config.json`): Stryker changes the code that decides what
 is saved, rejected and published (`match-service`, `match-access`, `match-history`, `round-the-board`,
-`round-the-board-history`, `bobs-27`, `bobs-27-history`, `finish-121`, `finish-121-history` and `user-service`) one small change at a time, such as `>` to `>=` or a deleted check, and
+`round-the-board-history`, `bobs-27`, `bobs-27-history`, `finish-121`, `finish-121-history`, `cricket`, `cricket-history` and `user-service`) one small change at a time, such as `>` to `>=` or a deleted check, and
 runs the unit tests against each. Every change must make a test fail: the score must be 100%, in CI too. If a change
 survives, add the test that catches it; if no test can (it doesn't change behaviour), disable it where it occurs with
 a `// Stryker disable next-line` comment that says why. Logging is never mutated (`stryker-ignore-logging.mjs`). The
@@ -171,6 +174,8 @@ Unit tests:
 - **`batch-outcome.test.ts`**: the local SQS poller's rule for which messages to delete.
 - **`bobs-27.test.ts`**: Bob's 27's message, the score worked out from it, the item kept and the personal best.
 - **`finish-121.test.ts`**: 121 Finish's message, its highest checkout, the item kept and the personal best.
+- **`cricket.test.ts`**: Cricket's message (only a finished game), the darts, marks and points read from it, the item
+  kept and the best marks per round.
 - **`round-the-board.test.ts`, `round-the-board-handler.test.ts`**: the Round the Board message, the item kept in the
   history, its conditional put, and the second Lambda's handler (a repeated game stored once, partial batch failures).
 
@@ -182,7 +187,7 @@ through the real handler into DynamoDB, including a redelivery after a partial f
 Mutation tests (`npm run test:mutation`), as in match-engine and with the same rules (100% score, in CI too): the
 stats logic (`match-completion.ts`), how the message is read (`match-state.ts`), the DynamoDB requests
 (`user-requests.ts`, kept apart from the repository's I/O so they can be unit-tested) and the local poller's delete rule
-(`local/batch-outcome.ts`), and the practice games' messages and items (`round-the-board.ts`, `bobs-27.ts`, `finish-121.ts`). The run uses `vitest.mutation.config.ts`: the unit tests only.
+(`local/batch-outcome.ts`), and the practice games' messages and items (`round-the-board.ts`, `bobs-27.ts`, `finish-121.ts`, `cricket.ts`). The run uses `vitest.mutation.config.ts`: the unit tests only.
 
 ### infra
 
@@ -251,6 +256,9 @@ Unit tests (`src/**/*.test.ts`):
   games it restores.
 - **`finish-121.test.ts`, `finish-121-storage.test.ts`**: 121 Finish's rules (the target, the base, the highest checkout,
   undo, finishing), and which stored games it restores.
+- **`cricket.test.ts`, `cricket-storage.test.ts`, `bot/cricket.test.ts`**: Cricket's rules (marks, points, dead
+  targets, the win, undo, what a dart would do), which stored games it restores, and the bot: its choice of target,
+  and its six levels calibrated to their marks per round.
 - **`round-the-board.test.ts`, `round-the-board-storage.test.ts`, `dartboard.test.ts`**: Round the Board's rules
   (misses, hits, undo, the 100-dart limit at a double, the success rate), the game kept in local storage
   (`practice-storage.ts`, which any practice game can use), and the board's geometry.
@@ -322,7 +330,7 @@ The contract tests import the services' code, so run `npm ci` in `match-engine`,
 
 Mutation tests (`npm run test:mutation`, config in `stryker.config.json`), as in match-engine: Stryker changes the
 code that decides the score, what's stored and what's saved (`visit`, `score-edit`, `match-storage`, `match-store`,
-`match-sync`, `match-requests`, `match-responses`, the checkout rules in `bot/strategy.ts`, `practice-storage`, Bob's 27's `bobs-27` and `bobs-27-storage`, 121 Finish's `finish-121` and `finish-121-storage`, Round the Board's `round-the-board`,
+`match-sync`, `match-requests`, `match-responses`, the checkout rules in `bot/strategy.ts`, `practice-storage`, Bob's 27's `bobs-27` and `bobs-27-storage`, 121 Finish's `finish-121` and `finish-121-storage`, Cricket's `cricket`, `cricket-storage` and the bot's `bot/cricket-strategy.ts`, Round the Board's `round-the-board`,
 `round-the-board-storage` and `dartboard`, tournaments' `tournament`, `tournament-boards`, `pairing-code`, `board-device`, `board-client`, `tournament-names`, `tournament-time`, `venues`,
 `bracket-layout` and `return-to`, and the bottom bar's `tabs` and screens' Back,
 `trail`), and every change must fail a unit test: the score must be 100%, in CI too. Survivors get a test, or a `// Stryker disable next-line` comment saying why
@@ -343,6 +351,8 @@ cover what the tests above can't, and leave the rules to them:
   Amplify's real code, get past it.
 - **`bobs-27.spec.ts`**: Bob's 27 from double 1 to the bullseye, with a refresh part way, to its grade and history.
 - **`121-finish.spec.ts`**: 121 Finish with a refresh part way, finished early, to its result and history.
+- **`cricket.spec.ts`**: Cricket against the real Beginner bot, entered by tapping the board, with the board and
+  buttons in view, a refresh part way, to its result and history; and by keyboard, with Undo taking back the bot's visit.
 - **`round-the-board.spec.ts`**: Round the Board round all 20 doubles, with the board and buttons in view, a refresh
   part way, and the result; and the game so far, from its menu.
 - **`tournament.spec.ts`**: a tournament made on the device's keyboard at a saved venue, edited and drawn, with byes,
@@ -371,7 +381,7 @@ build against the stack in `docker-compose.yaml` (the gateway's JWT authorizer, 
 DynamoDB Local, ElasticMQ and both match-completion-service Lambdas), with the CSP enforced. They check each service's
 hand-off to the next, which no other test does: a first sign-in registers the player; a finished match is saved and
 reaches the player's lifetime stats through the queue; a refresh after a saved leg is checked against the server's
-copy; a profile change is kept; a finished Round the Board game is accepted; a tournament is listed as upcoming, edited, drawn, takes
+copy; a profile change is kept; a finished Round the Board, Bob's 27, 121 Finish or Cricket game is accepted and reaches its history; a tournament is listed as upcoming, edited, drawn, takes
 a result, survives a reload and is found under its venue; a device's token opens its board and nothing
 else; and a tournament is scored on two paired devices, from its draw to its winner's stats, as someone else follows it. CI runs them on every push to `main`, before deploying anything.
 

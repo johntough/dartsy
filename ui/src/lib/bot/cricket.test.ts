@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { type Standing, type Thrower, hasWon, startingStanding, throwDart } from "@/lib/cricket";
+import { type Standing, type Thrower, hasWon, newGame, startingStanding, throwDart } from "@/lib/cricket";
 import { type Hit, scoreAt, targetLabel } from "./board";
-import { cricketDartOf, throwCricketVisit } from "./bot";
+import { botVisitFor, cricketDartOf, throwCricketVisit } from "./bot";
 import { CRICKET_BOT_LEVELS, cricketBotLevel, cricketSpreadFor } from "./cricket-levels";
 import { simulateCricket } from "./cricket-simulate";
 import { chooseCricketTarget } from "./cricket-strategy";
@@ -156,4 +156,28 @@ it("plays both sides' visits through the strategy", () => {
   // A perfect bot against a perfect opponent, the bot throwing first: it wins in three visits, the last of two darts.
   // Its eighth dart closes the bull with a mark to spare, which scores: 22 marks in 8 darts.
   expect(simulateCricket(1, PERFECT, PERFECT, mulberry32(1))).toMatchObject({ winRate: 1, roundsPerGame: 2.5, mpr: (22 / 8) * 3 });
+});
+
+describe("botVisitFor", () => {
+  const game = { ...newGame("4b8e2f1c-7d3a-4e9b-a5c6-1f2e3d4c5b6a", 6, "bot" as const), visits: [] };
+
+  it("throws the same visit at the same point of the same game, at the game's level", () => {
+    const visit = botVisitFor(game);
+    expect(visit).toEqual(botVisitFor({ ...game }));
+    expect(visit).toEqual(
+      throwCricketVisit(startingStanding(), cricketSpreadFor(6), mulberry32(seedOf(game.gameId, 0))),
+    );
+    expect(visit).toHaveLength(3);
+  });
+
+  it("throws differently at the next visit, in another game and at another level", () => {
+    // Over a few visits, so a chance match of three darts can't pass it.
+    const visits = (g: typeof game) =>
+      [0, 1, 2, 3].map((n) => botVisitFor({ ...g, visits: Array.from({ length: n * 2 }, () => ["M", "M", "M"]) }));
+    expect(visits({ ...game, gameId: "other" })).not.toEqual(visits(game));
+    expect(visits({ ...game, botLevel: 1 })).not.toEqual(visits(game));
+    expect(botVisitFor({ ...game, visits: [["M", "M", "M"], ["M", "M", "M"]] })).toEqual(
+      throwCricketVisit(startingStanding(), cricketSpreadFor(6), mulberry32(seedOf(game.gameId, 2))),
+    );
+  });
 });

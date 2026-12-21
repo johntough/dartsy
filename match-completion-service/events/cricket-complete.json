@@ -1,0 +1,23 @@
+{
+  "Records": [
+    {
+      "messageId": "00000000-0000-0000-0000-000000000001",
+      "receiptHandle": "manual-invoke",
+      "body": "{\"game\":\"cricket\",\"idpSubject\":\"player-sub\",\"gameId\":\"4b8e2f1c-7d3a-4e9b-a5c6-1f2e3d4c5b6a\",\"botLevel\":3,\"firstThrower\":\"player\",\"visits\":[[\"T20\",\"S20\",\"M\"],[\"S19\",\"S19\",\"M\"],[\"T19\",\"M\",\"S18\"],[\"S19\",\"T17\",\"M\"],[\"D18\",\"S17\",\"M\"],[\"S17\",\"T16\",\"M\"],[\"D17\",\"T16\",\"S16\"],[\"T15\",\"M\",\"M\"],[\"T15\",\"D25\",\"S25\"]]}",
+      "attributes": {
+        "ApproximateReceiveCount": "1",
+        "SentTimestamp": "1796472000000",
+        "SenderId": "local",
+        "ApproximateFirstReceiveTimestamp": "0",
+        "MessageGroupId": "player-sub",
+        "MessageDeduplicationId": "4b8e2f1c-7d3a-4e9b-a5c6-1f2e3d4c5b6a",
+        "SequenceNumber": "1"
+      },
+      "messageAttributes": {},
+      "md5OfBody": "",
+      "eventSource": "aws:sqs",
+      "eventSourceARN": "arn:aws:sqs:eu-west-2:000000000000:round-the-board-complete.fifo",
+      "awsRegion": "eu-west-2"
+    }
+  ]
+}

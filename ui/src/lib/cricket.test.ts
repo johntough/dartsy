@@ -10,6 +10,9 @@ import {
   canUndo,
   closingOrder,
   cricketRequest,
+  dartLabel,
+  describeEffect,
+  effectOf,
   enterDart,
   formatMpr,
   hasClosedAll,
@@ -17,6 +20,7 @@ import {
   hitOf,
   isBotLevel,
   isClosed,
+  isDead,
   isDart,
   isFinished,
   isPossible,
@@ -25,6 +29,7 @@ import {
   newGame,
   opponentOf,
   replay,
+  shownDarts,
   standingOf,
   startingStanding,
   targetName,
@@ -34,6 +39,8 @@ import {
   undo,
   winnerOf,
 } from "@/lib/cricket";
+
+const MISSES_3 = ["M", "M", "M"];
 
 const gameOf = (visits: string[][], firstThrower: Thrower = "player"): CricketGame => ({
   gameId: "g1",
@@ -356,4 +363,83 @@ it("sends a copy of the game", () => {
   expect(request).toEqual({ gameId: "g1", botLevel: 3, firstThrower: "player", visits: [["S20", "M", "M"]] });
   request.visits[0]![0] = "M";
   expect(game.visits[0]![0]).toBe("S20");
+});
+
+describe("isDead", () => {
+  it("is a target both have closed, and only that", () => {
+    const standing = standingOf(gameOf([["T20", "T19", "D18"], ["T20", "S19", "T18"]]));
+    expect(isDead(standing, 20)).toBe(true);
+    expect(isDead(standing, 19)).toBe(false);
+    expect(isDead(standing, 18)).toBe(false);
+    expect(isDead(standing, 17)).toBe(false);
+  });
+});
+
+describe("effectOf", () => {
+  const standing = standingOf(gameOf([["T20", "S19", "D18"], ["T17", "M", "M"]]));
+
+  it.each<[string, string, Thrower, object | null]>([
+    ["a miss", "M", "player", null],
+    ["a first mark", "S16", "player", { target: 16, marksAfter: 1, closes: false, points: 0 }],
+    ["a second mark", "S19", "player", { target: 19, marksAfter: 2, closes: false, points: 0 }],
+    ["closing, and scoring the rest", "T18", "player", { target: 18, marksAfter: 3, closes: true, points: 36 }],
+    ["scoring on a closed number", "D20", "player", { target: 20, marksAfter: 3, closes: false, points: 40 }],
+    ["closing with a treble", "T15", "player", { target: 15, marksAfter: 3, closes: true, points: 0 }],
+    ["the bullseye", "D25", "player", { target: 25, marksAfter: 2, closes: false, points: 0 }],
+    ["the bot scoring on its own closed number", "T17", "bot", { target: 17, marksAfter: 3, closes: false, points: 51 }],
+    ["closing what the other has closed: no points", "T17", "player", { target: 17, marksAfter: 3, closes: true, points: 0 }],
+  ])("tells what %s would do", (_, dart, thrower, effect) => {
+    expect(effectOf(standing, thrower, dart)).toEqual(effect);
+  });
+
+  it("counts only the points the dart adds", () => {
+    const ahead = standingOf(gameOf([["T20", "D20", "M"], MISSES_3]));
+    expect(ahead.player.points).toBe(40);
+    expect(effectOf(ahead, "player", "S20")).toEqual({ target: 20, marksAfter: 3, closes: false, points: 20 });
+  });
+
+  it("tells that a dart at a dead target does nothing", () => {
+    const dead = standingOf(gameOf([["T20", "M", "M"], ["T20", "M", "M"]]));
+    expect(effectOf(dead, "player", "T20")).toEqual({ target: 20, marksAfter: 3, closes: false, points: 0 });
+  });
+});
+
+describe("dartLabel", () => {
+  it.each([
+    ["T20", "T20"],
+    ["S15", "S15"],
+    ["S25", "25"],
+    ["D25", "Bull"],
+    ["M", "Miss"],
+  ])("shows %s as %s", (dart, label) => {
+    expect(dartLabel(dart)).toBe(label);
+  });
+});
+
+describe("shownDarts", () => {
+  it("is nothing before the first dart", () => {
+    expect(shownDarts(gameOf([]))).toBeNull();
+  });
+
+  it("is the visit being thrown, whoever's it is", () => {
+    expect(shownDarts(gameOf([["T20"]]))).toEqual({ thrower: "player", darts: ["T20"] });
+    expect(shownDarts(gameOf([["T20", "M", "M"]]))).toEqual({ thrower: "player", darts: ["T20", "M", "M"] });
+    expect(shownDarts(gameOf([["T20", "M", "M"], ["S19", "M", "D17"]]))).toEqual({ thrower: "bot", darts: ["S19", "M", "D17"] });
+    expect(shownDarts(gameOf([["S19", "M", "D17"]], "bot"))).toEqual({ thrower: "bot", darts: ["S19", "M", "D17"] });
+    expect(shownDarts(gameOf([MISSES_3, ["S18"]], "bot"))).toEqual({ thrower: "player", darts: ["S18"] });
+  });
+});
+
+describe("describeEffect", () => {
+  it.each<[string, { target: 20 | 25; marksAfter: number; closes: boolean; points: number }, string]>([
+    ["closing", { target: 20, marksAfter: 3, closes: true, points: 0 }, "Closes 20"],
+    ["closing the bull", { target: 25, marksAfter: 3, closes: true, points: 0 }, "Closes Bull"],
+    ["closing and scoring", { target: 20, marksAfter: 3, closes: true, points: 20 }, "Closes 20 · +20"],
+    ["scoring", { target: 20, marksAfter: 3, closes: false, points: 40 }, "+40 points"],
+    ["one mark", { target: 20, marksAfter: 1, closes: false, points: 0 }, "1 of 3 marks"],
+    ["two marks", { target: 20, marksAfter: 2, closes: false, points: 0 }, "2 of 3 marks"],
+    ["nothing", { target: 20, marksAfter: 3, closes: false, points: 0 }, "No points"],
+  ])("says what %s does", (_, effect, words) => {
+    expect(describeEffect(effect)).toBe(words);
+  });
 });

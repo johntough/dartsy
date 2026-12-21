@@ -30,6 +30,7 @@
   "mutate": [
     "local/batch-outcome.ts",
     "src/bobs-27.ts",
+    "src/cricket.ts",
     "src/finish-121.ts",
     "src/match-completion.ts",
     "src/match-history.ts",

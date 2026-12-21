@@ -33,6 +33,7 @@ const TASKS = [
   "/practice/round-the-board",
   "/practice/bobs-27",
   "/practice/121-finish",
+  "/practice/cricket",
   "/tournaments/new",
   "/profile",
 ];

@@ -18,9 +18,11 @@ import {
   view,
 } from "@/test/fake-tournaments";
 import { scoreOf } from "@/lib/bobs-27";
+import { replay, type Thrower } from "@/lib/cricket";
 import { highestOf } from "@/lib/finish-121";
 import type {
   Bobs27HistoryEntry,
+  CricketHistoryEntry,
   Finish121HistoryEntry,
   LifetimeStats,
   MatchConfigRequest,
@@ -82,6 +84,9 @@ export class FakeMatchEngine {
   /** And the same for 121 Finish. */
   finish121Games: { gameId: string; attempts: number[] }[] = [];
   finish121History: Finish121HistoryEntry[] = [];
+  /** And for Cricket. */
+  cricketGames: { gameId: string; botLevel: number; firstThrower: Thrower; visits: string[][] }[] = [];
+  cricketHistory: CricketHistoryEntry[] = [];
   /** Every tournament, by anyone: GET /tournaments?tab= lists them by startsAt, and whether they're drawn and finished. */
   tournaments: FakeTournament[] = [];
   /** Tournaments in a page of a list; the real one has 30. */
@@ -216,6 +221,24 @@ export class FakeMatchEngine {
         games: this.finish121History.slice(start, end),
         nextCursor: end < this.finish121History.length ? String(end) : null,
         best: best ?? null,
+      });
+    }
+    if (route === "POST /practice/cricket") {
+      const game = body as FakeMatchEngine["cricketGames"][number];
+      this.cricketGames.push(game);
+      this.cricketHistory.unshift(cricketHistoryGame(game.gameId, new Date().toISOString(), game));
+      return new Response(null, { status: 202 });
+    }
+    const cricketPage = path.match(/^\/practice\/cricket\/history(?:\?cursor=(\d+))?$/);
+    if (method === "GET" && cricketPage) {
+      const start = Number(cricketPage[1] ?? 0);
+      const end = start + this.historyPageSize;
+      // As match-completion keeps it: the highest MPR of every game, won or lost, in hundredths.
+      const mprs = this.cricketHistory.map(({ marks, darts }) => Math.round((marks / darts) * 300));
+      return json({
+        games: this.cricketHistory.slice(start, end),
+        nextCursor: end < this.cricketHistory.length ? String(end) : null,
+        best: mprs.length === 0 ? null : Math.max(...mprs),
       });
     }
     if (route === "POST /match/local/configure") {
@@ -472,5 +495,31 @@ export function finish121HistoryGame(
     highestCheckout: highest?.checkout ?? null,
     attemptsToHighest: highest?.attempts ?? null,
     attempts,
+  };
+}
+
+/** A finished Cricket game as GET /practice/cricket/history returns it: by default won in 8 darts against level 3. */
+export function cricketHistoryGame(
+  gameId: string,
+  completedAt: string,
+  { botLevel = 3, firstThrower = "player", visits = [["T20", "T19", "T18"], ["M", "M", "M"], ["T17", "T16", "T15"], ["M", "M", "M"], ["D25", "S25"]] }: {
+    botLevel?: number;
+    firstThrower?: Thrower;
+    visits?: string[][];
+  } = {},
+): CricketHistoryEntry {
+  const { standing, winner } = replay(firstThrower, visits);
+  const { player, bot } = standing;
+  return {
+    gameId,
+    completedAt,
+    botLevel,
+    firstThrower,
+    won: winner === "player",
+    darts: player.darts,
+    marks: player.counted,
+    points: player.points,
+    botPoints: bot.points,
+    visits,
   };
 }

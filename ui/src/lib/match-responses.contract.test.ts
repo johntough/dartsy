@@ -7,11 +7,13 @@ import {
   readMatchHistoryPage,
   readProfile,
   readBobs27HistoryPage,
+  readCricketHistoryPage,
   readFinish121HistoryPage,
   readRoundTheBoardHistoryPage,
 } from "@/lib/match-responses";
 import { normaliseRestored } from "@/lib/match-storage";
 import * as bobs27 from "@/lib/bobs-27";
+import * as cricket from "@/lib/cricket";
 import * as finish121 from "@/lib/finish-121";
 import { DOUBLES, hit, miss, newGame, roundTheBoardRequest, totalDarts } from "@/lib/round-the-board";
 import { applyVisit } from "@/lib/visit";
@@ -53,10 +55,13 @@ const { Bobs27Service } = await import("../../../match-engine/src/bobs-27");
 const { Bobs27HistoryService } = await import("../../../match-engine/src/bobs-27-history");
 const { Finish121Service } = await import("../../../match-engine/src/finish-121");
 const { Finish121HistoryService } = await import("../../../match-engine/src/finish-121-history");
+const { CricketService } = await import("../../../match-engine/src/cricket");
+const { CricketHistoryService } = await import("../../../match-engine/src/cricket-history");
 const { EMPTY_LIFETIME_STATS } = await import("../../../match-engine/src/user-repository");
 const { apiEvent } = await import("../../../match-engine/test/events");
 const {
   FakeBobs27HistoryRepository,
+  FakeCricketHistoryRepository,
   FakeFinish121HistoryRepository,
   FakeMatchHistoryRepository,
   FakeMatchRepository,
@@ -85,6 +90,9 @@ const { Bobs27MessageSchema, toBobs27Item, updateBestScoreInput } = await import
 const { Finish121MessageSchema, readGame, toFinish121Item, updateBestCheckoutInput } = await import(
   "../../../match-completion-service/src/finish-121"
 );
+const { CricketMessageSchema, toCricketItem, mprHundredths, updateBestMprInput } = await import(
+  "../../../match-completion-service/src/cricket"
+);
 const { RoundTheBoardMessageSchema, toRoundTheBoardItem, updateBestInput } = await import(
   "../../../match-completion-service/src/round-the-board"
 );
@@ -99,6 +107,7 @@ let roundTheBoard: InstanceType<typeof FakeRoundTheBoardPublisher>;
 let roundTheBoardHistory: InstanceType<typeof FakeRoundTheBoardHistoryRepository>;
 let bobs27History: InstanceType<typeof FakeBobs27HistoryRepository>;
 let finish121History: InstanceType<typeof FakeFinish121HistoryRepository>;
+let cricketHistory: InstanceType<typeof FakeCricketHistoryRepository>;
 let handler: ReturnType<typeof createHandler>;
 let tournamentHandler: ReturnType<typeof createTournamentHandler>;
 
@@ -110,6 +119,7 @@ beforeEach(() => {
   roundTheBoardHistory = new FakeRoundTheBoardHistoryRepository();
   bobs27History = new FakeBobs27HistoryRepository();
   finish121History = new FakeFinish121HistoryRepository();
+  cricketHistory = new FakeCricketHistoryRepository();
   handler = createHandler({
     matchService: new MatchService(new FakeMatchRepository(), publisher, () => "m1"),
     userService: new UserService(users, new FakeUserInfoClient({ email: "alice@example.com", name: "Alice" })),
@@ -120,6 +130,8 @@ beforeEach(() => {
     bobs27HistoryService: new Bobs27HistoryService(bobs27History),
     finish121Service: new Finish121Service(roundTheBoard),
     finish121HistoryService: new Finish121HistoryService(finish121History),
+    cricketService: new CricketService(roundTheBoard),
+    cricketHistoryService: new CricketHistoryService(cricketHistory),
   });
   const tournaments = new FakeTournamentRepository();
   const boards = new FakeBoardRepository(tournaments);
@@ -338,6 +350,52 @@ describe("match-engine's responses, read by the UI", () => {
       ],
       nextCursor: null,
       best: expected,
+    });
+  });
+
+  it.each<[string, cricket.Thrower, string[][]]>([
+    ["won 20–17", "player", [
+      ["T20", "S20", "M"], ["S19", "S19", "M"], ["T19", "M", "S18"], ["S19", "T17", "M"], ["D18", "S17", "M"],
+      ["S17", "T16", "M"], ["D17", "T16", "S16"], ["T15", "M", "M"], ["T15", "D25", "S25"],
+    ]],
+    ["lost, throwing second, with points on dead targets", "bot", [
+      ["T20", "T19", "T18"], ["T20", "T20", "S19"], ["T17", "T16", "T15"], ["T19", "D18", "M"], ["M", "D25", "S25"],
+    ]],
+  ])("POST /practice/cricket, then GET /practice/cricket/history: a game the UI played, %s, as kept, with the same best", async (_, firstThrower, visits) => {
+    let game = cricket.newGame("4b8e2f1c-7d3a-4e9b-a5c6-1f2e3d4c5b6a", 3, firstThrower);
+    for (const visit of visits) {
+      game = cricket.toThrow(game) === "bot" ? cricket.addBotVisit(game, visit) : visit.reduce(cricket.enterDart, game);
+    }
+    expect(game.visits).toEqual(visits);
+    expect(cricket.isFinished(game)).toBe(true);
+
+    await call("POST", "/practice/cricket", cricket.cricketRequest(game));
+
+    const message = CricketMessageSchema.parse(roundTheBoard.published[0]);
+    const item = toCricketItem(message, "2026-12-21T12:00:00.000Z");
+    expect(item.idpSubject).toBe("sub-alice");
+    await cricketHistory.seed(item);
+    const { Key, ExpressionAttributeNames: names, ExpressionAttributeValues: values } = updateBestMprInput("history", item.idpSubject, mprHundredths(item));
+    await cricketHistory.seed({ ...Key, [names!["#best"]!]: values![":best"] });
+
+    const { player, bot } = cricket.standingOf(game);
+    expect(readCricketHistoryPage(await call("GET", "/practice/cricket/history"))).toEqual({
+      games: [
+        {
+          gameId: game.gameId,
+          completedAt: "2026-12-21T12:00:00.000Z",
+          botLevel: 3,
+          firstThrower,
+          won: cricket.winnerOf(game) === "player",
+          darts: player.darts,
+          marks: player.counted,
+          points: player.points,
+          botPoints: bot.points,
+          visits,
+        },
+      ],
+      nextCursor: null,
+      best: cricket.mprHundredths(player),
     });
   });
 

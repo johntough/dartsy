@@ -23,6 +23,7 @@ import type { RouteKey } from '../../tournament-service/src/routes.ts';
 import {
   ALARM_TOPIC_NAME,
   BOBS_27_HISTORY_TABLE_NAME,
+  CRICKET_HISTORY_TABLE_NAME,
   FINISH_121_HISTORY_TABLE_NAME,
   HEALTH_DASHBOARD_NAME,
   MATCHES_TABLE_NAME,
@@ -67,6 +68,7 @@ const TABLES = [
   ROUND_THE_BOARD_HISTORY_TABLE_NAME,
   BOBS_27_HISTORY_TABLE_NAME,
   FINISH_121_HISTORY_TABLE_NAME,
+  CRICKET_HISTORY_TABLE_NAME,
   TOURNAMENTS_TABLE_NAME,
   VENUES_TABLE_NAME,
   TOURNAMENT_SCORING_TABLE_NAME,
@@ -141,7 +143,6 @@ export class MonitoringStack extends Stack {
     const apiRequests = api('Count', 'Sum', 'Requests');
     const api4xx = api('4xx', 'Sum', '4xx');
     const api5xx = api('5xx', 'Sum', '5xx');
-    const apiLatencyP50 = api('Latency', 'p50', 'Latency p50');
     const apiLatencyP95 = api('Latency', 'p95', 'Latency p95');
     const apiIntegrationLatencyP95 = api('IntegrationLatency', 'p95', 'In the Lambda p95');
 
@@ -298,7 +299,9 @@ export class MonitoringStack extends Stack {
       new GraphWidget({
         title: 'API latency (ms)',
         width: 12,
-        left: [apiLatencyP50, apiLatencyP95, apiIntegrationLatencyP95],
+        // No p50: the table of routes below has each route's. Leaving it out keeps the dashboard within the free 50
+        // metrics.
+        left: [apiLatencyP95, apiIntegrationLatencyP95],
       }),
     );
 
@@ -388,7 +391,9 @@ export class MonitoringStack extends Stack {
         title: 'UI (Amplify Hosting) requests, errors and latency',
         width: 12,
         left: [amplify('WebRequests', 'Sum', 'Requests')],
-        right: [amplify('Web4xxErrors', 'Sum', '4xx'), web5xx, amplify('WebLatency', 'p95', 'Latency p95 (ms)')],
+        // No 4xx: on a static site they're mostly bots asking for pages that aren't there. Leaving them out keeps the
+        // dashboard within the free 50 metrics.
+        right: [web5xx, amplify('WebLatency', 'p95', 'Latency p95 (ms)')],
       }),
     );
 
@@ -477,10 +482,11 @@ export class MonitoringStack extends Stack {
     );
 
     usage.addWidgets(
-      daily('Round the Board games', 'round_the_board_completed', roundTheBoardLogGroup),
+      daily('Round the Board games', 'round_the_board_completed', roundTheBoardLogGroup, 6),
       // The same function: it keeps every practice game.
-      daily("Bob's 27 games", 'bobs_27_completed', roundTheBoardLogGroup),
-      daily('121 Finish games', 'finish_121_completed', roundTheBoardLogGroup),
+      daily("Bob's 27 games", 'bobs_27_completed', roundTheBoardLogGroup, 6),
+      daily('121 Finish games', 'finish_121_completed', roundTheBoardLogGroup, 6),
+      daily('Cricket games', 'cricket_completed', roundTheBoardLogGroup, 6),
     );
 
     usage.addWidgets(

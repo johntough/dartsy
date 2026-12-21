@@ -7,6 +7,9 @@ import { Bobs27HistoryService } from './bobs-27-history';
 import { DynamoDbBobs27HistoryRepository } from './bobs-27-history-repository';
 import { CognitoUserInfoClient } from './cognito-user-info';
 import { loadConfig, logger } from './config';
+import { CricketRequestSchema, CricketService } from './cricket';
+import { CricketHistoryService } from './cricket-history';
+import { DynamoDbCricketHistoryRepository } from './cricket-history-repository';
 import { Finish121RequestSchema, Finish121Service } from './finish-121';
 import { Finish121HistoryService } from './finish-121-history';
 import { DynamoDbFinish121HistoryRepository } from './finish-121-history-repository';
@@ -40,6 +43,8 @@ export interface Services {
   bobs27HistoryService: Bobs27HistoryService;
   finish121Service: Finish121Service;
   finish121HistoryService: Finish121HistoryService;
+  cricketService: CricketService;
+  cricketHistoryService: CricketHistoryService;
 }
 
 /** One function per route key: the Record type makes TypeScript require exactly the keys in routes.ts. */
@@ -59,6 +64,8 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
   'GET /practice/bobs27/history': listBobs27History,
   'POST /practice/finish121': completeFinish121,
   'GET /practice/finish121/history': listFinish121History,
+  'POST /practice/cricket': completeCricket,
+  'GET /practice/cricket/history': listCricketHistory,
 };
 
 async function configureMatch({ event, caller }: ApiRequest, { matchService }: Services): Promise<HttpResponse> {
@@ -152,6 +159,20 @@ async function listFinish121History(
   return json(200, await finish121HistoryService.list(caller.subject, event.queryStringParameters?.cursor));
 }
 
+/** A finished Cricket game, for the caller's history. 202: it's stored once match-completion has it. */
+async function completeCricket({ event, caller }: ApiRequest, { cricketService }: Services): Promise<HttpResponse> {
+  await cricketService.complete(caller.subject, parseBody(event, CricketRequestSchema));
+  return empty(202);
+}
+
+/** A page of the caller's finished Cricket games, newest first. ?cursor= is the previous page's nextCursor. */
+async function listCricketHistory(
+  { event, caller }: ApiRequest,
+  { cricketHistoryService }: Services,
+): Promise<HttpResponse> {
+  return json(200, await cricketHistoryService.list(caller.subject, event.queryStringParameters?.cursor));
+}
+
 /** Creates a handler over the given services. Tests pass services built on fakes; Lambda uses the ones below. */
 export function createHandler(services: Services) {
   return createApiHandler(routes, services, logger);
@@ -186,5 +207,9 @@ export const handler = createHandler({
   finish121Service: new Finish121Service(practicePublisher),
   finish121HistoryService: new Finish121HistoryService(
     new DynamoDbFinish121HistoryRepository(documentClient, config.finish121HistoryTableName),
+  ),
+  cricketService: new CricketService(practicePublisher),
+  cricketHistoryService: new CricketHistoryService(
+    new DynamoDbCricketHistoryRepository(documentClient, config.cricketHistoryTableName),
   ),
 });

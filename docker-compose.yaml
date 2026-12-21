@@ -22,6 +22,7 @@ services:
       DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: round-the-board-history
       DYNAMODB_BOBS_27_HISTORY_TABLE: bobs-27-history
       DYNAMODB_FINISH_121_HISTORY_TABLE: finish-121-history
+      DYNAMODB_CRICKET_HISTORY_TABLE: cricket-history
       MATCH_COMPLETION_QUEUE_URL: http://elasticmq:9324/000000000000/match-completion-queue.fifo
       ROUND_THE_BOARD_QUEUE_URL: http://elasticmq:9324/000000000000/round-the-board-complete.fifo
       COGNITO_DOMAIN: ${COGNITO_DOMAIN:?set COGNITO_DOMAIN in .env}
@@ -153,6 +154,7 @@ services:
       DYNAMODB_ROUND_THE_BOARD_HISTORY_TABLE: round-the-board-history
       DYNAMODB_BOBS_27_HISTORY_TABLE: bobs-27-history
       DYNAMODB_FINISH_121_HISTORY_TABLE: finish-121-history
+      DYNAMODB_CRICKET_HISTORY_TABLE: cricket-history
       AWS_LAMBDA_FUNCTION_TIMEOUT: "10"
       AWS_REGION: eu-west-2
       AWS_ACCESS_KEY_ID: x
