@@ -34,6 +34,15 @@ export async function getAccessToken(): Promise<string | undefined> {
 }
 
 /**
+ * The current ID token, refreshed first if it has expired: only for live viewing's Event API, which doesn't take
+ * access tokens (spec: tournament-live-viewing, D2). Undefined when signed out.
+ */
+export async function getIdToken(): Promise<string | undefined> {
+  const { tokens } = await fetchAuthSession();
+  return tokens?.idToken?.toString();
+}
+
+/**
  * The Cognito groups the signed-in user is in, from their access token: none when signed out. Joining one shows at the
  * next token refresh, or sign-in.
  */

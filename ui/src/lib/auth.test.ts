@@ -54,6 +54,14 @@ describe("auth", () => {
     expect(headers.get("Content-Type")).toBe("application/json");
   });
 
+  it("gives the ID token for live viewing's Event API, which doesn't take access tokens", async () => {
+    const { getIdToken } = await import("@/lib/auth");
+    amplify.fetchAuthSession.mockResolvedValue({ tokens: { idToken: { toString: () => "id-abc" } } });
+    expect(await getIdToken()).toBe("id-abc");
+    signedInAs(undefined);
+    expect(await getIdToken()).toBeUndefined();
+  });
+
   it("sends no Authorization header when signed out", async () => {
     signedInAs(undefined);
     const { authFetch, getAccessToken } = await import("@/lib/auth");

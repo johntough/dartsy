@@ -12,6 +12,15 @@ import { normaliseKey } from "@/lib/venues";
  * template as the real draw places them), so tests know who's where. The contract test checks the real responses.
  */
 
+/** PUT /board/matches/{index}/visits, as it's kept. */
+export interface FakeCurrentLeg {
+  attempt: number;
+  legs: { top: number; bottom: number };
+  seq: number;
+  starter: Side;
+  visits: Record<Side, { score: number; dartsAtDouble: number }[]>;
+}
+
 export interface FakeTournament {
   tournamentId: string;
   creatorSubject: string;
@@ -32,7 +41,7 @@ export interface FakeTournament {
   schedule?: Record<number, NonNullable<BracketMatch["schedule"]>>;
   corrected?: number[];
   /** The leg each live match is in the middle of, as its board last sent it (tournament-live-viewing, D5). */
-  currentLegs?: Record<number, { seq: number }>;
+  currentLegs?: Record<number, FakeCurrentLeg>;
   /** What GET .../matches/{index}/stats answers, by index: the matches a board scored. */
   stats?: Record<number, MatchHistoryDetail>;
   /** The boards with a device. */
@@ -203,6 +212,52 @@ export function boardView(tournament: FakeTournament, board: number): Record<str
   return { ...about, state: "live", match, matchState: tournament.played![matchIndex] };
 }
 
+/**
+ * GET .../matches/{index}/live, as tournament-service answers (tournament-live-viewing, D8); undefined for a tournament
+ * without live viewing.
+ */
+export function liveView(tournament: FakeTournament, index: number): Record<string, unknown> | undefined {
+  if (tournament.scoring?.liveViewing !== true) return undefined;
+  const round = view(tournament, "").rounds.find(({ matches }) => matches.some((match) => match.index === index))!;
+  const { top, bottom, state, schedule } = round.matches.find((match) => match.index === index)!;
+  const match =
+    top === null || bottom === null
+      ? null
+      : { matchIndex: index, top, bottom, round: round.name, bestOf: round.bestOf, startingScore: tournament.scoring.startingScore };
+  if (state === "played") {
+    const isScored = index in (tournament.stats ?? {}) && !(tournament.corrected ?? []).includes(index);
+    return { state: "complete", board: null, match, matchState: isScored ? (tournament.played?.[index] ?? null) : null };
+  }
+  if (schedule?.state === "live") {
+    const matchState = tournament.played![index]!;
+    const leg = tournament.currentLegs?.[index];
+    return {
+      state: "live",
+      board: schedule.board,
+      match,
+      attempt: Number(matchState.matchId.split(":")[2]),
+      legsPlayed: matchState.initiatorUserMatchState.legsWon + matchState.challengedUserMatchState.legsWon,
+      seq: leg?.seq ?? 0,
+      matchState,
+      currentLeg: leg === undefined ? null : { starter: leg.starter, visits: leg.visits },
+    };
+  }
+  if (schedule?.state === "waiting") return { state: "waiting", board: schedule.board, match };
+  return { state: "pending", board: null, match };
+}
+
+/** PUT /board/matches/{index}/visits: false if it isn't for the attempt and legs the board has live, or isn't newer. */
+export function saveVisits(tournament: FakeTournament, board: number, index: number, leg: FakeCurrentLeg): boolean {
+  const place = tournament.schedule?.[index];
+  const stored = tournament.played?.[index];
+  if (place?.state !== "live" || place.board !== board || stored === undefined) return false;
+  const isSameLegs = place.legs?.top === leg.legs.top && place.legs?.bottom === leg.legs.bottom;
+  const isNewer = (tournament.currentLegs?.[index]?.seq ?? 0) < leg.seq;
+  if (Number(stored.matchId.split(":")[2]) !== leg.attempt || !isSameLegs || !isNewer) return false;
+  (tournament.currentLegs ??= {})[index] = leg;
+  return true;
+}
+
 /** POST /board/matches/{index}/start: false if the match isn't on the board. */
 export function startOnBoard(tournament: FakeTournament, board: number, index: number, firstThrower: Side): boolean {
   const shown = boardView(tournament, board) as { state: string; match?: { matchIndex: number; top: string; bottom: string; bestOf: number; startingScore: number } };
@@ -228,7 +283,8 @@ export function saveOnBoard(tournament: FakeTournament, board: number, index: nu
   const place = tournament.schedule?.[index];
   if (place?.state !== "live" || place.board !== board || legsPlayed(match) < legsPlayed(stored)) return false;
   const [top, bottom] = [match.initiatorUserMatchState, match.challengedUserMatchState];
-  // As the server does, the leg just won is cleared.
+  // As the server does, the leg just won is cleared, and so is the leg under way that viewers had.
+  delete tournament.currentLegs?.[index];
   tournament.played![index] = { ...match, initiatorUserMatchState: { ...top, scores: [] }, challengedUserMatchState: { ...bottom, scores: [] } };
   place.legs = { top: top.legsWon, bottom: bottom.legsWon };
   if (match.matchStatus === "COMPLETED") {

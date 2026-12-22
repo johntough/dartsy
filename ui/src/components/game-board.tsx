@@ -36,6 +36,11 @@ interface GameBoardProps {
   isBotTurn?: boolean;
   /** Given until the match begins: makes a player throw first (see Scoreboard). */
   onChooseFirstThrower?: (player: Player) => void;
+  /**
+   * Watched, not scored (spec: tournament-live-viewing, D13): no keypad, entered score or bot, and the history can't be
+   * tapped. `menu` is then a bar across the top, and the scoreboard and history take the whole width.
+   */
+  readOnly?: boolean;
 }
 
 /**
@@ -67,8 +72,36 @@ export default function GameBoard({
   isBotMatch = false,
   isBotTurn = false,
   onChooseFirstThrower,
+  readOnly = false,
 }: GameBoardProps) {
   const isDisabled = !!winner || !!matchWinner || isBotTurn;
+
+  if (readOnly) {
+    return (
+      <div className="mx-auto flex h-full w-full max-w-4xl flex-col gap-2 p-2 sm:gap-3 sm:p-4">
+        <div className="flex h-12 shrink-0 items-center gap-2">{menu}</div>
+        <section className="flex min-h-0 flex-1 flex-col gap-2 sm:gap-3" aria-label="Scores">
+          <Scoreboard
+            player1Name={player1Name}
+            player2Name={player2Name}
+            player1Location={player1Location}
+            scores={scores}
+            matchAverages={matchAverages}
+            legAverages={legAverages}
+            currentPlayer={currentPlayer}
+            winner={winner}
+            legs={legs}
+            legsWon={legsWon}
+            legStarter={legStarter}
+            showAverage={showAverage}
+          />
+          <div className="min-h-0 flex-1">
+            <ScoreHistory history={history} inputValue="" currentPlayer={isDisabled ? null : currentPlayer} editing={null} />
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto flex h-full w-full max-w-6xl flex-col gap-2 p-2 sm:gap-3 sm:p-4 landscape:grid landscape:grid-cols-[minmax(0,1fr)_minmax(16rem,24rem)] landscape:grid-rows-[minmax(0,1fr)] landscape:lg:gap-6">

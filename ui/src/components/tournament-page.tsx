@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { getAccessToken } from "@/lib/auth";
 import { saveReturnTo } from "@/lib/return-to";
+import { watchPath } from "@/lib/tournament";
 
 type Visitor = "checking" | "signedOut" | "signedIn";
 
@@ -21,7 +22,7 @@ type Visitor = "checking" | "signedOut" | "signedIn";
  */
 export default function TournamentPage() {
   const { toast } = useToast();
-  const { game, back } = useApp();
+  const { game, back, open } = useApp();
   const query = useSearchParams();
   const tournamentId = query.get("id") ?? "";
   // Whether there's a session, known before the player is loaded: so a visitor with none is asked to log in at once,
@@ -58,7 +59,12 @@ export default function TournamentPage() {
   if (game.isLoggedIn) {
     return (
       <TabScreen>
-        <TournamentView key={tournamentId} tournamentId={tournamentId} onBack={() => back("/tournaments")} />
+        <TournamentView
+          key={tournamentId}
+          tournamentId={tournamentId}
+          onBack={() => back("/tournaments")}
+          onWatch={(matchIndex) => open(watchPath(tournamentId, matchIndex))}
+        />
       </TabScreen>
     );
   }

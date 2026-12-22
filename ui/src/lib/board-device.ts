@@ -68,7 +68,7 @@ export function boardNumber(token: string): string {
 }
 
 /** What a board shows of its match before it starts. */
-const BoardMatchSchema = z.object({
+export const BoardMatchSchema = z.object({
   matchIndex: z.number(),
   top: z.string(),
   bottom: z.string(),

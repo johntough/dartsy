@@ -29,6 +29,11 @@ export function isLive(match: BracketMatch): boolean {
   return match.schedule?.state === "live";
 }
 
+/** Whether a match can be watched as it's played: it's live, in a tournament with live viewing (D15). */
+export function isWatchable(tournament: Pick<Tournament, "scoring">, match: BracketMatch): boolean {
+  return tournament.scoring?.liveViewing === true && isLive(match);
+}
+
 /** The match with this index, and its round. Undefined if there's none. */
 export function findMatch(
   rounds: readonly BracketRound[],

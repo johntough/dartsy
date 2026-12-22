@@ -204,6 +204,11 @@ export function tournamentPath(tournamentId: string): string {
   return `/tournament?id=${encodeURIComponent(tournamentId)}`;
 }
 
+/** Where a match of a tournament with live viewing is watched (spec: tournament-live-viewing, D13). */
+export function watchPath(tournamentId: string, matchIndex: number): string {
+  return `/tournament/watch?id=${encodeURIComponent(tournamentId)}&match=${matchIndex}`;
+}
+
 /**
  * The line in the draw a player was drawn on, to rename them (D28): the server addresses a player by line, and the
  * first round has every player, each name once. Null for a name that isn't in the draw. Only once it's drawn.

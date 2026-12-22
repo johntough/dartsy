@@ -7,7 +7,8 @@ import base from "./vitest.config";
  * match-engine, which Stryker's sandbox (a copy of ui alone) doesn't have; match-requests.test.ts and
  * match-responses.test.ts cover the same code without it. And
  * the bot calibration (bot/calibration.test.ts): statistical and slow, and it would rerun for every mutant in
- * bot/strategy.ts.
+ * bot/strategy.ts. And the simulations (*.simulation.test.ts), which would rerun for every mutant in the scoring files
+ * they go through: the other tests kill those mutants.
  */
 export default defineConfig({
   resolve: base.resolve,
@@ -18,6 +19,6 @@ export default defineConfig({
     // with its own timeout, based on how long the initial run took.
     testTimeout: 60_000,
     include: ["src/lib/**/*.test.ts"],
-    exclude: ["src/lib/**/*.contract.test.ts", "src/lib/bot/calibration.test.ts"],
+    exclude: ["src/lib/**/*.contract.test.ts", "src/lib/**/*.simulation.test.ts", "src/lib/bot/calibration.test.ts"],
   },
 });

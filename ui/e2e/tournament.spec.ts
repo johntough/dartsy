@@ -1,6 +1,6 @@
 import { dateLimits } from "../src/lib/tournament-time";
 import { historyMatch } from "../src/test/fake-match-engine";
-import { fakeTournament, fillBoards, undrawnTournament } from "../src/test/fake-tournaments";
+import { fakeTournament, fillBoards, saveVisits, startOnBoard, undrawnTournament } from "../src/test/fake-tournaments";
 import { answer, CORS, expect, openHome, openTab, test, tokens } from "./fixtures";
 import { APP_URL, COGNITO } from "./settings";
 
@@ -168,6 +168,29 @@ test("runs a tournament scored on boards: its boards, its queue, and the stats o
   await page.getByRole("button", { name: "Back to Tournament" }).last().click();
   await expect(page.getByRole("button", { name: /^Final: Ann against to be decided/ })).toHaveCount(0);
   await expect(page.getByRole("group", { name: /^Final: Ann against to be decided/ })).toBeVisible();
+});
+
+test("watches someone else's match from the bracket as its board scores it, visit by visit", async ({ page, api }) => {
+  const cup = fakeTournament({ tournamentId: ID, scoring: { startingScore: 301, boardCount: 1, liveViewing: true } });
+  api.tournaments = [cup];
+  startOnBoard(cup, 1, 0, "top");
+  await page.goto(`${APP_URL}tournament?id=${ID}`);
+
+  await page.getByRole("button", { name: /^Semi-finals: Ann 0, Bob 0\. Live on Board 1\. Watch live$/ }).click();
+  await expect(page.getByText("Board 1 · Semi-finals")).toBeVisible();
+  const scores = page.getByRole("region", { name: "Scores" });
+  await expect(scores.getByText("301")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Enter score" })).toHaveCount(0);
+
+  // The board sends each visit; the screen shows it within a couple of seconds.
+  const attempt = Number(cup.played![0]!.matchId.split(":")[2]);
+  const visit = (score: number) => ({ score, dartsAtDouble: 0 });
+  saveVisits(cup, 1, 0, { attempt, legs: { top: 0, bottom: 0 }, seq: 1, starter: "top", visits: { top: [visit(140)], bottom: [visit(26)] } });
+  await expect(scores.getByText("161")).toBeVisible();
+  await expect(scores.getByText("275")).toBeVisible();
+
+  await page.getByRole("button", { name: "Bracket" }).click();
+  await expect(page).toHaveURL(`${APP_URL}tournament?id=${ID}`);
 });
 
 test("shows someone else's tournament read-only, scrolling sideways through its rounds", async ({ page, api }) => {

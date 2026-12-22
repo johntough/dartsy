@@ -16,6 +16,7 @@ import {
   STARTING_SCORES,
   TOURNAMENT_NAME_MAX_LENGTH,
   tournamentPath,
+  watchPath,
   type TournamentSummary,
 } from "@/lib/tournament";
 import { fakeTournament, undrawnTournament, view } from "@/test/fake-tournaments";
@@ -178,6 +179,13 @@ describe("tournamentPath", () => {
   it("is the tournament page with the ID", () => {
     expect(tournamentPath("00000000-0000-4000-8000-000000000001")).toBe("/tournament?id=00000000-0000-4000-8000-000000000001");
     expect(tournamentPath("a b&c")).toBe("/tournament?id=a%20b%26c");
+  });
+});
+
+describe("watchPath", () => {
+  it("is the watch screen for the tournament's match (tournament-live-viewing, D13)", () => {
+    expect(watchPath("00000000-0000-4000-8000-000000000001", 6)).toBe("/tournament/watch?id=00000000-0000-4000-8000-000000000001&match=6");
+    expect(watchPath("a b&c", 0)).toBe("/tournament/watch?id=a%20b%26c&match=0");
   });
 });
 

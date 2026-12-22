@@ -4,7 +4,8 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { legsPlayed } from "@/lib/match-storage";
 import type { MatchSync } from "@/lib/match-sync";
-import type { MatchData, UserMatchState, RoundScore } from "@/lib/types";
+import { type Player, matchView } from "@/lib/match-view";
+import type { MatchData } from "@/lib/types";
 import { editVisit } from "@/lib/score-edit";
 import { type DoublesRange, botDartsAtDouble, dartsAtDoubleRange, storedVisitRange } from "@/lib/doubles";
 import {
@@ -12,60 +13,12 @@ import {
     hasMatchBegun,
     hasWonMatch,
     judgeEntry,
-    threeDartAverage,
     withFirstThrower,
     type VisitOutcome,
 } from "@/lib/visit";
 import { botLevelOf, skillFor, throwVisit } from "@/lib/bot";
 
-export type Player = "player1" | "player2";
-// Types aligned with frontend state
-export type LegHistory = { player1: RoundScore[]; player2: RoundScore[] };
-
-export type PlayerStats = {
-    highestCheckout: number;
-    bestLeg: number | null; // in darts; null until the player wins a leg
-    oneHundredAndEightyCount: number;
-    oneHundredAndFortyCount: number;
-    oneHundredCount: number;
-    totalMatchScore: number;
-    totalMatchDartsThrown: number;
-    firstNineScore: number;
-    firstNineDartsThrown: number;
-    dartsAtDouble: number;
-    doublesHit: number;
-};
-
-export type GameAverages = { player1: number; player2: number };
-
-export type GameConfig = {
-  initialScore: number;
-  legs: number;
-  legsWon: { player1: number; player2: number };
-  player1Name: string;
-  player2Name: string;
-  player2Subject: string;
-  player1Location: string;
-};
-
-const INITIAL_PLAYER_STATS: PlayerStats = {
-  highestCheckout: 0,
-  bestLeg: null,
-  oneHundredAndEightyCount: 0,
-  oneHundredAndFortyCount: 0,
-  oneHundredCount: 0,
-  totalMatchScore: 0,
-  totalMatchDartsThrown: 0,
-  firstNineScore: 0,
-  firstNineDartsThrown: 0,
-  dartsAtDouble: 0,
-  doublesHit: 0,
-};
-
-const INITIAL_STATS: { player1: PlayerStats, player2: PlayerStats } = {
-  player1: { ...INITIAL_PLAYER_STATS },
-  player2: { ...INITIAL_PLAYER_STATS },
-};
+export type { GameAverages, GameConfig, LegHistory, Player, PlayerStats } from "@/lib/match-view";
 
 /**
  * "How many darts missed at a double?", waiting for the marker's answer (spec: checkout-percentage, D6): `range` is
@@ -170,31 +123,10 @@ export function useScorer(sync: MatchSync, owner: string) {
     return () => window.removeEventListener("online", onOnline);
   }, [sync]);
 
-  const gameConfig: GameConfig | null = useMemo(() => {
-    if (!matchData) return null;
-    return {
-        initialScore: matchData.initialStartingScore,
-        legs: matchData.totalLegs,
-        player1Name: matchData.initiatorUserMatchState.name,
-        player2Name: matchData.challengedUserMatchState.name,
-        player2Subject: matchData.challengedUserMatchState.subject,
-        player1Location: matchData.initiatorUserMatchState.location,
-        legsWon: {
-            player1: matchData.initiatorUserMatchState.legsWon,
-            player2: matchData.challengedUserMatchState.legsWon,
-        }
-    }
-  }, [matchData]);
-
-  const scores = useMemo(() => {
-    if (!matchData) return { player1: 0, player2: 0 };
-    const p1Score = matchData.initialStartingScore - matchData.initiatorUserMatchState.scores.reduce((sum, s) => sum + s.roundScore, 0);
-    const p2Score = matchData.initialStartingScore - matchData.challengedUserMatchState.scores.reduce((sum, s) => sum + s.roundScore, 0);
-    return { player1: p1Score, player2: p2Score };
-  }, [matchData]);
-  
-  const currentPlayer: Player = matchData?.currentTurnPlayerSubject === "user1_subject" ? "player1" : "player2";
-  const legStarter: Player = matchData?.currentLegStarterPlayerSubject === "user1_subject" ? "player1" : "player2";
+  // The scoreboard, history and stats, as a viewer of the match sees them too (lib/match-view.ts).
+  const view = useMemo(() => matchView(matchData), [matchData]);
+  const { gameConfig, scores, currentPlayer, legStarter, stats, legHistory } = view;
+  const { matchAverages, firstNineAverages, checkoutPercentages, legAverages } = view;
 
   // Against a bot, player 2 is the bot (spec: play-against-bot). It throws whenever it's its turn in a live leg.
   const botLevel = botLevelOf(matchData?.challengedUserMatchState.subject);
@@ -214,34 +146,6 @@ export function useScorer(sync: MatchSync, owner: string) {
     setInputValue("");
   };
 
-  const stats = useMemo(() => {
-    if (!matchData) return INITIAL_STATS;
-    const mapStateToStats = (state: UserMatchState): PlayerStats => ({
-        highestCheckout: state.highestCheckout,
-        bestLeg: state.bestLeg,
-        oneHundredAndEightyCount: state.oneHundredAndEightyCount,
-        oneHundredAndFortyCount: state.oneHundredAndFortyCount,
-        oneHundredCount: state.oneHundredCount,
-        totalMatchScore: state.totalMatchScore,
-        totalMatchDartsThrown: state.totalMatchDartsThrown,
-        firstNineScore: state.firstNineScore,
-        firstNineDartsThrown: state.firstNineDartsThrown,
-        dartsAtDouble: state.dartsAtDouble,
-        doublesHit: state.doublesHit,
-    });
-    return {
-        player1: mapStateToStats(matchData.initiatorUserMatchState),
-        player2: mapStateToStats(matchData.challengedUserMatchState)
-    }
-  }, [matchData]);
-
-  const legHistory = useMemo(() => {
-    if (!matchData) return { player1: [], player2: [] };
-    return {
-        player1: matchData.initiatorUserMatchState.scores,
-        player2: matchData.challengedUserMatchState.scores
-    }
-  }, [matchData]);
 
   /** Starts scoring a new match. */
   const start = (match: MatchData) => {
@@ -524,28 +428,6 @@ export function useScorer(sync: MatchSync, owner: string) {
     setIsStatsVisible(true);
   };
 
-  const matchAverages = useMemo(() => ({
-    player1: threeDartAverage(stats.player1.totalMatchScore, stats.player1.totalMatchDartsThrown),
-    player2: threeDartAverage(stats.player2.totalMatchScore, stats.player2.totalMatchDartsThrown),
-  }), [stats]);
-
-  const firstNineAverages = useMemo(() => ({
-    player1: threeDartAverage(stats.player1.firstNineScore, stats.player1.firstNineDartsThrown),
-    player2: threeDartAverage(stats.player2.firstNineScore, stats.player2.firstNineDartsThrown),
-  }), [stats]);
-
-  // Every visit of the leg counted as three darts, the checkout included: the darts of a checkout visit aren't kept per
-  // leg, only in the match total.
-  const checkoutPercentages = useMemo(() => ({
-    player1: { hit: stats.player1.doublesHit, darts: stats.player1.dartsAtDouble },
-    player2: { hit: stats.player2.doublesHit, darts: stats.player2.dartsAtDouble },
-  }), [stats]);
-
-  const legAverages = useMemo(() => {
-    const legAverage = (visits: RoundScore[]) =>
-      threeDartAverage(visits.reduce((sum, visit) => sum + visit.roundScore, 0), visits.length * 3);
-    return { player1: legAverage(legHistory.player1), player2: legAverage(legHistory.player2) };
-  }, [legHistory]);
 
   const toggleShowAverage = () => setShowAverage(prev => !prev);
   
@@ -561,8 +443,8 @@ export function useScorer(sync: MatchSync, owner: string) {
     inputValue,
     winner,
     matchWinner,
-    player1Name: gameConfig?.player1Name ?? "",
-    player2Name: gameConfig?.player2Name ?? "",
+    player1Name: view.player1Name,
+    player2Name: view.player2Name,
     legHistory,
     gameConfig,
     isGameStarted,

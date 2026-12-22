@@ -31,6 +31,10 @@ export const authModule = {
   },
   authFetch: (input: RequestInfo | URL, init?: RequestInit) => api.fetch(input, init),
   getGroups: async () => [...session.groups],
+  getIdToken: async () => {
+    if (session.error) throw session.error;
+    return session.token === undefined ? undefined : `id-${session.token}`;
+  },
 };
 
 type HubCapsule = { channel: string; payload: { event: string; data?: unknown } };

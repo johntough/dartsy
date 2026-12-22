@@ -285,8 +285,15 @@ Unit tests (`src/**/*.test.ts`):
   board has to show, turning a match into the scorer's and back, and what each answer to a request or a save means.
 - **`board-visits.test.ts`**: with live viewing, the leg under way that a board sends after each visit, one at a time
   and only the newest.
+- **`live-match.test.ts`, `live-events.test.ts`, `match-view.test.ts`**: watching a match: what a viewer reads and each
+  event, in order, with when to read the match again; the scoreboard built from a leg's visits; and the connection to
+  live viewing's Event API (AppSync Events' WebSocket protocol, with the ID token), kept open and reconnected.
+- **`live-match.simulation.test.ts`**: a viewer's scoreboard against the board's own, after every visit, correction
+  and leg of 150 simulated matches (the same simulation as the contract test's, `test/simulate-match.ts`), each sent as
+  the board sends it and read as an event. Left out of the mutation run, as the contract tests are: it would rerun for
+  every mutant in the scoring files.
 - **`countries.test.ts`**: each country's code (saved as a player's location) and flag.
-- **`auth.test.ts`**: the access token on every match-engine request.
+- **`auth.test.ts`**: the access token on every match-engine request, and the ID token live viewing's Event API takes.
 - **`proxy.test.ts`**: the Content-Security-Policy and security headers on every page.
 - **`bot/bot.test.ts`**: the bot's dartboard model, throw scatter, checkout strategy and whole visits.
 - **`bot/calibration.test.ts`**: each bot level's average and checkout rate, by simulation.
@@ -325,6 +332,9 @@ Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, 
   another board, and being unpaired; what the board shows between matches, and how often it asks; scoring a match to the
   end, a lost connection, a refresh, taking over from another device, and a match its organiser stops or moves; and
   keeping the screen on.
+- **`hooks/use-live-match.test.tsx`, `components/watch-screen.test.tsx`**: watching a match from the bracket, read-only,
+  as its board scores it: by events with the Event API, reading the match every 2 seconds without it; each state, the
+  winner and stats, and ‹ Bracket.
 - **`components/tournament-page.test.tsx`**: a tournament's shared link, signed in or asked to log in first, and Back
   from it.
 - **`lib/tabs.test.ts`**: the bottom bar's tabs: which tab a route is under, which routes are full-screen tasks, and
@@ -369,7 +379,7 @@ cover what the tests above can't, and leave the rules to them:
   part way, and the result; and the game so far, from its menu.
 - **`tournament.spec.ts`**: a tournament made on the device's keyboard at a saved venue, edited and drawn, with byes,
   results, a walkover and a rename through to its champion, then found in the list and through venue search; one scored on boards, with a board paired, a match held and another's stats; someone
-  else's, read-only, before its draw and after it, scrolled sideways to its final; and a shared link opened signed out, through sign-in and back to it.
+  else's, read-only, before its draw and after it, scrolled sideways to its final; and a shared link opened signed out, through sign-in and back to it; and someone else's match watched from the bracket as its board scores it.
 - **`board.spec.ts`**: board mode on a device: paired by its link, whose code leaves the address
   bar, through every match of a tournament; a leg finished offline, and a refresh; a match that's stopped; and a device
   that someone is signed in on, whose session is neither used nor changed.
