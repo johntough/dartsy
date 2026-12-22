@@ -119,7 +119,7 @@ the other `tournament-*` files but the repository, the `board-*` ones but theirs
   codes (once, for two minutes) and tokens (one board only, cut off at once, never stored or logged); what a board
   shows; starting, saving and finishing a match, resent or for an attempt that was abandoned; and boards and the
   organiser making changes at the same time. With live viewing, each visit kept and its viewers told, in order, and
-  only after it's stored.
+  only after it's stored; and a device given the leg under way to carry on from, only from the point the match is at.
 - **`tournament-stats.test.ts`, `tournament-match-detail.test.ts`, `tournament-champion.test.ts`**: a scored match's
   stats, and the winner's run and totals.
 
@@ -282,7 +282,8 @@ Unit tests (`src/**/*.test.ts`):
   which matches can be moved where and which results are locked, when a board was last seen, and reading the winner's
   stats; and the QR code that pairs a board, read back with a QR reader.
 - **`board-device.test.ts`, `board-client.test.ts`**: a device that scores a board: the token it keeps, reading what its
-  board has to show, turning a match into the scorer's and back, and what each answer to a request or a save means.
+  board has to show, turning a match into the scorer's and back, and what each answer to a request or a save means;
+  with live viewing, the leg under way played back onto the match, for a device to carry on from mid-leg.
 - **`board-visits.test.ts`**: with live viewing, the leg under way that a board sends after each visit, one at a time
   and only the newest.
 - **`live-match.test.ts`, `live-events.test.ts`, `match-view.test.ts`**: watching a match: what a viewer reads and each
@@ -331,7 +332,8 @@ Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, 
 - **`components/board-screen.test.tsx`**: board mode, as whoever is at the board uses it. Pairing the device, again or to
   another board, and being unpaired; what the board shows between matches, and how often it asks; scoring a match to the
   end, a lost connection, a refresh, taking over from another device, and a match its organiser stops or moves; and
-  keeping the screen on.
+  keeping the screen on. With live viewing, taking over mid-leg from the board's last visit, and after a refresh
+  carrying on from whichever copy is further on, the device's or the board's.
 - **`hooks/use-live-match.test.tsx`, `components/watch-screen.test.tsx`**: watching a match from the bracket, read-only,
   as its board scores it: by events with the Event API, reading the match every 2 seconds without it; each state, the
   winner and stats, and ‹ Bracket.
@@ -406,7 +408,8 @@ reaches the player's lifetime stats through the queue; a refresh after a saved l
 copy; a profile change is kept; a finished Round the Board, Bob's 27, 121 Finish or Cricket game is accepted and reaches its history; a tournament is listed as upcoming, edited, drawn, takes
 a result, survives a reload and is found under its venue; a device's token opens its board and nothing
 else; a tournament is scored on two paired devices, from its draw to its winner's stats, as someone else follows it;
-and only a member of the live viewing group can make a tournament with live viewing. CI runs them on every push to `main`, before deploying anything.
+only a member of the live viewing group can make a tournament with live viewing; and a live-viewing match is watched
+visit by visit as a second device takes over its board mid-leg. CI runs them on every push to `main`, before deploying anything.
 
 `docker-compose.e2e.yaml` signs in through a stand-in for Cognito (`fake-cognito/server.mjs`) instead of the dev user
 pool, so it needs no AWS account or `.env`. It signs tokens with a key made when it starts; the gateway checks them

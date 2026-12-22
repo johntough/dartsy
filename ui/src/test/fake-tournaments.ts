@@ -209,7 +209,10 @@ export function boardView(tournament: FakeTournament, board: number): Record<str
   const { top, bottom } = round.matches.find(({ index }) => index === matchIndex)!;
   const match = { matchIndex, top, bottom, round: round.name, bestOf: round.bestOf, startingScore: tournament.scoring!.startingScore };
   if (placed[1].state === "waiting") return { ...about, state: "next", match };
-  return { ...about, state: "live", match, matchState: tournament.played![matchIndex] };
+  // The leg under way, with live viewing (tournament-live-viewing, D18). It's dropped at each leg's end.
+  const leg = about.liveViewing ? tournament.currentLegs?.[matchIndex] : undefined;
+  const live = { ...about, state: "live", match, matchState: tournament.played![matchIndex] };
+  return leg === undefined ? live : { ...live, currentLeg: { starter: leg.starter, visits: leg.visits, seq: leg.seq } };
 }
 
 /**

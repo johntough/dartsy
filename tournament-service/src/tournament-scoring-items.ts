@@ -49,10 +49,10 @@ export function toBoardStatus(item: Record<string, unknown>): BoardStatus {
   return { board: Number(itemKey.slice(BOARD_PREFIX.length)), paired: tokenHash !== undefined, pairedAt, lastSeenAt, live };
 }
 
-/** What a device's token is checked against. */
+/** What a device's token is checked against, and what its board is scoring. */
 export function toPairedBoard(item: Record<string, unknown>): PairedBoard {
-  const { tokenHash, lastSeenAt } = BoardItemSchema.parse(item);
-  return { tokenHash, lastSeenAt };
+  const { tokenHash, lastSeenAt, live = null } = BoardItemSchema.parse(item);
+  return { tokenHash, lastSeenAt, live };
 }
 
 const MatchItemSchema = z.object({

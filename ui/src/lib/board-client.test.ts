@@ -128,7 +128,7 @@ describe("starting a match", () => {
   it("says who throws first, and reads the match as the scorer has it", async () => {
     answer(200, LIVE);
 
-    expect(await client.start(4, "top")).toEqual({ kind: "ok", value: { ...LIVE, matchState: match } });
+    expect(await client.start(4, "top")).toEqual({ kind: "ok", value: { ...LIVE, matchState: match, seq: 0 } });
     expect(fetchMock.mock.calls[0]).toMatchObject([
       `${MATCH_ENGINE_URL}/board/matches/4/start`,
       { method: "POST", body: '{"firstThrower":"top"}', headers: { Authorization: `Board ${TOKEN}` } },
@@ -229,6 +229,19 @@ describe("visits for viewers (tournament-live-viewing, D12)", () => {
     expect(url).toBe(`${MATCH_ENGINE_URL}/board/matches/4/visits`);
     expect(init).toMatchObject({ method: "PUT", headers: { Authorization: `Board ${TOKEN}`, "Content-Type": "application/json" } });
     expect(JSON.parse(String(init!.body))).toMatchObject({ attempt: 9, starter: "top", visits: { top: [{ score: 60, dartsAtDouble: 0 }], bottom: [] } });
+    // A board that isn't live has kept no send to go above.
+    expect(JSON.parse(String(init!.body)).seq).toBeGreaterThan(0);
+  });
+
+  it("goes above the last send the board kept, as a live match's view says (tournament-live-viewing, D18)", async () => {
+    const currentLeg = { starter: "top", visits: { top: [{ score: 60, dartsAtDouble: 0 }], bottom: [] }, seq: Date.now() + 60_000 };
+    answer(200, { ...LIVE, liveViewing: true, currentLeg });
+    await client.view();
+    answer(204);
+    client.offerVisits(applyVisit(visited, "player2", { kind: "score", score: 41, dartsAtDouble: 0 }));
+    await client.visitsSettled();
+
+    expect(JSON.parse(String(visitCalls()[0]![1]!.body))).toMatchObject({ seq: currentLeg.seq + 1 });
   });
 
   it("sends nothing before it has a board", async () => {

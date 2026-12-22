@@ -44,7 +44,7 @@ export function boardRepositoryContract(
       expect(await boards.redeemPairing(ID, 1, 'code', 'token', at(1))).toBe(true);
       expect(await boards.redeemPairing(ID, 1, 'code', 'another', at(1))).toBe(false);
 
-      expect(await boards.findBoard(ID, 1)).toEqual({ tokenHash: 'token', lastSeenAt: at(1) });
+      expect(await boards.findBoard(ID, 1)).toEqual({ tokenHash: 'token', lastSeenAt: at(1), live: null });
       expect(await boards.findBoard(ID, 2)).toBeUndefined();
       expect(await statuses()).toEqual([{ board: 1, paired: true, pairedAt: at(1), lastSeenAt: at(1), live: null }]);
     });
@@ -167,6 +167,8 @@ export function boardRepositoryContract(
       it('is kept on the board, and only a newer one replaces it', async () => {
         expect(await visits(leg(2))).toBe(true);
         expect(await live()).toEqual({ matchIndex: 0, attempt: 2, legs: { top: 0, bottom: 0 }, currentLeg: leg(2) });
+        // Read with the token, for the device to carry on from (D18).
+        expect((await boards.findBoard(ID, 1))!.live).toEqual(await live());
 
         expect(await visits(leg(2, [100]))).toBe(false);
         expect(await visits(leg(1, [100]))).toBe(false);

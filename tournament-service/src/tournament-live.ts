@@ -1,6 +1,6 @@
 import { notFound } from '@dartsy/shared/http';
 import { type MatchState, legsPlayed } from '@dartsy/shared/match-state';
-import type { CurrentLeg } from './board-live';
+import { type CurrentLeg, legUnderWay } from './board-live';
 import { type BoardMatchInfo, legsOf, matchInfo } from './board-match';
 import type { BoardRepository } from './board-service';
 import { type TournamentRepository, loadTournament, parseIndex } from './tournament';
@@ -69,15 +69,7 @@ export class LiveMatchService {
     const [stored, boards] = await Promise.all([this.boards.findMatch(tournamentId, index), this.tournaments.boards(tournamentId)]);
     if (stored?.attempt !== entry.attempt || stored.status !== 'live') return undefined;
     const live = boards.find(({ board }) => board === entry.board)?.live;
-    const legs = legsOf(stored);
-    // A leg from this attempt, and from the same point of it as the match: they're stored apart.
-    const current =
-      live?.matchIndex === index &&
-      live.attempt === entry.attempt &&
-      live.legs.top === legs.top &&
-      live.legs.bottom === legs.bottom
-        ? live.currentLeg
-        : undefined;
+    const current = legUnderWay(live, index, entry.attempt, legsOf(stored));
     return {
       state: 'live',
       board: entry.board,

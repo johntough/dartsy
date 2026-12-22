@@ -617,6 +617,59 @@ describe('live viewing (tournament-live-viewing)', () => {
     expect(item(1).live!.currentLeg).toMatchObject({ seq: 1 });
     expect(warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ event: 'live_publish_failed', tournamentId: ID, type: 'visit' }));
   });
+
+  describe('carrying on mid-leg (D18)', () => {
+    const kept = { starter: 'top', visits: { top: [visit(60)], bottom: [visit(100)] }, seq: 7 };
+
+    it("gives a device the leg under way, as the board last sent it, to carry on from", async () => {
+      await watched();
+      const device = await pair(1);
+      await start(device, 0);
+      expect(await service.view(device)).not.toHaveProperty('currentLeg');
+
+      await service.saveVisits(device, '0', leg({ seq: 7 }));
+
+      expect(await service.view(device)).toMatchObject({ state: 'live', currentLeg: kept });
+      // A device that starts the match again is told the same.
+      expect(await service.start(device, '0', { firstThrower: 'bottom' })).toMatchObject({ state: 'live', currentLeg: kept });
+      // And another device paired to the board in its place.
+      expect(await service.view(await pair(1))).toMatchObject({ state: 'live', currentLeg: kept });
+    });
+
+    it("gives none from a leg the match has finished: the next leg starts afresh", async () => {
+      await watched();
+      const device = await pair(1);
+      const match = await start(device, 0);
+      await service.saveVisits(device, '0', leg({ seq: 7 }));
+
+      await service.save(device, '0', afterLegs(match, 'bottom'));
+
+      expect(await service.view(device)).toMatchObject({ state: 'live', matchState: { challengedUserMatchState: { legsWon: 1 } } });
+      expect(await service.view(device)).not.toHaveProperty('currentLeg');
+    });
+
+    it("gives none if the board's leg isn't from the point the match is at: they're stored apart", async () => {
+      await watched();
+      const device = await pair(1);
+      await start(device, 0);
+      await service.saveVisits(device, '0', leg({ seq: 7 }));
+
+      // The leg-end save's two writes, with only the board's item written so far.
+      item(1).live!.legs = { top: 1, bottom: 0 };
+
+      expect(await service.view(device)).not.toHaveProperty('currentLeg');
+    });
+
+    it('gives none without live viewing, whatever the board has kept', async () => {
+      await seed();
+      const device = await pair(1);
+      await start(device, 0);
+      item(1).live!.currentLeg = { starter: 'top', visits: { top: [visit(60)], bottom: [] }, seq: 7 };
+
+      expect(await service.view(device)).toMatchObject({ state: 'live', liveViewing: false });
+      expect(await service.view(device)).not.toHaveProperty('currentLeg');
+    });
+  });
 });
 
 describe('RETRY_PAUSES_MS', () => {
