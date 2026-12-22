@@ -717,11 +717,18 @@ jobs:
 
   # The browser tests (ui/e2e): the production build in Chromium (Android phone) and WebKit (iPhone, iPad), with the
   # CSP enforced. match-engine and Cognito are answered by the tests, so the job needs no AWS access or secrets.
+  #
+  # In Microsoft's Playwright image, which has the browsers and the system libraries they need. Installing those
+  # libraries on the runner instead (`playwright install --with-deps`) took under a minute until Ubuntu's mirror slowed
+  # on 2026-12-22, when it took 8 to 15 minutes and left too little of the job's 15 for the tests. Keep the tag's
+  # version the same as @playwright/test's in ui/package.json: Dependabot bumps that but not this.
   ui-e2e:
     name: ui / browser tests (Playwright)
     needs: changes
     if: needs.changes.outputs.ui == 'true'
     runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
     timeout-minutes: 15
     defaults:
       run:
@@ -736,8 +743,20 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: npm ci --no-audit --no-fund
-      # The browsers this Playwright version was built for, and the system libraries they need.
-      - run: npx playwright install --with-deps chromium webkit
+      # The image's browsers are the ones this Playwright version needs, so this does nothing. After a Dependabot bump of
+      # @playwright/test that the image's tag hasn't caught up with, it downloads the new version's browsers (from
+      # Playwright, not Ubuntu's mirror) so the tests still run, and the warning asks for the tag to be bumped.
+      - name: Check the image matches Playwright
+        run: |
+          wanted="$(node -p 'require("@playwright/test/package.json").version')"
+          case "$GITHUB_JOB_IMAGE" in
+            *":v$wanted-"*) ;;
+            *) echo "::warning file=.github/workflows/ci.yml::The Playwright image is not v$wanted, the version in ui/package.json: bump ui-e2e's container image to it" ;;
+          esac
+          npx playwright install chromium webkit
+        env:
+          # container.image's tag, above: a container can't read env.
+          GITHUB_JOB_IMAGE: mcr.microsoft.com/playwright:v1.65.2-noble
       # Builds the app with test settings and starts it (playwright.config.ts), then runs every test on each device.
       - run: npm run test:e2e
       # Playwright's report, with a trace of each failed test: open it with `npx playwright show-report <folder>`, and
