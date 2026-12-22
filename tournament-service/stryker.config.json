@@ -24,6 +24,7 @@
   "coverageAnalysis": "perTest",
   "tsconfigFile": "no-tsconfig-for-stryker.json",
   "mutate": [
+    "src/appsync-publisher.ts",
     "src/board-access.ts",
     "src/board-live.ts",
     "src/board-match.ts",

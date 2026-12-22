@@ -111,6 +111,7 @@ the other `tournament-*` files but the repository, the `board-*` ones but theirs
   create a tournament with it, and its viewers and boards are told.
   `tournament-live.test.ts` and `board-live.test.ts`: what a viewer of a match reads (pending, waiting, live with the
   leg under way, or complete), and the visits a board sends, checked as a leg could be.
+  `appsync-publisher.test.ts`: publishing to the Event API, signed, given up after a second, and only where there is one.
   The repository's contract (`tournament-repository-contract.ts`) runs against the fake and DynamoDB Local.
 - **`tournament-schedule.test.ts`, `tournament-scoring-items.test.ts`**: which match goes on which board, after every
   kind of change and through a whole tournament; and how a board's stored item is read.
@@ -213,7 +214,10 @@ code with that service's own esbuild, so run `npm ci` in `match-engine`, `tourna
   behind the JWT authorizer (and no route that would catch CORS preflights), the authorizer's issuer and audience,
   CORS origins, throttling, and least-privilege inline permissions.
 - **`tournament-service-stack.test.ts`**: the same for tournament-service: its routes on match-engine's API, its own
-  authorizer (on all but the devices' four routes), and permissions on tournaments, venues, scores and users' names only.
+  authorizer (on all but the devices' five routes), and permissions on tournaments, venues, scores and users' names only,
+  and publishing to live viewing's Event API, which viewers subscribe to signed in.
+- **`live-channel-handler.test.ts`**: the Event API's subscribe handler, which allows one match's channel and nothing
+  else (no wildcards), run in Node, and using only what AppSync's JavaScript runtime supports.
 - **`monitoring-stack.test.ts`**: the alarms, the budget and the dashboards, all within the free tier, and who may publish
   to the alarms' topic.
 - **`match-completion-stack.test.ts`**: for each of the two functions, its settings, its own bundle, its log group,

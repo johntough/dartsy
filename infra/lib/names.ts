@@ -50,6 +50,12 @@ export const TOURNAMENTS_BY_VENUE_STARTS_AT_INDEX_NAME = 'byVenueStartsAt';
 export const VENUES_TABLE_NAME = 'dartsy-venues';
 /** Boards and the matches scored on them (spec: tournament-board-scoring, D3). */
 export const TOURNAMENT_SCORING_TABLE_NAME = 'dartsy-tournament-scoring';
+/**
+ * Live viewing's Event API and its one namespace (spec: tournament-live-viewing, D1). Created by CDK. Channels are
+ * /live/<tournamentId>/<matchIndex>: tournament-service publishes to them (src/appsync-publisher.ts).
+ */
+export const LIVE_EVENTS_API_NAME = 'dartsy-live';
+export const LIVE_CHANNEL_NAMESPACE = 'live';
 
 // Monitoring (MonitoringStack): the topic alarms notify, and the two dashboards.
 export const ALARM_TOPIC_NAME = 'dartsy-alarms';

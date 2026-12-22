@@ -12,6 +12,12 @@ export interface Config {
   venuesTableName: string;
   /** Each scored tournament's boards and matches (spec: tournament-board-scoring, D3). Read and written here only. */
   tournamentScoringTableName: string;
+  /**
+   * The Event API that live-viewing tournaments publish to (spec: tournament-live-viewing, D1, D9): its HTTP host, or
+   * null where there's none (locally and in the e2e stack, D14), and nothing is published.
+   */
+  liveEventsHttpDns: string | null;
+  region: string;
 }
 
 /** Read once per execution environment. The defaults are the local tables (dynamodb/init.sh). */
@@ -21,5 +27,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     tournamentsTableName: env.DYNAMODB_TOURNAMENTS_TABLE || 'tournaments',
     venuesTableName: env.DYNAMODB_VENUES_TABLE || 'venues',
     tournamentScoringTableName: env.DYNAMODB_TOURNAMENT_SCORING_TABLE || 'tournament-scoring',
+    liveEventsHttpDns: env.LIVE_EVENTS_HTTP_DNS || null,
+    region: env.AWS_REGION || 'eu-west-2',
   };
 }

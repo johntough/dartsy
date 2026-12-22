@@ -30,8 +30,11 @@
   "dependencies": {
     "@aws-lambda-powertools/logger": "2.37.0",
     "@aws-sdk/client-dynamodb": "3.1186.0",
+    "@aws-sdk/credential-provider-env": "3.972.91",
     "@aws-sdk/lib-dynamodb": "3.1186.0",
     "@dartsy/shared": "file:../shared",
+    "@smithy/signature-v4": "5.7.6",
+    "@smithy/types": "4.21.0",
     "zod": "4.6.7"
   },
   "overrides": {
