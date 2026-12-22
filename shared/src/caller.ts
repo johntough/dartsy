@@ -7,6 +7,8 @@ export interface Caller {
   subject: string;
   /** The raw access token, for calling Cognito's userInfo endpoint as the caller. */
   accessToken: string;
+  /** The Cognito groups the caller is in, from the token's cognito:groups claim: none if it has none. */
+  groups: string[];
 }
 
 const BEARER = /^Bearer\s+(\S+)$/i;
@@ -43,5 +45,17 @@ export function callerOf(event: APIGatewayProxyEventV2WithJWTAuthorizer): Caller
     throw unauthorized('No bearer token in the Authorization header');
   }
 
-  return { subject, accessToken: match[1]! };
+  return { subject, accessToken: match[1]!, groups: groupsOf(claims['cognito:groups']) };
+}
+
+/**
+ * The cognito:groups claim. Payload format 2.0 gives an array claim as one string, "[a b]", which a name with a space
+ * would make ambiguous; Cognito's group names can't have one. An array is taken too, as it is in the claim itself.
+ * Anything else is no groups: a group only ever grants something, so failing closed is to have none.
+ */
+function groupsOf(claim: unknown): string[] {
+  if (Array.isArray(claim)) return claim.filter((group): group is string => typeof group === 'string' && group !== '');
+  if (typeof claim !== 'string') return [];
+  const listed = /^\[(.*)\]$/.exec(claim);
+  return listed === null ? [] : listed[1]!.split(' ').filter((group) => group !== '');
 }

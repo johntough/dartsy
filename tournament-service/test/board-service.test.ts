@@ -190,16 +190,27 @@ describe('view', () => {
     const device = await pair(2);
 
     const match = { matchIndex: 1, top: 'Cat', bottom: 'Dan', round: 'Semi-finals', bestOf: 5, startingScore: 501 };
-    expect(await service.view(device)).toEqual({ tournamentName: 'Friday Knockout', board: 2, state: 'next', match });
+    expect(await service.view(device)).toEqual({ tournamentName: 'Friday Knockout', board: 2, liveViewing: false, state: 'next', match });
     const state = await start(device, 1);
-    expect(await service.view(device)).toEqual({ tournamentName: 'Friday Knockout', board: 2, state: 'live', match, matchState: state });
+    expect(await service.view(device)).toEqual({ tournamentName: 'Friday Knockout', board: 2, liveViewing: false, state: 'live', match, matchState: state });
+  });
+
+  it('says when its visits are to be sent for viewers, whatever it shows (tournament-live-viewing, D4)', async () => {
+    await seed({ liveViewing: true, schedule: { 0: waiting(1) }, held: [1] });
+    const [one, two] = [await pair(1), await pair(2)];
+
+    expect(await service.view(one)).toMatchObject({ state: 'next', liveViewing: true });
+    expect(await service.view(two)).toMatchObject({ state: 'waiting', liveViewing: true });
+    expect(await service.start(one, '0', { firstThrower: 'top' })).toMatchObject({ state: 'live', liveViewing: true });
+    expect(await service.start(one, '0', { firstThrower: 'top' })).toMatchObject({ state: 'live', liveViewing: true });
+    expect(await service.view(one)).toMatchObject({ state: 'live', liveViewing: true });
   });
 
   it('says what a board without a match is waiting for', async () => {
     await seed({ schedule: { 0: waiting(1) }, held: [1] });
     const [one, two] = [await pair(1), await pair(2)];
 
-    expect(await service.view(two)).toEqual({ tournamentName: 'Friday Knockout', board: 2, state: 'waiting' });
+    expect(await service.view(two)).toEqual({ tournamentName: 'Friday Knockout', board: 2, liveViewing: false, state: 'waiting' });
     stored().scoring!.boardCount = 1;
     expect(await service.view(two)).toMatchObject({ state: 'closed' });
     expect(await service.view(one)).toMatchObject({ state: 'next' });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Trophy } from "lucide-react";
+import { Lock, Trophy } from "lucide-react";
 import TournamentPlayersInput from "@/components/tournament-players-input";
 import TournamentStartInput from "@/components/tournament-start-input";
 import { Button } from "@/components/ui/button";
@@ -15,8 +15,10 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import VenueCombobox from "@/components/venue-combobox";
 import { useToast } from "@/hooks/use-toast";
+import { getGroups } from "@/lib/auth";
 import {
   type Format,
+  LIVE_VIEWING_GROUP,
   MAX_BOARDS,
   MIN_PLAYERS,
   STARTING_SCORES,
@@ -27,6 +29,7 @@ import {
 import { createTournament, fetchVenues } from "@/lib/tournament-requests";
 import { dateProblem, type StartInputs, toStartsAt } from "@/lib/tournament-time";
 import { canAddVenue, exactVenue } from "@/lib/venues";
+import { cn } from "@/lib/utils";
 
 interface TournamentWizardProps {
   /** Called with the tournament once it's stored. */
@@ -37,13 +40,27 @@ interface TournamentWizardProps {
 const DEFAULT_BEST_OF = 5;
 const DEFAULT_BOARDS = 4;
 
+const DRAW_ONLY = "Draw only";
+const SCORED = "Draw and scoring";
+/** For members of LIVE_VIEWING_GROUP only (spec: tournament-live-viewing, D4). */
+const LIVE_VIEWING = "Draw, scoring & live viewing";
+
+const SCORING_NOTES: Record<string, string> = {
+  [DRAW_ONLY]: "You enter each match's result yourself.",
+  [SCORED]:
+    "Each board's matches are scored on a device you pair with it, such as a tablet. This can't be changed later, but the number of boards can.",
+  [LIVE_VIEWING]:
+    "As Draw and scoring, and anyone signed in can watch a live match from the bracket, visit by visit. This can't be changed later, but the number of boards can.",
+};
+
 /** "Tournament 16 Dec": a name to start from, which the creator will usually change. */
 function defaultName(): string {
   return `Tournament ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
 }
 
 /**
- * Making a tournament (spec: tournaments, D1-D4, D24; tournament-board-scoring, D1, D27, D28): its name, venue, date,
+ * Making a tournament (spec: tournaments, D1-D4, D24; tournament-board-scoring, D1, D27, D28; tournament-live-viewing,
+ * D4): its name, venue, date,
  * time, format and whether its matches are scored on boards, then its players. The draw comes later, from the tournament's own page. Going back from the players keeps
  * them. The tournament's ID is made when the wizard opens, so if the request fails after it was stored, trying again
  * returns the same tournament rather than making a second one.
@@ -60,7 +77,8 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
   const [keepFormat, setKeepFormat] = useState(true);
   const [bestOf, setBestOf] = useState(DEFAULT_BEST_OF);
   const [rounds, setRounds] = useState({ earlierRounds: 3, quarterFinal: 5, semiFinal: 7, final: 9 });
-  const [isScored, setIsScored] = useState(false);
+  const [scoringChoice, setScoringChoice] = useState(DRAW_ONLY);
+  const [canLiveView, setCanLiveView] = useState(false);
   const [boardCount, setBoardCount] = useState(DEFAULT_BOARDS);
   const [startingScore, setStartingScore] = useState<number>(501);
   const [players, setPlayers] = useState<string[]>([]);
@@ -80,6 +98,20 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
       current = false;
     };
   }, []);
+
+  useEffect(() => {
+    let current = true;
+    getGroups().then(
+      (groups) => current && setCanLiveView(groups.includes(LIVE_VIEWING_GROUP)),
+      // Without them, the choice isn't offered: the server would refuse it anyway.
+      (error) => console.error("Couldn't read the user's groups", error),
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  const isScored = scoringChoice !== DRAW_ONLY;
 
   const trimmedName = name.trim();
   const venueChosen = venueName.trim() !== "" && (exactVenue(venues ?? [], venueName) !== undefined || canAddVenue(venues ?? [], venueName));
@@ -102,7 +134,9 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
           startsAt,
           format,
           players,
-          ...(isScored && { scoring: { startingScore, boardCount } }),
+          ...(isScored && {
+            scoring: { startingScore, boardCount, ...(scoringChoice === LIVE_VIEWING && { liveViewing: true as const }) },
+          }),
         }),
       );
     } catch (error) {
@@ -176,16 +210,20 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
                   </h3>
                   <Choice
                     label="Scoring"
-                    options={["Draw only", "Draw and scoring"]}
-                    value={isScored ? "Draw and scoring" : "Draw only"}
-                    onChange={(choice) => setIsScored(choice === "Draw and scoring")}
-                    className="grid-cols-2"
+                    options={[DRAW_ONLY, SCORED, LIVE_VIEWING]}
+                    value={scoringChoice}
+                    onChange={setScoringChoice}
+                    className="grid-cols-3"
+                    wrap
+                    locked={canLiveView ? [] : [LIVE_VIEWING]}
                   />
-                  <p className="text-sm text-muted-foreground">
-                    {isScored
-                      ? "Each board's matches are scored on a device you pair with it, such as a tablet. This can't be changed later, but the number of boards can."
-                      : "You enter each match's result yourself."}
-                  </p>
+                  <p className="text-sm text-muted-foreground">{SCORING_NOTES[scoringChoice]}</p>
+                  {!canLiveView && (
+                    <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                      <Lock aria-hidden className="size-4 shrink-0" />
+                      Live viewing is reserved for admin users.
+                    </p>
+                  )}
                   {isScored && (
                     <>
                       <div className="space-y-2">
@@ -259,17 +297,35 @@ interface ChoiceProps {
   value: string;
   onChange: (value: string) => void;
   className: string;
+  /** Longer options: each may wrap onto two lines. */
+  wrap?: boolean;
+  /** Options shown, with a padlock, that can't be chosen: reserved for admin users. */
+  locked?: string[];
 }
 
 /** One of a few options, side by side, as the match wizard chooses a starting score. */
-function Choice({ label, options, value, onChange, className }: ChoiceProps) {
+function Choice({ label, options, value, onChange, className, wrap = false, locked = [] }: ChoiceProps) {
   return (
     <Tabs value={value} onValueChange={onChange}>
-      <TabsList aria-label={label} className={`grid h-14 w-full gap-1 ${className}`}>
+      <TabsList aria-label={label} className={cn("grid h-14 w-full gap-1", wrap && "h-auto min-h-14", className)}>
         {options.map((option) => (
           // No panels: the tabs only choose, so aria-controls would point at nothing.
-          <TabsTrigger key={option} value={option} className="h-full px-1 text-base" aria-controls={undefined}>
-            {option}
+          <TabsTrigger
+            key={option}
+            value={option}
+            disabled={locked.includes(option)}
+            className={cn("h-full px-1 text-base", wrap && "whitespace-normal py-2 leading-tight")}
+            aria-controls={undefined}
+          >
+            {locked.includes(option) ? (
+              <span className="flex flex-col items-center gap-1">
+                <Lock aria-hidden className="size-4" />
+                {option}
+                <span className="sr-only"> (reserved for admin users)</span>
+              </span>
+            ) : (
+              option
+            )}
           </TabsTrigger>
         ))}
       </TabsList>

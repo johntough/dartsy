@@ -27,7 +27,7 @@ export interface FakeTournament {
   results: (Result | null)[];
   version: number;
   /** Absent: draw only. The rest is a scored tournament's. */
-  scoring?: { startingScore: number; boardCount: number };
+  scoring?: { startingScore: number; boardCount: number; liveViewing?: true };
   /** Where each match without a result is, by its index. Worked out if it isn't given. */
   schedule?: Record<number, NonNullable<BracketMatch["schedule"]>>;
   corrected?: number[];
@@ -79,7 +79,7 @@ export function view(tournament: FakeTournament, callerSubject: string): Tournam
   const isCreator = tournament.creatorSubject === callerSubject;
   const { scoring, schedule = {}, corrected = [], stats = {}, paired = {} } = tournament;
   const scored = {
-    scoring: scoring ?? null,
+    scoring: scoring === undefined ? null : { ...scoring, liveViewing: scoring.liveViewing === true },
     ...(scoring !== undefined && isCreator && {
       boards: Array.from({ length: scoring.boardCount }, (_, i) => {
         const device = paired[i + 1];
@@ -182,7 +182,7 @@ export function moveInSchedule(tournament: FakeTournament, index: number, to: De
 
 /** What a board has to show, as GET /board answers: from where the matches are. */
 export function boardView(tournament: FakeTournament, board: number): Record<string, unknown> {
-  const about = { tournamentName: tournament.name, board };
+  const about = { tournamentName: tournament.name, board, liveViewing: tournament.scoring!.liveViewing === true };
   const { rounds, status } = view(tournament, "");
   const placed = Object.entries(tournament.schedule ?? {}).find(([, place]) => "board" in place && place.board === board);
   if (placed === undefined) {

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import TournamentWizard from "@/components/tournament-wizard";
 import { dateLimits, toStartsAt } from "@/lib/tournament-time";
-import { api, fakeTournament, resetFakes, toasts } from "@/test/fakes";
+import { api, fakeTournament, resetFakes, session, toasts } from "@/test/fakes";
 
 vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
 vi.mock("@/hooks/use-toast", async () => (await import("@/test/fakes")).toastModule);
@@ -254,7 +254,15 @@ describe("TournamentWizard", () => {
       expect(screen.queryByRole("slider", { name: "Number of boards" })).toBeNull();
       await userEvent.click(screen.getByRole("tab", { name: "Draw and scoring" }));
       expect(screen.getByRole("tab", { name: "501" })).toHaveAttribute("aria-selected", "true");
-      expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Draw only", "Draw and scoring", "301", "501", "801", "1001"]);
+      expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+        "Draw only",
+        "Draw and scoring",
+        "Draw, scoring & live viewing (reserved for admin users)",
+        "301",
+        "501",
+        "801",
+        "1001",
+      ]);
       const boards = screen.getByRole("slider", { name: "Number of boards" });
       expect(["aria-valuemin", "aria-valuenow", "aria-valuemax"].map((name) => boards.getAttribute(name))).toEqual(["1", "4", "8"]);
 
@@ -267,6 +275,48 @@ describe("TournamentWizard", () => {
 
       await waitFor(() => expect(api.tournaments).toHaveLength(2));
       expect(api.requests.at(-1)?.body).toMatchObject({ scoring: { startingScore: 301, boardCount: 6 } });
+    });
+
+    it("shows live viewing locked, as reserved for admin users, to anyone outside its group (tournament-live-viewing, D4)", async () => {
+      renderWizard();
+      await waitFor(() => expect(venueBox()).toHaveAttribute("placeholder", "Where is it being played?"));
+
+      const locked = screen.getByRole("tab", { name: "Draw, scoring & live viewing (reserved for admin users)" });
+      expect(locked).toBeDisabled();
+      expect(screen.getByText("Live viewing is reserved for admin users.")).toBeInTheDocument();
+      await userEvent.click(locked);
+      expect(screen.getByRole("tab", { name: "Draw only" })).toHaveAttribute("aria-selected", "true");
+      expect(locked).toHaveAttribute("aria-selected", "false");
+    });
+
+    it("offers live viewing to members of its group, and sends it with the scoring (tournament-live-viewing, D4)", async () => {
+      session.groups = ["admins", "dartsy-live-viewing"];
+      renderWizard();
+      const live = await screen.findByRole("tab", { name: "Draw, scoring & live viewing" });
+      expect(live).toBeEnabled();
+      expect(screen.queryByText("Live viewing is reserved for admin users.")).toBeNull();
+      await userEvent.click(live);
+      expect(screen.getByText(/anyone signed in can watch a live match from the bracket/)).toBeInTheDocument();
+      expect(screen.getByRole("slider", { name: "Number of boards" })).toBeInTheDocument();
+      await toPlayers();
+      await addPlayers("Ann", "Bob", "Cat", "Dan");
+      await click("Create Tournament");
+
+      await waitFor(() => expect(api.tournaments).toHaveLength(2));
+      expect(api.requests.at(-1)?.body).toMatchObject({ scoring: { startingScore: 501, boardCount: 4, liveViewing: true } });
+    });
+
+    it("sends no live viewing for Draw and scoring, even for a member", async () => {
+      session.groups = ["dartsy-live-viewing"];
+      renderWizard();
+      await userEvent.click(await screen.findByRole("tab", { name: "Draw, scoring & live viewing" }));
+      await userEvent.click(screen.getByRole("tab", { name: "Draw and scoring" }));
+      await toPlayers();
+      await addPlayers("Ann", "Bob", "Cat", "Dan");
+      await click("Create Tournament");
+
+      await waitFor(() => expect(api.tournaments).toHaveLength(2));
+      expect((api.requests.at(-1)?.body as { scoring: object }).scoring).toEqual({ startingScore: 501, boardCount: 4 });
     });
 
     it("uses a saved venue's own name however it was typed", async () => {

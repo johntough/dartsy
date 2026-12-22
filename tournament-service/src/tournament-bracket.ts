@@ -45,6 +45,8 @@ export interface Scoring {
   scored: number[];
   /** Those whose board result the organiser then replaced: their stats are gone. */
   corrected: number[];
+  /** Watched visit by visit, as well (spec: tournament-live-viewing, D4). Absent: scored as before. */
+  liveViewing?: true;
 }
 
 /** A board's device, and what it's scoring: from its item in dartsy-tournament-scoring. */
@@ -259,7 +261,7 @@ export interface TournamentView {
   /** Empty before the draw. */
   rounds: BracketRound[];
   /** Null for a draw-only tournament. */
-  scoring: { startingScore: number; boardCount: number } | null;
+  scoring: { startingScore: number; boardCount: number; liveViewing: boolean } | null;
   /** The creator's, of a scored tournament: each open board, and any closed one still playing its last match. */
   boards?: Omit<BoardStatus, 'live'>[];
 }
@@ -297,7 +299,10 @@ export function toView(
       bestOf: bestOfForRound(tournament.format, round, rounds),
       matches: matches.slice(roundStart(round, size), roundStart(round + 1, size)),
     })),
-    scoring: scoring === undefined ? null : { startingScore: scoring.startingScore, boardCount: scoring.boardCount },
+    scoring:
+      scoring === undefined
+        ? null
+        : { startingScore: scoring.startingScore, boardCount: scoring.boardCount, liveViewing: scoring.liveViewing === true },
     ...(scoring !== undefined && isCreator && { boards: boardViews(scoring, boards) }),
   };
 }

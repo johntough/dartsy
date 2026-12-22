@@ -79,7 +79,8 @@ const BoardMatchSchema = z.object({
 
 export type BoardMatch = z.infer<typeof BoardMatchSchema>;
 
-const about = { tournamentName: z.string(), board: z.number() };
+/** `liveViewing`: each visit is sent as well, for viewers (spec: tournament-live-viewing, D12). */
+const about = { tournamentName: z.string(), board: z.number(), liveViewing: z.boolean() };
 
 const BoardViewSchema = z.discriminatedUnion("state", [
   z.object({ ...about, state: z.literal("next"), match: BoardMatchSchema }),
@@ -87,7 +88,7 @@ const BoardViewSchema = z.discriminatedUnion("state", [
   z.object({ ...about, state: z.enum(["waiting", "allComplete", "closed", "notDrawn"]) }),
 ]);
 
-export type BoardView = { tournamentName: string; board: number } & (
+export type BoardView = { tournamentName: string; board: number; liveViewing: boolean } & (
   | { state: "next"; match: BoardMatch }
   | { state: "live"; match: BoardMatch; matchState: MatchData }
   | { state: "waiting" | "allComplete" | "closed" | "notDrawn" }

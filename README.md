@@ -107,6 +107,8 @@ the other `tournament-*` files but the repository, the `board-*` ones but theirs
   for a change from an out-of-date copy.
   And tournaments scored on boards (`specs/tournament-board-scoring.md`): the number of boards, moving, holding and
   abandoning matches, when a result can be changed by hand, and the scores that go with it.
+  And live viewing (`specs/tournament-live-viewing.md`): only a member of the `dartsy-live-viewing` Cognito group can
+  create a tournament with it, and its viewers and boards are told.
   The repository's contract (`tournament-repository-contract.ts`) runs against the fake and DynamoDB Local.
 - **`tournament-schedule.test.ts`, `tournament-scoring-items.test.ts`**: which match goes on which board, after every
   kind of change and through a whole tournament; and how a board's stored item is read.
@@ -141,7 +143,8 @@ npm run test:mutation     # Stryker over match-rules and match-state
   lifetime stats: no negative counts, no more legs than win the match, no checkout over 170, no more scored than 60
   a dart, enough darts for the 100+/140+/180 counts, totals that fit the legs won, and one winner when completed.
   Only rules no real game breaks; the UI's tests check that by simulation (below).
-- **`caller.test.ts`**: reading the caller's identity from the authorizer's claims.
+- **`caller.test.ts`**: reading the caller's identity from the authorizer's claims, and their Cognito groups from
+  `cognito:groups` (as the HTTP API passes an array claim, `"[a b]"`; anything else is none).
 
 CI reruns both services' checks, and the UI's, when `shared` changes.
 
@@ -383,12 +386,13 @@ hand-off to the next, which no other test does: a first sign-in registers the pl
 reaches the player's lifetime stats through the queue; a refresh after a saved leg is checked against the server's
 copy; a profile change is kept; a finished Round the Board, Bob's 27, 121 Finish or Cricket game is accepted and reaches its history; a tournament is listed as upcoming, edited, drawn, takes
 a result, survives a reload and is found under its venue; a device's token opens its board and nothing
-else; and a tournament is scored on two paired devices, from its draw to its winner's stats, as someone else follows it. CI runs them on every push to `main`, before deploying anything.
+else; a tournament is scored on two paired devices, from its draw to its winner's stats, as someone else follows it;
+and only a member of the live viewing group can make a tournament with live viewing. CI runs them on every push to `main`, before deploying anything.
 
 `docker-compose.e2e.yaml` signs in through a stand-in for Cognito (`fake-cognito/server.mjs`) instead of the dev user
 pool, so it needs no AWS account or `.env`. It signs tokens with a key made when it starts; the gateway checks them
 against its keys (`JWKS_URL`) as against the real pool's, and match-engine reads the player's name and email from its
-userInfo (`COGNITO_USER_INFO_URL`). Each test signs in as a new player. It runs as its own compose project, on the dev
+userInfo (`COGNITO_USER_INFO_URL`). Each test signs in as a new player, in any Cognito groups it asks for. It runs as its own compose project, on the dev
 stack's ports, so stop that first:
 
 ```sh

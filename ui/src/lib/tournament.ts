@@ -107,8 +107,8 @@ const TournamentSchema = z
     players: z.array(z.string()),
     /** Empty before the draw. */
     rounds: z.array(RoundSchema),
-    /** Null for a draw-only tournament. */
-    scoring: z.object({ startingScore: z.number(), boardCount: z.number() }).nullable(),
+    /** Null for a draw-only tournament. `liveViewing`: its live matches can be watched (spec: tournament-live-viewing). */
+    scoring: z.object({ startingScore: z.number(), boardCount: z.number(), liveViewing: z.boolean() }).nullable(),
     /** A scored tournament's, for its creator only: the open boards, and a closed one still playing its last match. */
     boards: z.array(BoardSchema).optional(),
   })
@@ -175,7 +175,10 @@ export function formatLines(format: Format, playerCount: number): string[] {
 }
 
 /** How a scored tournament is played: "501, scored on 4 boards". */
-export function scoringText({ startingScore, boardCount }: NonNullable<Tournament["scoring"]>): string {
+/** Its members can make a tournament with live viewing (spec: tournament-live-viewing, D3). The server's, too. */
+export const LIVE_VIEWING_GROUP = "dartsy-live-viewing";
+
+export function scoringText({ startingScore, boardCount }: Pick<NonNullable<Tournament["scoring"]>, "startingScore" | "boardCount">): string {
   return `${startingScore}, scored on ${boardCount} ${boardCount === 1 ? "board" : "boards"}`;
 }
 

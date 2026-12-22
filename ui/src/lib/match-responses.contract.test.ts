@@ -17,7 +17,7 @@ import * as cricket from "@/lib/cricket";
 import * as finish121 from "@/lib/finish-121";
 import { DOUBLES, hit, miss, newGame, roundTheBoardRequest, totalDarts } from "@/lib/round-the-board";
 import { applyVisit } from "@/lib/visit";
-import { groupByVenue, lineOf, readTournament, readTournamentPage, readVenues, type Result, type Tournament } from "@/lib/tournament";
+import { groupByVenue, LIVE_VIEWING_GROUP, lineOf, readTournament, readTournamentPage, readVenues, type Result, type Tournament } from "@/lib/tournament";
 import {
   boardChoices,
   type Destination,
@@ -73,7 +73,7 @@ const {
 } = await import("../../../match-engine/test/fakes");
 // tournament-service has the API's tournament and venue routes.
 const { createHandler: createTournamentHandler } = await import("../../../tournament-service/src/handler");
-const { TournamentService } = await import("../../../tournament-service/src/tournament");
+const { LIVE_VIEWING_GROUP: SERVER_LIVE_VIEWING_GROUP, TournamentService } = await import("../../../tournament-service/src/tournament");
 const { BoardService } = await import("../../../tournament-service/src/board-service");
 const { TournamentStatsService } = await import("../../../tournament-service/src/tournament-stats");
 const { afterLegs } = await import("../../../tournament-service/test/played-match");
@@ -513,9 +513,32 @@ describe("tournament-service's responses, read by the UI", () => {
   const get = async () => readTournament(await call("GET", `/tournaments/${ID}`));
   const places = ({ rounds }: Tournament) => rounds[0]!.matches.map(matchStatus);
 
+  it("a tournament with live viewing, made by a member of its group, for its viewers and boards", async () => {
+    const response = await tournamentHandler(
+      tournamentEvent("POST", "/tournaments", {
+        subject: profile.idpSubject,
+        claims: { "cognito:groups": `[${LIVE_VIEWING_GROUP}]` },
+        body: {
+          tournamentId: ID,
+          name: "Friday Knockout",
+          venueName: "The Crown",
+          startsAt: startsAt(),
+          format: { kind: "fixed", bestOf: 3 },
+          players: ["Ann", "Bob", "Cat", "Dan"],
+          scoring: { startingScore: 501, boardCount: 1, liveViewing: true },
+        } satisfies CreateTournamentRequest,
+      }),
+    );
+    expect(response.statusCode).toBe(201);
+    expect(LIVE_VIEWING_GROUP).toBe(SERVER_LIVE_VIEWING_GROUP);
+    expect(readTournament(JSON.parse(response.body!)).scoring).toEqual({ startingScore: 501, boardCount: 1, liveViewing: true });
+    const token = await pair(1);
+    expect(readBoardView(await device("GET", "/board", undefined, token))).toMatchObject({ liveViewing: true, state: "notDrawn" });
+  });
+
   it("a scored tournament: its boards, where each match is, and moving them", async () => {
     let tournament = await createScored(2);
-    expect(tournament.scoring).toEqual({ startingScore: 501, boardCount: 2 });
+    expect(tournament.scoring).toEqual({ startingScore: 501, boardCount: 2, liveViewing: false });
     expect(places(tournament)).toEqual(["Waiting · Board 1", "Waiting · Board 2"]);
     const move = async (index: number, to: Destination) =>
       (tournament = readTournament(
@@ -563,11 +586,12 @@ describe("tournament-service's responses, read by the UI", () => {
     const boardToken = readToken(await device("POST", "/boards/pair", { pairing }));
     expect([boardOf(boardToken), boardNumber(boardToken)]).toEqual([`${ID}.1`, "1"]);
     const token = `Board ${boardToken}`;
-    expect(await show(token)).toEqual({ tournamentName: "Friday Knockout", board: 1, state: "notDrawn" });
+    expect(await show(token)).toEqual({ tournamentName: "Friday Knockout", board: 1, liveViewing: false, state: "notDrawn" });
     await makeDraw();
     expect(await show(token)).toEqual({
       tournamentName: "Friday Knockout",
       board: 1,
+      liveViewing: false,
       state: "next",
       match: { matchIndex: 0, top: "Ann", bottom: "Bob", round: "Semi-finals", bestOf: 3, startingScore: 501 },
     });
@@ -606,7 +630,7 @@ describe("tournament-service's responses, read by the UI", () => {
     expect((await get()).rounds[0]!.matches[0]).toMatchObject({ result: { top: 2, bottom: 0 }, winner: "top" });
 
     // The other match is on Board 2, and the final isn't ready. On a closed board, nothing.
-    expect(await show(token)).toEqual({ tournamentName: "Friday Knockout", board: 1, state: "waiting" });
+    expect(await show(token)).toEqual({ tournamentName: "Friday Knockout", board: 1, liveViewing: false, state: "waiting" });
     for (const index of [1, 2]) {
       await call("PUT", `/tournaments/${ID}/matches/${index}`, { result: { walkover: "top" }, expectedVersion: (await get()).version });
     }

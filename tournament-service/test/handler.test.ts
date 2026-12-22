@@ -92,6 +92,17 @@ describe('tournaments', () => {
     expect(bodyOf(response).creatorName).toBe('A Dartsy player');
   });
 
+  it("POST /tournaments with live viewing takes the caller's groups from the token (tournament-live-viewing, D3)", async () => {
+    const body = { ...CREATE, scoring: { startingScore: 501, boardCount: 2, liveViewing: true } };
+
+    expect((await call('POST', '/tournaments', { body })).statusCode).toBe(403);
+    expect((await call('POST', '/tournaments', { body, claims: { 'cognito:groups': '[admins]' } })).statusCode).toBe(403);
+    expect(tournaments.tournaments.size).toBe(0);
+    const created = await call('POST', '/tournaments', { body, claims: { 'cognito:groups': '[admins dartsy-live-viewing]' } });
+    expect(created.statusCode).toBe(201);
+    expect(bodyOf(created).scoring).toEqual({ startingScore: 501, boardCount: 2, liveViewing: true });
+  });
+
   it('POST /tournaments is a 400 for an invalid tournament', async () => {
     for (const change of [{ players: ['Ann', 'Bob', 'Cat'] }, { startsAt: undefined }, { startsAt: '2026-12-01T19:30:00.000Z' }]) {
       expect((await call('POST', '/tournaments', { body: { ...CREATE, ...change } })).statusCode).toBe(400);
@@ -170,7 +181,7 @@ describe('tournaments', () => {
     expect((await call('PUT', `/tournaments/${ID}/boards`, { body: { ...boards, boardCount: 9 } })).statusCode).toBe(400);
     const opened = await call('PUT', `/tournaments/${ID}/boards`, { body: boards });
     expect(opened.statusCode).toBe(200);
-    expect(bodyOf(opened).scoring).toEqual({ startingScore: 501, boardCount: 2 });
+    expect(bodyOf(opened).scoring).toEqual({ startingScore: 501, boardCount: 2, liveViewing: false });
   });
 
   describe('scored by devices', () => {

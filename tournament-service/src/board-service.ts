@@ -76,8 +76,10 @@ export interface BoardRepository {
   saveMatch(write: BoardWrite): Promise<boolean>;
 }
 
-/** GET /board. */
-export type BoardView = { tournamentName: string; board: number } & (
+/**
+ * GET /board. `liveViewing`: each visit is to be sent as well, for viewers (spec: tournament-live-viewing, D4, D12).
+ */
+export type BoardView = { tournamentName: string; board: number; liveViewing: boolean } & (
   | { state: 'next'; match: BoardMatchInfo }
   | { state: 'live'; match: BoardMatchInfo; matchState: MatchState }
   | { state: 'waiting' | 'allComplete' | 'closed' | 'notDrawn' }
@@ -151,7 +153,7 @@ export class BoardService {
       }
       const matches = bracketMatches(tournament.lines, tournament.results);
       const shown = boardState(matches, requireScoring(tournament), device.board);
-      const about = { tournamentName: tournament.name, board: device.board };
+      const about = aboutBoard(tournament, device.board);
       if (shown.state === 'next') {
         return { ...about, state: shown.state, match: matchInfo(tournament, shown.matchIndex) };
       }
@@ -182,7 +184,7 @@ export class BoardService {
         return undefined;
       }
       logger.info(`Match ${index} of tournament ${tournamentId} started`, { event: 'board_match_started', tournamentId, board });
-      return { tournamentName: tournament.name, board, state: 'live', match: info, matchState: match.match };
+      return { ...aboutBoard(tournament, board), state: 'live', match: info, matchState: match.match };
     });
   }
 
@@ -233,7 +235,7 @@ export class BoardService {
     const stored = await this.boards.findMatch(tournament.tournamentId, matchIndex);
     if (stored?.attempt !== attempt) return undefined;
     const match = matchInfo(tournament, matchIndex);
-    return { tournamentName: tournament.name, board, state: 'live', match, matchState: stored.match };
+    return { ...aboutBoard(tournament, board), state: 'live', match, matchState: stored.match };
   }
 
   /** The header's credential. Anything malformed is refused without a read, so junk costs next to nothing. */
@@ -271,4 +273,9 @@ function parseBoard(value: string): number {
   const board = parseIndex(value, MAX_BOARDS + 1, 'board');
   if (board === 0) throw badRequest('Boards are numbered from 1');
   return board;
+}
+
+/** What every board screen says: whose board it is, and whether its visits are watched. Boards are only ever scored. */
+function aboutBoard(tournament: StoredTournament, board: number): Pick<BoardView, 'tournamentName' | 'board' | 'liveViewing'> {
+  return { tournamentName: tournament.name, board, liveViewing: tournament.scoring!.liveViewing === true };
 }

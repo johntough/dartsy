@@ -4,7 +4,7 @@
 **AWS AppSync Events** rather than an API Gateway WebSocket API (D1); **each visit saved onto the small `BOARD#`
 item**, not the whole match (D5); and the creator gate as a **Cognito group** (D3). The two open questions were
 confirmed the same day: devices **resume mid-leg** (Q1, D18) and the watch screen has a **‹ Bracket** control
-(Q2, D13). Builds on
+(Q2, D13). **PR A (the gate) is built.** Builds on
 `specs/tournament-board-scoring.md`, whose decisions are cited here as BS-D*n*.
 
 ## Goal
@@ -19,7 +19,7 @@ offer it. Only members of a Cognito group can choose that option, and at first t
 | # | Requirement |
 |---|---|
 | R1 | The create wizard has a third option, **Draw, scoring & live viewing**, next to **Draw only** and **Draw and scoring**. It's otherwise the same as Draw and scoring: boards, starting score, pairing and the schedule are unchanged. It's fixed at creation, as BS-R1. |
-| R2 | **Only members of the `dartsy-live-viewing` Cognito group** can create such a tournament. The server enforces it; the UI shows the option only to members. |
+| R2 | **Only members of the `dartsy-live-viewing` Cognito group** can create such a tournament. The server enforces it. Everyone sees the option, but for non-members it's **locked**: disabled, with a padlock and "Live viewing is reserved for admin users." |
 | R3 | **Any signed-in user** who can see the bracket can watch any live match of such a tournament. Signed-out users can't, as every tournament route already needs sign-in. |
 | R4 | Watching is opened **from the bracket**, by selecting a match shown as **Live · Board *n***. |
 | R5 | The watch screen is **the scoring screen, read-only**: scoreboard, legs, averages and the current leg's history, laid out as on a board device, with **no numpad, no Delete or Enter, no entered score and no match menu**. The history can't be tapped to edit. |
@@ -109,7 +109,7 @@ viewer ◀──────────────── WebSocket (Cognito ac
 | D1 | **AppSync Events** for push, as above. One Event API, **`dartsy-live`**, in the **`DartsyTournamentService`** stack, so CI deploys it and the Lambda's IAM grant sits beside it. One channel namespace, **`live`**. Channels are **`/live/<tournamentId>/<matchIndex>`**. | A stack of its own would add a cross-stack reference for no benefit. Its HTTP and realtime endpoints are stack outputs. |
 | D2 | **Authorization:** the API's connect and subscribe modes are **Cognito user pool** (the existing pool, by ID). Publish is **IAM only**, so only tournament-service can publish, via `grantPublish` on its role. Board devices never talk to AppSync. | **To confirm when building:** that Event APIs accept Cognito **access** tokens (AppSync GraphQL accepts ID or access), as the UI sends access tokens everywhere else. |
 | D3 | **The gate is a Cognito group, `dartsy-live-viewing`**, created **by hand** (the pool isn't in CDK), with the user added by hand. The repo then holds neither a subject nor an email. `POST /tournaments` with `scoring.liveViewing: true` from a caller not in the group is a **403**. | `callerOf` gains `groups: string[]` from the `cognito:groups` claim. **To confirm when building:** HTTP API payload 2.0 renders an array claim as a string like `"[a b]"`. Parse both forms, and treat anything else as no groups (fail closed). Group changes reach a user at their next token refresh (an hour at most), or at sign-in. |
-| D4 | **Create:** `CreateScoringSchema` gains `liveViewing: z.literal(true).optional()`, and the stored `scoring` gains `liveViewing?: true`. The wizard's step 1 becomes three choices; the third shows only if the access token's `cognito:groups` includes the group (`fetchAuthSession`). `GET /tournaments/{id}` and `GET /board` add `liveViewing: boolean`. | Absent means as today (R9), with no migration. The UI check is convenience; D3 is the rule. |
+| D4 | **Create:** `CreateScoringSchema` gains `liveViewing: z.literal(true).optional()`, and the stored `scoring` gains `liveViewing?: true`. The wizard's step 1 becomes three choices. The third is enabled only if the access token's `cognito:groups` includes the group (`fetchAuthSession`); otherwise it's shown locked, with a padlock, and announced as "reserved for admin users". `GET /tournaments/{id}` and `GET /board` add `liveViewing: boolean`. | Absent means as today (R9), with no migration. The UI check is convenience; D3 is the rule. |
 | D5 | **Per-visit save:** **`PUT /board/matches/{matchIndex}/visits`**, a board-token route (`DEVICE_ROUTE_KEYS`), body `{ attempt, legsPlayed, seq, starter, visits: { top: Visit[], bottom: Visit[] } }`, `Visit = { score, dartsAtDouble }`. One `UpdateItem` on `BOARD#<n>` sets `live.currentLeg`, on condition that `live.matchIndex` and `live.attempt` match, the stored legs total `legsPlayed`, and `currentLeg` is absent or its `seq` is lower. 204, or 409 when the condition fails. **Only for a `liveViewing` tournament** (else 404). Not throttled specially: stage default 2/s, burst 10. | 8 boards at a visit about every 12 s is about 0.7/s. The token check already reads `BOARD#` (BS-D4), so the save costs no extra read. A 409 is normal (a late save from the previous leg, or after an abandon) and the device ignores it. The device learns of an abandon at its next leg-end save, as today. |
 | D6 | **Board-side checks** (`board-live.ts`, new, pure, mutation-tested): the starter is a side; each score is an integer 0–180 and not an impossible three-dart total (179, 178, 176, 175, 173, 172, 169, 166, 163); `dartsAtDouble` is 0–3; the visit counts fit the starter (the starter has the same number as the other side, or one more); neither side's total reaches the starting score (a winning visit comes in the leg-end save), nor leaves 1; at most 50 visits a side. | Plausibility only, in the spirit of `match-rules.ts`. A visit is never trusted for a result: results still come from the leg-end and final saves (BS-D7). |
 | D7 | **Events:** `{ type, attempt, legsPlayed, seq, ... }`. `started` (names, first thrower); `visit` (`starter`, `visits`); `leg` (the saved `MatchState`); `complete` (the final `MatchState`); `stopped`. The viewer orders events by **(attempt, legsPlayed, seq)** and drops anything not newer than what it shows. A newer attempt, or a `visit` whose `legsPlayed` is ahead of the legs it has, makes it **refetch the snapshot**. `leg` and `complete` reset `seq` to 0. | Sequence by the device's own per-leg `seq`, so the server needs no counter. A `MatchState` at a leg end is a few KB: 1–2 operations per viewer. |
@@ -193,7 +193,7 @@ CI deploys PRs A–E in its existing order. `DartsyData` doesn't change: there's
 
 - **The gate:** `cognito:groups` as an array, as `"[a b]"`, absent, malformed (no groups); create with
   `liveViewing` in the group, not in it (403), and without it (as today); the flag in `GET /tournaments/{id}` and
-  `GET /board`; the wizard shows the third option only to a member.
+  `GET /board`; the wizard's third option is locked for a non-member and can be chosen by a member.
 - **Visit checks (`board-live.ts`):** each D6 rule at and either side of its boundary; impossible totals; counts
   against the starter; a total reaching the starting score or leaving 1. Mutation score 100%, as elsewhere.
 - **Visit saves:** a save lands and is published; out of order (lower `seq`) is a 409 and not published; the previous
@@ -216,7 +216,7 @@ CI deploys PRs A–E in its existing order. `DartsyData` doesn't change: there's
 - **The watch screen's ‹ Bracket** goes to the tournament's page, from a direct link too.
 - **Infra:** the Event API's auth modes (Cognito connect/subscribe, IAM publish only), the namespace and handler, the
   Lambda's `appsync:EventPublish` limited to this API, the env, the new routes with the right authorizers.
-- **e2e (stack):** a group member creates a live-viewing tournament; a non-member doesn't see the option; pair a
+- **e2e (stack):** a group member creates a live-viewing tournament; a non-member sees the option locked; pair a
   board and start a match; a second user opens Watch from the bracket and sees each visit, a correction, a leg end,
   the winner and the stats; an abandon shows "stopped"; a second device paired to the board mid-leg carries on from
   the last visit, and the viewer sees no jump.

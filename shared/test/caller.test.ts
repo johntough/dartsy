@@ -20,6 +20,33 @@ describe('callerOf', () => {
     expect(callerOf(apiEvent('GET', '/user/me', { subject: 'user-a', token: 'abc.def.ghi' }))).toEqual({
       subject: 'user-a',
       accessToken: 'abc.def.ghi',
+      groups: [],
+    });
+  });
+
+  describe('groups, from the cognito:groups claim (tournament-live-viewing, D3)', () => {
+    const groupsFrom = (claim: string | string[] | number) =>
+      callerOf(apiEvent('GET', '/user/me', { claims: { 'cognito:groups': claim } })).groups;
+
+    it('reads them as payload format 2.0 gives an array claim: one string, "[a b]"', () => {
+      expect(groupsFrom('[dartsy-live-viewing]')).toEqual(['dartsy-live-viewing']);
+      expect(groupsFrom('[admins dartsy-live-viewing]')).toEqual(['admins', 'dartsy-live-viewing']);
+      expect(groupsFrom('[a  b ]')).toEqual(['a', 'b']);
+      expect(groupsFrom('[]')).toEqual([]);
+    });
+
+    it('reads an array as it is, keeping only names', () => {
+      expect(groupsFrom(['admins', 'dartsy-live-viewing'])).toEqual(['admins', 'dartsy-live-viewing']);
+      expect(groupsFrom(['', 'admins'])).toEqual(['admins']);
+    });
+
+    it('fails closed to none for anything else', () => {
+      expect(groupsFrom('dartsy-live-viewing')).toEqual([]);
+      expect(groupsFrom('[dartsy-live-viewing')).toEqual([]);
+      expect(groupsFrom('dartsy-live-viewing]')).toEqual([]);
+      expect(groupsFrom('x[dartsy-live-viewing]')).toEqual([]);
+      expect(groupsFrom('[dartsy-live-viewing]x')).toEqual([]);
+      expect(groupsFrom(7)).toEqual([]);
     });
   });
 
