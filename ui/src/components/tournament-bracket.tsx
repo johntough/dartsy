@@ -11,6 +11,8 @@ interface TournamentBracketProps {
   onSelectMatch?: (match: BracketMatch) => void;
   /** What opening one does, for a screen reader: its result to enter or change, or the match itself. */
   opens?: "result" | "match";
+  /** Matches that open to be watched as they're played (spec: tournament-live-viewing, D15). */
+  isWatched?: (match: BracketMatch) => boolean;
 }
 
 /**
@@ -20,7 +22,7 @@ interface TournamentBracketProps {
  * edge as a cue to scroll. In a tournament scored on boards, a line under the players says which board a match is on
  * (tournament-board-scoring, D15).
  */
-export default function TournamentBracket({ rounds, onSelectMatch, opens = "result" }: TournamentBracketProps) {
+export default function TournamentBracket({ rounds, onSelectMatch, opens = "result", isWatched }: TournamentBracketProps) {
   const height = bracketHeight(rounds[0]!.matches.length);
   return (
     // Focusable, so the draw can be scrolled with the keyboard when it's wider than the screen.
@@ -47,7 +49,7 @@ export default function TournamentBracket({ rounds, onSelectMatch, opens = "resu
                   <MatchCard
                     round={round}
                     match={match}
-                    opens={opens}
+                    opens={isWatched?.(match) === true ? "watch" : opens}
                     onSelect={
                       onSelectMatch && (match.state === "ready" || match.state === "played")
                         ? () => onSelectMatch(match)
@@ -80,12 +82,14 @@ export function matchLabel(round: BracketRound, match: BracketMatch): string {
 /** The legs won so far in a match being played. */
 const liveLegs = ({ schedule }: BracketMatch) => (schedule?.state === "live" ? (schedule.legs ?? null) : null);
 
+const ACTION = { watch: "Watch live", match: "View match", change: "Change result", enter: "Enter result" };
+
 const STATUS_STYLE = { live: "bg-red-600 text-white", waiting: "bg-muted text-foreground", held: "bg-amber-200 text-amber-950" };
 
 interface MatchCardProps {
   round: BracketRound;
   match: BracketMatch;
-  opens: "result" | "match";
+  opens: "result" | "match" | "watch";
   onSelect?: () => void;
 }
 
@@ -123,7 +127,7 @@ function MatchCard({ round, match, opens, onSelect }: MatchCardProps) {
     <button
       type="button"
       onClick={onSelect}
-      aria-label={`${matchLabel(round, match)}. ${opens === "match" ? "View match" : match.state === "played" ? "Change result" : "Enter result"}`}
+      aria-label={`${matchLabel(round, match)}. ${ACTION[opens === "result" ? (match.state === "played" ? "change" : "enter") : opens]}`}
       className={cn(frame, "hover:border-primary focus-visible:border-primary focus-visible:outline-hidden")}
     >
       {rows}

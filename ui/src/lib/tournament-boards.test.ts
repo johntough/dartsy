@@ -5,6 +5,7 @@ import {
   type Champion,
   findMatch,
   isLive,
+  isWatchable,
   lastSeenText,
   matchOnBoard,
   matchStatus,
@@ -49,6 +50,18 @@ describe("isLive", () => {
   it("is only a match being played", () => {
     const tournament = scored({ schedule: { 0: { state: "live", board: 1 }, 1: { state: "waiting", board: 2 } } });
     expect([0, 1, 2].map((index) => isLive(match(tournament, index)))).toEqual([true, false, false]);
+  });
+});
+
+describe("isWatchable (tournament-live-viewing, D15)", () => {
+  it("is a match being played in a tournament with live viewing", () => {
+    const schedule = { 0: { state: "live" as const, board: 1 }, 1: { state: "waiting" as const, board: 2 } };
+    const watched = scored({ schedule, scoring: { startingScore: 501, boardCount: 3, liveViewing: true } });
+    expect([0, 1, 2].map((index) => isWatchable(watched, match(watched, index)))).toEqual([true, false, false]);
+
+    const unwatched = scored({ schedule });
+    expect(isWatchable(unwatched, match(unwatched, 0))).toBe(false);
+    expect(isWatchable({ scoring: null }, match(watched, 0))).toBe(false);
   });
 });
 

@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { type ChangeOutcome, useTournament } from "@/hooks/use-tournament";
 import { type BracketMatch, lineOf, scoringText, type Tournament, tournamentPath } from "@/lib/tournament";
-import { type Destination, findMatch } from "@/lib/tournament-boards";
+import { type Destination, findMatch, isWatchable } from "@/lib/tournament-boards";
 import type { TournamentEdit } from "@/lib/tournament-requests";
 import { formatStart, type Phase, phaseOf } from "@/lib/tournament-time";
 
@@ -23,6 +23,8 @@ interface TournamentViewProps {
   tournamentId: string;
   /** Back to the list of tournaments: also where a deleted tournament leaves the creator. */
   onBack: () => void;
+  /** Opens a match to watch it as it's played (spec: tournament-live-viewing, D15). */
+  onWatch?: (matchIndex: number) => void;
 }
 
 /**
@@ -30,7 +32,7 @@ interface TournamentViewProps {
  * is made, then its bracket (tournament-board-scoring, D29). Its creator has a panel to manage it, and can enter results
  * and rename players; everyone else sees it read-only. If it's scored on boards, anyone can open a match and its stats.
  */
-export default function TournamentView({ tournamentId, onBack }: TournamentViewProps) {
+export default function TournamentView({ tournamentId, onBack, onWatch = () => {} }: TournamentViewProps) {
   const { state, isSaving, retry, refresh, makeDraw, edit, saveResult, rename, remove, setBoardCount, moveMatch, unpair } =
     useTournament(tournamentId);
   /** The match whose stats have taken the bracket's place. */
@@ -96,6 +98,7 @@ export default function TournamentView({ tournamentId, onBack }: TournamentViewP
           onUnpair={unpair}
           onRefresh={refresh}
           onViewStats={viewStats}
+          onWatch={onWatch}
         />
       </div>
     </>
@@ -118,6 +121,7 @@ interface DetailsProps {
   onUnpair: (board: number) => void;
   onRefresh: () => void;
   onViewStats: (matchIndex: number) => void;
+  onWatch: (matchIndex: number) => void;
 }
 
 const STATUS: Record<Phase, { label: string; className: string }> = {
@@ -141,6 +145,7 @@ function Details({
   onUnpair,
   onRefresh,
   onViewStats,
+  onWatch,
 }: DetailsProps) {
   const { toast } = useToast();
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
@@ -148,6 +153,8 @@ function Details({
   const [showsChampion, setShowsChampion] = useState(false);
 
   const isScored = tournament.scoring !== null;
+  // A live match of a tournament with live viewing is watched, but by its organiser, whose sheet has the way to it.
+  const isWatched = (match: BracketMatch) => !tournament.isCreator && isWatchable(tournament, match);
   // As last loaded, so what's open keeps up with the boards. A match whose player was taken back out of it closes.
   const found = selectedIndex === null ? undefined : findMatch(tournament.rounds, selectedIndex);
   const selected = found?.match.state === "ready" || found?.match.state === "played" ? found : undefined;
@@ -249,8 +256,13 @@ function Details({
       {isDrawn ? (
         <TournamentBracket
           rounds={tournament.rounds}
-          onSelectMatch={isScored || tournament.isCreator ? (match) => setSelectedIndex(match.index) : undefined}
+          onSelectMatch={
+            isScored || tournament.isCreator
+              ? (match) => (isWatched(match) ? onWatch(match.index) : setSelectedIndex(match.index))
+              : undefined
+          }
           opens={isScored ? "match" : "result"}
+          isWatched={isWatched}
         />
       ) : (
         <TournamentSummary tournament={tournament} />
@@ -270,6 +282,7 @@ function Details({
           onSaveResult={(result) => onSaveResult(selected.match.index, result)}
           onMove={(to) => onMoveMatch(selected.match.index, to)}
           onRename={setRenaming}
+          onWatch={() => onWatch(selected.match.index)}
           onClose={closeMatch}
         />
       )}

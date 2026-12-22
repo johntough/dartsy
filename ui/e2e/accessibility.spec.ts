@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { bobs27HistoryGame, cricketHistoryGame, finish121HistoryGame, historyMatch, roundTheBoardHistoryGame } from "../src/test/fake-match-engine";
 import { dateLimits } from "../src/lib/tournament-time";
-import { fakeTournament, undrawnTournament } from "../src/test/fake-tournaments";
+import { fakeTournament, saveVisits, startOnBoard, undrawnTournament } from "../src/test/fake-tournaments";
 import { enter, expect, joinGroups, openHome, openTab, test, winLegAsPlayer1 } from "./fixtures";
 
 /*
@@ -38,7 +38,7 @@ async function expectNoViolations(page: Page, screen: string, title = "Dartsy") 
   const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   // A match card's label says what its layout shows ("Ann against Bob. Waiting on Board 2"), so it isn't word for word
   // the text on it, which this rule asks for.
-  const isMatchCard = (html: string) => /aria-label="[^"]*\. (View match|Enter result|Change result)"/.test(html);
+  const isMatchCard = (html: string) => /aria-label="[^"]*\. (View match|Enter result|Change result|Watch live)"/.test(html);
   const summary = serious.flatMap((v) =>
     v.nodes.filter((n) => !(v.id === "label-content-name-mismatch" && isMatchCard(n.html))).map((n) => `${v.impact} ${v.id}: ${n.target.join(" ")}: ${n.failureSummary?.replace(/\s+/g, " ")} ${n.html}`),
   );
@@ -461,6 +461,24 @@ test("the screens of a tournament scored on boards", async ({ page, api }) => {
   await expect(page.getByText(/anyone signed in can watch a live match/)).toBeVisible();
   await expectNoViolations(page, "create: with live viewing");
   await page.screenshot({ path: test.info().outputPath("wizard-live-viewing.png"), fullPage: true });
+});
+
+test("watching a match", async ({ page, api }) => {
+  const cup = fakeTournament({ scoring: { startingScore: 301, boardCount: 1, liveViewing: true } });
+  api.tournaments = [cup];
+  startOnBoard(cup, 1, 0, "top");
+  const attempt = Number(cup.played![0]!.matchId.split(":")[2]);
+  saveVisits(cup, 1, 0, { attempt, legs: { top: 0, bottom: 0 }, seq: 1, starter: "top", visits: { top: [{ score: 60, dartsAtDouble: 0 }], bottom: [] } });
+  await page.goto(`/tournament?id=${cup.tournamentId}`);
+  await page.getByRole("button", { name: /Watch live$/ }).click();
+  await expect(page.getByRole("region", { name: "Scores" }).getByText("241")).toBeVisible();
+  await expectNoViolations(page, "the watch screen");
+  await page.getByRole("switch", { name: "Dark mode" }).click();
+  await expectNoViolations(page, "the watch screen, dark");
+
+  await page.goto(`/tournament/watch?id=${cup.tournamentId}&match=2`);
+  await expect(page.getByRole("heading", { name: "This match hasn't started yet" })).toBeVisible();
+  await expectNoViolations(page, "a match not started yet");
 });
 
 test("board mode's screens", async ({ page, api }) => {

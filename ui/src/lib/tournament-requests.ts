@@ -12,6 +12,7 @@ import {
 import { type Champion, type Destination, readChampion, readPairing } from "@/lib/tournament-boards";
 import type { Phase } from "@/lib/tournament-time";
 import { readMatchHistoryDetail } from "@/lib/match-responses";
+import { readLiveMatch, type Watched } from "@/lib/live-match";
 import type { MatchHistoryDetail } from "@/lib/types";
 
 /*
@@ -74,6 +75,12 @@ export async function createTournament(request: CreateTournamentRequest): Promis
 export async function fetchTournament(tournamentId: string): Promise<Tournament> {
   const response = await send(tournamentUrl(tournamentId), {}, "load the tournament");
   return readTournament(await response.json());
+}
+
+/** A match of a tournament with live viewing, as a viewer sees it (spec: tournament-live-viewing, D8). */
+export async function fetchLiveMatch(tournamentId: string, matchIndex: string): Promise<Watched> {
+  const response = await send(`${tournamentUrl(tournamentId)}/matches/${encodeURIComponent(matchIndex)}/live`, {}, "load the match");
+  return readLiveMatch(await response.json());
 }
 
 /** Changes the start and players before the draw, made from `version` of the tournament. */

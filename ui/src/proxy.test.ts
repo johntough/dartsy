@@ -77,6 +77,16 @@ describe("proxy", () => {
     ]);
   });
 
+  it("connects to live viewing's WebSocket when there's an Event API (tournament-live-viewing, D16)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_LIVE_EVENTS_HTTP_HOST", "abc.appsync-api.eu-west-2.amazonaws.com");
+    vi.stubEnv("NEXT_PUBLIC_LIVE_EVENTS_REALTIME_HOST", "abc.appsync-realtime-api.eu-west-2.amazonaws.com");
+
+    const policy = directives((await respond()).headers.get("Content-Security-Policy"));
+
+    expect(policy["connect-src"]).toContain("wss://abc.appsync-realtime-api.eu-west-2.amazonaws.com");
+    expect(policy["connect-src"]).toHaveLength(5);
+  });
+
   it("leaves out the Cognito domain when none is configured (local development)", async () => {
     vi.stubEnv("NEXT_PUBLIC_COGNITO_DOMAIN", "");
 

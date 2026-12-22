@@ -20,10 +20,12 @@ interface MatchScorerProps {
   winNote?: string;
   /** Under the stats. */
   statsNote?: ReactNode;
+  /** Watched, not scored: see GameBoard. */
+  readOnly?: boolean;
 }
 
 /** A match being scored, full screen, then its stats: Play mode's, or a tournament board's. Only once it has started. */
-export default function MatchScorer({ scorer, menu, onLeave, leaveLabel, winNote, statsNote }: MatchScorerProps) {
+export default function MatchScorer({ scorer, menu, onLeave, leaveLabel, winNote, statsNote, readOnly = false }: MatchScorerProps) {
   const {
     scores,
     matchAverages,
@@ -111,6 +113,7 @@ export default function MatchScorer({ scorer, menu, onLeave, leaveLabel, winNote
             isBotTurn={isBotTurn}
             onChooseFirstThrower={canChooseFirstThrower ? chooseFirstThrower : undefined}
             menu={menu}
+            readOnly={readOnly}
           />
         </main>
       )}

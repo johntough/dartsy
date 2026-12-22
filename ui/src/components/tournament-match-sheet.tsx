@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BarChart3, ListRestart, Move, Pause, Pencil, SquarePen, XCircle } from "lucide-react";
+import { BarChart3, Eye, ListRestart, Move, Pause, Pencil, SquarePen, XCircle } from "lucide-react";
 import TournamentResultDialog from "@/components/tournament-result-dialog";
 import {
   AlertDialog,
@@ -14,7 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import type { ChangeOutcome } from "@/hooks/use-tournament";
 import { type BracketMatch, type BracketRound, type Result, scoreText, type Tournament } from "@/lib/tournament";
-import { boardChoices, type Destination, isLive, matchStatus, resultLock } from "@/lib/tournament-boards";
+import { boardChoices, type Destination, isLive, isWatchable, matchStatus, resultLock } from "@/lib/tournament-boards";
 import { cn } from "@/lib/utils";
 
 interface TournamentMatchSheetProps {
@@ -27,6 +27,8 @@ interface TournamentMatchSheetProps {
   onSaveResult: (result: Result | null) => Promise<ChangeOutcome>;
   onMove: (to: Destination) => Promise<ChangeOutcome>;
   onRename: (name: string) => void;
+  /** Opens the match to watch it as it's played (spec: tournament-live-viewing, D15). */
+  onWatch: () => void;
   onClose: () => void;
 }
 
@@ -45,6 +47,7 @@ export default function TournamentMatchSheet({
   onSaveResult,
   onMove,
   onRename,
+  onWatch,
   onClose,
 }: TournamentMatchSheetProps) {
   const [panel, setPanel] = useState<"match" | "result" | "move" | "abandon">("match");
@@ -157,6 +160,11 @@ export default function TournamentMatchSheet({
       </p>
 
       <div className="space-y-2">
+        {isWatchable(tournament, match) && (
+          <Action icon={Eye} onClick={onWatch} disabled={false} primary>
+            Watch Live
+          </Action>
+        )}
         {match.hasStats && (
           <Action icon={BarChart3} onClick={onViewStats} disabled={false} primary>
             View Stats

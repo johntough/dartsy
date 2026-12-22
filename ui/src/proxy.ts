@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { COGNITO, COGNITO_REGION, MATCH_ENGINE_URL } from '@/lib/config';
+import { COGNITO, COGNITO_REGION, LIVE_EVENTS, MATCH_ENGINE_URL } from '@/lib/config';
 
 /**
  * Content-Security-Policy with a per-request nonce, as in the Next.js CSP guide. Tokens are held in the browser, so
@@ -23,12 +23,14 @@ export function proxy(request: NextRequest) {
     `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`,
     `font-src 'self' https://fonts.gstatic.com`,
     `img-src 'self' data:`,
-    // match-engine's HTTP API, Cognito's OAuth endpoints and its API (token refresh).
+    // match-engine's HTTP API, Cognito's OAuth endpoints and its API (token refresh), and live viewing's WebSocket
+    // (spec: tournament-live-viewing, D16): only its realtime host is connected to; the HTTP host is only named in it.
     [
       `connect-src 'self'`,
       matchEngine.origin,
       COGNITO.domain && `https://${COGNITO.domain}`,
       `https://cognito-idp.${COGNITO_REGION}.amazonaws.com`,
+      LIVE_EVENTS.realtimeHost && `wss://${LIVE_EVENTS.realtimeHost}`,
     ].filter(Boolean).join(' '),
     `frame-ancestors 'none'`,
     `base-uri 'self'`,

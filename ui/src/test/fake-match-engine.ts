@@ -4,14 +4,17 @@ import type { Destination } from "@/lib/tournament-boards";
 import type { CreateTournamentRequest, TournamentEdit } from "@/lib/tournament-requests";
 import { normaliseKey } from "@/lib/venues";
 import {
+  type FakeCurrentLeg,
   type FakeTournament,
   boardView,
   drawInOrder,
   fillBoards,
   inTab,
   latestFirst,
+  liveView,
   moveInSchedule,
   saveOnBoard,
+  saveVisits,
   startOnBoard,
   summary,
   venuesOf,
@@ -306,11 +309,7 @@ export class FakeMatchEngine {
     if (method === "PUT" && path.endsWith("/visits")) {
       // The leg under way, for viewers (tournament-live-viewing, D5): only a newer one replaces it.
       if (tournament.scoring?.liveViewing !== true) return json({ message: "Not Found" }, 404);
-      const leg = body as { seq: number };
-      const legs = (tournament.currentLegs ??= {});
-      if ((legs[index]?.seq ?? 0) >= leg.seq) return conflict;
-      legs[index] = leg;
-      return new Response(null, { status: 204 });
+      return saveVisits(tournament, board, index, body as FakeCurrentLeg) ? new Response(null, { status: 204 }) : conflict;
     }
     if (method === "PUT") {
       return saveOnBoard(tournament, board, index, body as MatchData) ? new Response(null, { status: 204 }) : conflict;
@@ -372,6 +371,10 @@ export class FakeMatchEngine {
     if (method === "GET" && segments.length === 2) return json(view(tournament, caller));
     if (method === "GET" && segments[2] === "champion") {
       return tournament.championStats ? json(tournament.championStats) : json({ message: "Not Found" }, 404);
+    }
+    if (method === "GET" && segments[2] === "matches" && segments[4] === "live") {
+      const live = liveView(tournament, Number(segments[3]));
+      return live ? json(live) : json({ message: "Not Found" }, 404);
     }
     if (method === "GET" && segments[2] === "matches" && segments[4] === "stats") {
       const stats = tournament.stats?.[Number(segments[3])];
