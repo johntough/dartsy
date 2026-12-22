@@ -1,4 +1,5 @@
-import { Template } from 'aws-cdk-lib/assertions';
+import { readFileSync } from 'node:fs';
+import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { DEVICE_ROUTE_KEYS, ROUTE_KEYS } from '../../tournament-service/src/routes.ts';
 import { routeConstructId } from '../lib/route-construct-id.ts';
@@ -38,6 +39,7 @@ describe('TournamentServiceStack', () => {
           DYNAMODB_TOURNAMENTS_TABLE: 'dartsy-tournaments',
           DYNAMODB_VENUES_TABLE: 'dartsy-venues',
           DYNAMODB_TOURNAMENT_SCORING_TABLE: 'dartsy-tournament-scoring',
+          LIVE_EVENTS_HTTP_DNS: Match.anyValue(),
           NODE_OPTIONS: '--enable-source-maps',
         },
       },
@@ -69,10 +71,67 @@ describe('TournamentServiceStack', () => {
     });
   });
 
-  it("makes no API or stage of its own, and no export: match-engine's stack owns those", () => {
+  it("makes no HTTP API or stage of its own, and no export: match-engine's stack owns those", () => {
     expect(all('AWS::ApiGatewayV2::Api')).toEqual([]);
     expect(all('AWS::ApiGatewayV2::Stage')).toEqual([]);
-    expect(template.findOutputs('*')).toEqual({});
+    for (const output of Object.values(template.findOutputs('*'))) expect(output.Export).toBeUndefined();
+  });
+
+  describe('live viewing (tournament-live-viewing, D1, D2, D11)', () => {
+    const api = () => only('AWS::AppSync::Api');
+    const apiId = () => Object.keys(template.findResources('AWS::AppSync::Api'))[0]!;
+    const namespaceId = () => Object.keys(template.findResources('AWS::AppSync::ChannelNamespace'))[0]!;
+
+    it('has an Event API that viewers connect and subscribe to signed in, for the UI app client, and only IAM publishes to', () => {
+      expect(api().Properties).toEqual({
+        Name: 'dartsy-live',
+        EventConfig: {
+          AuthProviders: [
+            {
+              AuthType: 'AMAZON_COGNITO_USER_POOLS',
+              CognitoConfig: { AwsRegion: 'eu-west-2', UserPoolId: 'eu-west-2_pool', AppIdClientRegex: '^client-id$' },
+            },
+            { AuthType: 'AWS_IAM' },
+          ],
+          ConnectionAuthModes: [{ AuthType: 'AMAZON_COGNITO_USER_POOLS' }],
+          DefaultPublishAuthModes: [{ AuthType: 'AWS_IAM' }],
+          DefaultSubscribeAuthModes: [{ AuthType: 'AMAZON_COGNITO_USER_POOLS' }],
+        },
+      });
+    });
+
+    it("has one namespace, live, whose subscribe handler is the one tested (live-channel-handler.test.ts), and no publish handler", () => {
+      const namespace = only('AWS::AppSync::ChannelNamespace').Properties;
+      expect(namespace).toEqual({
+        ApiId: { 'Fn::GetAtt': [apiId(), 'ApiId'] },
+        Name: 'live',
+        // No handler beyond the code's own: no data source, no Lambda.
+        HandlerConfigs: {},
+        CodeHandlers: readFileSync(new URL('../lib/live-channel/handler.js', import.meta.url), 'utf8'),
+      });
+      expect(namespace.CodeHandlers).toContain('export function onSubscribe(ctx)');
+      expect(namespace.CodeHandlers).not.toContain('onPublish');
+    });
+
+    it('tells the function where to publish, and gives the endpoints for the watch screen', () => {
+      expect(only('AWS::Lambda::Function').Properties.Environment.Variables.LIVE_EVENTS_HTTP_DNS).toEqual({
+        'Fn::GetAtt': [apiId(), 'Dns.Http'],
+      });
+      expect(template.findOutputs('*')).toEqual({
+        LiveEventsHttpDns: { Value: { 'Fn::GetAtt': [apiId(), 'Dns.Http'] } },
+        LiveEventsRealtimeDns: { Value: { 'Fn::GetAtt': [apiId(), 'Dns.Realtime'] } },
+      });
+    });
+
+    it('lets the function publish to the live namespace and nothing else of it', () => {
+      const [policy] = only('AWS::IAM::Role').Properties.Policies;
+      expect(policy.PolicyDocument.Statement).toContainEqual({
+        Sid: 'PublishLiveEvents',
+        Effect: 'Allow',
+        Action: 'appsync:EventPublish',
+        Resource: { 'Fn::GetAtt': [namespaceId(), 'ChannelNamespaceArn'] },
+      });
+    });
   });
 
   it('gives each route a readable construct ID', () => {
@@ -110,7 +169,7 @@ describe('TournamentServiceStack', () => {
     expect(role.Properties.ManagedPolicyArns).toBeUndefined();
   });
 
-  it("grants only users' names, tournaments, venues and scores, and its own logs: nothing on matches, history or the queues", () => {
+  it("grants only users' names, tournaments, venues, scores, live events and its own logs: nothing on matches, history or the queues", () => {
     const [policy] = only('AWS::IAM::Role').Properties.Policies;
     expect(policy.PolicyDocument.Statement).toEqual([
       {
@@ -156,6 +215,12 @@ describe('TournamentServiceStack', () => {
           'dynamodb:UpdateItem',
         ],
         Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-tournament-scoring',
+      },
+      {
+        Sid: 'PublishLiveEvents',
+        Effect: 'Allow',
+        Action: 'appsync:EventPublish',
+        Resource: { 'Fn::GetAtt': [Object.keys(template.findResources('AWS::AppSync::ChannelNamespace'))[0], 'ChannelNamespaceArn'] },
       },
       {
         Sid: 'WriteOwnLogs',

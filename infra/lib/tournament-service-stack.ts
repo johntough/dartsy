@@ -1,11 +1,16 @@
-import { ArnFormat, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
+import { readFileSync } from 'node:fs';
+import { ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
 import { CfnAuthorizer, CfnIntegration, CfnRoute, type CfnRouteProps } from 'aws-cdk-lib/aws-apigatewayv2';
+import { AppSyncAuthorizationType, Code, EventApi } from 'aws-cdk-lib/aws-appsync';
+import { UserPool } from 'aws-cdk-lib/aws-cognito';
 import { PolicyDocument, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import { Architecture, CfnPermission, Function, Runtime } from 'aws-cdk-lib/aws-lambda';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { Construct } from 'constructs';
 import { DEVICE_ROUTE_KEYS, ROUTE_KEYS } from '../../tournament-service/src/routes.ts';
 import {
+  LIVE_CHANNEL_NAMESPACE,
+  LIVE_EVENTS_API_NAME,
   TOURNAMENTS_BY_STATUS_INDEX_NAME,
   TOURNAMENTS_BY_VENUE_STARTS_AT_INDEX_NAME,
   TOURNAMENTS_TABLE_NAME,
@@ -32,6 +37,9 @@ export interface TournamentServiceStackProps extends StackProps {
  * The API is found by its ID, as DartsyMonitoring does, so no CloudFormation export ties the two stacks together. An API
  * can't hold the same route twice, and routes are retained when a stack drops them: one that moves here from another
  * stack has to be deleted from the API by hand before this is deployed (D36).
+ *
+ * And live viewing's Event API (spec: tournament-live-viewing, D1, D2, D11), here beside the function that publishes
+ * to it.
  */
 export class TournamentServiceStack extends Stack {
   readonly function: Function;
@@ -40,6 +48,32 @@ export class TournamentServiceStack extends Stack {
     super(scope, id, props);
 
     const tableArn = (name: string) => this.formatArn({ service: 'dynamodb', resource: 'table', resourceName: name });
+
+    // Viewers connect (a WebSocket) and subscribe signed in, with the UI's ID token: an Event API doesn't take access
+    // tokens. Only IAM publishes, over HTTP, which isn't a connection, and this function's role is the only one allowed.
+    const userPool = UserPool.fromUserPoolId(this, 'UserPool', props.userPoolId);
+    const liveEvents = new EventApi(this, 'LiveEvents', {
+      apiName: LIVE_EVENTS_API_NAME,
+      authorizationConfig: {
+        authProviders: [
+          {
+            authorizationType: AppSyncAuthorizationType.USER_POOL,
+            cognitoConfig: { userPool, appIdClientRegex: `^${props.appClientId}$` },
+          },
+          { authorizationType: AppSyncAuthorizationType.IAM },
+        ],
+        connectionAuthModeTypes: [AppSyncAuthorizationType.USER_POOL],
+        defaultPublishAuthModeTypes: [AppSyncAuthorizationType.IAM],
+        defaultSubscribeAuthModeTypes: [AppSyncAuthorizationType.USER_POOL],
+      },
+    });
+    liveEvents.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    // Its subscribe handler refuses any channel but one match's, wildcards above all (D11).
+    const liveChannels = liveEvents.addChannelNamespace('LiveChannels', {
+      channelNamespaceName: LIVE_CHANNEL_NAMESPACE,
+      code: Code.fromInline(readFileSync(new URL('./live-channel/handler.js', import.meta.url), 'utf8')),
+    });
+    liveChannels.applyRemovalPolicy(RemovalPolicy.RETAIN);
 
     const logGroupName = `/aws/lambda/${TOURNAMENT_SERVICE_FUNCTION_NAME}`;
     const logGroup = new LogGroup(this, 'LogGroup', {
@@ -105,6 +139,12 @@ export class TournamentServiceStack extends Stack {
               ],
               resources: [tableArn(TOURNAMENT_SCORING_TABLE_NAME)],
             }),
+            // A live-viewing tournament's events, to its viewers (spec: tournament-live-viewing, D9).
+            new PolicyStatement({
+              sid: 'PublishLiveEvents',
+              actions: ['appsync:EventPublish'],
+              resources: [liveChannels.channelNamespaceArn],
+            }),
             new PolicyStatement({
               sid: 'WriteOwnLogs',
               actions: ['logs:CreateLogStream', 'logs:PutLogEvents'],
@@ -136,6 +176,7 @@ export class TournamentServiceStack extends Stack {
         DYNAMODB_TOURNAMENTS_TABLE: TOURNAMENTS_TABLE_NAME,
         DYNAMODB_VENUES_TABLE: VENUES_TABLE_NAME,
         DYNAMODB_TOURNAMENT_SCORING_TABLE: TOURNAMENT_SCORING_TABLE_NAME,
+        LIVE_EVENTS_HTTP_DNS: liveEvents.httpDns,
         NODE_OPTIONS: '--enable-source-maps',
       },
       role,
@@ -188,5 +229,9 @@ export class TournamentServiceStack extends Stack {
     // The devices that score boards aren't signed in. The function checks their own tokens (board-service.ts), as a token
     // can be revoked at any moment, which an authorizer's cache would delay.
     for (const routeKey of DEVICE_ROUTE_KEYS) addRoute(routeKey, { authorizationType: 'NONE' });
+
+    // For the watch screen (NEXT_PUBLIC_LIVE_EVENTS_URL on the Amplify app, set by hand: spec D14, D16).
+    new CfnOutput(this, 'LiveEventsHttpDns', { value: liveEvents.httpDns });
+    new CfnOutput(this, 'LiveEventsRealtimeDns', { value: liveEvents.realtimeDns });
   }
 }

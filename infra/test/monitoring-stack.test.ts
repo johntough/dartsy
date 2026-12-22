@@ -243,9 +243,22 @@ describe('MonitoringStack', () => {
     ['bobs_27_completed', '/aws/lambda/dartsy-round-the-board-completion'],
     ['finish_121_completed', '/aws/lambda/dartsy-round-the-board-completion'],
     ['cricket_completed', '/aws/lambda/dartsy-round-the-board-completion'],
+    ['live_publish_failed', '/aws/lambda/dartsy-tournament-service'],
   ])('counts %s daily on the Usage dashboard, from %s', (event, logGroup) => {
     expect(queries('Dartsy-Usage')).toContainEqual(
       `SOURCE '${logGroup}' | filter event = "${event}"\n| stats count(*) as count by bin(1d)`,
+    );
+  });
+
+  it("graphs live viewing's Event API on the Usage dashboard, found by its dimensions (tournament-live-viewing, D9)", () => {
+    const expressions = widgets('Dartsy-Usage')
+      .flatMap((widget) => widget.properties.metrics ?? [])
+      .map((metric) => (metric as [{ expression?: string }])[0].expression)
+      .filter((expression) => expression?.includes('AWS/AppSync'));
+    expect(expressions).toEqual(
+      ['ActiveConnections', 'SubscribeSuccess', 'SubscribeClientError', 'InboundMessages', 'OutboundMessages'].map(
+        (name) => `SEARCH('{AWS/AppSync,EventAPIId,ChannelNamespaceName} MetricName="${name}"', 'Sum', 3600)`,
+      ),
     );
   });
 

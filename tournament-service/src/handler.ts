@@ -1,10 +1,12 @@
 import { randomInt } from 'node:crypto';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { fromEnv } from '@aws-sdk/credential-provider-env';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { type ApiRequest, type DeviceRouteHandler, type RouteHandler, createApiHandler, parseBody } from '@dartsy/shared/api-handler';
 import { type HttpResponse, empty, json } from '@dartsy/shared/http';
 import { MatchStateSchema } from '@dartsy/shared/match-state';
 import { setTimeout as wait } from 'node:timers/promises';
+import { livePublisherOf } from './appsync-publisher';
 import { VisitsRequestSchema } from './board-live';
 import { DynamoDbBoardRepository } from './board-repository';
 import { BoardService, PairRequestSchema, StartMatchRequestSchema } from './board-service';
@@ -220,10 +222,12 @@ const tables = {
 };
 const tournaments = new DynamoDbTournamentRepository(documentClient, tables);
 const boards = new DynamoDbBoardRepository(documentClient, tables);
+// With the function's own role, whose credentials Lambda puts in the environment (spec: tournament-live-viewing, D2, D9).
+const publisher = livePublisherOf(config, fromEnv());
 
 export const handler = createHandler({
-  tournamentService: new TournamentService(tournaments, randomInt),
-  boardService: new BoardService(tournaments, boards, (mostMs) => wait(Math.random() * mostMs)),
+  tournamentService: new TournamentService(tournaments, randomInt, undefined, publisher),
+  boardService: new BoardService(tournaments, boards, (mostMs) => wait(Math.random() * mostMs), undefined, publisher),
   statsService: new TournamentStatsService(tournaments, boards),
   liveService: new LiveMatchService(tournaments, boards),
   creatorNames: new DynamoDbCreatorNames(documentClient, config.usersTableName),

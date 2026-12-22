@@ -513,6 +513,37 @@ export class MonitoringStack extends Stack {
       }),
     );
 
+    // Live viewing (spec: tournament-live-viewing, D9). The Event API is DartsyTournamentService's, found by a search
+    // on its dimensions rather than by ID, so no export ties the stacks together. It's the only Event API in the account.
+    const liveEvents = (label: string, metricName: string) =>
+      new MathExpression({
+        expression: `SEARCH('{AWS/AppSync,EventAPIId,ChannelNamespaceName} MetricName="${metricName}"', 'Sum', 3600)`,
+        usingMetrics: {},
+        label,
+        period: Duration.hours(1),
+      });
+    usage.addWidgets(
+      new GraphWidget({
+        title: 'Live viewing: connections and subscriptions',
+        width: 8,
+        height: 6,
+        left: [
+          liveEvents('Connected (per minute, summed)', 'ActiveConnections'),
+          liveEvents('Subscribed', 'SubscribeSuccess'),
+          // Wildcards and malformed channels, refused by the subscribe handler (D11).
+          liveEvents('Subscriptions refused', 'SubscribeClientError'),
+        ],
+      }),
+      new GraphWidget({
+        title: 'Live viewing: messages billed (5 KB each)',
+        width: 8,
+        height: 6,
+        left: [liveEvents('Published', 'InboundMessages'), liveEvents('Delivered to viewers', 'OutboundMessages')],
+      }),
+      // Viewers catch up by themselves, so no alarm: a run of these means the Event API or its grant is broken.
+      daily("Live viewing events that couldn't be published", 'live_publish_failed', tournamentServiceLogGroup),
+    );
+
     usage.addWidgets(
       new LogQueryWidget({
         title: 'Most-used features (requests by route)',
