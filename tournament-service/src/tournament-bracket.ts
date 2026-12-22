@@ -1,3 +1,4 @@
+import type { CurrentLeg } from './board-live';
 /*
  * A knockout bracket worked out from its draw and its results (spec: tournaments, D6, D11-D14, D29). Pure: the service
  * stores only the lines (who was drawn where) and each match's result, and everything else - who plays in each later
@@ -55,7 +56,13 @@ export interface BoardStatus {
   paired: boolean;
   pairedAt: string | null;
   lastSeenAt: string | null;
-  live: { matchIndex: number; attempt: number; legs: { top: number; bottom: number } } | null;
+  live: {
+    matchIndex: number;
+    attempt: number;
+    legs: { top: number; bottom: number };
+    /** The leg under way, once a visit has been sent: live viewing only (spec: tournament-live-viewing, D5). */
+    currentLeg?: CurrentLeg;
+  } | null;
 }
 
 /** A tournament as stored in dartsy-tournaments (D7). */

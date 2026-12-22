@@ -1,6 +1,8 @@
 import { type BoardView, matchIndexOf, readBoardView, readToken, toBoard } from "@/lib/board-device";
 import { MATCH_ENGINE_URL } from "@/lib/config";
 import type { MatchServer, SaveOutcome } from "@/lib/match-sync";
+import { createVisitSender, type VisitsBody } from "@/lib/board-visits";
+import type { MatchData } from "@/lib/types";
 
 /*
  * A board's device and tournament-service (spec: tournament-board-scoring, D7). It sends the board's token, never a
@@ -58,12 +60,21 @@ export interface BoardClient {
   settled(): Promise<unknown>;
   /** Tells `listener` when the device has to stop, until the returned function is called. */
   listen(listener: (lost: Lost) => void): () => void;
+  /**
+   * The match has changed: if the board's tournament has live viewing, as the board last said, the leg under way is
+   * sent for its viewers (spec: tournament-live-viewing, D12). Never owed, so never sent again.
+   */
+  offerVisits(match: MatchData): void;
+  /** Resolves once no visits are being sent. */
+  visitsSettled(): Promise<void>;
 }
 
 export function createBoardClient(): BoardClient {
   let token: string | undefined;
   let saving: Promise<unknown> = Promise.resolve();
   let listener: ((lost: Lost) => void) | undefined;
+  /** What the board last said: each visit is sent for viewers. */
+  let isWatched = false;
 
   const ask = async <T>(method: string, path: string, read: (json: unknown) => T, body?: unknown): Promise<Answer<T>> => {
     const sentWith = token;
@@ -73,7 +84,15 @@ export function createBoardClient(): BoardClient {
     return answer;
   };
 
-  const view = () => ask("GET", "/board", readBoardView);
+  /** A board's view, noting whether its visits are watched. */
+  const readView = (json: unknown) => {
+    const view = readBoardView(json);
+    isWatched = view.liveViewing;
+    return view;
+  };
+  const view = () => ask("GET", "/board", readView);
+  // A refusal (409) is a leg the board has moved on from, or a newer one got there first: nothing to stop for.
+  const visits = createVisitSender((matchIndex, body: VisitsBody) => ask<void>("PUT", `/board/matches/${matchIndex}/visits`, () => undefined, body));
 
   const saveMatch: MatchServer["save"] = async (match) => {
     const path = `/board/matches/${matchIndexOf(match.matchId)}`;
@@ -92,10 +111,12 @@ export function createBoardClient(): BoardClient {
 
   return {
     use(next) {
+      // Another board's, or none: not known to be watched until it says so.
+      if (next !== token) isWatched = false;
       token = next;
     },
     view,
-    start: (matchIndex, firstThrower) => ask("POST", `/board/matches/${matchIndex}/start`, readBoardView, { firstThrower }),
+    start: (matchIndex, firstThrower) => ask("POST", `/board/matches/${matchIndex}/start`, readView, { firstThrower }),
     server: {
       save(match) {
         const sent = saveMatch(match);
@@ -113,6 +134,10 @@ export function createBoardClient(): BoardClient {
       },
     },
     settled: () => saving,
+    offerVisits(match) {
+      if (isWatched) visits.offer(match);
+    },
+    visitsSettled: () => visits.settled(),
     listen(next) {
       listener = next;
       return () => {

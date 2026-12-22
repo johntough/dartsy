@@ -329,6 +329,37 @@ describe("scoring a match", () => {
     expect(screen.getAllByText("301")).toHaveLength(2);
   });
 
+  it("sends each visit for viewers, if the tournament has live viewing (tournament-live-viewing, D12)", async () => {
+    cup = scored({ scoring: { startingScore: 301, boardCount: 1, liveViewing: true } });
+    api.tournaments = [cup];
+    scan();
+    await heading("Ann v Bob");
+    await start("Ann");
+
+    await enter(60, 45);
+    await waitFor(() => expect(cup.currentLegs?.[0]).toMatchObject({ visits: { top: [{ score: 60 }], bottom: [{ score: 45 }] } }));
+    const sent = api.requests.filter(({ path }) => path === "/board/matches/0/visits");
+    expect(sent.map(({ body }) => (body as { visits: { top: unknown[]; bottom: unknown[] } }).visits.bottom.length)).toEqual([0, 1]);
+    expect(sent[0]!.body).toMatchObject({ starter: "top", legs: { top: 0, bottom: 0 }, visits: { top: [{ score: 60, dartsAtDouble: 0 }] } });
+
+    // The winning visit goes with the leg-end save, not on its own.
+    await enter(120, 0);
+    await enter(121);
+    await tap("3 Darts");
+    await waitFor(() => expect(saves().filter(({ path }) => path === "/board/matches/0")).toHaveLength(1));
+    await pass(1000);
+    expect(api.requests.filter(({ path }) => path === "/board/matches/0/visits")).toHaveLength(4);
+  });
+
+  it("sends no visits for a tournament without live viewing", async () => {
+    scan();
+    await heading("Ann v Bob");
+    await start("Ann");
+    await enter(60, 45);
+    await pass(1000);
+    expect(api.requests.filter(({ path }) => path.endsWith("/visits"))).toEqual([]);
+  });
+
   it("says when a leg isn't saved, and sends it again without waiting for the next", async () => {
     cup.format = { kind: "fixed", bestOf: 3 };
     scan();

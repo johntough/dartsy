@@ -3,9 +3,10 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { BoardService } from '../src/board-service';
 import { createHandler } from '../src/handler';
 import { TournamentService } from '../src/tournament';
+import { LiveMatchService } from '../src/tournament-live';
 import { TournamentStatsService } from '../src/tournament-stats';
 import { type EventOptions, apiEvent } from './events';
-import { FakeBoardRepository, FakeCreatorNames, FakeTournamentRepository } from './fakes';
+import { FakeBoardRepository, FakeCreatorNames, FakeTournamentRepository, RecordingPublisher } from './fakes';
 import { afterLegs } from './played-match';
 
 /*
@@ -16,18 +17,21 @@ import { afterLegs } from './played-match';
 let tournaments: FakeTournamentRepository;
 let boards: FakeBoardRepository;
 let creatorNames: FakeCreatorNames;
+let publisher: RecordingPublisher;
 let handler: ReturnType<typeof createHandler>;
 
 beforeEach(() => {
   tournaments = new FakeTournamentRepository();
   creatorNames = new FakeCreatorNames();
   boards = new FakeBoardRepository(tournaments);
+  publisher = new RecordingPublisher();
   const clock = () => new Date('2026-12-16T20:00:00.000Z');
   handler = createHandler({
     // Keeps the names in the order given, so the draw is known.
-    tournamentService: new TournamentService(tournaments, (max) => max - 1, clock),
-    boardService: new BoardService(tournaments, boards, async () => {}, clock),
+    tournamentService: new TournamentService(tournaments, (max) => max - 1, clock, publisher),
+    boardService: new BoardService(tournaments, boards, async () => {}, clock, publisher),
     statsService: new TournamentStatsService(tournaments, boards),
+    liveService: new LiveMatchService(tournaments, boards),
     creatorNames,
   });
 });
@@ -189,8 +193,10 @@ describe('tournaments', () => {
       ({ subject: null, token: null, authorization: `Board ${token}`, ...(body !== undefined && { body }) });
 
     /** A drawn tournament with a device paired to its one board. */
-    async function pairedBoard(): Promise<string> {
-      await call('POST', '/tournaments', { body: { ...CREATE, scoring: { startingScore: 501, boardCount: 1 } } });
+    async function pairedBoard(liveViewing = false): Promise<string> {
+      const scoring = { startingScore: 501, boardCount: 1, ...(liveViewing && { liveViewing }) };
+      const claims = { 'cognito:groups': '[dartsy-live-viewing]' };
+      expect((await call('POST', '/tournaments', { body: { ...CREATE, scoring }, claims })).statusCode).toBe(201);
       await call('POST', `/tournaments/${ID}/draw`, { body: { expectedVersion: 1 } });
       const offered = await call('POST', `/tournaments/${ID}/boards/1/pairing`);
       expect(offered.statusCode).toBe(201);
@@ -220,6 +226,37 @@ describe('tournaments', () => {
       expect((await call('GET', `/tournaments/${ID}/champion`)).statusCode).toBe(404);
     });
 
+    it('with live viewing, keeps each visit for anyone signed in to watch, and tells them (tournament-live-viewing)', async () => {
+      const token = await pairedBoard(true);
+      expect(bodyOf(await call('GET', `/tournaments/${ID}/matches/0/live`, { subject: 'bob' }))).toMatchObject({ state: 'waiting', board: 1 });
+      const started = await call('POST', '/board/matches/0/start', device(token, { firstThrower: 'top' }));
+      const visits = { attempt: Number(bodyOf(started).matchState.matchId.split(':')[2]), legs: { top: 0, bottom: 0 }, seq: 1, starter: 'top' };
+      const leg = { top: [{ score: 60, dartsAtDouble: 0 }], bottom: [] };
+
+      expect((await call('PUT', '/board/matches/0/visits', device(token, { ...visits, visits: { top: [], bottom: 3 } }))).statusCode).toBe(400);
+      expect((await call('PUT', '/board/matches/0/visits', device(token, { ...visits, visits: leg }))).statusCode).toBe(204);
+      expect((await call('PUT', '/board/matches/0/visits', device(token, { ...visits, visits: leg }))).statusCode).toBe(409);
+      expect((await call('PUT', '/board/matches/0/visits', { subject: null, token: null, body: { ...visits, seq: 2, visits: leg } })).statusCode).toBe(401);
+
+      const live = await call('GET', `/tournaments/${ID}/matches/0/live`, { subject: 'bob' });
+      expect(live.statusCode).toBe(200);
+      expect(bodyOf(live)).toMatchObject({ state: 'live', board: 1, seq: 1, currentLeg: { starter: 'top', visits: leg } });
+      expect(publisher.types()).toEqual(['started', 'visit']);
+      expect((await call('GET', `/tournaments/${ID}/matches/0/live`, { subject: null })).statusCode).toBe(401);
+      expect((await call('GET', `/tournaments/${ID}/matches/0/live`, device(token))).statusCode).toBe(401);
+    });
+
+    it("is a 404 to watch, or send visits for, a tournament without live viewing", async () => {
+      const token = await pairedBoard();
+      const started = await call('POST', '/board/matches/0/start', device(token, { firstThrower: 'top' }));
+      const attempt = Number(bodyOf(started).matchState.matchId.split(':')[2]);
+      const visits = { attempt, legs: { top: 0, bottom: 0 }, seq: 1, starter: 'top', visits: { top: [], bottom: [] } };
+
+      expect((await call('PUT', '/board/matches/0/visits', device(token, visits))).statusCode).toBe(404);
+      expect((await call('GET', `/tournaments/${ID}/matches/0/live`)).statusCode).toBe(404);
+      expect(publisher.events).toEqual([]);
+    });
+
     it('DELETE .../boards/{board}/pairing cuts the device off, for the creator only', async () => {
       const token = await pairedBoard();
 
@@ -236,6 +273,7 @@ describe('tournaments', () => {
         ['GET', '/board'],
         ['POST', '/board/matches/0/start', { firstThrower: 'top' }],
         ['PUT', '/board/matches/0', afterLegs(bodyOf(await call('POST', '/board/matches/0/start', device(token, { firstThrower: 'top' }))).matchState, 'top')],
+        ['PUT', '/board/matches/0/visits', { attempt: 2, legs: { top: 0, bottom: 0 }, seq: 1, starter: 'top', visits: { top: [], bottom: [] } }],
       ] as [string, string, unknown?][]) {
         const sent = body === undefined ? {} : { body };
         expect((await call(method, path, sent)).statusCode, `${path} as a user`).toBe(401);

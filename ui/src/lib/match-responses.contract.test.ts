@@ -30,6 +30,7 @@ import {
 import type { CreateTournamentRequest, TournamentEdit } from "@/lib/tournament-requests";
 import { type Phase, phaseOf, toStartsAt } from "@/lib/tournament-time";
 import { boardNumber, boardOf, matchIndexOf, readBoardView, readToken, toBoard } from "@/lib/board-device";
+import { currentLegOf } from "@/lib/board-visits";
 import { exactVenue, normaliseKey } from "@/lib/venues";
 
 /*
@@ -76,6 +77,7 @@ const { createHandler: createTournamentHandler } = await import("../../../tourna
 const { LIVE_VIEWING_GROUP: SERVER_LIVE_VIEWING_GROUP, TournamentService } = await import("../../../tournament-service/src/tournament");
 const { BoardService } = await import("../../../tournament-service/src/board-service");
 const { TournamentStatsService } = await import("../../../tournament-service/src/tournament-stats");
+const { LiveMatchService } = await import("../../../tournament-service/src/tournament-live");
 const { afterLegs } = await import("../../../tournament-service/test/played-match");
 const { normaliseKey: serverKey } = await import("../../../tournament-service/src/venue");
 const { apiEvent: tournamentEvent } = await import("../../../tournament-service/test/events");
@@ -140,6 +142,7 @@ beforeEach(() => {
     tournamentService: new TournamentService(tournaments, (max: number) => max - 1),
     boardService: new BoardService(tournaments, boards, async () => {}),
     statsService: new TournamentStatsService(tournaments, boards),
+    liveService: new LiveMatchService(tournaments, boards),
     creatorNames: new FakeCreatorNames(),
   });
 });
@@ -534,6 +537,27 @@ describe("tournament-service's responses, read by the UI", () => {
     expect(readTournament(JSON.parse(response.body!)).scoring).toEqual({ startingScore: 501, boardCount: 1, liveViewing: true });
     const token = await pair(1);
     expect(readBoardView(await device("GET", "/board", undefined, token))).toMatchObject({ liveViewing: true, state: "notDrawn" });
+
+    // The device sends each visit as the scorer has it; a viewer reads them back (tournament-live-viewing, D5, D8).
+    await makeDraw();
+    const started = readBoardView(await device("POST", "/board/matches/0/start", { firstThrower: "bottom" }, token));
+    if (started.state !== "live") throw new Error("Not started");
+    let match = applyVisit(started.matchState, "player2", { kind: "score", score: 60, dartsAtDouble: 0 });
+    match = applyVisit(match, "player1", { kind: "bust", dartsAtDouble: 2 });
+    const leg = currentLegOf(match)!;
+    expect(leg).toEqual({
+      attempt: Number(match.matchId.split(":")[2]),
+      legs: { top: 0, bottom: 0 },
+      starter: "bottom",
+      visits: { top: [{ score: 0, dartsAtDouble: 2 }], bottom: [{ score: 60, dartsAtDouble: 0 }] },
+    });
+    await device("PUT", `/board/matches/${matchIndexOf(match.matchId)}/visits`, { ...leg, seq: 1 }, token);
+    expect(await call("GET", `/tournaments/${ID}/matches/0/live`)).toMatchObject({
+      state: "live",
+      board: 1,
+      seq: 1,
+      currentLeg: { starter: leg.starter, visits: leg.visits },
+    });
   });
 
   it("a scored tournament: its boards, where each match is, and moving them", async () => {

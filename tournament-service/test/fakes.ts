@@ -1,6 +1,7 @@
 import { legsPlayed } from '@dartsy/shared/match-state';
 import { type BoardMatch, legsOf } from '../src/board-match';
-import type { BoardRepository, BoardWrite, PairedBoard } from '../src/board-service';
+import type { LiveEvent, LivePublisher } from '../src/board-live';
+import type { BoardRepository, BoardWrite, PairedBoard, VisitsWrite } from '../src/board-service';
 import type { CreatorNames } from '../src/creator-names';
 import { type DiscardedScores, type ListRange, type TournamentRepository, type TournamentSummary, startOrder, toSummary } from '../src/tournament';
 import type { BoardStatus, Scoring, StoredTournament, TournamentStatus } from '../src/tournament-bracket';
@@ -235,6 +236,21 @@ export class FakeBoardRepository implements BoardRepository {
     return true;
   }
 
+  async saveVisits({ tournamentId, board, tokenHash, matchIndex, attempt, legs, currentLeg }: VisitsWrite): Promise<boolean> {
+    this.calls.push('saveVisits');
+    await this.beforeSaves.shift()?.();
+    const live = this.item(tournamentId, board)?.live;
+    const isPlaying =
+      live?.matchIndex === matchIndex &&
+      live.attempt === attempt &&
+      live.legs.top === legs.top &&
+      live.legs.bottom === legs.bottom &&
+      (live.currentLeg === undefined || live.currentLeg.seq < currentLeg.seq);
+    if (!this.isPairedWith(tournamentId, board, tokenHash) || !isPlaying) return false;
+    live.currentLeg = structuredClone(currentLeg);
+    return true;
+  }
+
   private isPairedWith(tournamentId: string, board: number, tokenHash: string): boolean {
     return this.item(tournamentId, board) !== undefined && this.secretsOf(tournamentId, board)?.tokenHash === tokenHash;
   }
@@ -253,4 +269,20 @@ const key = (tournamentId: string, n: number) => `${tournamentId}#${n}`;
 /** Fake randomness: hands out the given numbers in turn, then 0s. */
 export function fixedRng(...values: number[]): Rng {
   return () => values.shift() ?? 0;
+}
+
+/** Keeps what would be published, in order (spec: tournament-live-viewing, D9). Fails when asked to. */
+export class RecordingPublisher implements LivePublisher {
+  readonly events: { tournamentId: string; matchIndex: number; event: LiveEvent }[] = [];
+  fails = false;
+
+  async publish(tournamentId: string, matchIndex: number, event: LiveEvent): Promise<void> {
+    if (this.fails) throw new Error('AppSync is down');
+    this.events.push({ tournamentId, matchIndex, event: structuredClone(event) });
+  }
+
+  /** The events' types, in order. */
+  types(): string[] {
+    return this.events.map(({ event }) => event.type);
+  }
 }

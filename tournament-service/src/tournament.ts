@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { type LivePublisher, NO_LIVE_PUBLISHER, announce } from './board-live';
 import { logger } from './config';
 import { badRequest, conflict, forbidden, notFound } from '@dartsy/shared/http';
 import {
@@ -19,7 +20,7 @@ import {
   toView,
 } from './tournament-bracket';
 import { MAX_PLAYERS, MIN_PLAYERS, type Rng, makeDraw } from './tournament-draw';
-import { type Destination, correctResult, isLive, isLocked, moveMatch, reschedule } from './tournament-schedule';
+import { type Destination, correctResult, isLocked, moveMatch, reschedule } from './tournament-schedule';
 import { PRINTABLE, type Venue, VenueNameSchema, normaliseKey } from './venue';
 
 /*
@@ -350,6 +351,8 @@ export class TournamentService {
     private readonly repository: TournamentRepository,
     private readonly rng: Rng,
     private readonly clock: () => Date = () => new Date(),
+    /** Tells a live-viewing tournament's viewers when a match is stopped (spec: tournament-live-viewing, D10). */
+    private readonly publisher: LivePublisher = NO_LIVE_PUBLISHER,
   ) {}
 
   /**
@@ -505,10 +508,12 @@ export class TournamentService {
     if (moved === undefined) {
       throw badRequest(`Match ${index} of tournament ${tournamentId} can't be moved there now`);
     }
-    const abandoned = isLive(scoring, index) ? { matchIndex: index, board: scoring.schedule[index]!.board } : undefined;
+    const entry = scoring.schedule[index];
+    const abandoned = entry?.state === 'live' ? { matchIndex: index, board: entry.board, attempt: entry.attempt } : undefined;
     const view = await this.save(tournament, { ...tournament, scoring: moved }, subject, abandoned);
     if (abandoned !== undefined) {
       logger.info(`Match ${index} of tournament ${tournamentId} abandoned`, { event: 'board_match_abandoned', tournamentId });
+      await announce(this.publisher, tournament, index, { type: 'stopped', attempt: abandoned.attempt });
     }
     return view;
   }

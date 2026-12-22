@@ -1,5 +1,5 @@
-import { badRequest, conflict, unauthorized } from '@dartsy/shared/http';
-import type { MatchState } from '@dartsy/shared/match-state';
+import { badRequest, conflict, notFound, unauthorized } from '@dartsy/shared/http';
+import { type MatchState, legsPlayed } from '@dartsy/shared/match-state';
 import { z } from 'zod';
 import { logger } from './config';
 import {
@@ -13,6 +13,7 @@ import {
   parseAuthorization,
   parsePairingCode,
 } from './board-access';
+import { type CurrentLeg, type LivePublisher, NO_LIVE_PUBLISHER, type VisitsRequest, announce, checkVisits } from './board-live';
 import { type BoardMatch, type BoardMatchInfo, applySave, legsOf, matchInfo, startMatch } from './board-match';
 import {
   MAX_BOARDS,
@@ -60,6 +61,20 @@ export interface BoardWrite {
   tournament?: StoredTournament;
 }
 
+/**
+ * The leg a board's match is in the middle of (spec: tournament-live-viewing, D5), stored if the board is still paired
+ * to the device with this token, is playing this attempt of this match with these legs won, and has no newer leg.
+ */
+export interface VisitsWrite {
+  tournamentId: string;
+  board: number;
+  tokenHash: string;
+  matchIndex: number;
+  attempt: number;
+  legs: { top: number; bottom: number };
+  currentLeg: CurrentLeg;
+}
+
 /** Boards and their matches in dartsy-tournament-scoring. Reads are strongly consistent. */
 export interface BoardRepository {
   /** Keeps a new pairing code for a board, in place of any before. The device paired now stays paired. */
@@ -74,6 +89,8 @@ export interface BoardRepository {
   findMatch(tournamentId: string, matchIndex: number): Promise<BoardMatch | undefined>;
   /** All of it or none. False if something else was written first, or a condition of BoardWrite isn't met. */
   saveMatch(write: BoardWrite): Promise<boolean>;
+  /** One write, with no transaction. False if a condition of VisitsWrite isn't met. */
+  saveVisits(write: VisitsWrite): Promise<boolean>;
 }
 
 /**
@@ -101,6 +118,8 @@ export class BoardService {
     /** Waits for up to this long, at random, so that boards that collided don't collide again. */
     private readonly pause: (mostMs: number) => Promise<void>,
     private readonly clock: () => Date = () => new Date(),
+    /** Tells a live-viewing tournament's viewers how its matches go (spec: tournament-live-viewing, D10). */
+    private readonly publisher: LivePublisher = NO_LIVE_PUBLISHER,
   ) {}
 
   /** A code for the organiser to show as a QR code. The creator only, and only for a board in use. */
@@ -184,6 +203,7 @@ export class BoardService {
         return undefined;
       }
       logger.info(`Match ${index} of tournament ${tournamentId} started`, { event: 'board_match_started', tournamentId, board });
+      await announce(this.publisher, tournament, index, { type: 'started', attempt, legsPlayed: 0, seq: 0, matchState: match.match });
       return { ...aboutBoard(tournament, board), state: 'live', match: info, matchState: match.match };
     });
   }
@@ -208,7 +228,12 @@ export class BoardService {
       const now = this.clock().toISOString();
       const match = applySave(stored, update, now);
       const write = { tournamentId, tokenHash, now, match, isStart: false };
-      if (match.status === 'live') return (await this.boards.saveMatch(write)) ? false : undefined;
+      const event = { attempt: match.attempt, legsPlayed: legsPlayed(match.match), seq: 0, matchState: match.match } as const;
+      if (match.status === 'live') {
+        if (!(await this.boards.saveMatch(write))) return undefined;
+        await announce(this.publisher, tournament, index, { type: 'leg', ...event });
+        return false;
+      }
 
       const scoring = requireScoring(tournament);
       const entry = scoring.schedule[index];
@@ -219,11 +244,35 @@ export class BoardService {
         results: tournament.results.with(index, legsOf(match)),
         scoring: scoredOnBoard(scoring, index),
       });
-      return (await this.boards.saveMatch({ ...write, tournament: changed })) ? true : undefined;
+      if (!(await this.boards.saveMatch({ ...write, tournament: changed }))) return undefined;
+      await announce(this.publisher, tournament, index, { type: 'complete', ...event });
+      return true;
     });
     if (completed) {
       logger.info(`Match ${index} of tournament ${tournamentId} completed`, { event: 'board_match_completed', tournamentId, board });
     }
+  }
+
+  /**
+   * Keeps the leg a live-viewing tournament's board is in the middle of, and tells its viewers (spec:
+   * tournament-live-viewing, D5). Sent after every visit, and dropped by the device if it fails, so it's tried once: a
+   * 409 if the board has moved on (another leg, an abandon, or a newer send got in first).
+   */
+  async saveVisits(authorization: string | undefined, matchIndex: string, request: VisitsRequest): Promise<void> {
+    const device = this.credential(authorization);
+    const { tournamentId, board } = device;
+    const { tournament, tokenHash } = await this.authorise(device);
+    const scoring = requireScoring(tournament);
+    if (scoring.liveViewing !== true) throw notFound(`Tournament ${tournamentId} has no live viewing`);
+    const index = parseIndex(matchIndex, tournament.results.length, 'match');
+    checkVisits(request, scoring.startingScore);
+    const { attempt, legs, seq, starter, visits } = request;
+    const write = { tournamentId, board, tokenHash, matchIndex: index, attempt, legs, currentLeg: { starter, visits, seq } };
+    if (!(await this.boards.saveVisits(write))) {
+      throw conflict(`Match ${index} of tournament ${tournamentId} isn't at that point on board ${board}`);
+    }
+    const legsPlayed = legs.top + legs.bottom;
+    await announce(this.publisher, tournament, index, { type: 'visit', attempt, legsPlayed, seq, currentLeg: { starter, visits } });
   }
 
   /** Undefined if the match isn't the one the tournament has live: they're read a moment apart. */

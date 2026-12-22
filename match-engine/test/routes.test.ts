@@ -25,12 +25,13 @@ describe("the API's routes", () => {
   });
 
   // Adding a route here leaves its function as the only check on who's asking.
-  it('have a signed-in caller, but for the four that the devices scoring boards use', () => {
+  it('have a signed-in caller, but for the five that the devices scoring boards use', () => {
     expect(DEVICE_ROUTE_KEYS).toEqual([
       'POST /boards/pair',
       'GET /board',
       'POST /board/matches/{matchIndex}/start',
       'PUT /board/matches/{matchIndex}',
+      'PUT /board/matches/{matchIndex}/visits',
     ]);
   });
 });

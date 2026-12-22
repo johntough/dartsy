@@ -16,6 +16,19 @@ describe('tournament scoring items', () => {
     expect(toBoardStatus(item)).toEqual({ board: 3, paired: true, pairedAt: 'a', lastSeenAt: 'b', live });
   });
 
+  it('reads the leg under way with the live match, when there is one (tournament-live-viewing, D5)', () => {
+    const currentLeg = { starter: 'bottom', visits: { top: [{ score: 45, dartsAtDouble: 0 }], bottom: [{ score: 0, dartsAtDouble: 2 }] }, seq: 4 };
+    const live = { matchIndex: 3, attempt: 9, legs: { top: 1, bottom: 2 }, currentLeg };
+
+    expect(toBoardStatus({ itemKey: 'BOARD#3', live }).live).toEqual(live);
+    for (const malformed of [{ ...currentLeg, starter: 'left' }, { ...currentLeg, seq: undefined }, { ...currentLeg, visits: { top: [] } }]) {
+      expect(() => toBoardStatus({ itemKey: 'BOARD#3', live: { ...live, currentLeg: malformed } })).toThrow();
+    }
+    const visit = (change: object) => ({ ...currentLeg, visits: { top: [{ score: 45, dartsAtDouble: 0, ...change }], bottom: [] } });
+    expect(() => toBoardStatus({ itemKey: 'BOARD#3', live: { ...live, currentLeg: visit({ score: '45' }) } })).toThrow();
+    expect(() => toBoardStatus({ itemKey: 'BOARD#3', live: { ...live, currentLeg: visit({ dartsAtDouble: 0.5 }) } })).toThrow();
+  });
+
   it('reads a board that has nothing yet, or has had its match cleared', () => {
     const empty = { board: 1, paired: false, pairedAt: null, lastSeenAt: null, live: null };
     expect(toBoardStatus({ itemKey: 'BOARD#1' })).toEqual(empty);

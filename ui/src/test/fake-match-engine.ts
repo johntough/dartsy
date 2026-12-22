@@ -303,6 +303,15 @@ export class FakeMatchEngine {
     const index = Number(path.split("/")[3]);
     const conflict = json({ message: "Conflict" }, 409);
     if (method === "GET") return json(boardView(tournament, board));
+    if (method === "PUT" && path.endsWith("/visits")) {
+      // The leg under way, for viewers (tournament-live-viewing, D5): only a newer one replaces it.
+      if (tournament.scoring?.liveViewing !== true) return json({ message: "Not Found" }, 404);
+      const leg = body as { seq: number };
+      const legs = (tournament.currentLegs ??= {});
+      if ((legs[index]?.seq ?? 0) >= leg.seq) return conflict;
+      legs[index] = leg;
+      return new Response(null, { status: 204 });
+    }
     if (method === "PUT") {
       return saveOnBoard(tournament, board, index, body as MatchData) ? new Response(null, { status: 204 }) : conflict;
     }

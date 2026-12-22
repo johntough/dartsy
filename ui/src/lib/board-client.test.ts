@@ -3,6 +3,7 @@ import { type BoardClient, createBoardClient, type Lost, pairBoard } from "@/lib
 import { toScorer } from "@/lib/board-device";
 import { MATCH_ENGINE_URL } from "@/lib/config";
 import { newMatch } from "@/lib/match-requests";
+import { applyVisit } from "@/lib/visit";
 
 const TOKEN = "t-1.3.secret";
 const VIEW = { tournamentName: "Friday Knockout", board: 3, liveViewing: false, state: "waiting" };
@@ -203,5 +204,78 @@ describe("the board's match server", () => {
   it("doesn't say it's gone when it couldn't ask", async () => {
     answer(500, {});
     expect(await client.server.fetch("t-1:4:9")).toEqual({ kind: "unavailable" });
+  });
+});
+
+describe("visits for viewers (tournament-live-viewing, D12)", () => {
+  const playing = { ...match, currentLegStarterPlayerSubject: "user1_subject", currentTurnPlayerSubject: "user2_subject" };
+  const visited = applyVisit(playing, "player1", { kind: "score", score: 60, dartsAtDouble: 0 });
+  const visitCalls = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/visits"));
+
+  it("sends each change's leg once the board says its tournament has live viewing", async () => {
+    answer(200, VIEW);
+    await client.view();
+    client.offerVisits(visited);
+    await client.visitsSettled();
+    expect(visitCalls()).toEqual([]);
+
+    answer(200, { ...VIEW, liveViewing: true });
+    await client.view();
+    answer(204);
+    client.offerVisits(visited);
+    await client.visitsSettled();
+
+    const [[url, init]] = visitCalls();
+    expect(url).toBe(`${MATCH_ENGINE_URL}/board/matches/4/visits`);
+    expect(init).toMatchObject({ method: "PUT", headers: { Authorization: `Board ${TOKEN}`, "Content-Type": "application/json" } });
+    expect(JSON.parse(String(init!.body))).toMatchObject({ attempt: 9, starter: "top", visits: { top: [{ score: 60, dartsAtDouble: 0 }], bottom: [] } });
+  });
+
+  it("sends nothing before it has a board", async () => {
+    const fresh = createBoardClient();
+    fresh.offerVisits(visited);
+    await fresh.visitsSettled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("is settled once the leg it's sending has been answered", async () => {
+    answer(200, { ...VIEW, liveViewing: true });
+    await client.view();
+    let respond: (response: Response) => void = () => {};
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => (respond = resolve)));
+    let isSettled = false;
+
+    client.offerVisits(visited);
+    void client.visitsSettled().then(() => (isSettled = true));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(isSettled).toBe(false);
+    respond(new Response(null, { status: 204 }));
+    await vi.waitFor(() => expect(isSettled).toBe(true));
+  });
+
+  it("learns it from a match it starts too, and forgets it for another board", async () => {
+    answer(200, { ...LIVE, liveViewing: true });
+    await client.start(4, "top");
+    answer(204);
+    client.offerVisits(visited);
+    await client.visitsSettled();
+    expect(visitCalls()).toHaveLength(1);
+
+    client.use("t-1.4.secret");
+    client.offerVisits(applyVisit(visited, "player2", { kind: "score", score: 45, dartsAtDouble: 0 }));
+    await client.visitsSettled();
+    expect(visitCalls()).toHaveLength(1);
+  });
+
+  it("keeps scoring when one is refused: the board has moved on, or a newer one got there first", async () => {
+    answer(200, { ...VIEW, liveViewing: true });
+    await client.view();
+    client.use(TOKEN);
+    answer(409, {});
+    client.offerVisits(visited);
+    await client.visitsSettled();
+
+    expect(visitCalls()).toHaveLength(1);
+    expect(lost).toEqual([]);
   });
 });

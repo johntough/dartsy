@@ -31,6 +31,8 @@ export interface FakeTournament {
   /** Where each match without a result is, by its index. Worked out if it isn't given. */
   schedule?: Record<number, NonNullable<BracketMatch["schedule"]>>;
   corrected?: number[];
+  /** The leg each live match is in the middle of, as its board last sent it (tournament-live-viewing, D5). */
+  currentLegs?: Record<number, { seq: number }>;
   /** What GET .../matches/{index}/stats answers, by index: the matches a board scored. */
   stats?: Record<number, MatchHistoryDetail>;
   /** The boards with a device. */
