@@ -129,7 +129,7 @@ describe("toScorer and toBoard", () => {
 });
 
 describe("readBoardView", () => {
-  const about = { tournamentName: "Friday Knockout", board: 3 };
+  const about = { tournamentName: "Friday Knockout", board: 3, liveViewing: false };
   const match = { matchIndex: 0, top: "Ann", bottom: "Bob", round: "Final", bestOf: 3, startingScore: 501 };
 
   it.each(["waiting", "allComplete", "closed", "notDrawn"])("reads %s", (state) => {
@@ -151,7 +151,17 @@ describe("readBoardView", () => {
     });
   });
 
-  it.each([{ ...about, state: "next" }, { ...about, state: "live", match }, { ...about, state: "new" }, undefined])("refuses %o", (body) => {
+  it("reads whether its visits are sent for viewers (tournament-live-viewing, D4)", () => {
+    expect(readBoardView({ ...about, liveViewing: true, state: "waiting" })).toMatchObject({ liveViewing: true });
+  });
+
+  it.each([
+    { ...about, state: "next" },
+    { ...about, state: "live", match },
+    { ...about, state: "new" },
+    { tournamentName: "Friday Knockout", board: 3, state: "waiting" },
+    undefined,
+  ])("refuses %o", (body) => {
     expect(() => readBoardView(body)).toThrow();
   });
 });
@@ -165,7 +175,7 @@ describe("readToken", () => {
 
 describe("pollMs", () => {
   it("is 10 seconds, or a minute before the draw", () => {
-    const view = (state: "waiting" | "notDrawn"): BoardView => ({ tournamentName: "T", board: 1, state });
+    const view = (state: "waiting" | "notDrawn"): BoardView => ({ tournamentName: "T", board: 1, liveViewing: false, state });
 
     expect([pollMs(undefined), pollMs(view("waiting")), pollMs(view("notDrawn"))]).toEqual([10_000, 10_000, 60_000]);
   });

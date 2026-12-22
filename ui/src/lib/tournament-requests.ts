@@ -40,7 +40,8 @@ export interface CreateTournamentRequest {
   format: Format;
   players: string[];
   /** Absent: draw only. */
-  scoring?: { startingScore: number; boardCount: number };
+  /** `liveViewing`: Draw, scoring & live viewing, for members of LIVE_VIEWING_GROUP only (tournament-live-viewing, D4). */
+  scoring?: { startingScore: number; boardCount: number; liveViewing?: true };
 }
 
 /** What can be changed before the draw (D30). */

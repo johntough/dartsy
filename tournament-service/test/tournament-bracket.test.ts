@@ -313,8 +313,10 @@ describe('toView of a tournament scored on boards', () => {
   it('gives anyone the starting score and number of boards, before the draw too, and nothing else of the scoring', () => {
     const view = toView(undrawnTournament({ scoring: scoringOf({ startingScore: 301, boardCount: 3 }) }), 'bob');
 
-    expect(view.scoring).toEqual({ startingScore: 301, boardCount: 3 });
+    expect(view.scoring).toEqual({ startingScore: 301, boardCount: 3, liveViewing: false });
     expect(view).not.toHaveProperty('boards');
+    const watched = toView(undrawnTournament({ scoring: scoringOf({ liveViewing: true }) }), 'bob');
+    expect(watched.scoring).toMatchObject({ liveViewing: true });
   });
 
   it("gives the creator each open board's device, paired or not, and nothing for a draw-only tournament", () => {

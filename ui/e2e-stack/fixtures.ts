@@ -16,15 +16,15 @@ export interface Player {
   email: string;
 }
 
-/** A new player, signed in at the stand-in for Cognito (fake-cognito/server.mjs). */
-export async function newPlayer(): Promise<Player & Parameters<typeof storeSession>[1]> {
+/** A new player, signed in at the stand-in for Cognito (fake-cognito/server.mjs), in these Cognito groups. */
+export async function newPlayer(groups: string[] = []): Promise<Player & Parameters<typeof storeSession>[1]> {
   const id = randomBytes(3).toString("hex");
   const name = `Player ${id}`;
   const email = `player-${id}@example.test`;
   const response = await fetch(`${STACK.fakeCognito}/e2e/users`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name, email }),
+    body: JSON.stringify({ name, email, groups }),
   });
   if (!response.ok) throw new Error(`Creating a player failed: ${response.status}`);
   const tokens = (await response.json()) as {

@@ -256,6 +256,47 @@ test("a tournament is stored and drawn by tournament-service, takes a result, an
   await expect(page.getByRole("button", { name: /^Stack Cup.*Live/ })).toBeVisible();
 });
 
+// The gate is tournament-service's, from the token's cognito:groups claim as the gateway's authorizer passes it on.
+test("only a member of dartsy-live-viewing can make a tournament with live viewing", async ({ page, browser }) => {
+  const body = (tournamentId: string) => ({
+    tournamentId,
+    name: "Live Cup",
+    venueName: "Stack Live",
+    startsAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+    format: { kind: "fixed", bestOf: 3 },
+    players: ["Ann", "Bob", "Cat", "Dan"],
+    scoring: { startingScore: 501, boardCount: 2, liveViewing: true },
+  });
+  const signedIn = page.waitForRequest((sent) => sent.headers().authorization?.startsWith("Bearer ") ?? false);
+  await openHome(page);
+  const refused = await page.request.post(`${STACK.matchEngine}/tournaments`, {
+    headers: { authorization: (await signedIn).headers().authorization! },
+    data: body(crypto.randomUUID()),
+  });
+  expect(refused.status()).toBe(403);
+  await openTab(page, "Tournaments");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Draw and scoring" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Draw, scoring & live viewing (reserved for admin users)" })).toBeDisabled();
+
+  const context = await browser.newContext();
+  await context.route(/^https:\/\/fonts\./, (route) => route.abort());
+  await storeSession(context, await newPlayer(["dartsy-live-viewing"]));
+  const member = await context.newPage();
+  const memberSignedIn = member.waitForRequest((sent) => sent.headers().authorization?.startsWith("Bearer ") ?? false);
+  await openHome(member);
+  const created = await member.request.post(`${STACK.matchEngine}/tournaments`, {
+    headers: { authorization: (await memberSignedIn).headers().authorization! },
+    data: body(crypto.randomUUID()),
+  });
+  expect(created.status()).toBe(201);
+  expect((await created.json()).scoring).toEqual({ startingScore: 501, boardCount: 2, liveViewing: true });
+  await openTab(member, "Tournaments");
+  await member.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(member.getByRole("tab", { name: "Draw, scoring & live viewing" })).toBeVisible();
+  await context.close();
+});
+
 // The device's side is through the API here, to see what each request is let through to do: the gateway lets a device
 // through without a sign-in, to a function that checks it, and its token opens its own board and nothing else.
 test("a device's token scores its board and opens nothing else, until its organiser unpairs it", async ({ page, request }) => {

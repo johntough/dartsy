@@ -4,6 +4,7 @@ import { logger } from '../src/config';
 import {
   BoardCountRequestSchema,
   CreateTournamentRequestSchema,
+  LIVE_VIEWING_GROUP,
   type CreateTournamentRequest,
   DrawRequestSchema,
   EditTournamentRequestSchema,
@@ -472,8 +473,36 @@ describe('TournamentService', () => {
       await service.create('alice', 'Alice', createRequest({ tournamentId: tournamentId(2) }));
 
       expect(stored().scoring).toEqual({ startingScore: 301, boardCount: 3, schedule: {}, held: [], scored: [], corrected: [] });
-      expect(view.scoring).toEqual({ startingScore: 301, boardCount: 3 });
+      expect(view.scoring).toEqual({ startingScore: 301, boardCount: 3, liveViewing: false });
       expect(repository.tournaments.get(tournamentId(2))).not.toHaveProperty('scoring');
+    });
+
+    describe('with live viewing (tournament-live-viewing, D3, D4)', () => {
+      const liveViewing = { startingScore: 501, boardCount: 2, liveViewing: true } as const;
+
+      it("is created for a member of the group, and says so in everyone's view", async () => {
+        const view = await service.create('alice', 'Alice', createRequest({ scoring: liveViewing }), ['admins', LIVE_VIEWING_GROUP]);
+
+        expect(LIVE_VIEWING_GROUP).toBe('dartsy-live-viewing');
+        expect(stored().scoring).toEqual({ ...liveViewing, schedule: {}, held: [], scored: [], corrected: [] });
+        expect(view.scoring).toEqual(liveViewing);
+        expect((await service.find(ID, 'bob')).scoring).toEqual(liveViewing);
+      });
+
+      it('is a 403, and nothing is stored, for anyone else', async () => {
+        for (const groups of [undefined, [], ['admins'], ['dartsy-live-viewing-x']]) {
+          expect((await rejection(service.create('alice', 'Alice', createRequest({ scoring: liveViewing }), groups))).statusCode).toBe(403);
+        }
+        expect(repository.tournaments.size).toBe(0);
+      });
+
+      it("isn't needed to create one scored without it, or draw only", async () => {
+        await service.create('alice', 'Alice', createRequest({ scoring: { startingScore: 501, boardCount: 2 } }), []);
+        await service.create('alice', 'Alice', createRequest({ tournamentId: tournamentId(2) }), []);
+
+        expect(stored().scoring).not.toHaveProperty('liveViewing');
+        expect(repository.tournaments.size).toBe(2);
+      });
     });
 
     it('puts the first matches on the boards with the draw, and the next ready one on when a result frees a board', async () => {
@@ -880,6 +909,13 @@ describe('StoredTournamentSchema, scored on boards', () => {
     expect(StoredTournamentSchema.safeParse(tournament({ board: 1, state: 'live' })).success).toBe(false);
     expect(StoredTournamentSchema.safeParse(tournament({ board: 1, state: 'held' })).success).toBe(false);
   });
+
+  it('reads live viewing as it was stored, and nothing else in its place (tournament-live-viewing, D4)', () => {
+    const watched = storedTournament({ scoring: scoringOf({ liveViewing: true }) });
+    expect(StoredTournamentSchema.parse(watched)).toEqual(watched);
+    const other = { ...storedTournament(), scoring: { ...scoringOf(), liveViewing: false } };
+    expect(StoredTournamentSchema.safeParse(other).success).toBe(false);
+  });
 });
 
 describe('toSummary', () => {
@@ -1013,6 +1049,8 @@ describe('request schemas', () => {
     expect(scoring(501, 1.5)).toBe(false);
     expect(accepts(valid({ scoring: { startingScore: 501 } }))).toBe(false);
     expect(accepts(valid({ scoring: { startingScore: 501, boardCount: 2, held: [1] } }))).toBe(false);
+    expect(accepts(valid({ scoring: { startingScore: 501, boardCount: 2, liveViewing: true } }))).toBe(true);
+    expect(accepts(valid({ scoring: { startingScore: 501, boardCount: 2, liveViewing: false } }))).toBe(false);
   });
 
   it('takes a number of boards, and somewhere to move a match, with a version', () => {

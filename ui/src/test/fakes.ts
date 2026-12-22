@@ -19,7 +19,7 @@ export { navigationModule, router } from "@/test/fake-router";
 export const api = new FakeMatchEngine();
 
 /** The Amplify session: the access token getAccessToken returns, or an error it throws (a session it can't refresh). */
-export const session: { token: string | undefined; error?: Error } = { token: "token" };
+export const session: { token: string | undefined; error?: Error; groups: string[] } = { token: "token", groups: [] };
 
 export const authModule = {
   MATCH_ENGINE_URL,
@@ -30,6 +30,7 @@ export const authModule = {
     return session.token;
   },
   authFetch: (input: RequestInfo | URL, init?: RequestInit) => api.fetch(input, init),
+  getGroups: async () => [...session.groups],
 };
 
 type HubCapsule = { channel: string; payload: { event: string; data?: unknown } };
@@ -76,6 +77,7 @@ export function resetFakes(): void {
   Object.assign(api, new FakeMatchEngine());
   session.token = "token";
   session.error = undefined;
+  session.groups = [];
   hub.listeners.clear();
   amplifyAuthModule.signInWithRedirect.mockReset().mockResolvedValue(undefined);
   amplifyAuthModule.signOut.mockReset().mockResolvedValue(undefined);

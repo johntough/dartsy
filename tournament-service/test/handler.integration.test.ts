@@ -43,9 +43,10 @@ function call(method: string, path: string, options?: EventOptions): Promise<Htt
 
 const bodyOf = (response: HttpResponse) => JSON.parse(response.body!);
 
-async function create(subject: string, change: object = {}) {
+async function create(subject: string, change: object = {}, claims: Record<string, string> = {}) {
   const response = await call('POST', '/tournaments', {
     subject,
+    claims,
     body: {
       tournamentId: ID,
       name: 'Friday Knockout',
@@ -86,9 +87,16 @@ describe('running a tournament', () => {
     expect(await list('live')).toEqual([]);
   });
 
+  it('keeps live viewing, for a member of its group (tournament-live-viewing, D4)', async () => {
+    const scoring = { startingScore: 501, boardCount: 1, liveViewing: true };
+    await create('alice', { scoring }, { 'cognito:groups': '[dartsy-live-viewing]' });
+
+    expect(bodyOf(await call('GET', `/tournaments/${ID}`, { subject: 'bob' })).scoring).toEqual(scoring);
+  });
+
   it('schedules matches onto boards as it is drawn and played', async () => {
     const matches = (body: any) => body.rounds.flatMap((round: any) => round.matches).map((match: any) => match.schedule);
-    expect((await create('alice', { scoring: { startingScore: 501, boardCount: 1 } })).scoring).toEqual({ startingScore: 501, boardCount: 1 });
+    expect((await create('alice', { scoring: { startingScore: 501, boardCount: 1 } })).scoring).toEqual({ startingScore: 501, boardCount: 1, liveViewing: false });
 
     const drawn = bodyOf(await call('POST', `/tournaments/${ID}/draw`, { body: { expectedVersion: 1 } }));
     expect(matches(drawn)).toEqual([{ state: 'waiting', board: 1 }, null, null]);

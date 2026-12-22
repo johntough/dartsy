@@ -8,8 +8,9 @@
  *
  *   GET  /.well-known/jwks.json  the public key (the gateway's JWKS_URL)
  *   GET  /oauth2/userInfo        the caller's sub, name and email, for a token it signed (match-engine's userInfo URL)
- *   POST /e2e/users              {name, email}: a new user, signed in. Returns their sub and tokens, which the tests
- *                                store as Amplify's session. Test-only: Cognito has nothing like it.
+ *   POST /e2e/users              {name, email, groups?}: a new user, signed in, in those Cognito groups (the
+ *                                cognito:groups claim, as Cognito sets it). Returns their sub and tokens, which the
+ *                                tests store as Amplify's session. Test-only: Cognito has nothing like it.
  *   GET  /health
  */
 import { createSign, createVerify, generateKeyPairSync, randomUUID } from 'node:crypto';
@@ -47,7 +48,7 @@ function verifiedAccessToken(token) {
 }
 
 /** Tokens shaped as Cognito's for a user signed in with Google. */
-function tokensFor(sub, { name, email }) {
+function tokensFor(sub, { name, email }, groups) {
   const now = Math.floor(Date.now() / 1000);
   const username = `google_${sub.replaceAll('-', '')}`;
   const common = { sub, iss: ISSUER, iat: now, auth_time: now, exp: now + TOKEN_LIFETIME_SECONDS };
@@ -61,6 +62,8 @@ function tokensFor(sub, { name, email }) {
       username,
       scope: 'openid email profile',
       jti: randomUUID(),
+      // Cognito leaves the claim out for a user in no group.
+      ...(groups.length > 0 && { 'cognito:groups': groups }),
     }),
     idToken: sign({ ...common, token_use: 'id', aud: CLIENT_ID, 'cognito:username': username, name, email }),
     refreshToken: `refresh-${randomUUID()}`,
@@ -91,10 +94,10 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { sub: claims.sub, username: claims.username, ...user });
     }
     if (route === 'POST /e2e/users') {
-      const { name, email } = await readJson(req);
+      const { name, email, groups = [] } = await readJson(req);
       const sub = randomUUID();
       users.set(sub, { name, email });
-      return send(res, 200, tokensFor(sub, { name, email }));
+      return send(res, 200, tokensFor(sub, { name, email }, groups));
     }
     return send(res, 404, { error: `No route for ${route}` });
   } catch (error) {

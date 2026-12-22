@@ -5,7 +5,7 @@ import { MATCH_ENGINE_URL } from "@/lib/config";
 import { newMatch } from "@/lib/match-requests";
 
 const TOKEN = "t-1.3.secret";
-const VIEW = { tournamentName: "Friday Knockout", board: 3, state: "waiting" };
+const VIEW = { tournamentName: "Friday Knockout", board: 3, liveViewing: false, state: "waiting" };
 const match = newMatch("t-1:4:9", { idpSubject: "top", name: "Ann", location: "none" }, { initialScore: 501, legs: 3, player2Name: "Bob", player2Subject: "bottom" });
 const LIVE = {
   ...VIEW,

@@ -71,7 +71,7 @@ const deviceRoutes: Record<DeviceRouteKey, DeviceRouteHandler<Services>> = {
 async function createTournament({ event, caller }: ApiRequest, { tournamentService, creatorNames }: Services): Promise<HttpResponse> {
   const request = parseBody(event, CreateTournamentRequestSchema);
   const creatorName = await creatorNames.findName(caller.subject);
-  return json(201, await tournamentService.create(caller.subject, creatorName ?? UNNAMED_CREATOR, request));
+  return json(201, await tournamentService.create(caller.subject, creatorName ?? UNNAMED_CREATOR, request, caller.groups));
 }
 
 /** Shown as "Run by ..." for a creator with no name in their profile. */

@@ -63,4 +63,21 @@ describe("auth", () => {
 
     expect(new Headers(fetchMock.mock.calls[0][1]?.headers).has("Authorization")).toBe(false);
   });
+
+  it("reads the user's Cognito groups from their access token, and none when there are none", async () => {
+    const { getGroups } = await import("@/lib/auth");
+    const withGroups = (groups: unknown) =>
+      amplify.fetchAuthSession.mockResolvedValue({ tokens: { accessToken: { payload: { "cognito:groups": groups } } } });
+
+    withGroups(["admins", "dartsy-live-viewing"]);
+    expect(await getGroups()).toEqual(["admins", "dartsy-live-viewing"]);
+    withGroups(["admins", 7]);
+    expect(await getGroups()).toEqual(["admins"]);
+    withGroups(undefined);
+    expect(await getGroups()).toEqual([]);
+    withGroups("dartsy-live-viewing");
+    expect(await getGroups()).toEqual([]);
+    signedInAs(undefined);
+    expect(await getGroups()).toEqual([]);
+  });
 });

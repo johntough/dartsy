@@ -110,7 +110,12 @@ const BoardCountSchema = z.number().int().min(1).max(MAX_BOARDS);
 const CreateScoringSchema = z.strictObject({
   startingScore: z.union([z.literal(301), z.literal(501), z.literal(801), z.literal(1001)]),
   boardCount: BoardCountSchema,
+  /** Draw, scoring & live viewing (spec: tournament-live-viewing, D4): for LIVE_VIEWING_GROUP only. Absent: not. */
+  liveViewing: z.literal(true).optional(),
 });
+
+/** The Cognito group whose members may create a tournament with live viewing (tournament-live-viewing, D3). */
+export const LIVE_VIEWING_GROUP = 'dartsy-live-viewing';
 
 /** POST /tournaments. The creator is always the caller, never the body. */
 export const CreateTournamentRequestSchema = z.object({
@@ -181,6 +186,7 @@ const ScoringSchema = z.object({
   held: z.array(z.number().int()),
   scored: z.array(z.number().int()),
   corrected: z.array(z.number().int()),
+  liveViewing: z.literal(true).optional(),
 }) satisfies z.ZodType<Scoring>;
 
 /** A stored item, checked when it's read: a corrupt item fails loudly rather than drawing a wrong bracket. */
@@ -350,7 +356,16 @@ export class TournamentService {
    * Stores the tournament, not drawn yet (D28). A resend of the same create returns the tournament it made, rather
    * than making a second. The venue's first spelling is kept: a tournament at "the crown" goes under "The Crown".
    */
-  async create(subject: string, creatorName: string, request: CreateTournamentRequest): Promise<TournamentView> {
+  async create(
+    subject: string,
+    creatorName: string,
+    request: CreateTournamentRequest,
+    /** The caller's Cognito groups. */
+    groups?: readonly string[],
+  ): Promise<TournamentView> {
+    if (request.scoring?.liveViewing === true && groups?.includes(LIVE_VIEWING_GROUP) !== true) {
+      throw forbidden(`Only members of ${LIVE_VIEWING_GROUP} can create a tournament with live viewing`);
+    }
     this.requireStartInRange(request.startsAt);
     const venueKey = normaliseKey(request.venueName);
     const venue = await this.repository.findVenue(venueKey);
