@@ -123,7 +123,7 @@ viewer ◀──────────────── WebSocket (Cognito ac
 | D15 | **The bracket:** on a `liveViewing` tournament, a **Live · Board *n*** card opens D13 for anyone but its organiser, its label ending "Watch live". The organiser's card still opens the match's sheet, to keep its Move, Hold and Abandon controls, and the sheet has a **Watch Live** button. Other cards and other tournaments are unchanged. | Changed while building PR D: the spec had every live card open D13, which would have hidden the organiser's controls for a live match. |
 | D16 | **CSP:** `connect-src` adds `wss://<realtime host>`, from `NEXT_PUBLIC_LIVE_EVENTS_REALTIME_HOST`; the browser never calls the HTTP host (only tournament-service publishes), which it needs only to sign its connection. Both are set on the Amplify app with the other `NEXT_PUBLIC_*` values, from the stack's `LiveEventsHttpDns` and `LiveEventsRealtimeDns` outputs. | |
 | D17 | **Clean-up:** `currentLeg` lives inside `live`, so the leg-end save (which rewrites `live`), the final save and abandon (which remove it) and deleting the tournament (BS-D20) all clear it with no new code paths. | The leg-end save's `SET #live = :live` must not carry `currentLeg` over: tested. |
-| D18 | **Resume mid-leg** (Q1, R10). On a live-viewing tournament, `GET /board`'s `live` state also returns `currentLeg` (`starter`, `visits`, `seq`) when there is one. The device builds its `MatchData` from the stored `MatchState` plus those visits, using the same `live-match.ts` the watch screen uses, and carries on from the next visit, with `seq` continuing from the stored one. The device's **own stored match wins** if it's further on: same attempt, and more legs, or the same legs and a higher `seq`. Its own storage then keeps the existing behaviour, and the server's copy covers a replaced device or cleared storage. | Uses only what D5 already saves. The device's local entry (`dartsy.board.match`) gains `seq`, so the two can be compared. A visit in the last second before a refresh can be lost if its save hadn't landed: the scorer re-enters it, as anywhere else. |
+| D18 | **Resume mid-leg** (Q1, R10). On a live-viewing tournament, `GET /board`'s `live` state also returns `currentLeg` (`starter`, `visits`, `seq`) when there is one, for the stored match's attempt and legs (`legUnderWay` in `board-live.ts`, which the viewer's snapshot uses too). Read from the board's item, which the token check reads already: no extra read. `readBoardView` plays the visits onto the match (`withCurrentLeg` in `board-device.ts`, which the watch screen uses too), so a device that starts with nothing stored carries on from the next visit. After a refresh, the device's stored match is compared with that one by the existing restore (`planRestore`): **whichever is further on wins**, more legs, then more throws in the leg, a tie going to the device. The client takes `seq` from each live view, and its next send goes above it, so a device whose clock is behind another's isn't refused. | As built, the comparison is by throws, not `seq`: it needed no change to the restore, nor `seq` in the device's entry. A correction on another device with the same number of throws loses to the device's own copy. Restoring runs once per page load, so a device paired again to the same board without a reload carries on with its own copy, as before. A visit in the last second before a refresh can be lost if its save hadn't landed: the scorer re-enters it, as anywhere else. |
 
 ## Cost and capacity
 
@@ -182,8 +182,8 @@ CI deploys PRs A–E in its existing order. `DartsyData` doesn't change: there's
 | Infra | `infra/lib/monitoring-stack.ts` | Usage widgets: AppSync connections and publishes, and the `live_publish_failed` log count (D9). No alarm. |
 | Local | `fake-cognito/server.mjs`, `docker-compose*.yaml` | Groups claim for a test user (D14). |
 | UI | `src/components/tournament-wizard.tsx`, `src/lib/auth.ts` | Third option, shown to group members (D4). |
-| UI | `src/hooks/use-board.ts`, `src/lib/board-client.ts`, `src/lib/board-device.ts` | Per-visit saves when `liveViewing` (D12); resuming mid-leg, and `seq` in the stored entry (D18). |
-| tournament-service | `src/board-service.ts` | `currentLeg` in `GET /board`'s live state for a live-viewing tournament (D18). |
+| UI | `src/hooks/use-board.ts`, `src/lib/board-client.ts`, `src/lib/board-device.ts`, `src/lib/board-visits.ts` | Per-visit saves when `liveViewing` (D12); resuming mid-leg, and the next send above the board's `seq` (D18). |
+| tournament-service | `src/board-service.ts`, `src/board-live.ts`, `src/tournament-scoring-items.ts` | `currentLeg` in `GET /board`'s live state for a live-viewing tournament, from the board's item (D18). |
 | UI | `src/components/game-board.tsx`, `match-scorer.tsx` | `readOnly` mode (D13). |
 | UI | `src/app/(app)/tournament/watch/page.tsx`, `src/components/watch-screen.tsx`, `src/hooks/use-live-match.ts`, `src/lib/live-match.ts`, `src/lib/live-events.ts`, `src/lib/match-view.ts` (new); `src/hooks/use-scorer.ts`, `src/lib/auth.ts`, `src/lib/tournament-requests.ts` | The watch screen, its feed (AppSync or polling), the `MatchData` it builds and the scoreboard figures shared with `use-scorer`; the ID token; reading the snapshot (D13, D14). |
 | UI | `src/components/tournament-bracket.tsx`, `tournament-view.tsx`, `tournament-match-sheet.tsx`, `tournament-page.tsx`, `src/lib/tournament-boards.ts` | Watch on live cards, and Watch Live in the organiser's sheet (D15). |
@@ -218,9 +218,11 @@ CI deploys PRs A–E in its existing order. `DartsyData` doesn't change: there's
 - **Infra:** the Event API's auth modes (Cognito connect/subscribe, IAM publish only), the namespace and handler, the
   Lambda's `appsync:EventPublish` limited to this API, the env, the new routes with the right authorizers.
 - **e2e (stack):** a group member creates a live-viewing tournament; a non-member sees the option locked; pair a
-  board and start a match; a second user opens Watch from the bracket and sees each visit, a correction, a leg end,
-  the winner and the stats; an abandon shows "stopped"; a second device paired to the board mid-leg carries on from
-  the last visit, and the viewer sees no jump.
+  board and start a match; a second user opens Watch from the bracket and sees each visit and a leg end; a second
+  device paired to the board mid-leg carries on from the last visit, and the viewer sees no jump. As built, the stack
+  has no stand-in for the Event API, so the watch screen polls there (D14), and "stopped", which only an event says,
+  is covered by `watch-screen.test.tsx` instead. Corrections, the winner and the stats are covered by the component
+  tests and the simulation.
 
 ## Out of scope
 

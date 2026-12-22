@@ -11,6 +11,7 @@ import {
   readToken,
   toBoard,
   toScorer,
+  withCurrentLeg,
 } from "@/lib/board-device";
 import { newMatch } from "@/lib/match-requests";
 import { applyVisit } from "@/lib/visit";
@@ -151,6 +152,22 @@ describe("readBoardView", () => {
     });
   });
 
+  it("reads a live match with the leg under way played onto it, and the last send the board kept (tournament-live-viewing, D18)", () => {
+    const currentLeg = { starter: "bottom", visits: { top: [{ score: 45, dartsAtDouble: 0 }], bottom: [{ score: 100, dartsAtDouble: 0 }, { score: 60, dartsAtDouble: 0 }] }, seq: 7 };
+    const view = readBoardView({ ...about, liveViewing: true, state: "live", match, matchState: started("bottom"), currentLeg });
+
+    expect(view).toMatchObject({ state: "live", seq: 7 });
+    expect(view).not.toHaveProperty("currentLeg");
+    const { matchState } = view as Extract<BoardView, { state: "live" }>;
+    expect(matchState.challengedUserMatchState.scores.map(({ roundScore }) => roundScore)).toEqual([100, 60]);
+    expect(matchState.initiatorUserMatchState.scores.map(({ roundScore }) => roundScore)).toEqual([45]);
+    // Bob threw first and has had two visits to Ann's one: Ann's turn.
+    expect(matchState.currentTurnPlayerSubject).toBe("user1_subject");
+    // Without one, the match as of its last leg, and nothing kept.
+    expect(readBoardView({ ...about, state: "live", match, matchState: started("bottom") })).toMatchObject({ seq: 0, matchState: { challengedUserMatchState: { scores: [] } } });
+    expect(() => readBoardView({ ...about, state: "live", match, matchState: started("bottom"), currentLeg: { ...currentLeg, seq: "7" } })).toThrow();
+  });
+
   it("reads whether its visits are sent for viewers (tournament-live-viewing, D4)", () => {
     expect(readBoardView({ ...about, liveViewing: true, state: "waiting" })).toMatchObject({ liveViewing: true });
   });
@@ -163,6 +180,33 @@ describe("readBoardView", () => {
     undefined,
   ])("refuses %o", (body) => {
     expect(() => readBoardView(body)).toThrow();
+  });
+});
+
+describe("withCurrentLeg (tournament-live-viewing, D13, D18)", () => {
+  const visit = (score: number, dartsAtDouble = 0) => ({ score, dartsAtDouble });
+  const scorer = (firstThrower: "top" | "bottom") => toScorer(started(firstThrower));
+
+  it("plays each side's visits in turn, from the one who threw first, as the scorer would have", () => {
+    const leg = { starter: "top" as const, visits: { top: [visit(60), visit(100, 0)], bottom: [visit(41)] } };
+    let byHand = scorer("top");
+    byHand = applyVisit(byHand, "player1", { kind: "score", score: 60, dartsAtDouble: 0 });
+    byHand = applyVisit(byHand, "player2", { kind: "score", score: 41, dartsAtDouble: 0 });
+    byHand = applyVisit(byHand, "player1", { kind: "score", score: 100, dartsAtDouble: 0 });
+
+    expect(withCurrentLeg(scorer("top"), leg)).toEqual(byHand);
+    expect(withCurrentLeg(scorer("top"), { starter: "top", visits: { top: [], bottom: [] } })).toEqual(scorer("top"));
+  });
+
+  it("keeps each visit's darts at a double", () => {
+    const match = { ...scorer("bottom"), initialStartingScore: 101 };
+    const played = withCurrentLeg(match, { starter: "bottom", visits: { top: [], bottom: [visit(99, 2)] } });
+    expect(played.challengedUserMatchState.scores).toMatchObject([{ roundScore: 99, dartsAtDouble: 2 }]);
+  });
+
+  it("leaves out a leg whose first thrower isn't the match's: it's from another point of it", () => {
+    expect(withCurrentLeg(scorer("top"), { starter: "bottom", visits: { top: [], bottom: [visit(60)] } })).toEqual(scorer("top"));
+    expect(withCurrentLeg(scorer("bottom"), { starter: "top", visits: { top: [visit(60)], bottom: [] } })).toEqual(scorer("bottom"));
   });
 });
 

@@ -91,6 +91,21 @@ describe("createVisitSender", () => {
     expect(sent.map(({ body }) => body.seq)).toEqual([5000, 5001, 9000]);
   });
 
+  it("goes above the last send the board kept, which another device's clock may have put ahead (tournament-live-viewing, D18)", async () => {
+    const { sent, send, release } = sends();
+    const sender = createVisitSender(send, () => 1000);
+    sender.follow(5000);
+    sender.follow(3000);
+    const one = scored(started(), "player1", 60);
+
+    sender.offer(one);
+    await release();
+    sender.offer(scored(one, "player2", 41));
+    await release();
+
+    expect(sent.map(({ body }) => body.seq)).toEqual([5001, 5002]);
+  });
+
   it("sends nothing for a change that leaves the leg as it was, or with nothing to send", async () => {
     const send = vi.fn().mockResolvedValue(undefined);
     const sender = createVisitSender(send, () => 1);

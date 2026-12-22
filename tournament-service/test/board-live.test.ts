@@ -1,6 +1,6 @@
 import { HttpError } from '@dartsy/shared/http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MAX_VISITS, NO_LIVE_PUBLISHER, VisitsRequestSchema, announce, checkVisits } from '../src/board-live';
+import { MAX_VISITS, NO_LIVE_PUBLISHER, VisitsRequestSchema, announce, checkVisits, legUnderWay } from '../src/board-live';
 import { logger } from '../src/config';
 import { RecordingPublisher, scoringOf, storedTournament } from './fakes';
 
@@ -103,6 +103,25 @@ describe('checkVisits (D6)', () => {
     expect(statusOf(legOf([180, 180], [180, 180, 140], 'bottom'))).toBe(400);
     expect(statusOf(legOf([100, 99], [100]), 201)).toBeUndefined();
     expect(statusOf(legOf([100, 100], [100]), 201)).toBe(400);
+  });
+});
+
+describe('legUnderWay (D8, D18)', () => {
+  const currentLeg = { starter: 'top' as const, visits: { top: [visit(60)], bottom: [] }, seq: 3 };
+  const live = { matchIndex: 4, attempt: 9, legs: { top: 1, bottom: 2 }, currentLeg };
+
+  it("is the board's leg under way, for this match's attempt at the point it's at", () => {
+    expect(legUnderWay(live, 4, 9, { top: 1, bottom: 2 })).toBe(currentLeg);
+  });
+
+  it('is none for another match, attempt or point in it, or with none kept', () => {
+    expect(legUnderWay(live, 5, 9, { top: 1, bottom: 2 })).toBeUndefined();
+    expect(legUnderWay(live, 4, 8, { top: 1, bottom: 2 })).toBeUndefined();
+    expect(legUnderWay(live, 4, 9, { top: 2, bottom: 2 })).toBeUndefined();
+    expect(legUnderWay(live, 4, 9, { top: 1, bottom: 3 })).toBeUndefined();
+    expect(legUnderWay({ ...live, currentLeg: undefined }, 4, 9, { top: 1, bottom: 2 })).toBeUndefined();
+    expect(legUnderWay(null, 4, 9, { top: 1, bottom: 2 })).toBeUndefined();
+    expect(legUnderWay(undefined, 4, 9, { top: 1, bottom: 2 })).toBeUndefined();
   });
 });
 

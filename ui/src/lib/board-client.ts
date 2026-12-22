@@ -84,15 +84,16 @@ export function createBoardClient(): BoardClient {
     return answer;
   };
 
-  /** A board's view, noting whether its visits are watched. */
+  // A refusal (409) is a leg the board has moved on from, or a newer one got there first: nothing to stop for.
+  const visits = createVisitSender((matchIndex, body: VisitsBody) => ask<void>("PUT", `/board/matches/${matchIndex}/visits`, () => undefined, body));
+  /** A board's view, noting whether its visits are watched, and the last of them the board kept. */
   const readView = (json: unknown) => {
     const view = readBoardView(json);
     isWatched = view.liveViewing;
+    if (view.state === "live") visits.follow(view.seq);
     return view;
   };
   const view = () => ask("GET", "/board", readView);
-  // A refusal (409) is a leg the board has moved on from, or a newer one got there first: nothing to stop for.
-  const visits = createVisitSender((matchIndex, body: VisitsBody) => ask<void>("PUT", `/board/matches/${matchIndex}/visits`, () => undefined, body));
 
   const saveMatch: MatchServer["save"] = async (match) => {
     const path = `/board/matches/${matchIndexOf(match.matchId)}`;

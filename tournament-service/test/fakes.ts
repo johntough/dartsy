@@ -205,7 +205,7 @@ export class FakeBoardRepository implements BoardRepository {
     this.calls.push('findBoard');
     const item = this.item(tournamentId, board);
     if (item === undefined) return undefined;
-    return { tokenHash: this.secretsOf(tournamentId, board)?.tokenHash, lastSeenAt: item.lastSeenAt ?? undefined };
+    return { tokenHash: this.secretsOf(tournamentId, board)?.tokenHash, lastSeenAt: item.lastSeenAt ?? undefined, live: structuredClone(item.live) };
   }
 
   async seen(tournamentId: string, board: number, tokenHash: string, now: string): Promise<void> {

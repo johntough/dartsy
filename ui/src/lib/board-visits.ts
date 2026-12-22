@@ -46,6 +46,11 @@ export interface VisitSender {
   offer(match: MatchData): void;
   /** Resolves once nothing is being sent. */
   settled(): Promise<void>;
+  /**
+   * The board has kept a send up to `seq`, maybe from another device whose clock is ahead: the next send goes above it,
+   * or the board would refuse it as older (D18).
+   */
+  follow(seq: number): void;
 }
 
 /**
@@ -89,6 +94,9 @@ export function createVisitSender(
     },
     settled: async () => {
       await sending;
+    },
+    follow(seq) {
+      lastSeq = Math.max(lastSeq, seq);
     },
   };
 }

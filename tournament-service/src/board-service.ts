@@ -13,7 +13,7 @@ import {
   parseAuthorization,
   parsePairingCode,
 } from './board-access';
-import { type CurrentLeg, type LivePublisher, NO_LIVE_PUBLISHER, type VisitsRequest, announce, checkVisits } from './board-live';
+import { type CurrentLeg, type LivePublisher, NO_LIVE_PUBLISHER, type VisitsRequest, announce, checkVisits, legUnderWay } from './board-live';
 import { type BoardMatch, type BoardMatchInfo, applySave, legsOf, matchInfo, startMatch } from './board-match';
 import {
   MAX_BOARDS,
@@ -24,7 +24,7 @@ import {
   requireCreator,
   requireScoring,
 } from './tournament';
-import { type StoredTournament, bracketMatches } from './tournament-bracket';
+import { type BoardStatus, type StoredTournament, bracketMatches } from './tournament-bracket';
 import { boardState, isClosed, scoredOnBoard, startOnBoard } from './tournament-schedule';
 
 /*
@@ -47,6 +47,8 @@ export type StartMatchRequest = z.infer<typeof StartMatchRequestSchema>;
 export interface PairedBoard {
   tokenHash?: string | undefined;
   lastSeenAt?: string | undefined;
+  /** What the board is scoring, and with live viewing the leg under way (spec: tournament-live-viewing, D18). */
+  live?: BoardStatus['live'];
 }
 
 /** A match stored with its board's live score, if the board is still paired to the device with this token. */
@@ -95,10 +97,12 @@ export interface BoardRepository {
 
 /**
  * GET /board. `liveViewing`: each visit is to be sent as well, for viewers (spec: tournament-live-viewing, D4, D12).
+ * With it, a live match's `currentLeg` is the leg under way as the board last sent it, for a device to carry on from
+ * (D18): absent before the leg's first visit, and without live viewing.
  */
 export type BoardView = { tournamentName: string; board: number; liveViewing: boolean } & (
   | { state: 'next'; match: BoardMatchInfo }
-  | { state: 'live'; match: BoardMatchInfo; matchState: MatchState }
+  | { state: 'live'; match: BoardMatchInfo; matchState: MatchState; currentLeg?: CurrentLeg }
   | { state: 'waiting' | 'allComplete' | 'closed' | 'notDrawn' }
 );
 
@@ -176,7 +180,7 @@ export class BoardService {
       if (shown.state === 'next') {
         return { ...about, state: shown.state, match: matchInfo(tournament, shown.matchIndex) };
       }
-      if (shown.state === 'live') return this.liveView(tournament, device.board, shown);
+      if (shown.state === 'live') return this.liveView(tournament, device.board, shown, paired.live);
       return { ...about, state: shown.state };
     });
   }
@@ -186,12 +190,12 @@ export class BoardService {
     const device = this.credential(authorization);
     const { tournamentId, board } = device;
     return this.merged(async () => {
-      const { tournament, tokenHash } = await this.authorise(device);
+      const { tournament, paired, tokenHash } = await this.authorise(device);
       const scoring = requireScoring(tournament);
       const index = parseIndex(matchIndex, tournament.results.length, 'match');
       const entry = scoring.schedule[index];
       if (entry?.board !== board) throw conflict(`Match ${index} of tournament ${tournamentId} isn't on board ${board}`);
-      if (entry.state === 'live') return this.liveView(tournament, board, { matchIndex: index, attempt: entry.attempt });
+      if (entry.state === 'live') return this.liveView(tournament, board, { matchIndex: index, attempt: entry.attempt }, paired.live);
 
       // Only ever goes up, so no two starts in a tournament share one.
       const attempt = tournament.version + 1;
@@ -275,16 +279,22 @@ export class BoardService {
     await announce(this.publisher, tournament, index, { type: 'visit', attempt, legsPlayed, seq, currentLeg: { starter, visits } });
   }
 
-  /** Undefined if the match isn't the one the tournament has live: they're read a moment apart. */
+  /**
+   * Undefined if the match isn't the one the tournament has live: they're read a moment apart. `live` is the board's
+   * item as read with the token.
+   */
   private async liveView(
     tournament: StoredTournament,
     board: number,
     { matchIndex, attempt }: { matchIndex: number; attempt: number },
+    live: PairedBoard['live'],
   ): Promise<BoardView | undefined> {
     const stored = await this.boards.findMatch(tournament.tournamentId, matchIndex);
     if (stored?.attempt !== attempt) return undefined;
-    const match = matchInfo(tournament, matchIndex);
-    return { ...aboutBoard(tournament, board), state: 'live', match, matchState: stored.match };
+    const about = aboutBoard(tournament, board);
+    const view = { ...about, state: 'live', match: matchInfo(tournament, matchIndex), matchState: stored.match } as const;
+    const currentLeg = about.liveViewing ? legUnderWay(live, matchIndex, attempt, legsOf(stored)) : undefined;
+    return currentLeg === undefined ? view : { ...view, currentLeg };
   }
 
   /** The header's credential. Anything malformed is refused without a read, so junk costs next to nothing. */

@@ -478,3 +478,96 @@ await expect(viewer.getByLabel(new RegExp(`${winners[0]} 1, \\S+ 0.*Live`))).toB
   await expect(lifetimeStat(page, "Played")).toHaveText("0");
   await Promise.all([viewing.close(), ...devices.map((device) => device.context().close())]);
 });
+
+// Live viewing as its services run it (specs/tournament-live-viewing.md), but for the Event API, which the stack has
+// no stand-in for: the watch screen reads the match every 2 seconds instead (D14). Each visit a device sends is kept by
+// tournament-service in DynamoDB, read back by a viewer, and carried on from by a second device paired mid-leg (D18).
+test("a live-viewing match watched visit by visit, through a device that takes over mid-leg", async ({ page, browser }) => {
+  test.slow();
+  const open = async () => {
+    const context = await browser.newContext();
+    await context.route(/^https:\/\/fonts\./, (route) => route.abort());
+    return context;
+  };
+  const running = await open();
+  await storeSession(running, await newPlayer(["dartsy-live-viewing"]));
+  const organiser = await running.newPage();
+  const signedIn = organiser.waitForRequest((sent) => sent.headers().authorization?.startsWith("Bearer ") ?? false);
+  await openHome(organiser);
+  const tournamentId = crypto.randomUUID();
+  const created = await organiser.request.post(`${STACK.matchEngine}/tournaments`, {
+    headers: { authorization: (await signedIn).headers().authorization! },
+    data: {
+      tournamentId,
+      name: "Live Cup",
+      venueName: "Stack Live",
+      startsAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      format: { kind: "fixed", bestOf: 3 },
+      players: ["Ann", "Bob", "Cat", "Dan"],
+      scoring: { startingScore: 301, boardCount: 1, liveViewing: true },
+    },
+  });
+  expect(created.status()).toBe(201);
+
+  await organiser.goto(`/tournament?id=${tournamentId}`);
+  /** Pairs a device, in a browser of its own, to the board, in place of any paired before. */
+  const pair = async (label: string) => {
+    const made = organiser.waitForResponse((response) => response.url().endsWith("/boards/1/pairing") && response.request().method() === "POST");
+    await organiser.getByRole("button", { name: label }).click();
+    const { pairing } = await (await made).json();
+    const device = await (await open()).newPage();
+    await device.goto(`/board#pair=${pairing}`);
+    await expect(organiser.getByRole("heading", { name: "Board 1 is Paired" })).toBeVisible();
+    await organiser.getByRole("button", { name: "Done" }).click();
+    return device;
+  };
+  const first = await pair("Pair Board 1");
+  await organiser.getByRole("button", { name: "Make the Draw" }).click();
+  await organiser.getByRole("alertdialog").getByRole("button", { name: "Make the Draw" }).click();
+  await expect(organiser.getByText("Waiting · Board 1")).toBeVisible();
+
+  // The board starts its match, whoever is on top throwing first, and scores a visit a side.
+  await first.reload();
+  // "Ann", "v" and "Bob", a line each.
+  const lines = (await first.getByRole("heading", { name: / v / }).innerText()).split("\n").map((line) => line.trim());
+  const [top, bottom] = [lines[0]!, lines.at(-1)!];
+  await first.getByRole("button", { name: "Start Match" }).click();
+  await first.getByRole("button", { name: top, exact: true }).click();
+  await enter(first, 60);
+
+  // Anyone signed in watches it from the bracket.
+  await page.goto(`/tournament?id=${tournamentId}`);
+  const watch = page.getByRole("button", { name: /Live on Board 1\. Watch live$/ });
+  await expect(async () => {
+    await page.reload();
+    await expect(watch).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+  await watch.click();
+  await expect(page.getByText("Board 1 · Semi-finals")).toBeVisible();
+  const scores = page.getByRole("region", { name: "Scores" });
+  await expect(scores.getByText("241")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Enter score" })).toHaveCount(0);
+  await enter(first, 45);
+  await expect(scores.getByText("256")).toBeVisible();
+
+  // Another device takes over the board, and carries on from the last visit.
+  const second = await pair("Re-pair Board 1");
+  const taken = second.getByRole("region", { name: "Scores" });
+  await expect(taken.getByText("241")).toBeVisible();
+  await expect(taken.getByText("256")).toBeVisible();
+  await enter(second, 100);
+  await expect(scores.getByText("141")).toBeVisible();
+  await enter(second, 26);
+  await expect(scores.getByText("230")).toBeVisible();
+
+  // It wins the leg, which the viewer sees from the leg-end save.
+  await enter(second, 141);
+  await second.getByRole("alertdialog", { name: "Checkout Successful!" }).getByRole("button", { name: "3 Darts" }).click();
+  await expect(page.getByLabel(`${top} legs won: 1`)).toBeVisible();
+  await expect(scores.getByText("301")).toHaveCount(2);
+  await expect(page.getByLabel(`${bottom} legs won: 0`)).toBeVisible();
+
+  await page.getByRole("button", { name: "Bracket" }).click();
+  await expect(page).toHaveURL(new RegExp(`/tournament\\?id=${tournamentId}$`));
+  await Promise.all([running.close(), first.context().close(), second.context().close()]);
+});

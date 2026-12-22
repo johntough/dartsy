@@ -41,10 +41,13 @@ describe('tournament scoring items', () => {
 });
 
 describe('toPairedBoard', () => {
-  it("has the token's hash and when the device was seen, and nothing about pairing codes", () => {
+  it("has the token's hash, when the device was seen and what it's scoring, and nothing about pairing codes", () => {
     const item = { itemKey: 'BOARD#1', pairingCodeHash: 'code', tokenHash: 'token', lastSeenAt: 'now' };
-    expect(toPairedBoard(item)).toEqual({ tokenHash: 'token', lastSeenAt: 'now' });
-    expect(toPairedBoard({ itemKey: 'BOARD#1' })).toEqual({});
+    expect(toPairedBoard(item)).toEqual({ tokenHash: 'token', lastSeenAt: 'now', live: null });
+    expect(toPairedBoard({ itemKey: 'BOARD#1' })).toEqual({ live: null });
+    const currentLeg = { starter: 'bottom', visits: { top: [], bottom: [{ score: 26, dartsAtDouble: 0 }] }, seq: 4 };
+    const live = { matchIndex: 3, attempt: 9, legs: { top: 1, bottom: 2 }, currentLeg };
+    expect(toPairedBoard({ ...item, live })).toEqual({ tokenHash: 'token', lastSeenAt: 'now', live });
   });
 });
 

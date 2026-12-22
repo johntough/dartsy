@@ -2,7 +2,7 @@ import { badRequest } from '@dartsy/shared/http';
 import type { MatchState } from '@dartsy/shared/match-state';
 import { z } from 'zod';
 import { logger } from './config';
-import type { StoredTournament } from './tournament-bracket';
+import type { BoardStatus, StoredTournament } from './tournament-bracket';
 
 /*
  * Live viewing (spec: tournament-live-viewing): the leg a board is in the middle of, as its device sends it after each
@@ -23,6 +23,21 @@ export interface CurrentLeg {
   visits: Record<Side, Visit[]>;
   /** Goes up with each change the device sends in this attempt, so an older one never replaces a newer one. */
   seq: number;
+}
+
+/**
+ * The leg a board has under way in this attempt of this match, if it's from the point the match is at, `legs` won: the
+ * two are stored apart, so either can be ahead. What a viewer starts from (D8), and what a device carries on from (D18).
+ */
+export function legUnderWay(
+  live: BoardStatus['live'] | undefined,
+  matchIndex: number,
+  attempt: number,
+  legs: { top: number; bottom: number },
+): CurrentLeg | undefined {
+  const isThisLeg =
+    live?.matchIndex === matchIndex && live.attempt === attempt && live.legs.top === legs.top && live.legs.bottom === legs.bottom;
+  return isThisLeg ? live.currentLeg : undefined;
 }
 
 /** More than any leg needs: 501 takes at least 9 darts, and a scorer rarely enters 30 visits a side. */

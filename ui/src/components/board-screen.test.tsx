@@ -351,6 +351,91 @@ describe("scoring a match", () => {
     expect(api.requests.filter(({ path }) => path === "/board/matches/0/visits")).toHaveLength(4);
   });
 
+  describe("carrying on mid-leg (tournament-live-viewing, D18)", () => {
+    beforeEach(() => {
+      cup = scored({ scoring: { startingScore: 301, boardCount: 1, liveViewing: true }, format: { kind: "fixed", bestOf: 3 } });
+      api.tournaments = [cup];
+    });
+
+    /** Waits until the board has kept the leg with this many visits a side. */
+    const kept = (top: number, bottom: number) =>
+      waitFor(() => expect(cup.currentLegs?.[0]?.visits).toMatchObject({ top: { length: top }, bottom: { length: bottom } }));
+    const scores = () => within(screen.getByRole("region", { name: "Scores" }));
+    /** Waits for the scoreboard, then for `text` on it. */
+    const shows = async (text: string) => within(await screen.findByRole("region", { name: "Scores" })).findByText(text);
+
+    it("carries on from the board's last visit on a device that takes over, sending above what the board kept", async () => {
+      const page = scan();
+      await heading("Ann v Bob");
+      await start("Ann");
+      await enter(60, 45);
+      await kept(1, 1);
+      page.unmount();
+      localStorage.clear();
+      // The last send came from a device whose clock was an hour ahead.
+      cup.currentLegs![0]!.seq = Date.now() + 3_600_000;
+
+      scan();
+
+      expect(await shows("241")).toBeInTheDocument();
+      expect(scores().getByText("256")).toBeInTheDocument();
+      // Ann's turn: the board takes the next visit, so it was sent above the one it kept.
+      await enter(100);
+      await kept(2, 1);
+      expect(scores().getByText("141")).toBeInTheDocument();
+    });
+
+    it("carries on from its own match after a refresh when that's further on: its last visit hadn't been sent", async () => {
+      const page = scan();
+      await heading("Ann v Bob");
+      await start("Ann");
+      await enter(60);
+      await kept(1, 0);
+      api.fail("PUT", /\/visits$/, "network");
+      await enter(45);
+      await pass(100);
+      expect(cup.currentLegs![0]!.visits.bottom).toEqual([]);
+      page.unmount();
+
+      render(<BoardScreen />);
+
+      expect(await shows("256")).toBeInTheDocument();
+      expect(scores().getByText("241")).toBeInTheDocument();
+    });
+
+    it("carries on from the board's match after a refresh when that's further on: another device scored since", async () => {
+      const page = scan();
+      await heading("Ann v Bob");
+      await start("Ann");
+      await enter(60);
+      await kept(1, 0);
+      page.unmount();
+      const visit = (score: number) => ({ score, dartsAtDouble: 0 });
+      const { seq, attempt, legs } = cup.currentLegs![0]!;
+      cup.currentLegs![0] = { attempt, legs, seq: seq + 1, starter: "top", visits: { top: [visit(60), visit(100)], bottom: [visit(45)] } };
+
+      render(<BoardScreen />);
+
+      expect(await shows("141")).toBeInTheDocument();
+      expect(scores().getByText("256")).toBeInTheDocument();
+    });
+
+    it("starts the leg afresh on a device that takes over before its first visit", async () => {
+      const page = scan();
+      await heading("Ann v Bob");
+      await start("Ann");
+      await winLeg();
+      await waitFor(() => expect(saves().filter(({ path }) => path === "/board/matches/0")).toHaveLength(1));
+      page.unmount();
+      localStorage.clear();
+
+      scan();
+
+      expect(await screen.findByLabelText("Ann legs won: 1")).toBeInTheDocument();
+      expect(scores().getAllByText("301")).toHaveLength(2);
+    });
+  });
+
   it("sends no visits for a tournament without live viewing", async () => {
     scan();
     await heading("Ann v Bob");

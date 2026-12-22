@@ -558,6 +558,11 @@ describe("tournament-service's responses, read by the UI", () => {
       seq: 1,
       currentLeg: { starter: leg.starter, visits: leg.visits },
     });
+
+    // A device paired in its place carries on from the same visit, sending above what was kept (D18).
+    const taken = readBoardView(await device("GET", "/board", undefined, await pair(1)));
+    expect(taken).toMatchObject({ state: "live", seq: 1 });
+    expect(taken.state === "live" && taken.matchState).toEqual(match);
   });
 
   it("a scored tournament: its boards, where each match is, and moving them", async () => {

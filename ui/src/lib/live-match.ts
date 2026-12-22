@@ -1,8 +1,7 @@
 import { z } from "@/lib/zod";
-import { type BoardMatch, BoardMatchSchema, toScorer } from "@/lib/board-device";
+import { type BoardMatch, BoardMatchSchema, type CurrentLeg, CurrentLegSchema, toScorer, withCurrentLeg } from "@/lib/board-device";
 import { MatchSchema, normaliseRestored } from "@/lib/match-storage";
 import type { MatchData } from "@/lib/types";
-import { applyVisit } from "@/lib/visit";
 
 /*
  * A match of a tournament with live viewing, as a viewer watches it (spec: tournament-live-viewing, D7, D8, D13): read
@@ -10,15 +9,7 @@ import { applyVisit } from "@/lib/visit";
  * scorer's own match so the screen is the scorer's.
  */
 
-const VisitSchema = z.object({ score: z.number(), dartsAtDouble: z.number() });
-
-/** The leg under way, as the board last sent it: each side's visits, and who threw first. */
-const CurrentLegSchema = z.object({
-  starter: z.enum(["top", "bottom"]),
-  visits: z.object({ top: z.array(VisitSchema), bottom: z.array(VisitSchema) }),
-});
-
-export type CurrentLeg = z.infer<typeof CurrentLegSchema>;
+export type { CurrentLeg };
 
 const LiveSchema = z.object({
   state: z.literal("live"),
@@ -124,23 +115,8 @@ export function applyEvent(watched: Watched, event: LiveEvent): Applied {
  * start with the match's next starter is from elsewhere, and is left out.
  */
 export function liveMatchData({ matchState, currentLeg }: Pick<LiveMatch, "matchState" | "currentLeg">): MatchData {
-  let match = normaliseRestored(toScorer(matchState));
-  if (currentLeg === null) return match;
-  const starter = currentLeg.starter === "top" ? "player1" : "player2";
-  const subject = starter === "player1" ? "user1_subject" : "user2_subject";
-  if (match.currentLegStarterPlayerSubject !== subject) return match;
-  const order = [
-    [starter, currentLeg.visits[currentLeg.starter]],
-    [starter === "player1" ? "player2" : "player1", currentLeg.visits[currentLeg.starter === "top" ? "bottom" : "top"]],
-  ] as const;
-  const turns = Math.max(order[0][1].length, order[1][1].length);
-  for (const turn of Array.from({ length: turns }, (_, index) => index)) {
-    for (const [player, visits] of order) {
-      const visit = visits[turn];
-      if (visit !== undefined) match = applyVisit(match, player, { kind: "score", score: visit.score, dartsAtDouble: visit.dartsAtDouble });
-    }
-  }
-  return match;
+  const asOfLastLeg = normaliseRestored(toScorer(matchState));
+  return currentLeg === null ? asOfLastLeg : withCurrentLeg(asOfLastLeg, currentLeg);
 }
 
 /** The scorer's match for a finished one: its stats, with the last leg's visits cleared as the board saved it. */
