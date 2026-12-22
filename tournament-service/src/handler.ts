@@ -5,6 +5,7 @@ import { type ApiRequest, type DeviceRouteHandler, type RouteHandler, createApiH
 import { type HttpResponse, empty, json } from '@dartsy/shared/http';
 import { MatchStateSchema } from '@dartsy/shared/match-state';
 import { setTimeout as wait } from 'node:timers/promises';
+import { VisitsRequestSchema } from './board-live';
 import { DynamoDbBoardRepository } from './board-repository';
 import { BoardService, PairRequestSchema, StartMatchRequestSchema } from './board-service';
 import { loadConfig, logger } from './config';
@@ -21,6 +22,7 @@ import {
   TournamentService,
 } from './tournament';
 import { DynamoDbTournamentRepository } from './tournament-repository';
+import { LiveMatchService } from './tournament-live';
 import { TournamentStatsService } from './tournament-stats';
 
 /*
@@ -33,6 +35,7 @@ export interface Services {
   tournamentService: TournamentService;
   boardService: BoardService;
   statsService: TournamentStatsService;
+  liveService: LiveMatchService;
   creatorNames: CreatorNames;
 }
 
@@ -49,6 +52,7 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
   'POST /tournaments/{tournamentId}/boards/{board}/pairing': offerBoardPairing,
   'DELETE /tournaments/{tournamentId}/boards/{board}/pairing': unpairBoard,
   'GET /tournaments/{tournamentId}/matches/{matchIndex}/stats': getTournamentMatchStats,
+  'GET /tournaments/{tournamentId}/matches/{matchIndex}/live': getLiveMatch,
   'GET /tournaments/{tournamentId}/champion': getTournamentChampion,
   'PUT /tournaments/{tournamentId}/players/{line}': renameTournamentPlayer,
   'DELETE /tournaments/{tournamentId}': deleteTournament,
@@ -62,6 +66,7 @@ const deviceRoutes: Record<DeviceRouteKey, DeviceRouteHandler<Services>> = {
   'GET /board': getBoard,
   'POST /board/matches/{matchIndex}/start': startBoardMatch,
   'PUT /board/matches/{matchIndex}': saveBoardMatch,
+  'PUT /board/matches/{matchIndex}/visits': saveBoardVisits,
 };
 
 /**
@@ -132,6 +137,11 @@ async function unpairBoard({ caller, params }: ApiRequest, { boardService }: Ser
 }
 
 /** The stats of a match a board scored, for anyone signed in (D6). */
+/** A live-viewing tournament's match, as its viewers start from (spec: tournament-live-viewing, D8). */
+async function getLiveMatch({ params }: ApiRequest, { liveService }: Services): Promise<HttpResponse> {
+  return json(200, await liveService.view(params.tournamentId!, params.matchIndex!));
+}
+
 async function getTournamentMatchStats({ params }: ApiRequest, { statsService }: Services): Promise<HttpResponse> {
   return json(200, await statsService.match(params.tournamentId!, params.matchIndex!));
 }
@@ -159,6 +169,13 @@ async function startBoardMatch({ event, params }: DeviceRequest, { boardService 
 async function saveBoardMatch({ event, params }: DeviceRequest, { boardService }: Services): Promise<HttpResponse> {
   const update = parseBody(event, MatchStateSchema);
   await boardService.save(event.headers.authorization, params.matchIndex!, update);
+  return empty(204);
+}
+
+/** The leg under way, after each visit (tournament-live-viewing, D5). */
+async function saveBoardVisits({ event, params }: DeviceRequest, { boardService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, VisitsRequestSchema);
+  await boardService.saveVisits(event.headers.authorization, params.matchIndex!, request);
   return empty(204);
 }
 
@@ -208,5 +225,6 @@ export const handler = createHandler({
   tournamentService: new TournamentService(tournaments, randomInt),
   boardService: new BoardService(tournaments, boards, (mostMs) => wait(Math.random() * mostMs)),
   statsService: new TournamentStatsService(tournaments, boards),
+  liveService: new LiveMatchService(tournaments, boards),
   creatorNames: new DynamoDbCreatorNames(documentClient, config.usersTableName),
 });

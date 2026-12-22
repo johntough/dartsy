@@ -15,6 +15,7 @@ export const ROUTE_KEYS = [
   'POST /tournaments/{tournamentId}/boards/{board}/pairing',
   'DELETE /tournaments/{tournamentId}/boards/{board}/pairing',
   'GET /tournaments/{tournamentId}/matches/{matchIndex}/stats',
+  'GET /tournaments/{tournamentId}/matches/{matchIndex}/live',
   'GET /tournaments/{tournamentId}/champion',
   'PUT /tournaments/{tournamentId}/players/{line}',
   'DELETE /tournaments/{tournamentId}',
@@ -34,6 +35,7 @@ export const DEVICE_ROUTE_KEYS = [
   'GET /board',
   'POST /board/matches/{matchIndex}/start',
   'PUT /board/matches/{matchIndex}',
+  'PUT /board/matches/{matchIndex}/visits',
 ] as const;
 
 export type DeviceRouteKey = (typeof DEVICE_ROUTE_KEYS)[number];

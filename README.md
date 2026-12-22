@@ -109,13 +109,16 @@ the other `tournament-*` files but the repository, the `board-*` ones but theirs
   abandoning matches, when a result can be changed by hand, and the scores that go with it.
   And live viewing (`specs/tournament-live-viewing.md`): only a member of the `dartsy-live-viewing` Cognito group can
   create a tournament with it, and its viewers and boards are told.
+  `tournament-live.test.ts` and `board-live.test.ts`: what a viewer of a match reads (pending, waiting, live with the
+  leg under way, or complete), and the visits a board sends, checked as a leg could be.
   The repository's contract (`tournament-repository-contract.ts`) runs against the fake and DynamoDB Local.
 - **`tournament-schedule.test.ts`, `tournament-scoring-items.test.ts`**: which match goes on which board, after every
   kind of change and through a whole tournament; and how a board's stored item is read.
 - **`board-access.test.ts`, `board-service.test.ts`, `board-match.test.ts`**: the devices that score boards. Pairing
   codes (once, for two minutes) and tokens (one board only, cut off at once, never stored or logged); what a board
   shows; starting, saving and finishing a match, resent or for an attempt that was abandoned; and boards and the
-  organiser making changes at the same time.
+  organiser making changes at the same time. With live viewing, each visit kept and its viewers told, in order, and
+  only after it's stored.
 - **`tournament-stats.test.ts`, `tournament-match-detail.test.ts`, `tournament-champion.test.ts`**: a scored match's
   stats, and the winner's run and totals.
 
@@ -276,6 +279,8 @@ Unit tests (`src/**/*.test.ts`):
   stats; and the QR code that pairs a board, read back with a QR reader.
 - **`board-device.test.ts`, `board-client.test.ts`**: a device that scores a board: the token it keeps, reading what its
   board has to show, turning a match into the scorer's and back, and what each answer to a request or a save means.
+- **`board-visits.test.ts`**: with live viewing, the leg under way that a board sends after each visit, one at a time
+  and only the newest.
 - **`countries.test.ts`**: each country's code (saved as a player's location) and flag.
 - **`auth.test.ts`**: the access token on every match-engine request.
 - **`proxy.test.ts`**: the Content-Security-Policy and security headers on every page.

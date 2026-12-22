@@ -8,6 +8,7 @@ import { BoardService } from '../src/board-service';
 import { createHandler } from '../src/handler';
 import { TournamentService } from '../src/tournament';
 import { DynamoDbTournamentRepository } from '../src/tournament-repository';
+import { LiveMatchService } from '../src/tournament-live';
 import { TournamentStatsService } from '../src/tournament-stats';
 import { useDynamoDbLocal } from './dynamodb-local';
 import { type EventOptions, apiEvent } from './events';
@@ -33,6 +34,7 @@ beforeEach(async () => {
     tournamentService: new TournamentService(tournaments, () => 0),
     boardService: new BoardService(tournaments, boards, (mostMs) => wait(Math.random() * mostMs)),
     statsService: new TournamentStatsService(tournaments, boards),
+    liveService: new LiveMatchService(tournaments, boards),
     creatorNames: new DynamoDbCreatorNames(dynamo.client, usersTable),
   });
 });

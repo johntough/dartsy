@@ -149,6 +149,58 @@ export function boardRepositoryContract(
       expect((await statuses())[0]).toMatchObject({ paired: true, live: null });
     });
 
+    describe('the leg under way (tournament-live-viewing, D5, D17)', () => {
+      const leg = (seq: number, top = [60]) => ({
+        starter: 'top' as const,
+        visits: { top: top.map((score) => ({ score, dartsAtDouble: 0 })), bottom: [] },
+        seq,
+      });
+      const visits = (currentLeg: ReturnType<typeof leg>, change: object = {}) =>
+        boards.saveVisits({ tournamentId: ID, board: 1, tokenHash: 'token', matchIndex: 0, attempt: 2, legs: { top: 0, bottom: 0 }, currentLeg, ...change });
+      const live = async () => (await statuses())[0]!.live;
+
+      beforeEach(async () => {
+        await pair(1, 'token');
+        await save(started(), { isStart: true });
+      });
+
+      it('is kept on the board, and only a newer one replaces it', async () => {
+        expect(await visits(leg(2))).toBe(true);
+        expect(await live()).toEqual({ matchIndex: 0, attempt: 2, legs: { top: 0, bottom: 0 }, currentLeg: leg(2) });
+
+        expect(await visits(leg(2, [100]))).toBe(false);
+        expect(await visits(leg(1, [100]))).toBe(false);
+        expect(await visits(leg(3, [100]))).toBe(true);
+        expect((await live())!.currentLeg).toEqual(leg(3, [100]));
+      });
+
+      it("is only for the match, attempt and legs the board has live, and the device that's paired", async () => {
+        for (const change of [
+          { matchIndex: 1 },
+          { attempt: 3 },
+          { legs: { top: 1, bottom: 0 } },
+          { legs: { top: 0, bottom: 1 } },
+          { tokenHash: 'another' },
+          { board: 2 },
+        ]) {
+          expect(await visits(leg(1), change), JSON.stringify(change)).toBe(false);
+        }
+        expect(await live()).not.toHaveProperty('currentLeg');
+      });
+
+      it('goes with the end of the leg, and with an abandon', async () => {
+        await visits(leg(5));
+        expect(await save(applySave(started(), afterLegs(started().match, 'top'), at(2)))).toBe(true);
+        expect(await live()).toEqual({ matchIndex: 0, attempt: 2, legs: { top: 1, bottom: 0 } });
+        expect(await visits(leg(6))).toBe(false);
+        expect(await visits(leg(1), { legs: { top: 1, bottom: 0 } })).toBe(true);
+
+        expect(await tournaments.replace({ ...tournament, version: 2 }, 1, { matchIndex: 0, board: 1 })).toBe(true);
+        expect(await live()).toBeNull();
+        expect(await visits(leg(2), { legs: { top: 1, bottom: 0 } })).toBe(false);
+      });
+    });
+
     it('cuts every device off when the tournament is deleted', async () => {
       await pair(1, 'token');
       await save(started(), { isStart: true });

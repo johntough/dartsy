@@ -2,7 +2,7 @@ import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import { type DynamoDBDocumentClient, GetCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { legsPlayed } from '@dartsy/shared/match-state';
 import { type BoardMatch, legsOf } from './board-match';
-import type { BoardRepository, BoardWrite, PairedBoard } from './board-service';
+import type { BoardRepository, BoardWrite, PairedBoard, VisitsWrite } from './board-service';
 import { type TournamentTables, lostToAnotherWrite, replaceInput } from './tournament-repository';
 import { boardKey, matchKey, toBoardMatch, toPairedBoard } from './tournament-scoring-items';
 
@@ -119,6 +119,34 @@ export class DynamoDbBoardRepository implements BoardRepository {
       if (lostToAnotherWrite(error)) return false;
       throw error;
     }
+  }
+
+  /**
+   * Only into the match the board has live, so a late send from an earlier leg or an abandoned attempt changes nothing.
+   * The leg-end save replaces `live` whole, which leaves the leg behind (tournament-live-viewing, D17).
+   */
+  async saveVisits({ tournamentId, board, tokenHash, matchIndex, attempt, legs, currentLeg }: VisitsWrite): Promise<boolean> {
+    return this.updateIf(
+      new UpdateCommand({
+        TableName: this.tables.scoring,
+        Key: { tournamentId, itemKey: boardKey(board) },
+        UpdateExpression: 'SET #live.currentLeg = :currentLeg',
+        ConditionExpression:
+          'tokenHash = :tokenHash AND #live.matchIndex = :matchIndex AND #live.attempt = :attempt' +
+          ' AND #live.legs.top = :top AND #live.legs.bottom = :bottom' +
+          ' AND (attribute_not_exists(#live.currentLeg) OR #live.currentLeg.seq < :seq)',
+        ExpressionAttributeNames: { '#live': 'live' },
+        ExpressionAttributeValues: {
+          ':currentLeg': currentLeg,
+          ':tokenHash': tokenHash,
+          ':matchIndex': matchIndex,
+          ':attempt': attempt,
+          ':top': legs.top,
+          ':bottom': legs.bottom,
+          ':seq': currentLeg.seq,
+        },
+      }),
+    );
   }
 
   private async get(tournamentId: string, itemKey: string): Promise<Record<string, unknown> | undefined> {

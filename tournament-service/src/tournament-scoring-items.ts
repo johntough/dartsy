@@ -20,6 +20,8 @@ export function matchKey(matchIndex: number): string {
   return `MATCH#${String(matchIndex).padStart(4, '0')}`;
 }
 
+const VisitItemSchema = z.object({ score: z.number().int(), dartsAtDouble: z.number().int() });
+
 const BoardItemSchema = z.object({
   itemKey: z.string(),
   /** Of the paired device's token. In a BoardStatus it only says there is one. */
@@ -31,6 +33,13 @@ const BoardItemSchema = z.object({
       matchIndex: z.number().int(),
       attempt: z.number().int(),
       legs: z.object({ top: z.number().int(), bottom: z.number().int() }),
+      currentLeg: z
+        .object({
+          starter: z.enum(['top', 'bottom']),
+          visits: z.object({ top: z.array(VisitItemSchema), bottom: z.array(VisitItemSchema) }),
+          seq: z.number().int(),
+        })
+        .optional(),
     })
     .nullish(),
 });

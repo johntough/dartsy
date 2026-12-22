@@ -5,7 +5,15 @@ import { BoardService, RETRY_PAUSES_MS, SEEN_EVERY_MS } from '../src/board-servi
 import { logger } from '../src/config';
 import { TournamentService } from '../src/tournament';
 import type { Scoring, StoredTournament } from '../src/tournament-bracket';
-import { FakeBoardRepository, FakeTournamentRepository, scoringOf, storedTournament, tournamentId, undrawnTournament } from './fakes';
+import {
+  FakeBoardRepository,
+  FakeTournamentRepository,
+  RecordingPublisher,
+  scoringOf,
+  storedTournament,
+  tournamentId,
+  undrawnTournament,
+} from './fakes';
 import { afterLegs } from './played-match';
 
 const ID = tournamentId(1);
@@ -440,6 +448,174 @@ describe('save', () => {
 
     expect(error).not.toBeInstanceOf(HttpError);
     expect(pauses).toEqual(RETRY_PAUSES_MS);
+  });
+});
+
+describe('live viewing (tournament-live-viewing)', () => {
+  let publisher: RecordingPublisher;
+
+  beforeEach(() => {
+    publisher = new RecordingPublisher();
+    organiser = new TournamentService(tournaments, () => 0, () => new Date(now), publisher);
+    service = new BoardService(tournaments, boards, async (most) => void pauses.push(most), () => new Date(now), publisher);
+  });
+
+  const watched = (change: Partial<StoredTournament> = {}) => seed({ liveViewing: true }, change);
+  const visit = (score: number, dartsAtDouble = 0) => ({ score, dartsAtDouble });
+  /** Ann threw first, and each side has had a visit. */
+  const leg = (change: object = {}) => ({
+    attempt: 2,
+    legs: { top: 0, bottom: 0 },
+    seq: 1,
+    starter: 'top' as const,
+    visits: { top: [visit(60)], bottom: [visit(100)] },
+    ...change,
+  });
+  const visitEvents = () => publisher.events.filter(({ event }) => event.type === 'visit');
+
+  it('keeps the leg under way on the board, and tells its viewers (D5)', async () => {
+    await watched();
+    const device = await pair(1);
+    await start(device, 0);
+
+    await service.saveVisits(device, '0', leg());
+
+    expect(item(1).live!.currentLeg).toEqual({ starter: 'top', visits: { top: [visit(60)], bottom: [visit(100)] }, seq: 1 });
+    expect(visitEvents()).toEqual([
+      {
+        tournamentId: ID,
+        matchIndex: 0,
+        event: { type: 'visit', attempt: 2, legsPlayed: 0, seq: 1, currentLeg: { starter: 'top', visits: { top: [visit(60)], bottom: [visit(100)] } } },
+      },
+    ]);
+    expect(stored().version).toBe(2);
+  });
+
+  it('takes a newer send, a correction included, and is a 409 for one that is no newer (D5)', async () => {
+    await watched();
+    const device = await pair(1);
+    await start(device, 0);
+    await service.saveVisits(device, '0', leg({ seq: 5 }));
+
+    const corrected = leg({ seq: 6, visits: { top: [visit(45)], bottom: [visit(100)] } });
+    await service.saveVisits(device, '0', corrected);
+    expect(await statusOf(service.saveVisits(device, '0', leg({ seq: 6 })))).toBe(409);
+    expect(await statusOf(service.saveVisits(device, '0', leg({ seq: 4 })))).toBe(409);
+
+    expect(item(1).live!.currentLeg).toMatchObject({ seq: 6, visits: { top: [visit(45)] } });
+    expect(visitEvents().map(({ event }) => event.type === 'visit' && event.seq)).toEqual([5, 6]);
+  });
+
+  it("is a 409 for a leg the board has finished, and the next leg starts with none kept (D17)", async () => {
+    await watched();
+    const device = await pair(1);
+    const match = await start(device, 0);
+    await service.saveVisits(device, '0', leg({ seq: 9 }));
+
+    await service.save(device, '0', afterLegs(match, 'bottom'));
+    expect(item(1).live).toEqual({ matchIndex: 0, attempt: 2, legs: { top: 0, bottom: 1 } });
+    expect(await statusOf(service.saveVisits(device, '0', leg({ seq: 10 })))).toBe(409);
+
+    await service.saveVisits(device, '0', leg({ seq: 1, legs: { top: 0, bottom: 1 }, starter: 'bottom', visits: { top: [], bottom: [visit(26)] } }));
+    expect(item(1).live!.currentLeg).toMatchObject({ seq: 1, starter: 'bottom' });
+    expect(visitEvents().at(-1)!.event).toMatchObject({ legsPlayed: 1, seq: 1 });
+  });
+
+  it('is a 409 for another attempt, or once the organiser has abandoned the match, who tells its viewers (D10)', async () => {
+    await watched();
+    const device = await pair(1);
+    await start(device, 0);
+    expect(await statusOf(service.saveVisits(device, '0', leg({ attempt: 3 })))).toBe(409);
+
+    await organiser.moveMatch(ID, '0', 'alice', { to: 'hold', expectedVersion: 2 });
+
+    expect(await statusOf(service.saveVisits(device, '0', leg()))).toBe(409);
+    expect(publisher.events.at(-1)).toEqual({ tournamentId: ID, matchIndex: 0, event: { type: 'stopped', attempt: 2 } });
+    expect(visitEvents()).toEqual([]);
+  });
+
+  it("is a 409 for a match that isn't on the device's board, a 400 for a match that doesn't exist or a leg no darts make", async () => {
+    await watched();
+    const [one, two] = [await pair(1), await pair(2)];
+    await start(one, 0);
+    await start(two, 1);
+
+    expect(await statusOf(service.saveVisits(two, '0', leg({ attempt: 3 })))).toBe(409);
+    expect(await statusOf(service.saveVisits(one, '3', leg()))).toBe(400);
+    expect(await statusOf(service.saveVisits(one, '0', leg({ visits: { top: [visit(179)], bottom: [] } })))).toBe(400);
+    expect(await statusOf(service.saveVisits('Board nonsense', '0', leg()))).toBe(401);
+    expect(item(1).live).not.toHaveProperty('currentLeg');
+  });
+
+  it("is a 404 for a tournament without live viewing, whose viewers are told nothing (R9)", async () => {
+    await seed();
+    const device = await pair(1);
+    const match = await start(device, 0);
+
+    expect(await statusOf(service.saveVisits(device, '0', leg()))).toBe(404);
+    await service.save(device, '0', afterLegs(match, 'top', 'top'));
+    expect(publisher.events).toEqual([]);
+  });
+
+  it('tells viewers as the match starts, at the end of each leg and as it is won, and once only (D10)', async () => {
+    await watched();
+    const device = await pair(1);
+    const match = await start(device, 0);
+    await start(device, 0);
+    const one = afterLegs(match, 'top');
+    await service.save(device, '0', one);
+    const two = afterLegs(one, 'top');
+    await service.save(device, '0', two);
+    const won = afterLegs(two, 'top');
+    await service.save(device, '0', won);
+    await service.save(device, '0', won);
+
+    // The match as the server stored it: what a viewer is shown is what the bracket's stats will say.
+    const kept = async () => (await boards.findMatch(ID, 0))!.match;
+    expect(publisher.events.at(-1)!.event).toMatchObject({ matchState: await kept() });
+    expect(
+      publisher.events.map(({ matchIndex, event }) => ({
+        matchIndex,
+        ...event,
+        ...('matchState' in event && { matchState: [event.matchState.matchStatus, event.matchState.legs.length] }),
+      })),
+    ).toEqual([
+      { matchIndex: 0, type: 'started', attempt: 2, legsPlayed: 0, seq: 0, matchState: ['IN_PROGRESS', 0] },
+      { matchIndex: 0, type: 'leg', attempt: 2, legsPlayed: 1, seq: 0, matchState: ['IN_PROGRESS', 1] },
+      { matchIndex: 0, type: 'leg', attempt: 2, legsPlayed: 2, seq: 0, matchState: ['IN_PROGRESS', 2] },
+      { matchIndex: 0, type: 'complete', attempt: 2, legsPlayed: 3, seq: 0, matchState: ['COMPLETED', 3] },
+    ]);
+    expect([match, one, two, won].map(({ legs }) => legs.length)).toEqual([0, 1, 2, 3]);
+  });
+
+  it("tells viewers only what was stored: not a start or a leg that lost to another change", async () => {
+    await watched();
+    const device = await pair(1);
+    boards.beforeSaves.push(async () => void (await organiser.setBoardCount(ID, 'alice', { boardCount: 3, expectedVersion: 1 })));
+    const match = await start(device, 0);
+    boards.beforeSaves.push(() => {
+      item(1).live!.attempt = 9;
+    });
+    boards.beforeSaves.push(() => {
+      item(1).live!.attempt = 3;
+    });
+    await service.save(device, '0', afterLegs(match, 'top'));
+
+    expect(publisher.types()).toEqual(['started', 'leg']);
+    expect(publisher.events[0]!.event).toMatchObject({ attempt: 3 });
+  });
+
+  it("still keeps the leg when its viewers can't be told, and says so in the log (D9)", async () => {
+    await watched();
+    const device = await pair(1);
+    await start(device, 0);
+    const warn = vi.spyOn(logger, 'warn');
+    publisher.fails = true;
+
+    await service.saveVisits(device, '0', leg());
+
+    expect(item(1).live!.currentLeg).toMatchObject({ seq: 1 });
+    expect(warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ event: 'live_publish_failed', tournamentId: ID, type: 'visit' }));
   });
 });
 

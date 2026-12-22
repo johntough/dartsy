@@ -37,7 +37,17 @@ export function useBoard() {
   // One of each per page load.
   const [client] = useState(createBoardClient);
   const [tokens] = useState(() => createTokenStore(() => localStorage));
-  const [sync] = useState(() => createMatchSync(createMatchStore(() => localStorage, BOARD_MATCH_KEY), client.server));
+  const [sync] = useState(() => {
+    const kept = createMatchSync(createMatchStore(() => localStorage, BOARD_MATCH_KEY), client.server);
+    // Every change, for viewers too if the tournament has live viewing (spec: tournament-live-viewing, D12).
+    return {
+      ...kept,
+      record(match: Parameters<typeof kept.record>[0]) {
+        kept.record(match);
+        client.offerVisits(match);
+      },
+    };
+  });
 
   /** Undefined until storage has been read, which is only once the page is in the browser; null when not paired. */
   const [token, setToken] = useState<string | null>();
