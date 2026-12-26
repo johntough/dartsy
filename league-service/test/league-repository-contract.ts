@@ -273,6 +273,71 @@ export function leagueRepositoryContract(name: string, setUp: () => Promise<Leag
       });
     });
 
+    describe('administrators', () => {
+      const alice = storedLeague().administrators[0]!;
+      const bob = { adminId: uuid(902), subject: 'bob', name: 'Bob', isCreator: false };
+      const invitation = {
+        invitationId: uuid(801),
+        codeHash: 'hash-1',
+        createdAt: '2026-12-26T12:00:00.000Z',
+        expiresAt: '2027-01-02T12:00:00.000Z',
+      };
+      const invited = storedLeague({ invitations: [invitation], version: 2 });
+
+      it('stores an invitation, found by its hash, only if the league has not changed', async () => {
+        await repository.create(storedLeague());
+        expect(await repository.addInvitation(invited, 2, invitation)).toBe(false);
+        expect(await repository.findIdByInvitation('hash-1')).toBeUndefined();
+        expect(await repository.addInvitation(invited, 1, invitation)).toBe(true);
+        expect(await repository.findIdByInvitation('hash-1')).toBe(LEAGUE_ID);
+        expect(await repository.find(LEAGUE_ID)).toEqual(invited);
+      });
+
+      it('cancels one on the same terms', async () => {
+        await repository.create(storedLeague());
+        await repository.addInvitation(invited, 1, invitation);
+        const without = storedLeague({ version: 3 });
+        expect(await repository.removeInvitation(without, 1, invitation)).toBe(false);
+        expect(await repository.findIdByInvitation('hash-1')).toBe(LEAGUE_ID);
+        expect(await repository.removeInvitation(without, 2, invitation)).toBe(true);
+        expect(await repository.findIdByInvitation('hash-1')).toBeUndefined();
+        expect(await repository.find(LEAGUE_ID)).toEqual(without);
+      });
+
+      it('adds and removes an administrator, whose list the league is then in or not', async () => {
+        await repository.create(storedLeague());
+        const joined = storedLeague({ administrators: [alice, bob], version: 2 });
+        expect(await repository.addAdministrator(joined, 2, bob)).toBe(false);
+        expect(await repository.findByAdministrator('bob')).toEqual([]);
+        expect(await repository.addAdministrator(joined, 1, bob)).toBe(true);
+        expect(await repository.findByAdministrator('bob')).toEqual([joined]);
+
+        const left = storedLeague({ version: 3 });
+        expect(await repository.removeAdministrator(left, 1, bob)).toBe(false);
+        expect(await repository.findByAdministrator('bob')).toHaveLength(1);
+        expect(await repository.removeAdministrator(left, 2, bob)).toBe(true);
+        expect(await repository.findByAdministrator('bob')).toEqual([]);
+        expect(await repository.findByAdministrator('alice')).toEqual([left]);
+      });
+
+      it('adds only one of two at the same moment', async () => {
+        await repository.create(storedLeague());
+        const people = [bob, { ...bob, adminId: uuid(903), subject: 'carol' }];
+        const outcomes = await Promise.all(
+          people.map((person) => repository.addAdministrator(storedLeague({ administrators: [alice, person], version: 2 }), 1, person)),
+        );
+        expect(outcomes.toSorted()).toEqual([false, true]);
+        expect((await repository.find(LEAGUE_ID))?.administrators).toHaveLength(2);
+      });
+
+      it('deletes the invitations with the league', async () => {
+        await repository.create(storedLeague());
+        await repository.addInvitation(invited, 1, invitation);
+        expect(await repository.delete(invited)).toBe(true);
+        expect(await repository.findIdByInvitation('hash-1')).toBeUndefined();
+      });
+    });
+
     describe('deleting a league', () => {
       it("deletes what it holds, in batches, then the league, freeing its addresses and leaving others' alone", async () => {
         await repository.create(league(2));

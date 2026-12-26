@@ -15,7 +15,7 @@ import { LEAGUE_ID, SEASON_ID, createLeagueRequest, createSeasonRequest, fixture
 
 const dynamo = useDynamoDbLocal();
 
-it("makes a league under its creator's profile name, takes a season live, lists it, enters a result, and deletes it all", async () => {
+it("makes a league under its creator's profile name, takes a season live, lists it, enters a result, invites an administrator, and deletes it all", async () => {
   const usersTable = await dynamo.createTable('users', 'idpSubject');
   await dynamo.client.send(new PutCommand({ TableName: usersTable, Item: { idpSubject: 'alice', name: 'Alice', email: 'a@example.com' } }));
   const handler = createHandler({
@@ -51,6 +51,12 @@ it("makes a league under its creator's profile name, takes a season live, lists 
   const shown = await handler(apiEvent('GET', `/public${season}/divisions/1`, { subject: null }));
   expect(JSON.parse(shown.body!)).toMatchObject({ standings: entered.body.standings, stats: { highestCheckouts: [{ score: 121 }] } });
   expect((await call('PUT', `${season}/status`, { status: 'draft', expectedVersion: 3 })).status).toBe(409);
+
+  // Two people open the same invitation at the same moment: one gets it.
+  const { code } = (await call('POST', `/leagues/${LEAGUE_ID}/invitations`)).body;
+  const accepted = await Promise.all(['bob', 'carol'].map((subject) => call('POST', '/league-invitations/accept', { code }, subject)));
+  expect(accepted.map((response) => response.status).toSorted()).toEqual([200, 404]);
+  expect((await call('GET', '/leagues/ewdl')).body.manage.administrators).toHaveLength(2);
 
   expect((await call('DELETE', `/leagues/${LEAGUE_ID}`)).status).toBe(204);
   expect((await call('GET', '/leagues/ewdl')).status).toBe(404);

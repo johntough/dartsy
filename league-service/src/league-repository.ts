@@ -13,6 +13,8 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import { setTimeout as wait } from 'node:timers/promises';
 import {
+  type Administrator,
+  type Invitation,
   type LeagueSummary,
   LeagueSummarySchema,
   type Listing,
@@ -35,7 +37,7 @@ import type { LeagueRepository } from './league-service';
 /*
  * dartsy-leagues (spec: leagues, Data model): partition key leagueId, sort key itemKey. A league's own item, its
  * administrators, seasons, divisions and results are together under its ID. An address is under a partition key of its own, so that
- * storing it only if it isn't there makes it unique.
+ * storing it only if it isn't there makes it unique. So is what finds an invitation's league, under its code's hash.
  *
  * Anything that changes two items is one transaction, whose conditions are the versions the change was made from.
  */
@@ -47,8 +49,10 @@ export const BY_ADMINISTRATOR_INDEX = 'byAdministrator';
 
 const LEAGUE_KEY = 'LEAGUE';
 const ADDRESS_KEY = 'ADDRESS';
+const INVITE_KEY = 'INVITE';
 const SEASON_PREFIX = 'SEASON#';
 const addressPartition = (address: string) => `ADDRESS#${address}`;
+const invitePartition = (codeHash: string) => `INVITE#${codeHash}`;
 const adminKey = (adminId: string) => `ADMIN#${adminId}`;
 const seasonKey = (seasonId: string) => `${SEASON_PREFIX}${seasonId}#INFO`;
 /** What a division's key and its results' start with, so that one Query reads them all. */
@@ -79,9 +83,7 @@ export class DynamoDbLeagueRepository implements LeagueRepository {
     const lost = await this.transact([
       this.putNew(toItem(league)),
       this.claimAddress(addresses[0]!, leagueId),
-      ...administrators.map(({ adminId, subject }) =>
-        this.putNew({ leagueId, itemKey: adminKey(adminId), adminSubject: subject }),
-      ),
+      ...administrators.map((administrator) => this.putNew(toAdminItem(leagueId, administrator))),
     ]);
     if (lost === undefined) return 'created';
     return lost.includes(0) ? 'idTaken' : 'addressTaken';
@@ -247,6 +249,44 @@ export class DynamoDbLeagueRepository implements LeagueRepository {
     return lost === undefined;
   }
 
+  async findIdByInvitation(codeHash: string): Promise<string | undefined> {
+    const item = await this.get(invitePartition(codeHash), INVITE_KEY, true);
+    return item?.target as string | undefined;
+  }
+
+  /**
+   * What finds it goes by itself once it has expired: the table's TTL is on expiresAt, in seconds. It's left there when
+   * it's used, so that a resend of the request that used it still finds the league.
+   */
+  async addInvitation(league: StoredLeague, expectedVersion: number, { codeHash, expiresAt }: Invitation): Promise<boolean> {
+    return this.replaceWith(league, expectedVersion, [
+      this.putNew({
+        leagueId: invitePartition(codeHash),
+        itemKey: INVITE_KEY,
+        target: league.leagueId,
+        expiresAt: Math.floor(Date.parse(expiresAt) / 1000),
+      }),
+    ]);
+  }
+
+  async removeInvitation(league: StoredLeague, expectedVersion: number, invitation: Invitation): Promise<boolean> {
+    return this.replaceWith(league, expectedVersion, [this.deleteKey(inviteKeyOf(invitation))]);
+  }
+
+  async addAdministrator(league: StoredLeague, expectedVersion: number, administrator: Administrator): Promise<boolean> {
+    return this.replaceWith(league, expectedVersion, [this.putNew(toAdminItem(league.leagueId, administrator))]);
+  }
+
+  async removeAdministrator(league: StoredLeague, expectedVersion: number, { adminId }: Administrator): Promise<boolean> {
+    return this.replaceWith(league, expectedVersion, [
+      this.deleteKey({ leagueId: league.leagueId, itemKey: adminKey(adminId) }),
+    ]);
+  }
+
+  private async replaceWith(league: StoredLeague, expectedVersion: number, writes: Write[]): Promise<boolean> {
+    return (await this.transact([this.putOver(toItem(league), expectedVersion), ...writes])) === undefined;
+  }
+
   /** Seasons, and all that's in them. The administrators' items stay until the league goes, so they can still find it. */
   async deleteSomeContents(leagueId: string): Promise<boolean> {
     const { Items = [], LastEvaluatedKey } = await this.client.send(
@@ -265,11 +305,12 @@ export class DynamoDbLeagueRepository implements LeagueRepository {
   }
 
   async delete(league: StoredLeague): Promise<boolean> {
-    const { leagueId, administrators, addresses, version } = league;
+    const { leagueId, administrators, addresses, invitations, version } = league;
     const lost = await this.transact([
       this.deleteAt({ leagueId, itemKey: LEAGUE_KEY }, version),
       ...administrators.map(({ adminId }) => this.deleteKey({ leagueId, itemKey: adminKey(adminId) })),
       ...addresses.map((address) => this.deleteKey({ leagueId: addressPartition(address), itemKey: ADDRESS_KEY })),
+      ...invitations.map((invitation) => this.deleteKey(inviteKeyOf(invitation))),
     ]);
     return lost === undefined;
   }
@@ -376,6 +417,15 @@ const isAt = (version: number) => ({
 const isChange = (changeId: string) => ({
   ConditionExpression: 'changeId = :expected',
   ExpressionAttributeValues: { ':expected': changeId },
+});
+
+const inviteKeyOf = ({ codeHash }: Invitation) => ({ leagueId: invitePartition(codeHash), itemKey: INVITE_KEY });
+
+/** Only for finding someone's leagues: who may change one is on the league itself. */
+const toAdminItem = (leagueId: string, { adminId, subject }: Administrator) => ({
+  leagueId,
+  itemKey: adminKey(adminId),
+  adminSubject: subject,
 });
 
 /** The stored item: the league, and its place in the lists once it has gone live, which is only for the index. */

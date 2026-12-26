@@ -7,6 +7,7 @@ import {
   RulesSchema,
   SaveFixturesRequestSchema,
   SaveResultRequestSchema,
+  StoredLeagueSchema,
   currentSeason,
   listingOf,
   nameOrder,
@@ -171,6 +172,13 @@ describe('season, fixture and team requests', () => {
 const live = (change = {}) => listedSeason('live', { seasonId: uuid(111), ...change });
 const complete = (n: number, startDate: string) => listedSeason('complete', { seasonId: uuid(n), startDate });
 
+describe('StoredLeagueSchema', () => {
+  it('reads a league stored before there were invitations', () => {
+    const { invitations, ...older } = storedLeague();
+    expect(StoredLeagueSchema.parse(older)).toEqual({ ...older, invitations });
+  });
+});
+
 describe('listingOf', () => {
   it.each([
     ['nothing', [], undefined],
@@ -225,6 +233,7 @@ describe('viewFor', () => {
   const bob = { adminId: uuid(902), subject: 'bob', name: 'Bob', isCreator: false };
   const stored = storedLeague({
     addresses: ['ewdl', 'old-1', 'old-2'],
+    invitations: [{ invitationId: 'i-1', codeHash: 'secret-hash', createdAt: 'then', expiresAt: 'later' }],
     administrators: [bob, ...storedLeague().administrators],
     seasons: [live(), listedSeason('draft')],
     version: 4,
@@ -249,11 +258,18 @@ describe('viewFor', () => {
           { adminId: uuid(902), name: 'Bob', isCreator: false, isYou: true },
           { adminId: uuid(901), name: 'Alice', isCreator: true, isYou: false },
         ],
+        invitations: null,
         setup: stored.setup,
       },
     });
     expect(JSON.stringify(view)).not.toMatch(/subject|"alice"|"bob"/);
     expect(viewFor(stored, 'alice')?.role).toBe('creator');
+  });
+
+  it('gives the creator the unused invitations too, but nothing that finds or uses one', () => {
+    const view = viewFor(stored, 'alice');
+    expect(view?.manage?.invitations).toEqual([{ invitationId: 'i-1', createdAt: 'then', expiresAt: 'later' }]);
+    expect(JSON.stringify(view)).not.toMatch(/subject|hash/i);
   });
 
   it('gives anyone else no draft and nothing to manage', () => {

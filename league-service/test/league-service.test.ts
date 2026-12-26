@@ -1,7 +1,9 @@
 import { HttpError } from '@dartsy/shared/http';
-import { beforeEach, describe, expect, it } from 'vitest';
-import { MAX_SEASONS, type SeasonStatus, type StoredLeague } from '../src/league';
-import { DELETE_BUDGET_MS, LeagueService } from '../src/league-service';
+import { hashSecret } from '@dartsy/shared/secrets';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { logger } from '../src/config';
+import { MAX_ADMINISTRATORS, MAX_INVITATIONS, MAX_SEASONS, type SeasonStatus, type StoredLeague } from '../src/league';
+import { DELETE_BUDGET_MS, INVITATION_MS, LeagueService } from '../src/league-service';
 import {
   DIVISIONS,
   FakeLeagueRepository,
@@ -595,6 +597,250 @@ describe('results', () => {
     expect(moved.results).toMatchObject([{ manage: { changedBy: 'Alice' } }]);
     const renamed = await service.renameTeam(LEAGUE_ID, SEASON_ID, '1', 't1', 'alice', { name: 'Bell', expectedVersion: 2 });
     expect(renamed.results).toEqual(moved.results);
+  });
+});
+
+describe('administrators', () => {
+  /** The code of invitation `n`: as long as a real one. */
+  const code = (n: number) => String(n).padStart(43, 'c');
+
+  beforeEach(async () => {
+    let [ids, codes] = [0, 0];
+    service = new LeagueService(repository, () => uuid(910 + ids++), () => new Date(now), () => code(++codes));
+    await withSeason('live');
+  });
+
+  const invite = () => service.invite(LEAGUE_ID, 'alice');
+  const accept = (n = 1, subject = 'carol') => service.acceptInvitation(code(n), subject, 'Carol');
+  const check = (n = 1, subject = 'carol') => service.checkInvitation(code(n), subject);
+  const names = () => stored().administrators.map((administrator) => administrator.name);
+  /** Someone else changes the league before each of the next `count` writes. */
+  const changeLeagueBefore = (count: number) => {
+    repository.beforeWrite = () => {
+      stored().version++;
+      if (count > 1) changeLeagueBefore(count - 1);
+    };
+  };
+
+  describe('invite', () => {
+    it('gives the creator a code that is good for 7 days, and stores only its hash', async () => {
+      const { code: given, league } = await invite();
+      const invitation = { invitationId: uuid(910), createdAt: NOW, expiresAt: '2027-01-02T12:00:00.000Z' };
+      expect(given).toBe(code(1));
+      expect(league.manage).toMatchObject({ invitations: [invitation], version: 3 });
+      expect(stored().invitations).toEqual([{ ...invitation, codeHash: hashSecret(code(1)) }]);
+      expect(JSON.stringify([...repository.leagues, ...repository.invitations])).not.toContain(code(1));
+    });
+
+    it('makes a code of 256 random bits', async () => {
+      const real = new LeagueService(repository, () => uuid(910));
+      const { code: given } = await real.invite(LEAGUE_ID, 'alice');
+      expect(Buffer.from(given, 'base64url')).toHaveLength(32);
+      expect((await real.checkInvitation(given, 'carol')).name).toBe('East Leeds Darts');
+    });
+
+    it('is for the creator only', async () => {
+      expect(await statusOf(service.invite(LEAGUE_ID, 'bob'))).toBe(403);
+      expect(await statusOf(service.invite(LEAGUE_ID, 'carol'))).toBe(403);
+      expect(await statusOf(service.invite(uuid(99), 'alice'))).toBe(404);
+    });
+
+    it(`allows ${MAX_INVITATIONS} unused at a time, not counting any that have expired`, async () => {
+      for (let n = 0; n < MAX_INVITATIONS; n++) await invite();
+      expect(await statusOf(invite())).toBe(400);
+      now += INVITATION_MS;
+      await invite();
+      expect(stored().invitations).toHaveLength(1);
+    });
+
+    it(`allows ${MAX_ADMINISTRATORS} administrators, counting the unused invitations`, async () => {
+      const others = Array.from({ length: MAX_ADMINISTRATORS - 3 }, (_, n) => ({ ...BOB, adminId: uuid(950 + n), subject: `s${n}` }));
+      stored().administrators.push(...others);
+      await invite();
+      expect(await statusOf(invite())).toBe(400);
+      await accept();
+      expect(stored().administrators).toHaveLength(MAX_ADMINISTRATORS);
+      expect(await statusOf(invite())).toBe(400);
+    });
+  });
+
+  describe('check', () => {
+    it('names the league, using nothing up', async () => {
+      await invite();
+      expect(await check()).toEqual({ name: 'East Leeds Darts', address: 'ewdl', isAdministrator: false });
+      expect(stored().invitations).toHaveLength(1);
+      // Read as it is now: it may have just been cancelled.
+      expect(repository.finds.at(-1)).toEqual({ what: 'league', consistent: true });
+    });
+
+    it('tells someone who runs the league already, even once the invitation has been used', async () => {
+      await invite();
+      expect((await check(1, 'bob')).isAdministrator).toBe(true);
+      await accept();
+      expect((await check()).isAdministrator).toBe(true);
+      expect(await statusOf(check(1, 'dan'))).toBe(404);
+    });
+  });
+
+  describe('accept', () => {
+    it('makes them an administrator, who can do what one can, and uses it up', async () => {
+      await invite();
+      expect(await statusOf(service.saveFixtures(LEAGUE_ID, SEASON_ID, '1', 'carol', { fixtures: [fixture(1)], expectedVersion: 1 }))).toBe(403);
+      const view = await accept();
+      expect(view).toMatchObject({ role: 'administrator', manage: { invitations: null, version: 4 } });
+      expect(stored().administrators.at(-1)).toEqual({ adminId: uuid(911), subject: 'carol', name: 'Carol', isCreator: false });
+      expect(stored().invitations).toEqual([]);
+      expect(await service.list('carol', 'mine')).toHaveLength(1);
+      expect(await statusOf(service.saveFixtures(LEAGUE_ID, SEASON_ID, '1', 'carol', { fixtures: [fixture(1)], expectedVersion: 1 }))).toBe(200);
+      expect(await statusOf(service.invite(LEAGUE_ID, 'carol'))).toBe(403);
+    });
+
+    it('works for one person only, but the same one can send it again', async () => {
+      await invite();
+      await accept();
+      expect((await accept()).role).toBe('administrator');
+      expect(await statusOf(accept(1, 'dan'))).toBe(404);
+      expect(names()).toEqual(['Alice', 'Bob', 'Carol']);
+    });
+
+    it('works for one of two people at the same moment', async () => {
+      await invite();
+      const statuses = await Promise.all([statusOf(accept()), statusOf(accept(1, 'dan'))]);
+      expect(statuses.toSorted()).toEqual([200, 404]);
+      expect(names()).toHaveLength(3);
+    });
+
+    it('leaves it unused for someone who runs the league already', async () => {
+      await invite();
+      expect((await accept(1, 'alice')).role).toBe('creator');
+      expect(stored().invitations).toHaveLength(1);
+      expect(names()).toEqual(['Alice', 'Bob']);
+    });
+
+    it('stops working after 7 days, whether or not the table has dropped it', async () => {
+      await invite();
+      now += INVITATION_MS - 1;
+      expect(await statusOf(check())).toBe(200);
+      now += 1;
+      expect(await statusOf(check())).toBe(404);
+      expect(await statusOf(accept())).toBe(404);
+    });
+
+    it('uses up only the one accepted', async () => {
+      await invite();
+      await invite();
+      await accept(2);
+      expect(stored().invitations.map((invitation) => invitation.codeHash)).toEqual([hashSecret(code(1))]);
+    });
+
+    it('is tried again when the league has just changed, but not for ever', async () => {
+      await invite();
+      changeLeagueBefore(3);
+      expect(await statusOf(accept())).toBe(409);
+      changeLeagueBefore(2);
+      expect(await statusOf(accept())).toBe(200);
+    });
+
+    it('never puts the code in the logs', async () => {
+      const lines: unknown[] = [];
+      const spies = (['info', 'warn', 'error'] as const).map((level) =>
+        vi.spyOn(logger, level).mockImplementation((...args: unknown[]) => void lines.push(args)),
+      );
+      const { code: given } = await invite();
+      await accept();
+      const error = await accept(1, 'dan').catch((thrown: unknown) => thrown);
+      spies.forEach((spy) => spy.mockRestore());
+      expect(lines).toHaveLength(1);
+      expect(JSON.stringify(lines) + String(error)).not.toContain(given);
+    });
+  });
+
+  it.each(['', 'c', code(1).slice(1), `${code(1)}c`, `c${code(1)}`, code(1).replace('c', '+')])('refuses the code %j without looking for it', async (text) => {
+    await invite();
+    const find = vi.spyOn(repository, 'findIdByInvitation');
+    expect(await statusOf(service.checkInvitation(text, 'carol'))).toBe(404);
+    expect(await statusOf(service.acceptInvitation(text, 'carol', 'Carol'))).toBe(404);
+    expect(find).not.toHaveBeenCalled();
+  });
+
+  it('refuses a made-up code, and one to a league that has gone', async () => {
+    expect(await statusOf(check())).toBe(404);
+    await invite();
+    repository.leagues.clear();
+    expect(await statusOf(check())).toBe(404);
+  });
+
+  describe('cancel', () => {
+    it('stops an invitation working, and only that one', async () => {
+      const first = (await invite()).league.manage!.invitations![0]!.invitationId;
+      await invite();
+      const view = await service.cancelInvitation(LEAGUE_ID, first, 'alice');
+      expect(view.manage!.invitations).toHaveLength(1);
+      expect(await statusOf(accept(1))).toBe(404);
+      expect(await statusOf(accept(2))).toBe(200);
+    });
+
+    it('is for the creator only, and an invitation there is', async () => {
+      await invite();
+      expect(await statusOf(service.cancelInvitation(LEAGUE_ID, uuid(910), 'bob'))).toBe(403);
+      expect(await statusOf(service.cancelInvitation(LEAGUE_ID, uuid(999), 'alice'))).toBe(404);
+    });
+
+    it('and inviting are tried again when the league has just changed', async () => {
+      changeLeagueBefore(1);
+      await invite();
+      changeLeagueBefore(1);
+      await service.cancelInvitation(LEAGUE_ID, stored().invitations[0]!.invitationId, 'alice');
+      expect(stored().invitations).toEqual([]);
+    });
+  });
+
+  describe('remove', () => {
+    const remove = (subject: string, adminId = BOB.adminId) => service.removeAdministrator(LEAGUE_ID, adminId, subject);
+
+    it('lets the creator remove one, from their next request', async () => {
+      const view = await remove('alice');
+      expect(view).toMatchObject({ role: 'creator', manage: { administrators: [{ name: 'Alice' }] } });
+      expect(await statusOf(service.saveFixtures(LEAGUE_ID, SEASON_ID, '1', 'bob', { fixtures: [fixture(1)], expectedVersion: 1 }))).toBe(403);
+      expect(await service.list('bob', 'mine')).toEqual([]);
+    });
+
+    it('lets one leave, who then sees what anyone does', async () => {
+      expect(await remove('bob')).toMatchObject({ role: 'viewer', manage: null });
+      expect(names()).toEqual(['Alice']);
+    });
+
+    it('gives nothing to someone who has left a league that is not live', async () => {
+      stored().seasons = [listedSeason('draft')];
+      expect(await remove('bob')).toBeNull();
+    });
+
+    it("refuses one administrator removing another, anyone removing the creator, and someone who isn't one", async () => {
+      stored().administrators.push({ adminId: uuid(903), subject: 'carol', name: 'Carol', isCreator: false });
+      expect(await statusOf(remove('carol'))).toBe(403);
+      expect(await statusOf(remove('bob', uuid(901)))).toBe(403);
+      expect(await statusOf(remove('alice', uuid(901)))).toBe(403);
+      expect(await statusOf(remove('dan'))).toBe(403);
+      expect(await statusOf(remove('alice', uuid(999)))).toBe(404);
+      expect(stored().administrators).toHaveLength(3);
+    });
+
+    it("doesn't let them back in with the invitation they used, but does with a new one", async () => {
+      await invite();
+      await accept();
+      const carol = stored().administrators.at(-1)!.adminId;
+      changeLeagueBefore(1);
+      await remove('alice', carol);
+      expect(await statusOf(accept())).toBe(404);
+      await invite();
+      expect(await statusOf(accept(2))).toBe(200);
+    });
+
+    it('keeps the results they entered', async () => {
+      await enter(1, { changedBy: 'Bob' });
+      await remove('alice');
+      expect((await service.findDivision(LEAGUE_ID, SEASON_ID, '1', 'alice')).results[0]!.manage!.changedBy).toBe('Bob');
+    });
   });
 });
 

@@ -19,7 +19,8 @@ beforeEach(() => {
   repository = new FakeLeagueRepository();
   creatorNames = new FakeCreatorNames();
   creatorNames.names.set('alice', 'Alice');
-  const leagueService = new LeagueService(repository, () => uuid(901), () => new Date('2026-12-26T12:00:00.000Z'));
+  let ids = 901;
+  const leagueService = new LeagueService(repository, () => uuid(ids++), () => new Date('2026-12-26T12:00:00.000Z'));
   handler = createHandler({ leagueService, creatorNames });
 });
 
@@ -131,6 +132,32 @@ describe('leagues', () => {
     expect(bodies[0]!.statusCode).toBe(404);
   });
 
+  it('invites an administrator, who accepts, and leaves', async () => {
+    creatorNames.names.set('bob', 'Bob');
+    const bob = { subject: 'bob' };
+    await ok('POST', '/leagues', { body: createLeagueRequest() }, 201);
+    const invited = await ok('POST', `${LEAGUE}/invitations`, {}, 201);
+    const { code } = invited;
+    expect(invited.league.manage.invitations).toHaveLength(1);
+    const check = () => ok('POST', '/league-invitations/check', { ...bob, body: { code } });
+    expect(await check()).toEqual({ name: 'East Leeds Darts', address: 'ewdl', isAdministrator: false });
+    const joined = await ok('POST', '/league-invitations/accept', { ...bob, body: { code } });
+    const { adminId } = joined.manage.administrators[1];
+    expect(joined.manage.administrators[1]).toEqual({ adminId, name: 'Bob', isCreator: false, isYou: true });
+    // The league has never gone live, so there's nothing left for them to see.
+    expect(await ok('DELETE', `${LEAGUE}/administrators/${adminId}`, bob, 204)).toBeUndefined();
+
+    const again = await ok('POST', `${LEAGUE}/invitations`, {}, 201);
+    await ok('POST', '/league-invitations/accept', { subject: 'carol', body: { code: again.code } });
+    const [, carol] = (await ok('GET', LEAGUE)).manage.administrators;
+    expect(carol.name).toBe('A Dartsy player');
+    expect((await ok('DELETE', `${LEAGUE}/administrators/${carol.adminId}`)).manage.administrators).toHaveLength(1);
+
+    const { league } = await ok('POST', `${LEAGUE}/invitations`, {}, 201);
+    const [{ invitationId }] = league.manage.invitations;
+    expect((await ok('DELETE', `${LEAGUE}/invitations/${invitationId}`)).manage.invitations).toEqual([]);
+  });
+
   it('answers 202 while there is more to delete', async () => {
     await ok('POST', '/leagues', { body: createLeagueRequest() }, 201);
     const leagueService = { delete: async () => false } as unknown as LeagueService;
@@ -151,6 +178,8 @@ describe('leagues', () => {
     ['PUT', `${SEASON}/divisions/1/fixtures`],
     ['PUT', `${SEASON}/divisions/1/fixtures/fixture1/result`],
     ['PUT', `${SEASON}/divisions/1/teams/t1`],
+    ['POST', '/league-invitations/check'],
+    ['POST', '/league-invitations/accept'],
   ])('returns 400 for %s %s with a body that makes no sense', async (method, path) => {
     await ok(method, path, { body: { expectedVersion: 'one' } }, 400);
   });

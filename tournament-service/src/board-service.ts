@@ -1,12 +1,12 @@
 import { badRequest, conflict, notFound, unauthorized } from '@dartsy/shared/http';
 import { type MatchState, legsPlayed } from '@dartsy/shared/match-state';
+import { hashSecret } from '@dartsy/shared/secrets';
 import { z } from 'zod';
 import { logger } from './config';
 import {
   type BoardCredential,
   PAIRING_MS,
   formatCredential,
-  hashSecret,
   isSecret,
   newBoardToken,
   newPairingCode,

@@ -10,6 +10,7 @@ import {
   CreateSeasonRequestSchema,
   EditLeagueRequestSchema,
   EditSeasonRequestSchema,
+  InvitationRequestSchema,
   RenameTeamRequestSchema,
   SaveFixturesRequestSchema,
   SaveResultRequestSchema,
@@ -47,6 +48,11 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/fixtures': saveFixtures,
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/fixtures/{fixtureId}/result': saveResult,
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/teams/{teamId}': renameTeam,
+  'POST /leagues/{leagueId}/invitations': invite,
+  'DELETE /leagues/{leagueId}/invitations/{invitationId}': cancelInvitation,
+  'DELETE /leagues/{leagueId}/administrators/{adminId}': removeAdministrator,
+  'POST /league-invitations/check': checkInvitation,
+  'POST /league-invitations/accept': acceptInvitation,
 };
 
 /** Without an authorizer, so each may only return what anyone can see (spec: leagues, D38). */
@@ -127,6 +133,33 @@ async function renameTeam({ event, caller, params }: ApiRequest, { leagueService
   const request = parseBody(event, RenameTeamRequestSchema);
   const { leagueId, seasonId, division, teamId } = params;
   return json(200, await leagueService.renameTeam(leagueId!, seasonId!, division!, teamId!, caller.subject, request));
+}
+
+/** The only response that ever has the invitation's code. */
+async function invite({ caller, params }: ApiRequest, { leagueService }: Services): Promise<HttpResponse> {
+  return json(201, await leagueService.invite(params.leagueId!, caller.subject));
+}
+
+async function cancelInvitation({ caller, params }: ApiRequest, { leagueService }: Services): Promise<HttpResponse> {
+  return json(200, await leagueService.cancelInvitation(params.leagueId!, params.invitationId!, caller.subject));
+}
+
+/** Or lets one leave. A 204 if they can't see the league any more. */
+async function removeAdministrator({ caller, params }: ApiRequest, { leagueService }: Services): Promise<HttpResponse> {
+  const league = await leagueService.removeAdministrator(params.leagueId!, params.adminId!, caller.subject);
+  return league === null ? empty(204) : json(200, league);
+}
+
+async function checkInvitation({ event, caller }: ApiRequest, { leagueService }: Services): Promise<HttpResponse> {
+  const { code } = parseBody(event, InvitationRequestSchema);
+  return json(200, await leagueService.checkInvitation(code, caller.subject));
+}
+
+/** Their name is their profile's, as a creator's is. */
+async function acceptInvitation({ event, caller }: ApiRequest, { leagueService, creatorNames }: Services): Promise<HttpResponse> {
+  const { code } = parseBody(event, InvitationRequestSchema);
+  const name = await creatorNames.findName(caller.subject);
+  return json(200, await leagueService.acceptInvitation(code, caller.subject, name ?? UNNAMED_CREATOR));
 }
 
 /** By ID or address, as getLeague. */

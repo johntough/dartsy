@@ -59,7 +59,7 @@ One table, `dartsy-leagues`: partition key `leagueId`, sort key `itemKey`. Invit
 | `ADDRESS` (under partition key `ADDRESS#ewdl`) | The `leagueId` it leads to | < 0.1 KB |
 | `LEAGUE` | Name, description, `addresses`, `isPublic`, `administrators: [{ adminId, subject, name, isCreator }]`, unused `invitations`, default teams and rules, `seasons: [{ seasonId, name, startDate, status }]`, `listing`, `version` | ≤ 10 KB |
 | `ADMIN#<adminId>` | `adminSubject`: only for finding someone's leagues | < 0.1 KB |
-| `INVITE` (under partition key `INVITE#<hash>`) | The `leagueId`, when it expires, and who used it | < 0.1 KB |
+| `INVITE` (under partition key `INVITE#<hash>`) | The `leagueId`, and when it expires. Only for finding the league: whether it can be used is on the league | < 0.1 KB |
 | `SEASON#<seasonId>#INFO` | Name, status, rules, start date, division count, `resultCount`, `version` | < 1 KB |
 | `SEASON#<seasonId>#D<n>#DIVISION` | One division's teams and **all** its fixtures, `version` | ≈ 5 KB; ≈ 25 KB at most |
 | `SEASON#<seasonId>#D<n>#RESULT#<fixtureId>` | One match's score, 180s, checkouts and best legs, who last changed it, `changeId` | ≈ 0.4 KB |
@@ -89,7 +89,7 @@ Typical means 10 teams playing each other twice (90 fixtures). Largest means 15 
 | Open a league's home page | `GetItem` its address and the league, then one `Query` (`begins_with SEASON#…#D1#`) for fixtures and results | ≈ 6 RRU typical, ≈ 25 largest |
 | List or search leagues | `Query` an index once; search runs in the browser | ≈ 25 RRU per 1,000 leagues |
 | List the leagues I run | `Query` the index, then `BatchGetItem` | ≈ 1 RRU a league |
-| Accept an invitation | Transaction: the invitation, the league and the new `ADMIN#` item | ≈ 20 WRU |
+| Accept an invitation | Transaction: the league and the new `ADMIN#` item | ≈ 20 WRU |
 | Enter a result | Transaction: put the result, and add to the season's `resultCount` if it's live | ≈ 4 WRU, then a division read |
 | Save one division's draft fixtures | Transaction: replace the division item, and check the season's status | ≈ 12 WRU typical, ≈ 55 largest |
 | Go live or finish | Transaction: the season's status, and the league's `seasons` and `listing` | ≈ 10–25 WRU |
@@ -173,7 +173,7 @@ D15–D17 and D21 were the generator's: see [Later](#later-generating-fixtures).
 | D39 | **An invitation to join**, below the table, for signed-out visitors: **"Practise for your next match: free games and stats on Dartsy"**, with **Sign in to play**, which leads to Practice. A smaller **Log in** at the top returns to the league. | A banner, never a pop-up: the table is what they came for. |
 | D40 | **An address can be changed later, and the old ones keep working**, up to 5 per league. They're freed only when the league is deleted. | A link already sent to a team, or printed, never breaks. |
 | D41 | **An invited administrator can do everything the creator can, except** invite or remove administrators, and delete the league. | One level of trust keeps this simple. Keeping invitations with the creator means one person always knows who has access. |
-| D42 | **Invite an administrator** (creator only, on the league's **Administrators** screen) makes a link, `/leagues/join#<code>`, and opens the share sheet. **It works once, for one person**, and stops working after 7 days if unused **(added)**. The creator can see and cancel unused invitations. | Up to 5 unused at a time, and 10 administrators in all. The code is shown only when made, so a lost link is cancelled and replaced. |
+| D42 | **Invite an administrator** (creator only, on the league's **Administrators** screen) makes a link, `/leagues/join#<code>`, and opens the share sheet. **It works once, for one person**, and stops working after 7 days if unused **(added)**. The creator can see and cancel unused invitations. | Up to 5 unused at a time, and 10 administrators in all, counting unused invitations, so accepting one is never refused for being too many. The code is shown only when made, so a lost link is cancelled and replaced. |
 | D43 | **Accepting.** The link opens a page naming the league. A signed-out visitor is asked to log in or sign up, then returned to it. **Only pressing "Become an administrator" uses the invitation**; opening the link doesn't. | So a chat app's link preview, or a look before signing up, can't use it up. A used, cancelled, expired or invented code all show "This invitation can't be used. Ask for a new one." Someone who already runs the league goes straight to it, and the invitation stays unused. |
 | D44 | **The creator can remove an administrator, and an administrator can leave.** It takes effect on their next request. | Results they entered stay. |
 
@@ -181,7 +181,7 @@ D15–D17 and D21 were the generator's: see [Later](#later-generating-fixtures).
 
 - **It can't be guessed:** the code is 256 random bits.
 - **It can't be read from our side:** only its hash is stored, as with board pairing. It's after the `#`, which browsers never send in a page request, and goes to the API in a request body, so it isn't in access logs. It's never logged.
-- **It can't be used twice:** accepting is one transaction that marks the invitation used only if it's unused and unexpired, and adds the administrator. If two people press at the same moment, exactly one succeeds. If the same person's request is resent, they get the same success.
+- **It can't be used twice:** unused invitations are listed on the league itself, and accepting takes one off that list and adds the administrator in a single write, which succeeds only if the league hasn't changed since it was read. If two people press at the same moment, exactly one succeeds. If the same person's request is resent, they get the same success.
 - **Whoever holds the link can use it.** If it's forwarded, the wrong person could accept first. The creator sees each administrator's name and can remove them.
 
 ### Is viewing without signing in safe?
@@ -219,7 +219,7 @@ All need a signed-in caller, except the two under `/public`. Those marked * are 
 | `POST /leagues/{leagueId}/invitations` ** | Makes an invitation, returning its code this once |
 | `DELETE /leagues/{leagueId}/invitations/{invitationId}` ** | Cancels one |
 | `DELETE /leagues/{leagueId}/administrators/{adminId}` ** | Removes an administrator, or lets one leave (their own `adminId`) |
-| `POST /league-invitations/check` | The league's name, for a usable code in the body |
+| `POST /league-invitations/check` | The league's name and address, for a usable code in the body, and whether the caller runs it already |
 | `POST /league-invitations/accept` | Makes the caller an administrator (D43) |
 | `GET /public/leagues/{leagueId}` | **No sign-in.** The public view of the league, by ID or address (D38) |
 | `GET /public/leagues/{leagueId}/seasons/{seasonId}/divisions/{division}` | **No sign-in.** The public view of a division |
@@ -231,7 +231,7 @@ Fixtures are saved a division at a time, to stay within the write cap. The two `
 | Area | Change |
 |---|---|
 | `league-service/` (new) | Scaffolded from tournament-service. Pure modules: `fixture-rules.ts`, `result-rules.ts`, `standings.ts`, `stats.ts`, and `ranking.ts` for shared positions. Then `league.ts` (schemas and views), `league-service.ts` (the rules), `league-repository.ts`, `routes.ts`, `handler.ts`, `config.ts`, and `events/` samples. |
-| `shared/` | The helpers moved from tournament-service (above), which then imports them: `names.ts` and `creator-names.ts` with the league routes, and `hashSecret` with invitations. |
+| `shared/` | The helpers moved from tournament-service (above), which then imports them: `names.ts` and `creator-names.ts` with the league routes, and `secrets.ts` (`hashSecret`) with invitations. |
 | `infra/lib/` | `names.ts`; the table and its indexes in `data-stack.ts`; a new `league-service-stack.ts`; the four throttles in `match-engine-stack.ts`; `bin/dartsy.ts`. |
 | `infra/lib/monitoring-stack.ts` | Adds the function and table. **No new alarm is needed**: `dartsy-api-5xx` covers the whole API. The dashboards are close to the free 50 metrics, so something may have to be combined; `monitoring-stack.test.ts` checks this. |
 | CI and automation | `ci.yml`: league-service's check, integration, mutation and coverage jobs, added to `CI result`; its deploy job, before match-engine's; path filters for `ui`, `infra` and `match-engine`. Also `dependabot.yml`, `dependabot-fix.yml` and `claude-rca.yml`. |

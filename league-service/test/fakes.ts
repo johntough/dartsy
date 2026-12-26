@@ -1,7 +1,9 @@
 import type { CreatorNames } from '@dartsy/shared/creator-names';
 import {
+  type Administrator,
   type CreateLeagueRequest,
   type CreateSeasonRequest,
+  type Invitation,
   type LeagueSummary,
   type Listing,
   type PlayedDivision,
@@ -72,6 +74,7 @@ export function storedLeague(change: Partial<StoredLeague> = {}): StoredLeague {
     addresses: ['ewdl'],
     isPublic: true,
     administrators: [{ adminId: uuid(901), subject: 'alice', name: 'Alice', isCreator: true }],
+    invitations: [],
     setup: { divisions: DIVISIONS, rules: RULES },
     seasons: [],
     createdAt: '2026-12-26T12:00:00.000Z',
@@ -145,6 +148,8 @@ const divisionKey = (leagueId: string, seasonId: string, division: number) => `$
 export class FakeLeagueRepository implements LeagueRepository {
   readonly leagues = new Map<string, StoredLeague>();
   readonly addresses = new Map<string, string>();
+  /** Leagues' IDs by the hash of an invitation's code. */
+  readonly invitations = new Map<string, string>();
   readonly seasons = new Map<string, StoredSeason>();
   readonly divisions = new Map<string, StoredDivision>();
   readonly results = new Map<string, StoredResult>();
@@ -283,6 +288,38 @@ export class FakeLeagueRepository implements LeagueRepository {
     return true;
   }
 
+  async findIdByInvitation(codeHash: string): Promise<string | undefined> {
+    return this.invitations.get(codeHash);
+  }
+
+  async addInvitation(league: StoredLeague, expectedVersion: number, { codeHash }: Invitation): Promise<boolean> {
+    const isSaved = this.replaceLeague(league, expectedVersion);
+    if (isSaved) this.invitations.set(codeHash, league.leagueId);
+    return isSaved;
+  }
+
+  async removeInvitation(league: StoredLeague, expectedVersion: number, { codeHash }: Invitation): Promise<boolean> {
+    const isSaved = this.replaceLeague(league, expectedVersion);
+    if (isSaved) this.invitations.delete(codeHash);
+    return isSaved;
+  }
+
+  // findByAdministrator reads the leagues themselves here, so there's nothing else to store.
+  async addAdministrator(league: StoredLeague, expectedVersion: number, _: Administrator): Promise<boolean> {
+    return this.replaceLeague(league, expectedVersion);
+  }
+
+  async removeAdministrator(league: StoredLeague, expectedVersion: number, _: Administrator): Promise<boolean> {
+    return this.replaceLeague(league, expectedVersion);
+  }
+
+  private replaceLeague(league: StoredLeague, expectedVersion: number): boolean {
+    this.interrupt();
+    if (!this.isAt(league, expectedVersion)) return false;
+    this.put(league);
+    return true;
+  }
+
   /** How many items deleteSomeContents deletes in one go. */
   static readonly BATCH = 25;
 
@@ -299,6 +336,7 @@ export class FakeLeagueRepository implements LeagueRepository {
     if (!this.isAt(league, league.version)) return false;
     this.leagues.delete(league.leagueId);
     league.addresses.forEach((address) => this.addresses.delete(address));
+    league.invitations.forEach(({ codeHash }) => this.invitations.delete(codeHash));
     return true;
   }
 

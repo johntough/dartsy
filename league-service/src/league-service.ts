@@ -1,18 +1,24 @@
 import { badRequest, conflict, forbidden, notFound } from '@dartsy/shared/http';
+import { hashSecret, newSecret } from '@dartsy/shared/secrets';
 import { z } from 'zod';
 import { logger } from './config';
 import { byDate, fixtureError, onlyDatesDiffer } from './fixture-rules';
 import {
+  type Administrator,
   AddressSchema,
   type CreateLeagueRequest,
   type CreateSeasonRequest,
   type DivisionView,
   type EditLeagueRequest,
   type EditSeasonRequest,
+  type Invitation,
+  type InvitationView,
   type LeagueSeason,
   type LeagueSummary,
   type LeagueView,
   type Listing,
+  MAX_ADMINISTRATORS,
+  MAX_INVITATIONS,
   MAX_OLD_ADDRESSES,
   MAX_SEASONS,
   type PlayedDivision,
@@ -41,7 +47,7 @@ import { resultError } from './result-rules';
 
 /*
  * The rules for making and changing leagues, seasons, fixtures and results (spec: leagues). Only a league's administrators can
- * change anything, and only its creator can delete it. A league or season someone may not see is a 404, whether or not it
+ * change anything, and only its creator can delete it or choose its administrators. A league or season someone may not see is a 404, whether or not it
  * exists.
  *
  * Every change is made from a version the caller has seen, and saved only if it's still the stored one: a 409 otherwise
@@ -54,6 +60,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const START_RANGE_MS = 367 * DAY_MS;
 /** How long one request goes on deleting: the function has 10 seconds. */
 export const DELETE_BUDGET_MS = 5_000;
+/** How long an invitation can be used for (D42). */
+export const INVITATION_MS = 7 * DAY_MS;
+const CODE_BYTES = 32;
+/** The length of that in base64url: anything else is refused without a read. */
+const CODE = /^[\w-]{43}$/;
+/** How often a change that asks for no version is tried, when the league is changed by someone else meanwhile. */
+const SAVE_ATTEMPTS = 3;
 
 export interface LeagueRepository {
   /** Stores a new league, with its address and creator. The first of what's taken, if either is. */
@@ -89,9 +102,17 @@ export interface LeagueRepository {
   clearResult(result: StoredResult): Promise<boolean>;
   /** Replaces a division and its league. False if either has changed. */
   replaceTeams(league: StoredLeague, expectedVersion: number, division: StoredDivision, expectedDivisionVersion: number): Promise<boolean>;
+  /** The ID of the league an invitation is to, whether or not it can still be used. Always strongly consistent. */
+  findIdByInvitation(codeHash: string): Promise<string | undefined>;
+  /** Replaces a league that has a new invitation, storing what finds it. False if the league has changed, as those below. */
+  addInvitation(league: StoredLeague, expectedVersion: number, invitation: Invitation): Promise<boolean>;
+  removeInvitation(league: StoredLeague, expectedVersion: number, invitation: Invitation): Promise<boolean>;
+  /** Replaces a league that has a new administrator, whose own list it's then in. */
+  addAdministrator(league: StoredLeague, expectedVersion: number, administrator: Administrator): Promise<boolean>;
+  removeAdministrator(league: StoredLeague, expectedVersion: number, administrator: Administrator): Promise<boolean>;
   /** Deletes some of what a league holds besides itself. True if there may be more. */
   deleteSomeContents(leagueId: string): Promise<boolean>;
-  /** Deletes a league that holds nothing else, freeing its addresses. False if it has changed. */
+  /** Deletes a league that holds nothing else, freeing its addresses and cancelling its invitations. False if it has changed. */
   delete(league: StoredLeague): Promise<boolean>;
 }
 
@@ -110,6 +131,7 @@ export class LeagueService {
     private readonly repository: LeagueRepository,
     private readonly newId: () => string,
     private readonly clock: () => Date = () => new Date(),
+    private readonly newCode: () => string = () => newSecret(CODE_BYTES),
   ) {}
 
   /** A resend of the same create returns the league it made. A 409 otherwise means the address has just been taken. */
@@ -122,6 +144,7 @@ export class LeagueService {
       addresses: [address],
       isPublic,
       administrators: [{ adminId: this.newId(), subject, name: creatorName, isCreator: true }],
+      invitations: [],
       setup: { divisions, rules },
       seasons: [],
       createdAt: this.clock().toISOString(),
@@ -202,8 +225,7 @@ export class LeagueService {
    * again carries on. False if there wasn't time for all of it: the caller asks again.
    */
   async delete(leagueId: string, subject: string): Promise<boolean> {
-    const league = await this.loadAsAdministrator(leagueId, subject);
-    if (!administratorFor(league, subject)!.isCreator) throw forbidden('Only its creator can delete a league');
+    const league = await this.loadAsCreator(leagueId, subject);
     const started = this.clock().getTime();
     while (await this.repository.deleteSomeContents(leagueId)) {
       if (this.clock().getTime() - started >= DELETE_BUDGET_MS) return false;
@@ -425,6 +447,111 @@ export class LeagueService {
     return toDivisionView(season, { division: renamed, results }, true);
   }
 
+  /** Makes an invitation to run the league (D42). The code is returned this once, and only its hash is stored. */
+  async invite(leagueId: string, subject: string): Promise<{ code: string; league: LeagueView }> {
+    return this.untilSaved(`League ${leagueId}`, async () => {
+      const league = await this.loadAsCreator(leagueId, subject);
+      const now = this.clock();
+      const unused = league.invitations.filter((invitation) => !isExpired(invitation, now));
+      if (unused.length >= MAX_INVITATIONS) throw badRequest(`League ${leagueId} has ${MAX_INVITATIONS} unused invitations`);
+      // Counting the unused ones means that accepting one never has to be refused for there being too many.
+      if (league.administrators.length + unused.length >= MAX_ADMINISTRATORS) {
+        throw badRequest(`League ${leagueId} can have ${MAX_ADMINISTRATORS} administrators`);
+      }
+      const code = this.newCode();
+      const invitation: Invitation = {
+        invitationId: this.newId(),
+        codeHash: hashSecret(code),
+        createdAt: now.toISOString(),
+        expiresAt: new Date(now.getTime() + INVITATION_MS).toISOString(),
+      };
+      const updated = changed(league, { invitations: [...unused, invitation] });
+      if (!(await this.repository.addInvitation(updated, league.version, invitation))) return undefined;
+      return { code, league: viewFor(updated, subject)! };
+    });
+  }
+
+  /** Cancels an unused invitation. */
+  async cancelInvitation(leagueId: string, invitationId: string, subject: string): Promise<LeagueView> {
+    return this.untilSaved(`League ${leagueId}`, async () => {
+      const league = await this.loadAsCreator(leagueId, subject);
+      const invitation = league.invitations.find((other) => other.invitationId === invitationId);
+      if (invitation === undefined) throw notFound(`No invitation ${invitationId} to league ${leagueId}`);
+      const updated = changed(league, { invitations: league.invitations.filter((other) => other !== invitation) });
+      const isSaved = await this.repository.removeInvitation(updated, league.version, invitation);
+      return isSaved ? viewFor(updated, subject)! : undefined;
+    });
+  }
+
+  /** The league a code is an invitation to, without using it (D43). */
+  async checkInvitation(code: string, subject: string): Promise<InvitationView> {
+    const { league, isAdministrator } = await this.loadInvited(code, subject);
+    return { name: league.name, address: league.addresses[0]!, isAdministrator };
+  }
+
+  /**
+   * Makes the caller an administrator, using the invitation up. Saving the league from the version that still had it means
+   * only one person can. Someone who already runs the league, as after a resend of this, gets it with nothing changed.
+   */
+  async acceptInvitation(code: string, subject: string, name: string): Promise<LeagueView> {
+    return this.untilSaved('An invitation', async () => {
+      const { league, invitation, isAdministrator } = await this.loadInvited(code, subject);
+      if (isAdministrator) return viewFor(league, subject)!;
+      const administrator: Administrator = { adminId: this.newId(), subject, name, isCreator: false };
+      const updated = changed(league, {
+        administrators: [...league.administrators, administrator],
+        invitations: league.invitations.filter((other) => other !== invitation),
+      });
+      if (!(await this.repository.addAdministrator(updated, league.version, administrator))) return undefined;
+      const { leagueId } = league;
+      logger.info(`League ${leagueId} has a new administrator`, { event: 'league_administrator_added', leagueId });
+      return viewFor(updated, subject)!;
+    });
+  }
+
+  /**
+   * The creator removes another administrator, or one leaves (D44). Returns the league as the caller now sees it: null
+   * for someone who has left one that has never gone live.
+   */
+  async removeAdministrator(leagueId: string, adminId: string, subject: string): Promise<LeagueView | null> {
+    return this.untilSaved(`League ${leagueId}`, async () => {
+      const league = await this.loadAsAdministrator(leagueId, subject);
+      const administrator = league.administrators.find((other) => other.adminId === adminId);
+      if (administrator === undefined) throw notFound(`No administrator ${adminId} of league ${leagueId}`);
+      if (administrator.isCreator) throw forbidden("A league's creator can't leave it");
+      if (administrator.subject !== subject) requireCreator(league, subject);
+      const updated = changed(league, { administrators: league.administrators.filter((other) => other !== administrator) });
+      const isSaved = await this.repository.removeAdministrator(updated, league.version, administrator);
+      return isSaved ? (viewFor(updated, subject) ?? null) : undefined;
+    });
+  }
+
+  /**
+   * An invitation's league, if the caller runs it already or the invitation can be used. A code that's used, cancelled,
+   * expired or made up is the same 404. The code is never in an error, as those are logged.
+   */
+  private async loadInvited(code: string, subject: string) {
+    const codeHash = CODE.test(code) ? hashSecret(code) : undefined;
+    const leagueId = codeHash && (await this.repository.findIdByInvitation(codeHash));
+    const league = leagueId && (await this.repository.find(leagueId, true));
+    if (!league) throw notFound('No such invitation');
+    const isAdministrator = administratorFor(league, subject) !== undefined;
+    const invitation = league.invitations.find((other) => other.codeHash === codeHash);
+    if (!isAdministrator && (invitation === undefined || isExpired(invitation, this.clock()))) {
+      throw notFound(`An invitation to league ${leagueId} has been used, cancelled or has expired`);
+    }
+    return { league, invitation, isAdministrator };
+  }
+
+  /** Makes a change that isn't based on anything the caller saw, again if someone else's got in first (undefined). */
+  private async untilSaved<T>(what: string, attempt: () => Promise<T | undefined>): Promise<T> {
+    for (let i = 0; i < SAVE_ATTEMPTS; i++) {
+      const saved = await attempt();
+      if (saved !== undefined) return saved;
+    }
+    throw stale(what);
+  }
+
   private async saveSeason(
     league: StoredLeague,
     season: StoredSeason,
@@ -445,6 +572,12 @@ export class LeagueService {
     const league = await this.repository.find(leagueId, true);
     if (league === undefined || viewFor(league, subject) === undefined) throw notFound(`No league ${leagueId}`);
     if (administratorFor(league, subject) === undefined) throw forbidden(`Not an administrator of league ${leagueId}`);
+    return league;
+  }
+
+  private async loadAsCreator(leagueId: string, subject: string): Promise<StoredLeague> {
+    const league = await this.loadAsAdministrator(leagueId, subject);
+    requireCreator(league, subject);
     return league;
   }
 
@@ -502,6 +635,13 @@ function changed(league: StoredLeague, change: Partial<StoredLeague>): StoredLea
 }
 
 const stale = (what: string) => conflict(`${what} has changed`);
+
+/** For an administrator of the league. */
+function requireCreator(league: StoredLeague, subject: string): void {
+  if (!administratorFor(league, subject)!.isCreator) throw forbidden(`Only the creator of league ${league.leagueId} can do that`);
+}
+
+const isExpired = (invitation: Invitation, now: Date) => Date.parse(invitation.expiresAt) <= now.getTime();
 
 function requireVersion(league: StoredLeague, expectedVersion: number): void {
   if (league.version !== expectedVersion) throw stale(`League ${league.leagueId}`);
