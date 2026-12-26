@@ -879,7 +879,7 @@ jobs:
         working-directory: tournament-service
       - run: npm ci --no-audit --no-fund
         working-directory: infra
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::982081071683:role/dartsy-github-diff
           role-session-name: github-diff-${{ github.run_id }}
@@ -1037,7 +1037,7 @@ jobs:
         working-directory: match-completion-service
       - run: npm ci --no-audit --no-fund
         working-directory: infra
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::982081071683:role/dartsy-github-deploy
           role-session-name: github-${{ github.run_id }}
@@ -1085,7 +1085,7 @@ jobs:
         working-directory: tournament-service
       - run: npm ci --no-audit --no-fund
         working-directory: infra
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::982081071683:role/dartsy-github-deploy
           role-session-name: github-${{ github.run_id }}
@@ -1133,7 +1133,7 @@ jobs:
         working-directory: match-engine
       - run: npm ci --no-audit --no-fund
         working-directory: infra
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::982081071683:role/dartsy-github-deploy
           role-session-name: github-${{ github.run_id }}
@@ -1172,7 +1172,7 @@ jobs:
           cache-dependency-path: infra/package-lock.json
       - run: npm ci --no-audit --no-fund
         working-directory: infra
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::982081071683:role/dartsy-github-deploy
           role-session-name: github-${{ github.run_id }}
@@ -1214,7 +1214,7 @@ jobs:
           curl -sSfo awscliv2.zip https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
           unzip -q awscliv2.zip && sudo ./aws/install --update
           aws --version && aws amplifygen3 help > /dev/null
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::982081071683:role/dartsy-github-amplify-deploy
           role-session-name: github-${{ github.run_id }}
