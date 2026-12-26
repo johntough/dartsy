@@ -24,7 +24,10 @@
   "coverageAnalysis": "perTest",
   "tsconfigFile": "no-tsconfig-for-stryker.json",
   "mutate": [
-    "src/config.ts"
+    "src/config.ts",
+    "src/fixture-rules.ts",
+    "src/league.ts",
+    "src/league-service.ts"
   ],
   "mutator": {
     "excludedMutations": [

@@ -1,0 +1,329 @@
+import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
+import {
+  BatchGetCommand,
+  type BatchGetCommandInput,
+  type BatchGetCommandOutput,
+  BatchWriteCommand,
+  type DynamoDBDocumentClient,
+  GetCommand,
+  QueryCommand,
+  type QueryCommandInput,
+  TransactWriteCommand,
+  type TransactWriteCommandInput,
+} from '@aws-sdk/lib-dynamodb';
+import { setTimeout as wait } from 'node:timers/promises';
+import {
+  type LeagueSummary,
+  LeagueSummarySchema,
+  type Listing,
+  type SeasonStatus,
+  type StoredDivision,
+  StoredDivisionSchema,
+  type StoredLeague,
+  StoredLeagueSchema,
+  type StoredSeason,
+  StoredSeasonSchema,
+  listingOf,
+  nameOrder,
+  toSummary,
+} from './league';
+import type { LeagueRepository } from './league-service';
+
+/*
+ * dartsy-leagues (spec: leagues, Data model): partition key leagueId, sort key itemKey. A league's own item, its
+ * administrators, seasons and divisions are together under its ID. An address is under a partition key of its own, so that
+ * storing it only if it isn't there makes it unique.
+ *
+ * Anything that changes two items is one transaction, whose conditions are the versions the change was made from.
+ */
+
+/** The leagues in each list, by name: only those that have gone live. */
+export const BY_LISTING_INDEX = 'byListing';
+/** The leagues someone runs, from their ADMIN# items. Keys only. */
+export const BY_ADMINISTRATOR_INDEX = 'byAdministrator';
+
+const LEAGUE_KEY = 'LEAGUE';
+const ADDRESS_KEY = 'ADDRESS';
+const SEASON_PREFIX = 'SEASON#';
+const addressPartition = (address: string) => `ADDRESS#${address}`;
+const adminKey = (adminId: string) => `ADMIN#${adminId}`;
+const seasonKey = (seasonId: string) => `${SEASON_PREFIX}${seasonId}#INFO`;
+const divisionKey = (seasonId: string, division: number) => `${SEASON_PREFIX}${seasonId}#D${division}#DIVISION`;
+
+/** The most BatchWriteItem takes, and BatchGetItem. */
+const WRITE_BATCH = 25;
+const READ_BATCH = 100;
+/** How long to leave the table when it hands back requests it had no throughput for. */
+const THROTTLED_PAUSE_MS = 200;
+const READ_ATTEMPTS = 5;
+
+type Write = NonNullable<TransactWriteCommandInput['TransactItems']>[number];
+
+export class DynamoDbLeagueRepository implements LeagueRepository {
+  constructor(
+    private readonly client: DynamoDBDocumentClient,
+    private readonly tableName: string,
+  ) {}
+
+  async create(league: StoredLeague): Promise<'created' | 'idTaken' | 'addressTaken'> {
+    const { leagueId, administrators, addresses } = league;
+    const lost = await this.transact([
+      this.putNew(toItem(league)),
+      this.claimAddress(addresses[0]!, leagueId),
+      ...administrators.map(({ adminId, subject }) =>
+        this.putNew({ leagueId, itemKey: adminKey(adminId), adminSubject: subject }),
+      ),
+    ]);
+    if (lost === undefined) return 'created';
+    return lost.includes(0) ? 'idTaken' : 'addressTaken';
+  }
+
+  async findIdByAddress(address: string): Promise<string | undefined> {
+    const item = await this.get(addressPartition(address), ADDRESS_KEY, false);
+    return item?.target as string | undefined;
+  }
+
+  async find(leagueId: string, consistent = false): Promise<StoredLeague | undefined> {
+    const item = await this.get(leagueId, LEAGUE_KEY, consistent);
+    return item && StoredLeagueSchema.parse(item);
+  }
+
+  async replace(league: StoredLeague, expectedVersion: number, newAddress?: string): Promise<'replaced' | 'stale' | 'addressTaken'> {
+    const lost = await this.transact([
+      this.putOver(toItem(league), expectedVersion),
+      ...(newAddress === undefined ? [] : [this.claimAddress(newAddress, league.leagueId)]),
+    ]);
+    if (lost === undefined) return 'replaced';
+    return lost.includes(0) ? 'stale' : 'addressTaken';
+  }
+
+  async list(listing: Listing): Promise<LeagueSummary[]> {
+    const items = await this.queryAll({
+      IndexName: BY_LISTING_INDEX,
+      KeyConditionExpression: 'listing = :listing',
+      ExpressionAttributeValues: { ':listing': listing },
+    });
+    return items.map((item) => LeagueSummarySchema.parse(item.summary));
+  }
+
+  async findByAdministrator(subject: string): Promise<StoredLeague[]> {
+    const items = await this.queryAll({
+      IndexName: BY_ADMINISTRATOR_INDEX,
+      KeyConditionExpression: 'adminSubject = :subject',
+      ExpressionAttributeValues: { ':subject': subject },
+    });
+    const keys = items.map(({ leagueId }) => ({ leagueId, itemKey: LEAGUE_KEY }));
+    const leagues: StoredLeague[] = [];
+    for (let i = 0; i < keys.length; i += READ_BATCH) {
+      const found = await this.getBatch(keys.slice(i, i + READ_BATCH));
+      leagues.push(...found.map((item) => StoredLeagueSchema.parse(item)));
+    }
+    return leagues;
+  }
+
+  async findSeason(leagueId: string, seasonId: string, consistent = false): Promise<StoredSeason | undefined> {
+    const item = await this.get(leagueId, seasonKey(seasonId), consistent);
+    return item && StoredSeasonSchema.parse(item);
+  }
+
+  async findDivision(leagueId: string, seasonId: string, division: number, consistent = false): Promise<StoredDivision | undefined> {
+    const item = await this.get(leagueId, divisionKey(seasonId, division), consistent);
+    return item && StoredDivisionSchema.parse(item);
+  }
+
+  async createSeason(league: StoredLeague, expectedVersion: number, season: StoredSeason, divisions: StoredDivision[]): Promise<boolean> {
+    const lost = await this.transact([
+      this.putOver(toItem(league), expectedVersion),
+      this.putNew(toSeasonItem(season)),
+      ...divisions.map((division) => this.putNew(toDivisionItem(division))),
+    ]);
+    return lost === undefined;
+  }
+
+  async replaceSeason(league: StoredLeague, expectedVersion: number, season: StoredSeason, expectedSeasonVersion: number): Promise<boolean> {
+    const lost = await this.transact([
+      this.putOver(toItem(league), expectedVersion),
+      this.putOver(toSeasonItem(season), expectedSeasonVersion),
+    ]);
+    return lost === undefined;
+  }
+
+  /**
+   * The divisions go after the transaction, one at a time: together they could be more than the table's write cap. Once
+   * the season is gone nothing can reach them, so any left by an interruption do no harm, and go with the league.
+   */
+  async deleteSeason(league: StoredLeague, expectedVersion: number, season: StoredSeason): Promise<boolean> {
+    const { leagueId, seasonId } = season;
+    const lost = await this.transact([
+      this.putOver(toItem(league), expectedVersion),
+      this.deleteAt({ leagueId, itemKey: seasonKey(seasonId) }, season.version),
+    ]);
+    if (lost !== undefined) return false;
+    for (const index of season.fixtureCounts.keys()) {
+      await this.deleteBatch([{ leagueId, itemKey: divisionKey(seasonId, index + 1) }]);
+    }
+    return true;
+  }
+
+  /** The season's version goes up too, so that it can't go live on a count that has just changed. */
+  async saveFixtures(division: StoredDivision, expectedVersion: number, status: SeasonStatus): Promise<boolean> {
+    const lost = await this.transact([
+      this.putOver(toDivisionItem(division), expectedVersion),
+      {
+        Update: {
+          TableName: this.tableName,
+          Key: { leagueId: division.leagueId, itemKey: seasonKey(division.seasonId) },
+          UpdateExpression: `SET fixtureCounts[${division.division - 1}] = :count ADD version :one`,
+          ConditionExpression: '#status = :status',
+          ExpressionAttributeNames: { '#status': 'status' },
+          ExpressionAttributeValues: { ':count': division.fixtures.length, ':one': 1, ':status': status },
+        },
+      },
+    ]);
+    return lost === undefined;
+  }
+
+  async replaceTeams(league: StoredLeague, expectedVersion: number, division: StoredDivision, expectedDivisionVersion: number): Promise<boolean> {
+    const lost = await this.transact([
+      this.putOver(toItem(league), expectedVersion),
+      this.putOver(toDivisionItem(division), expectedDivisionVersion),
+    ]);
+    return lost === undefined;
+  }
+
+  /** Seasons, and all that's in them. The administrators' items stay until the league goes, so they can still find it. */
+  async deleteSomeContents(leagueId: string): Promise<boolean> {
+    const { Items = [], LastEvaluatedKey } = await this.client.send(
+      new QueryCommand({
+        TableName: this.tableName,
+        KeyConditionExpression: 'leagueId = :leagueId AND begins_with(itemKey, :seasons)',
+        ExpressionAttributeValues: { ':leagueId': leagueId, ':seasons': SEASON_PREFIX },
+        ProjectionExpression: 'leagueId, itemKey',
+        ConsistentRead: true,
+        Limit: WRITE_BATCH,
+      }),
+    );
+    if (Items.length === 0) return false;
+    const allDeleted = await this.deleteBatch(Items);
+    return LastEvaluatedKey !== undefined || !allDeleted;
+  }
+
+  async delete(league: StoredLeague): Promise<boolean> {
+    const { leagueId, administrators, addresses, version } = league;
+    const lost = await this.transact([
+      this.deleteAt({ leagueId, itemKey: LEAGUE_KEY }, version),
+      ...administrators.map(({ adminId }) => this.deleteKey({ leagueId, itemKey: adminKey(adminId) })),
+      ...addresses.map((address) => this.deleteKey({ leagueId: addressPartition(address), itemKey: ADDRESS_KEY })),
+    ]);
+    return lost === undefined;
+  }
+
+  // --- Requests ---
+
+  private async get(leagueId: string, itemKey: string, consistent: boolean) {
+    const { Item } = await this.client.send(
+      new GetCommand({ TableName: this.tableName, Key: { leagueId, itemKey }, ConsistentRead: consistent }),
+    );
+    return Item;
+  }
+
+  /** Every page of a query. */
+  private async queryAll(query: Omit<QueryCommandInput, 'TableName'>): Promise<Record<string, unknown>[]> {
+    const items: Record<string, unknown>[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const { Items = [], LastEvaluatedKey } = await this.client.send(
+        new QueryCommand({ TableName: this.tableName, ...query, ...(start !== undefined && { ExclusiveStartKey: start }) }),
+      );
+      items.push(...Items);
+      start = LastEvaluatedKey;
+    } while (start !== undefined);
+    return items;
+  }
+
+  /** DynamoDB hands back the keys it had no throughput for, or no room for in 16 MB: asked for again. */
+  private async getBatch(keys: Record<string, unknown>[]): Promise<Record<string, unknown>[]> {
+    const items: Record<string, unknown>[] = [];
+    let requests: BatchGetCommandInput['RequestItems'] = { [this.tableName]: { Keys: keys } };
+    for (let attempt = 0; attempt < READ_ATTEMPTS; attempt++) {
+      if (attempt > 0) await wait(THROTTLED_PAUSE_MS);
+      const found: BatchGetCommandOutput = await this.client.send(new BatchGetCommand({ RequestItems: requests }));
+      const { Responses, UnprocessedKeys } = found;
+      items.push(...(Responses?.[this.tableName] ?? []));
+      if (UnprocessedKeys?.[this.tableName] === undefined) return items;
+      requests = UnprocessedKeys;
+    }
+    throw new Error("Some leagues couldn't be read");
+  }
+
+  /** At most 25. False if DynamoDB had no throughput for some of them, after a pause. */
+  private async deleteBatch(keys: Record<string, unknown>[]): Promise<boolean> {
+    const { UnprocessedItems } = await this.client.send(
+      new BatchWriteCommand({ RequestItems: { [this.tableName]: keys.map((Key) => ({ DeleteRequest: { Key } })) } }),
+    );
+    if (UnprocessedItems?.[this.tableName] === undefined) return true;
+    await wait(THROTTLED_PAUSE_MS);
+    return false;
+  }
+
+  /**
+   * All of the writes, or none. Undefined once they're made. If other writes got in the way, by a condition or at that
+   * very moment, the places in the list of the ones that lost. Anything else throws.
+   */
+  private async transact(writes: Write[]): Promise<number[] | undefined> {
+    try {
+      await this.client.send(new TransactWriteCommand({ TransactItems: writes }));
+      return undefined;
+    } catch (error) {
+      if (!(error instanceof TransactionCanceledException)) throw error;
+      const codes = (error.CancellationReasons ?? []).map((reason) => reason.Code ?? 'None');
+      const lost = [...codes.keys()].filter((index) => codes[index] !== 'None');
+      const isLoss = (index: number) => codes[index] === 'ConditionalCheckFailed' || codes[index] === 'TransactionConflict';
+      if (lost.length === 0 || !lost.every(isLoss)) throw error;
+      return lost;
+    }
+  }
+
+  private putNew(item: Record<string, unknown>): Write {
+    return { Put: { TableName: this.tableName, Item: item, ConditionExpression: 'attribute_not_exists(itemKey)' } };
+  }
+
+  private claimAddress(address: string, leagueId: string): Write {
+    return this.putNew({ leagueId: addressPartition(address), itemKey: ADDRESS_KEY, target: leagueId });
+  }
+
+  private putOver(item: Record<string, unknown>, expectedVersion: number): Write {
+    return { Put: { TableName: this.tableName, Item: item, ...isAt(expectedVersion) } };
+  }
+
+  private deleteAt(key: Record<string, unknown>, expectedVersion: number): Write {
+    return { Delete: { TableName: this.tableName, Key: key, ...isAt(expectedVersion) } };
+  }
+
+  private deleteKey(key: Record<string, unknown>): Write {
+    return { Delete: { TableName: this.tableName, Key: key } };
+  }
+}
+
+const isAt = (version: number) => ({
+  ConditionExpression: '#version = :expected',
+  ExpressionAttributeNames: { '#version': 'version' },
+  ExpressionAttributeValues: { ':expected': version },
+});
+
+/** The stored item: the league, and its place in the lists once it has gone live, which is only for the index. */
+function toItem(league: StoredLeague) {
+  const listing = listingOf(league);
+  return {
+    ...league,
+    itemKey: LEAGUE_KEY,
+    ...(listing !== undefined && { listing, nameOrder: nameOrder(league), summary: toSummary(league) }),
+  };
+}
+
+const toSeasonItem = (season: StoredSeason) => ({ ...season, itemKey: seasonKey(season.seasonId) });
+
+const toDivisionItem = (division: StoredDivision) => ({
+  ...division,
+  itemKey: divisionKey(division.seasonId, division.division),
+});

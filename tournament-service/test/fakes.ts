@@ -2,7 +2,7 @@ import { legsPlayed } from '@dartsy/shared/match-state';
 import { type BoardMatch, legsOf } from '../src/board-match';
 import type { LiveEvent, LivePublisher } from '../src/board-live';
 import type { BoardRepository, BoardWrite, PairedBoard, VisitsWrite } from '../src/board-service';
-import type { CreatorNames } from '../src/creator-names';
+import type { CreatorNames } from '@dartsy/shared/creator-names';
 import { type DiscardedScores, type ListRange, type TournamentRepository, type TournamentSummary, startOrder, toSummary } from '../src/tournament';
 import type { BoardStatus, Scoring, StoredTournament, TournamentStatus } from '../src/tournament-bracket';
 import type { Rng } from '../src/tournament-draw';

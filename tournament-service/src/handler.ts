@@ -1,8 +1,9 @@
 import { randomInt } from 'node:crypto';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { fromEnv } from '@aws-sdk/credential-provider-env';
-import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { type ApiRequest, type DeviceRouteHandler, type RouteHandler, createApiHandler, parseBody } from '@dartsy/shared/api-handler';
+import { type CreatorNames, DynamoDbCreatorNames, UNNAMED_CREATOR } from '@dartsy/shared/creator-names';
 import { type HttpResponse, empty, json } from '@dartsy/shared/http';
 import { MatchStateSchema } from '@dartsy/shared/match-state';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -11,7 +12,6 @@ import { VisitsRequestSchema } from './board-live';
 import { DynamoDbBoardRepository } from './board-repository';
 import { BoardService, PairRequestSchema, StartMatchRequestSchema } from './board-service';
 import { loadConfig, logger } from './config';
-import { type CreatorNames, DynamoDbCreatorNames } from './creator-names';
 import type { DeviceRouteKey, RouteKey } from './routes';
 import {
   BoardCountRequestSchema,
@@ -80,9 +80,6 @@ async function createTournament({ event, caller }: ApiRequest, { tournamentServi
   const creatorName = await creatorNames.findName(caller.subject);
   return json(201, await tournamentService.create(caller.subject, creatorName ?? UNNAMED_CREATOR, request, caller.groups));
 }
-
-/** Shown as "Run by ..." for a creator with no name in their profile. */
-export const UNNAMED_CREATOR = 'A Dartsy player';
 
 /** One tab of the list: ?tab=live, upcoming or results (D32). ?cursor= is the previous page's. */
 async function listTournaments({ event }: ApiRequest, { tournamentService }: Services): Promise<HttpResponse> {
@@ -230,5 +227,5 @@ export const handler = createHandler({
   boardService: new BoardService(tournaments, boards, (mostMs) => wait(Math.random() * mostMs), undefined, publisher),
   statsService: new TournamentStatsService(tournaments, boards),
   liveService: new LiveMatchService(tournaments, boards),
-  creatorNames: new DynamoDbCreatorNames(documentClient, config.usersTableName),
+  creatorNames: new DynamoDbCreatorNames((query) => documentClient.send(new GetCommand(query)), config.usersTableName),
 });

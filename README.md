@@ -15,8 +15,8 @@ Everything runs in AWS `eu-west-2` (London).
 | `ui` | The Next.js web app, hosted on Amplify Hosting. It handles sign-in with Cognito, runs the match in the browser (scoring, checkouts, the bot) and keeps the match in local storage, so a refresh doesn't lose it. It saves to match-engine at the end of each leg. Round the Board (doubles 1 to 20, a hit or a miss per dart), Bob's 27 (three darts at each double, for points) 121 Finish (nine darts to check out a target that moves up and down) and Cricket (20 to 15 and the bull against a bot of six levels, entered by tapping the board) also run in the browser and are each sent once, when finished. `/board` is board mode: a device paired by a QR code scores one board of a tournament, with no menu or other screens. `src/proxy.ts` sets a per-request Content-Security-Policy. |
 | `match-engine` | The HTTP API, a TypeScript Lambda behind an API Gateway HTTP API. A Cognito JWT authorizer checks every request first. It registers users on first sign-in (reading their details from Cognito's userInfo endpoint), stores profiles and in-progress matches in DynamoDB, and returns lifetime stats. When a match finishes, it puts the match on the match-completion queue, and a finished practice game, Round the Board, Bob's 27, 121 Finish or Cricket, on the round-the-board-complete queue. It lists a player's match history and each practice game's history, read-only. See `specs/match-engine-to-typescript-lambda-mvp.md`. |
 | `tournament-service` | Tournaments and venues: a second TypeScript Lambda on match-engine's HTTP API, with its own `/tournaments` and `/venues` routes behind the same Cognito checks, and `/board` routes for the devices that score a tournament's boards: each has a token for one board, checked by the function. It keeps tournaments, scheduled for a date and time, makes their draws when their organisers ask, puts their matches onto boards, keeps their results, stats and venues, and lists them for every player: live, upcoming and finished. From the users table it can read only a player's name. See `specs/tournaments.md` and `specs/tournament-board-scoring.md`. |
-| `league-service` | Leagues (`specs/leagues.md`): a third TypeScript Lambda on match-engine's HTTP API, with its own table. It has no routes yet: they come with each part of the feature. |
-| `shared` | Code match-engine, tournament-service and league-service use, bundled into each (a `file:` dependency, never deployed by itself): the match and its plausibility rules, and the HTTP API's requests, routes, callers and responses. `shared/testing` has the event and match fixtures their tests share. |
+| `league-service` | Leagues (`specs/leagues.md`): a third TypeScript Lambda on match-engine's HTTP API, with its own table. It keeps leagues, their short addresses, seasons, divisions and fixtures, and decides who can see and change each. Results, inviting administrators and viewing without signing in are still to come, and nothing in the app uses it yet. From the users table it can read only a player's name. |
+| `shared` | Code match-engine, tournament-service and league-service use, bundled into each (a `file:` dependency, never deployed by itself): the match and its plausibility rules, and the HTTP API's requests, routes, callers and responses, and how names are read and normalised. `shared/testing` has the event and match fixtures their tests share. |
 | `match-completion-service` | Two TypeScript Lambdas, each triggered by its own SQS FIFO queue. `dartsy-match-completion` adds each completed match to the player's lifetime stats in the users table, and keeps it in their match history. A version check (optimistic locking) stops two updates at once from overwriting each other. `dartsy-round-the-board-completion` (`src/round-the-board-handler.ts`) keeps each finished practice game in the player's history: Round the Board's, Bob's 27's, 121 Finish's and Cricket's share the queue and the function, each with its own table. A message that fails three times moves to its queue's dead-letter queue. See `specs/match-completion-service-to-typescript-lambda.md`, `specs/round-the-board.md`, `specs/bobs-27.md`, `specs/121-finish.md` and `specs/cricket.md`. |
 | `infra` | AWS CDK app with six stacks. `DartsyData` holds the DynamoDB tables (`dartsy-users`, `dartsy-matches`, `dartsy-match-history`, `dartsy-round-the-board-history`, `dartsy-bobs-27-history`, `dartsy-finish-121-history`, `dartsy-cricket-history`, `dartsy-tournaments`, `dartsy-venues`, `dartsy-tournament-scoring`, `dartsy-leagues`) and the two SQS queues and their dead-letter queues; it is only ever deployed by hand. `DartsyMatchEngine` holds the match-engine Lambda and the HTTP API. `DartsyTournamentService` holds the tournament-service Lambda and adds its routes to that API, found by its ID. `DartsyLeagueService` does the same for league-service. `DartsyMatchCompletion` holds both match-completion-service Lambdas and their queue triggers. `DartsyMonitoring` holds the `Dartsy-Health` and `Dartsy-Usage` CloudWatch dashboards, the alarms and a monthly budget, which notify the `dartsy-alarms` SNS topic (its email subscription is added by hand). |
 
@@ -134,9 +134,19 @@ Integration tests, against DynamoDB Local:
 
 ### league-service
 
-The same commands as match-engine, and coverage and mutation tests with the same rules. So far it's a scaffold: its
-settings (`config.test.ts`), and a handler that answers 404 to every path (`handler.test.ts`). It has no integration
-tests until it reads and writes its table.
+The same commands as match-engine, and coverage and mutation tests with the same rules (everything but the handler and the
+repository is mutated).
+
+- **`league.test.ts`**: which names, addresses, divisions, rules and dates are accepted; which list a league is in, and
+  which season it opens on; and what an administrator and anyone else are each shown (never an account's subject).
+- **`fixture-rules.test.ts`**: which fixtures can be saved, and which changes only move dates.
+- **`league-service.test.ts`**: who can change what; creating (retried safely), addresses that change and still work, and
+  every move between draft, live and finished; renaming teams; deleting in parts; and a 409 for a change from an
+  out-of-date copy, including one overtaken as it's saved.
+- **`handler.test.ts`**: every route, from creating a league to deleting it, driven by API Gateway events.
+- **Integration tests**: the repository's contract (`league-repository-contract.ts`), which the unit tests' fake also
+  passes, including two leagues claiming one address at once; what happens when DynamoDB is short of throughput; and a
+  league from start to finish through the handler.
 
 ### shared
 
