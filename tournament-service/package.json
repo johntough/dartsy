@@ -17,21 +17,21 @@
     "test:mutation": "stryker run"
   },
   "devDependencies": {
-    "@stryker-mutator/core": "10.1.1",
-    "@stryker-mutator/vitest-runner": "10.1.1",
-    "@types/aws-lambda": "8.10.164",
-    "@types/node": "26.6.11",
+    "@stryker-mutator/core": "10.2.0",
+    "@stryker-mutator/vitest-runner": "10.2.0",
+    "@types/aws-lambda": "8.10.165",
+    "@types/node": "26.6.12",
     "@vitest/coverage-v8": "5.1.2",
     "esbuild": "0.28.2",
     "testcontainers": "12.2.3",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   },
   "dependencies": {
     "@aws-lambda-powertools/logger": "2.37.0",
-    "@aws-sdk/client-dynamodb": "3.1186.0",
+    "@aws-sdk/client-dynamodb": "3.1194.0",
     "@aws-sdk/credential-provider-env": "3.972.91",
-    "@aws-sdk/lib-dynamodb": "3.1186.0",
+    "@aws-sdk/lib-dynamodb": "3.1194.0",
     "@dartsy/shared": "file:../shared",
     "@smithy/signature-v4": "5.7.6",
     "@smithy/types": "4.21.0",
