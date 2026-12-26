@@ -19,7 +19,7 @@ describe("the API's routes", () => {
     }
   });
 
-  it("are tournament-service's under /tournaments and /venues, league-service's under the leagues' paths, and match-engine's everywhere else", () => {
+  it("are tournament-service's under /tournaments and /venues, league-service's under the leagues' paths and /public, and match-engine's everywhere else", () => {
     const isTournaments = (key: string) => /^[A-Z]+ \/(tournaments|venues)(\/|$)/.test(key);
     const isLeagues = (key: string) => /^[A-Z]+ \/(leagues|league-addresses|league-invitations)(\/|$)/.test(key);
     expect(TOURNAMENT_ROUTE_KEYS.every(isTournaments)).toBe(true);
@@ -28,7 +28,7 @@ describe("the API's routes", () => {
   });
 
   // Adding a route here leaves its function as the only check on who's asking.
-  it('have a signed-in caller, but for the five that the devices scoring boards use, and any public ones below', () => {
+  it('have a signed-in caller, but for the five that the devices scoring boards use, and the public ones below', () => {
     expect(DEVICE_ROUTE_KEYS).toEqual([
       'POST /boards/pair',
       'GET /board',
@@ -38,8 +38,11 @@ describe("the API's routes", () => {
     ]);
   });
 
-  // Anyone on the internet can call these. The two that view a league come with the feature (spec: leagues, D38).
-  it('include no public ones yet', () => {
-    expect(PUBLIC_ROUTE_KEYS).toEqual([]);
+  // Anyone on the internet can call these (spec: leagues, D38).
+  it('include only two public ones, which view a league', () => {
+    expect(PUBLIC_ROUTE_KEYS).toEqual([
+      'GET /public/leagues/{leagueId}',
+      'GET /public/leagues/{leagueId}/seasons/{seasonId}/divisions/{division}',
+    ]);
   });
 });

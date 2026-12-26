@@ -90,6 +90,47 @@ describe('leagues', () => {
     await ok('GET', LEAGUE, {}, 404);
   });
 
+  it('shows a public league, with its results, to someone not signed in, and nothing else', async () => {
+    const signedOut = { subject: null };
+    await ok('POST', '/leagues', { body: createLeagueRequest() }, 201);
+    await ok('POST', `${LEAGUE}/seasons`, { body: createSeasonRequest() }, 201);
+    for (const division of [1, 2]) {
+      await ok('PUT', `${SEASON}/divisions/${division}/fixtures`, { body: { fixtures: [fixture(1)], expectedVersion: 1 } });
+    }
+    await ok('GET', '/public/leagues/ewdl', signedOut, 404);
+    await ok('PUT', `${SEASON}/status`, { body: { status: 'live', expectedVersion: 2 } });
+
+    const RESULT = `${SEASON}/divisions/1/fixtures/fixture1/result`;
+    const result = { score: { home: 7, away: 5 }, oneEighties: [{ teamId: 't1', player: 'Dave', count: 1 }], checkouts: [], bestLegs: [] };
+    await ok('PUT', RESULT, { ...signedOut, body: { result, expectedChangeId: null } }, 401);
+    const entered = await ok('PUT', RESULT, { body: { result, expectedChangeId: null } });
+    expect(entered.standings[0]).toMatchObject({ teamId: 't1', points: 3 });
+
+    expect(await ok('GET', '/public/leagues/EWDL', signedOut)).toMatchObject({ leagueId: LEAGUE_ID, currentSeasonId: SEASON_ID });
+    const shown = await ok('GET', `/public${SEASON}/divisions/1`, signedOut);
+    expect(shown.results).toEqual([{ ...result, fixtureId: 'fixture1' }]);
+    expect(shown.stats.most180s).toMatchObject([{ player: 'Dave', count: 1 }]);
+    // A token changes nothing: these routes never look at one.
+    expect(await ok('GET', `/public${SEASON}/divisions/1`)).toEqual(shown);
+
+    for (const path of ['/leagues/ewdl', '/leagues?list=active', `${SEASON}/divisions/1`]) await ok('GET', path, signedOut, 401);
+
+    const { changeId } = entered.results[0].manage;
+    expect((await ok('PUT', RESULT, { body: { result: null, expectedChangeId: changeId } })).results).toEqual([]);
+  });
+
+  it('answers a private, a draft and an unknown league the same, to someone not signed in', async () => {
+    const bodies: HttpResponse[] = [];
+    await ok('POST', '/leagues', { body: createLeagueRequest() }, 201);
+    const ask = async (path: string) => bodies.push(await call('GET', path, { subject: null }));
+    await ask('/public/leagues/ewdl');
+    repository.leagues.get(LEAGUE_ID)!.seasons = [{ seasonId: SEASON_ID, name: '2027', startDate: '2027-01-04', status: 'live', divisionCount: 2, teamCount: 5 }];
+    repository.leagues.get(LEAGUE_ID)!.isPublic = false;
+    for (const path of ['ewdl', LEAGUE_ID, 'nobody', `${LEAGUE_ID}/seasons/${SEASON_ID}/divisions/1`]) await ask(`/public/leagues/${path}`);
+    expect(new Set(bodies.map((response) => JSON.stringify(response))).size).toBe(1);
+    expect(bodies[0]!.statusCode).toBe(404);
+  });
+
   it('answers 202 while there is more to delete', async () => {
     await ok('POST', '/leagues', { body: createLeagueRequest() }, 201);
     const leagueService = { delete: async () => false } as unknown as LeagueService;
@@ -108,6 +149,7 @@ describe('leagues', () => {
     ['PUT', SEASON],
     ['PUT', `${SEASON}/status`],
     ['PUT', `${SEASON}/divisions/1/fixtures`],
+    ['PUT', `${SEASON}/divisions/1/fixtures/fixture1/result`],
     ['PUT', `${SEASON}/divisions/1/teams/t1`],
   ])('returns 400 for %s %s with a body that makes no sense', async (method, path) => {
     await ok(method, path, { body: { expectedVersion: 'one' } }, 400);

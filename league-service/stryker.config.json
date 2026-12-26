@@ -27,7 +27,11 @@
     "src/config.ts",
     "src/fixture-rules.ts",
     "src/league.ts",
-    "src/league-service.ts"
+    "src/league-service.ts",
+    "src/ranking.ts",
+    "src/result-rules.ts",
+    "src/standings.ts",
+    "src/stats.ts"
   ],
   "mutator": {
     "excludedMutations": [

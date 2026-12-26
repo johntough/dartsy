@@ -62,13 +62,15 @@ One table, `dartsy-leagues`: partition key `leagueId`, sort key `itemKey`. Invit
 | `INVITE` (under partition key `INVITE#<hash>`) | The `leagueId`, when it expires, and who used it | < 0.1 KB |
 | `SEASON#<seasonId>#INFO` | Name, status, rules, start date, division count, `resultCount`, `version` | < 1 KB |
 | `SEASON#<seasonId>#D<n>#DIVISION` | One division's teams and **all** its fixtures, `version` | ≈ 5 KB; ≈ 25 KB at most |
-| `SEASON#<seasonId>#D<n>#RESULT#<fixtureId>` | One match's score, 180s, checkouts and best legs, who last changed it, `version` | ≈ 0.4 KB |
+| `SEASON#<seasonId>#D<n>#RESULT#<fixtureId>` | One match's score, 180s, checkouts and best legs, who last changed it, `changeId` | ≈ 0.4 KB |
 
 These decisions matter most:
 
 - **Fixtures are together, results are apart.** Fixtures are edited as a whole draft, so they're one item. Results arrive one at a time, so each is a small item. With an item per fixture, finalising the largest season would write 2,100 items, more than a 10-second Lambda could do within the table's write cap. Here, going live only changes a status.
 - **`#INFO` counts each division's fixtures** (`fixtureCounts`), changed with them. Going live then checks one small item, and fails if any fixtures were changed at that moment.
 - **The league's `version` covers its seasons too**, as its item lists them. A division has its own, for its fixtures and team names.
+- **A result has a `changeId`, new each time it's saved, instead of a version number.** A number would start again once a result was cleared, so an edit of the old one could replace what was entered since.
+- **Two results saved at the same moment both count.** Each adds to the season's `resultCount`, and DynamoDB refuses one of two transactions touching the same item at once, so league-service tries it again.
 - **A season keeps its own copy of the teams and rules.** Teams are promoted, join and leave. Without a copy, changing next year's teams would rewrite last year's table.
 
 Two global indexes serve the lists. `byListing` holds summaries only: one map, `summary`, with what a row shows (D4) and the address it links to. An index's projection can't be changed later, so a new field for the list goes inside the map.
@@ -165,7 +167,7 @@ D15–D17 and D21 were the generator's: see [Later](#later-generating-fixtures).
 | D33 | **Share** sends the permanent link, with its current address, using the device's share sheet or else copying it, as tournaments do. | |
 | D34 | **"Anyone with the link can view" is a switch, on by default.** An administrator can change it at any time. **On:** no sign-in is needed. **Off:** any signed-in player can still view the league, and a signed-out visitor is asked to log in, then returned to it. | The wizard says plainly: "Anyone can see this league, including players' names. Turn this off to show it only to signed-in Dartsy players." Every league that has gone live is in the signed-in lists either way. |
 | D35 | **Only administrators can change anything**, checked in league-service on every request (403 for others). A draft season, or a league with nothing live yet, is a 404 to anyone else. No account's `subject` is ever returned. | |
-| D36 | **Edits are guarded by `version`.** A stale one is a 409, and the screen reloads. | As tournaments. |
+| D36 | **Edits are guarded by `version`**, or a result's `changeId`. A stale one is a 409, and the screen reloads. | As tournaments. |
 | D37 | **An administrator can delete a draft season. Only the creator can delete the league**, which asks for its name. Deleting removes results in batches and the league item last, so if it's interrupted, deleting again carries on. | A large league may take more than one request; the UI repeats it. |
 | D38 | **The public view is the home page, read-only:** table, fixtures, results, stats, past seasons and divisions. It has no bottom bar and no edit controls. Its responses have their own schema, **without the creator's name or anything about accounts**. A draft season, a private league and an address nobody has all give the same 404, shown as "This league isn't available. If you have an account, log in to check." | The same 404 means nobody signed out can tell that a private league exists. Pages ask search engines not to index them (`robots: { index: false }`), as board mode does. |
 | D39 | **An invitation to join**, below the table, for signed-out visitors: **"Practise for your next match: free games and stats on Dartsy"**, with **Sign in to play**, which leads to Practice. A smaller **Log in** at the top returns to the league. | A banner, never a pop-up: the table is what they came for. |
@@ -212,7 +214,7 @@ All need a signed-in caller, except the two under `/public`. Those marked * are 
 | `PUT /leagues/{leagueId}/seasons/{seasonId}/status` * | Go live, back to draft, finish, reopen |
 | `GET /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}` | **The table, fixtures, results and stats** of one division |
 | `PUT …/divisions/{division}/fixtures` * | Saves the fixtures; only dates may differ once live |
-| `PUT …/divisions/{division}/fixtures/{fixtureId}/result` * | Enters, edits or clears (`null`) a result; returns the updated division |
+| `PUT …/divisions/{division}/fixtures/{fixtureId}/result` * | Enters, edits or clears (`null`) a result, given the `changeId` the caller saw; returns the updated division |
 | `PUT …/divisions/{division}/teams/{teamId}` * | Renames a team, until the season finishes. The next season starts from the new name too |
 | `POST /leagues/{leagueId}/invitations` ** | Makes an invitation, returning its code this once |
 | `DELETE /leagues/{leagueId}/invitations/{invitationId}` ** | Cancels one |
@@ -228,7 +230,7 @@ Fixtures are saved a division at a time, to stay within the write cap. The two `
 
 | Area | Change |
 |---|---|
-| `league-service/` (new) | Scaffolded from tournament-service. Pure modules: `fixture-rules.ts`, `standings.ts`, `stats.ts`. Then `league.ts` (schemas and views), `league-service.ts` (the rules), `league-repository.ts`, `routes.ts`, `handler.ts`, `config.ts`, and `events/` samples. |
+| `league-service/` (new) | Scaffolded from tournament-service. Pure modules: `fixture-rules.ts`, `result-rules.ts`, `standings.ts`, `stats.ts`, and `ranking.ts` for shared positions. Then `league.ts` (schemas and views), `league-service.ts` (the rules), `league-repository.ts`, `routes.ts`, `handler.ts`, `config.ts`, and `events/` samples. |
 | `shared/` | The helpers moved from tournament-service (above), which then imports them: `names.ts` and `creator-names.ts` with the league routes, and `hashSecret` with invitations. |
 | `infra/lib/` | `names.ts`; the table and its indexes in `data-stack.ts`; a new `league-service-stack.ts`; the four throttles in `match-engine-stack.ts`; `bin/dartsy.ts`. |
 | `infra/lib/monitoring-stack.ts` | Adds the function and table. **No new alarm is needed**: `dartsy-api-5xx` covers the whole API. The dashboards are close to the free 50 metrics, so something may have to be combined; `monitoring-stack.test.ts` checks this. |
@@ -256,7 +258,7 @@ Fixtures are saved a division at a time, to stay within the write cap. The two `
 - **Invitations:** used once, including two people at the same moment (against DynamoDB Local); resent; expired but not yet removed by TTL; cancelled; already an administrator; the limits; the code never stored or logged.
 - **Public access:** only the two public routes lack an authorizer (an infra test); a private league, a draft and an unknown address give identical 404s; the response holds exactly the listed fields, so a new stored field can't leak; turning the switch off takes effect on the next request.
 - **Repository contracts** on the fake and DynamoDB Local, and **UI contract tests** against league-service's schemas.
-- **Mutation testing at 100%** on the three pure modules and the league rules, as for the other services' core logic.
+- **Mutation testing at 100%** on the pure modules and the league rules, as for the other services' core logic.
 - **Playwright:** create a two-division league and a season, add fixtures on two dates, move one, go live, enter a result with a 180, and see the table, with and without detail, and stats; view it as another player, with no edit controls; open the link signed out, and see the league with no bar or edit controls; follow the banner through sign-in to Practice; open a private league signed out, log in and land on it; view a finished season; invite an administrator, accept while signed out by logging in, enter a result as them, and see the link refused for a third player; the five-tab bar at 320 px; accessibility checks on every new screen.
 
 ## Rollout

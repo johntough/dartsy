@@ -1,0 +1,29 @@
+{
+  "version": "2.0",
+  "routeKey": "GET /public/leagues/{leagueId}",
+  "rawPath": "/public/leagues/ewdl",
+  "rawQueryString": "",
+  "headers": {},
+  "requestContext": {
+    "accountId": "000000000000",
+    "apiId": "local",
+    "domainName": "localhost",
+    "domainPrefix": "localhost",
+    "http": {
+      "method": "GET",
+      "path": "/public/leagues/ewdl",
+      "protocol": "HTTP/1.1",
+      "sourceIp": "127.0.0.1",
+      "userAgent": "curl"
+    },
+    "requestId": "sample-request",
+    "routeKey": "GET /public/leagues/{leagueId}",
+    "stage": "$default",
+    "time": "05/Dec/2026:12:00:00 +0000",
+    "timeEpoch": 1796472000000
+  },
+  "isBase64Encoded": false,
+  "pathParameters": {
+    "leagueId": "ewdl"
+  }
+}

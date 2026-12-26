@@ -14,6 +14,7 @@ import {
   listedSeason,
   storedDivision,
   storedLeague,
+  storedResult,
   storedSeason,
   uuid,
 } from './fakes';
@@ -154,6 +155,7 @@ describe('find', () => {
 });
 
 describe('who can change a league', () => {
+  const ENTERED = { score: { home: 7, away: 5 }, oneEighties: [], checkouts: [], bestLegs: [] };
   const FIXTURES = { fixtures: [fixture(1)], expectedVersion: 1 };
   const changes: [string, (subject: string, leagueId: string) => Promise<unknown>][] = [
     ['edit', (subject, id) => service.edit(id, subject, { name: 'X', description: '', address: 'ewdl', isPublic: false, expectedVersion: 2 })],
@@ -161,6 +163,7 @@ describe('who can change a league', () => {
     ['editSeason', (subject, id) => service.editSeason(id, SEASON_ID, subject, { name: 'X', startDate: '2027-01-04', expectedVersion: 2 })],
     ['setStatus', (subject, id) => service.setStatus(id, SEASON_ID, subject, { status: 'complete', expectedVersion: 2 })],
     ['saveFixtures', (subject, id) => service.saveFixtures(id, SEASON_ID, '1', subject, FIXTURES)],
+    ['saveResult', (subject, id) => service.saveResult(id, SEASON_ID, '1', 'fixture1', subject, { result: ENTERED, expectedChangeId: null })],
     ['renameTeam', (subject, id) => service.renameTeam(id, SEASON_ID, '1', 't1', subject, { name: 'X', expectedVersion: 1 })],
   ];
 
@@ -450,6 +453,9 @@ describe('findDivision', () => {
       division: 2,
       teams: [{ teamId: 't1', name: 'Railway' }, { teamId: 't2', name: 'Swan' }],
       fixtures: [fixture(1)],
+      results: [],
+      standings: [expect.objectContaining({ teamId: 't1', position: 1, isShared: true }), expect.objectContaining({ teamId: 't2' })],
+      stats: { most180s: [], highestCheckouts: [], bestLegs: [] },
       version: 1,
     });
     expect(repository.finds.every((find) => !find.consistent)).toBe(true);
@@ -475,6 +481,206 @@ describe('findDivision', () => {
     expect(await statusOf(service.findDivision(LEAGUE_ID, uuid(199), '1', 'alice'))).toBe(404);
     repository.seasons.clear();
     expect(await statusOf(service.findDivision(LEAGUE_ID, SEASON_ID, '1', 'alice'))).toBe(404);
+  });
+});
+
+/** Stores fixture `n`'s result as if it had been entered. */
+const enter = (n: number, change = {}) => repository.saveResult(storedResult(n, change), null);
+
+describe('results', () => {
+  const RESULT = { score: { home: 7, away: 5 }, oneEighties: [{ teamId: 't1', player: 'Dave', count: 2 }], checkouts: [], bestLegs: [] };
+  const save = (result: typeof RESULT | null, expectedChangeId: string | null = null, fixtureId = 'fixture1', subject = 'bob') =>
+    service.saveResult(LEAGUE_ID, SEASON_ID, '1', fixtureId, subject, { result, expectedChangeId });
+  const results = () => [...repository.results.values()];
+
+  it('enters one, updating the table and stats, and says who entered it', async () => {
+    await withSeason('live');
+    const view = await save(RESULT);
+    const manage = { changeId: uuid(901), changedBy: 'Bob', changedAt: NOW };
+    expect(results()).toEqual([
+      { ...RESULT, ...manage, leagueId: LEAGUE_ID, seasonId: SEASON_ID, division: 1, fixtureId: 'fixture1' },
+    ]);
+    expect(view.results).toEqual([{ ...RESULT, fixtureId: 'fixture1', manage }]);
+    expect(view.standings.map(({ teamId, position, points }) => [teamId, position, points])).toEqual([['t1', 1, 3], ['t3', 2, 0], ['t2', 3, 0]]);
+    expect(view.stats.most180s).toMatchObject([{ player: 'Dave', count: 2 }]);
+    expect(season().resultCount).toBe(1);
+    expect(await service.findDivision(LEAGUE_ID, SEASON_ID, '1', 'alice')).toEqual(view);
+  });
+
+  it('edits one, leaving no trace of the old score, and keeps the others', async () => {
+    await withSeason('live');
+    division(1).fixtures = [fixture(1), fixture(2, 't2', 't3')];
+    await enter(1);
+    await enter(2);
+    const view = await save({ ...RESULT, score: { home: 4, away: 8 } }, 'change-1');
+    expect(view.results.map(({ fixtureId, score }) => [fixtureId, score.home])).toEqual([['fixture1', 4], ['fixture2', 7]]);
+    const second = { ...RESULT, oneEighties: [{ teamId: 't3', player: 'Ann', count: 1 }] };
+    expect((await save(second, 'change-2', 'fixture2')).results.map((result) => result.oneEighties.length)).toEqual([1, 1]);
+    expect(view.standings[0]).toMatchObject({ teamId: 't2', played: 2, points: 6 });
+    expect(season().resultCount).toBe(2);
+  });
+
+  it('clears one, as if it had never been entered', async () => {
+    await withSeason('live');
+    const before = await service.findDivision(LEAGUE_ID, SEASON_ID, '1', 'alice');
+    await enter(1);
+    expect(await save(null, 'change-1')).toEqual(before);
+    expect(results()).toEqual([]);
+    expect(season().resultCount).toBe(0);
+
+    division(1).fixtures.push(fixture(2));
+    await enter(1);
+    await enter(2);
+    expect((await save(null, 'change-1')).results).toMatchObject([{ fixtureId: 'fixture2', manage: { changeId: 'change-2' } }]);
+  });
+
+  it('refuses one entered, edited or cleared by someone else first', async () => {
+    await withSeason('live');
+    expect(await statusOf(save(RESULT, 'change-1'))).toBe(409);
+    await enter(1);
+    expect(await statusOf(save(RESULT))).toBe(409);
+    expect(await statusOf(save(null, 'change-0'))).toBe(409);
+    repository.beforeWrite = () => (results()[0]!.changeId = 'change-2');
+    expect(await statusOf(save(RESULT, 'change-1'))).toBe(409);
+    expect(results()[0]!.changeId).toBe('change-2');
+    repository.beforeWrite = () => (results()[0]!.changeId = 'change-3');
+    expect(await statusOf(save(null, 'change-2'))).toBe(409);
+    expect(results()).toHaveLength(1);
+  });
+
+  it('refuses one while a draft or once finished, or if that happens meanwhile', async () => {
+    await withSeason('draft');
+    expect(await statusOf(save(RESULT))).toBe(409);
+    // Whatever else is wrong with it.
+    expect(await statusOf(save(RESULT, null, 'fixture2'))).toBe(409);
+    season().status = 'complete';
+    expect(await statusOf(save(RESULT))).toBe(409);
+    season().status = 'live';
+    repository.beforeWrite = () => (season().status = 'complete');
+    expect(await statusOf(save(RESULT))).toBe(409);
+    expect(results()).toEqual([]);
+  });
+
+  it("refuses an unknown fixture, and a result that can't be right", async () => {
+    await withSeason('live');
+    expect(await statusOf(save(RESULT, null, 'fixture2'))).toBe(404);
+    expect(await statusOf(save({ ...RESULT, score: { home: 7, away: 6 } }))).toBe(400);
+    expect(await statusOf(save({ ...RESULT, oneEighties: [{ teamId: 't3', player: 'Dave', count: 1 }] }))).toBe(400);
+  });
+
+  it('shows who entered one to administrators only', async () => {
+    await withSeason('live');
+    await enter(1);
+    const seen = async (subject: string) => (await service.findDivision(LEAGUE_ID, SEASON_ID, '1', subject)).results[0]!.manage;
+    expect(await seen('bob')).toMatchObject({ changedBy: 'Alice' });
+    expect(await seen('carol')).toBeNull();
+  });
+
+  it("gives them in their fixtures' order, and leaves out one whose fixture has gone", async () => {
+    await withSeason('live');
+    division(1).fixtures = [fixture(2), fixture(1)];
+    for (const n of [1, 2, 3]) await enter(n);
+    const view = await service.findDivision(LEAGUE_ID, SEASON_ID, '1', 'carol');
+    expect(view.results.map((result) => result.fixtureId)).toEqual(['fixture2', 'fixture1']);
+    expect(view.standings[0]!.played).toBe(2);
+  });
+
+  it('are still there after a date changes or a team is renamed', async () => {
+    await withSeason('live');
+    await enter(1);
+    const moved = await service.saveFixtures(LEAGUE_ID, SEASON_ID, '1', 'alice', {
+      fixtures: [fixture(1, 't1', 't2', '2027-02-01')],
+      expectedVersion: 1,
+    });
+    expect(moved.results).toMatchObject([{ manage: { changedBy: 'Alice' } }]);
+    const renamed = await service.renameTeam(LEAGUE_ID, SEASON_ID, '1', 't1', 'alice', { name: 'Bell', expectedVersion: 2 });
+    expect(renamed.results).toEqual(moved.results);
+  });
+});
+
+describe('viewing without signing in', () => {
+  const league = (by = 'ewdl') => service.findPublic(by);
+  const shown = () => service.findPublicDivision(LEAGUE_ID, SEASON_ID, '1');
+
+  it('shows a public league by its ID or address, and exactly these fields', async () => {
+    await withSeason('live', { more: [listedSeason('draft', { seasonId: uuid(102), name: 'Secret' })] });
+    const expected = {
+      leagueId: LEAGUE_ID,
+      address: 'ewdl',
+      name: 'East Leeds Darts',
+      description: 'Mondays',
+      seasons: [listedSeason('live')],
+      currentSeasonId: SEASON_ID,
+    };
+    expect(await league()).toEqual(expected);
+    expect(await league('EWDL')).toEqual(expected);
+    expect(await league(LEAGUE_ID)).toEqual(expected);
+  });
+
+  it('shows a division with exactly these fields', async () => {
+    await withSeason('live');
+    const by = { teamId: 't1', player: 'Dave' };
+    const entries = { oneEighties: [{ ...by, count: 1 }], checkouts: [{ ...by, score: 100 }], bestLegs: [{ ...by, darts: 15 }] };
+    await enter(1, entries);
+    const first = { ...by, position: 1, isShared: false };
+    const row = { drawn: 0, isShared: false };
+    expect(await shown()).toEqual({
+      season: { seasonId: SEASON_ID, name: '2027', startDate: '2027-01-04', status: 'live', rules: RULES, divisionCount: 2 },
+      division: 1,
+      teams: [{ teamId: 't1', name: 'Red Lion' }, { teamId: 't2', name: 'Crown' }, { teamId: 't3', name: 'Plough' }],
+      fixtures: [fixture(1)],
+      results: [{ fixtureId: 'fixture1', score: { home: 7, away: 5 }, ...entries }],
+      standings: [
+        { ...row, teamId: 't1', position: 1, played: 1, won: 1, lost: 0, gamesFor: 7, gamesAgainst: 5, gamesDifference: 2, points: 3 },
+        { ...row, teamId: 't3', position: 2, played: 0, won: 0, lost: 0, gamesFor: 0, gamesAgainst: 0, gamesDifference: 0, points: 0 },
+        { ...row, teamId: 't2', position: 3, played: 1, won: 0, lost: 1, gamesFor: 5, gamesAgainst: 7, gamesDifference: -2, points: 0 },
+      ],
+      stats: {
+        most180s: [{ ...first, count: 1 }],
+        highestCheckouts: [{ ...first, score: 100 }],
+        bestLegs: [{ ...first, darts: 15 }],
+      },
+    });
+  });
+
+  it('names nobody with an account', async () => {
+    await withSeason('live');
+    await enter(1);
+    expect(JSON.stringify([await league(), await shown()])).not.toMatch(/alice|bob|manage|changed|creator|admin/i);
+  });
+
+  it('stops as soon as the league is made private', async () => {
+    await withSeason('live');
+    await league();
+    await shown();
+    // Read as they are now, for that.
+    expect(repository.finds.filter((find) => find.what === 'league')).toEqual([
+      { what: 'league', consistent: true },
+      { what: 'league', consistent: true },
+    ]);
+    stored().isPublic = false;
+    expect(await statusOf(league())).toBe(404);
+    expect(await statusOf(league(LEAGUE_ID))).toBe(404);
+    expect(await statusOf(shown())).toBe(404);
+  });
+
+  it('gives the same 404 for a draft and for what does not exist', async () => {
+    await withSeason('draft');
+    expect(await statusOf(league())).toBe(404);
+    expect(await statusOf(shown())).toBe(404);
+    // Now the league can be seen, but not its draft.
+    stored().seasons.push(listedSeason('live', { seasonId: uuid(102) }));
+    expect(await statusOf(league())).toBe(200);
+    expect(await statusOf(shown())).toBe(404);
+    expect(await statusOf(league('nobody'))).toBe(404);
+    expect(await statusOf(league(uuid(99)))).toBe(404);
+    expect(await statusOf(service.findPublicDivision(uuid(99), SEASON_ID, '1'))).toBe(404);
+  });
+
+  it('shows a finished season', async () => {
+    await withSeason('complete');
+    expect((await league()).currentSeasonId).toBe(SEASON_ID);
+    expect((await shown()).season.status).toBe('complete');
   });
 });
 

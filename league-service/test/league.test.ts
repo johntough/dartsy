@@ -6,6 +6,7 @@ import {
   RenameTeamRequestSchema,
   RulesSchema,
   SaveFixturesRequestSchema,
+  SaveResultRequestSchema,
   currentSeason,
   listingOf,
   nameOrder,
@@ -121,6 +122,45 @@ describe('season, fixture and team requests', () => {
     ['a date that does not exist', { date: '2027-04-31' }, false],
   ])('a fixture with %s: %o is %s', (_, change, valid) => {
     expect(accepts(SaveFixturesRequestSchema, { fixtures: [{ ...fixture(1), ...change }], expectedVersion: 1 })).toBe(valid);
+  });
+
+  const by = { teamId: 't1', player: 'Dave S' };
+  const score = { home: 7, away: 5 };
+  const entered = (change = {}) => ({ result: { score, oneEighties: [], checkouts: [], bestLegs: [], ...change }, expectedChangeId: null });
+
+  it.each([
+    ['a score alone', {}, true],
+    ['a score below 0', { score: { home: 7, away: -1 } }, false],
+    ['a score with a home side below 0', { score: { home: -1, away: 7 } }, false],
+    ['half a game', { score: { home: 6.5, away: 5 } }, false],
+    ['no score', { score: null }, false],
+    ['50 180s', { oneEighties: [{ ...by, count: 50 }] }, true],
+    ['51 180s', { oneEighties: [{ ...by, count: 51 }] }, false],
+    ['no 180s by someone', { oneEighties: [{ ...by, count: 0 }] }, false],
+    ['a checkout of 170', { checkouts: [{ ...by, score: 170 }] }, true],
+    ['a checkout of 169', { checkouts: [{ ...by, score: 169 }] }, false],
+    ['a leg of 6 darts', { bestLegs: [{ ...by, darts: 6 }] }, true],
+    ['a leg of 5 darts', { bestLegs: [{ ...by, darts: 5 }] }, false],
+    ['a leg of 99 darts', { bestLegs: [{ ...by, darts: 99 }] }, true],
+    ['a leg of 100 darts', { bestLegs: [{ ...by, darts: 100 }] }, false],
+    ['a player name of 24', { bestLegs: [{ ...by, player: 'x'.repeat(24), darts: 15 }] }, true],
+    ['a player name of 25', { bestLegs: [{ ...by, player: 'x'.repeat(25), darts: 15 }] }, false],
+    ['no player name', { bestLegs: [{ ...by, player: ' ', darts: 15 }] }, false],
+    ['an unprintable player name', { bestLegs: [{ ...by, player: 'a\tb', darts: 15 }] }, false],
+  ])('a result with %s: %o is %s', (_, change, valid) => {
+    expect(accepts(SaveResultRequestSchema, entered(change))).toBe(valid);
+  });
+
+  it("trims a player's name", () => {
+    const parsed = SaveResultRequestSchema.parse(entered({ oneEighties: [{ ...by, player: ' Dave S ', count: 1 }] }));
+    expect(parsed.result?.oneEighties[0]?.player).toBe('Dave S');
+  });
+
+  it('clears a result only if the caller saw one', () => {
+    expect(accepts(SaveResultRequestSchema, { result: null, expectedChangeId: 'change-1' })).toBe(true);
+    expect(accepts(SaveResultRequestSchema, { result: null, expectedChangeId: null })).toBe(false);
+    expect(accepts(SaveResultRequestSchema, { ...entered(), expectedChangeId: 'change-1' })).toBe(true);
+    expect(accepts(SaveResultRequestSchema, { result: null })).toBe(false);
   });
 
   it('trims a new team name', () => {
