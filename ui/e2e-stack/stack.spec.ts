@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { storeSession } from "../e2e/browser";
 import { enter, expect, newPlayer, openHome, openTab, startMatch, test, winLegAsPlayer1 } from "./fixtures";
+import { formatDate } from "../src/lib/fixtures";
 import { dateLimits } from "../src/lib/tournament-time";
 import { STACK } from "./settings";
 
@@ -254,6 +255,50 @@ test("a tournament is stored and drawn by tournament-service, takes a result, an
   await page.getByRole("region", { name: "Venues found" }).getByRole("button", { name: new RegExp(`^${venue}`) }).click();
   await expect(page.getByRole("heading", { name: venue })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Stack Cup.*Live/ })).toBeVisible();
+});
+
+test("a league and its first season are stored by league-service, scheduled, and taken live", async ({ page, player }) => {
+  // This run's own, as addresses are unique for good.
+  const address = `stack-${player.sub.slice(0, 8)}`;
+  await openHome(page);
+  await page.goto("/leagues/new");
+  await page.getByRole("textbox", { name: "League name" }).fill("Stack League");
+  await page.getByRole("textbox", { name: "Web address" }).fill(address);
+  await expect(page.getByText("That address is free")).toBeAttached();
+  await page.getByRole("button", { name: "Next" }).click();
+  const team = page.getByRole("textbox", { name: "Team name" });
+  for (const name of ["Anchor", "Bell", "Crown"]) {
+    await team.fill(name);
+    await team.press("Enter");
+  }
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Create League" }).click();
+
+  await page.getByRole("textbox", { name: "Season name" }).fill("First");
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Next" }).click();
+  const today = dateLimits(new Date()).min;
+  await page.getByLabel("Start date").fill(today);
+  await page.getByRole("button", { name: "Create Season" }).click();
+
+  await expect(page.getByRole("heading", { name: "First Fixtures" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Home team" }).selectOption("Anchor");
+  await page.getByRole("combobox", { name: "Away team" }).selectOption("Crown");
+  await page.getByRole("button", { name: "Add fixture" }).click();
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText("Draft Saved", { exact: true })).toBeVisible();
+  // Still there after a reload: it's stored, not just kept on the device.
+  await page.reload();
+  await expect(page.getByRole("region", { name: formatDate(today) }).getByRole("listitem")).toHaveText(/Anchor v Crown/);
+  await expect(page.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  await page.getByRole("button", { name: "Go live" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Go Live" }).click();
+  await expect(page.getByText("This season is live, so only its dates can change.")).toBeVisible();
+
+  // Its address is taken now, by anyone.
+  await page.goto("/leagues/new");
+  await page.getByRole("textbox", { name: "Web address" }).fill(address);
+  await expect(page.getByText("That address is taken")).toBeVisible();
 });
 
 // The gate is tournament-service's, from the token's cognito:groups claim as the gateway's authorizer passes it on.

@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { hasStatus } from "@/lib/api-request";
 import { getIdToken } from "@/lib/auth";
 import { LIVE_EVENTS } from "@/lib/config";
 import { type LiveEventHosts, subscribeLive } from "@/lib/live-events";
 import { type LiveEvent, type Watched, applyEvent, readLiveEvent } from "@/lib/live-match";
-import { fetchLiveMatch, TournamentRequestError } from "@/lib/tournament-requests";
+import { fetchLiveMatch } from "@/lib/tournament-requests";
 
 /** Without the Event API (locally, and in the e2e tests): how often the match is read again instead (D14). */
 export const POLL_MS = 2000;
@@ -56,7 +57,7 @@ export function useLiveMatch(tournamentId: string, matchIndex: string, options: 
         return;
       } catch (error) {
         if (read !== reads.current || !isMounted.current) return;
-        if (error instanceof TournamentRequestError && error.status === 404) {
+        if (hasStatus(error, 404)) {
           pending.current = undefined;
           setState({ kind: "notFound" });
           return;

@@ -131,9 +131,9 @@ There's no `Scan`. The table and both indexes get the 100 units/s ceiling the to
 
 | # | Decision | Notes |
 |---|---|---|
-| D18 | **The fixture editor** (`/leagues/season/fixtures`) lists fixtures by date, one division at a time. An administrator can add and delete fixtures, change a date or team, and swap home and away. Edits are kept in the browser until **Save draft**. | **Adding is built for speed**, as a season may have 90: pick a date, then add each fixture by choosing home and away. The date stays set, and teams already playing that day are listed last. |
+| D18 | **The fixture editor** (`/leagues/season/fixtures`) lists fixtures by date, one division at a time. An administrator can add and delete fixtures, change a date or team, and swap home and away. Edits are kept in the browser until **Save draft**, on the device itself, so a refresh or a phone dropping the page loses nothing. The last change can be undone. | **Adding is built for speed**, as a season may have 90: pick a date, then add each fixture by choosing home and away. The date stays set, and teams already playing that day are listed last. |
 | D19 | **Move a whole match day:** every fixture on that date, or on that date and every later one, by the same number of days **(added)**. | A Christmas break is then one change. |
-| D20 | **Problems are errors or warnings.** Errors can't be saved: a team against itself, a team not in the division, or more than 420 fixtures in a division. Warnings are shown but allowed: a team twice on one date, or a date before the start. **Each team's number of fixtures is shown**, so a missing one stands out. | To change a draft's teams or rules, delete it and start again. |
+| D20 | **Problems are errors or warnings.** Errors can't be saved: a team against itself, a team not in the division, or more than 420 fixtures in a division. Warnings are shown but allowed: a team twice on one date, or a date before the start. The editor also refuses a date more than two years from the start, as a slip in typing the year **(added)**. **Each team's number of fixtures is shown**, so a missing one stands out. | To change a draft's teams or rules, delete it and start again. |
 
 D15–D17 and D21 were the generator's: see [Later](#later-generating-fixtures).
 
@@ -270,6 +270,7 @@ Each PR can be merged on its own, and nothing shows in the app until the last.
 3. **Results.** Results, standings and stats, and the public routes.
 4. **Administrators.** Invitations, accepting and removing.
 5. **UI: create and schedule.** Both wizards and the fixture editor, reachable by URL only.
+   Until there's a home page, a new league leads straight to its first season's wizard, and that to the fixture editor, which also has **Go live**.
 6. **UI: follow.** The list, home page, public view, result entry, sharing, administrators, and the tab itself.
 
 Deploy order in CI: `DartsyLeagueService`, then `DartsyMatchEngine` (whose throttles need the routes to exist), then the UI.

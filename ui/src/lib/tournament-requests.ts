@@ -1,4 +1,4 @@
-import { authFetch, MATCH_ENGINE_URL } from "@/lib/auth";
+import { asJson, send } from "@/lib/api-request";
 import {
   type Format,
   readTournament,
@@ -16,20 +16,10 @@ import { readLiveMatch, type Watched } from "@/lib/live-match";
 import type { MatchHistoryDetail } from "@/lib/types";
 
 /*
- * Tournaments through match-engine's API (spec: tournaments, D9; tournament-board-scoring, D27-D32). Every call throws on failure; a TournamentRequestError
+ * Tournaments through match-engine's API (spec: tournaments, D9; tournament-board-scoring, D27-D32). Every call throws on failure; an ApiRequestError
  * says which status it failed with, so a screen can tell a deleted tournament (404) or a change made elsewhere first
  * (409) from match-engine being down.
  */
-
-export class TournamentRequestError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-    this.name = "TournamentRequestError";
-  }
-}
 
 /** POST /tournaments. The ID is made here, so a resend makes one tournament (D9). */
 export interface CreateTournamentRequest {
@@ -47,18 +37,6 @@ export interface CreateTournamentRequest {
 
 /** What can be changed before the draw (D30). */
 export type TournamentEdit = Pick<CreateTournamentRequest, "startsAt" | "players">;
-
-async function send(path: string, init: RequestInit, what: string): Promise<Response> {
-  const response = await authFetch(`${MATCH_ENGINE_URL}${path}`, init);
-  if (!response.ok) throw new TournamentRequestError(`Couldn't ${what}: HTTP ${response.status}`, response.status);
-  return response;
-}
-
-const asJson = (method: string, body: unknown): RequestInit => ({
-  method,
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify(body),
-});
 
 const tournamentUrl = (tournamentId: string) => `/tournaments/${encodeURIComponent(tournamentId)}`;
 const query = (parameters: Record<string, string | null>) => {

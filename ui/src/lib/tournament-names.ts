@@ -8,7 +8,7 @@ import { MAX_PLAYERS } from "@/lib/tournament";
  */
 
 /** Letters, digits, spaces and punctuation: no control or invisible formatting characters. */
-const PRINTABLE = /^[^\p{C}]+$/u;
+export const PRINTABLE = /^[^\p{C}]+$/u;
 
 /** Why a name can't be added, or null if it can. `others` are the names already in the list. */
 export function nameProblem(name: string, others: readonly string[]): string | null {

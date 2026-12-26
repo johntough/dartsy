@@ -1,5 +1,6 @@
 import { usePathname } from "next/navigation";
 import AppLayout from "@/app/(app)/layout";
+import { FixturesScreen, NewLeagueScreen, NewSeasonScreen } from "@/components/league-screens";
 import MatchScreen from "@/components/match-screen";
 import NewMatchScreen from "@/components/new-match-screen";
 import PlayScreen from "@/components/play-screen";
@@ -29,6 +30,9 @@ export const ROUTES: Record<string, () => React.ReactNode> = {
   "/tournaments/venue": VenueTournamentsScreen,
   "/tournament": TournamentPage,
   "/tournament/watch": WatchScreen,
+  "/leagues/new": NewLeagueScreen,
+  "/leagues/season/new": NewSeasonScreen,
+  "/leagues/season/fixtures": FixturesScreen,
   "/stats": StatsScreen,
   "/stats/lifetime": LifetimeStatsScreen,
   "/stats/matches": MatchHistoryScreen,

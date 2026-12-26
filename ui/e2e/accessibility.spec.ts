@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { bobs27HistoryGame, cricketHistoryGame, finish121HistoryGame, historyMatch, roundTheBoardHistoryGame } from "../src/test/fake-match-engine";
 import { dateLimits } from "../src/lib/tournament-time";
+import { draftSeason, fakeLeague, LEAGUE_ID, SEASON_ID } from "../src/test/fake-leagues";
 import { fakeTournament, saveVisits, startOnBoard, undrawnTournament } from "../src/test/fake-tournaments";
 import { enter, expect, joinGroups, openHome, openTab, test, winLegAsPlayer1 } from "./fixtures";
 
@@ -461,6 +462,63 @@ test("the screens of a tournament scored on boards", async ({ page, api }) => {
   await expect(page.getByText(/anyone signed in can watch a live match/)).toBeVisible();
   await expectNoViolations(page, "create: with live viewing");
   await page.screenshot({ path: test.info().outputPath("wizard-live-viewing.png"), fullPage: true });
+});
+
+test("the screens for setting up a league", async ({ page, api }) => {
+  await page.goto("/leagues/new");
+  await page.getByRole("textbox", { name: "League name" }).fill("Eastwick Darts");
+  await expect(page.getByText("That address is free")).toBeAttached();
+  await expectNoViolations(page, "new league: details");
+  await page.getByRole("textbox", { name: "Web address" }).fill("new");
+  await expect(page.getByText(/is kept for Dartsy's own pages/)).toBeVisible();
+  await expectNoViolations(page, "new league: an address it can't have");
+  await page.getByRole("textbox", { name: "Web address" }).fill("eastwick");
+  await page.getByRole("tab", { name: "4" }).click();
+  await page.getByRole("button", { name: "Next" }).click();
+  const team = page.getByRole("textbox", { name: "Team name" });
+  for (let division = 1; division <= 4; division++) {
+    await page.getByRole("tab", { name: `Division ${division}` }).click();
+    for (const name of [`Anchor ${division}`, `Bell ${division}`, `Bell ${division}`]) {
+      await team.fill(name);
+      await team.press("Enter");
+    }
+  }
+  await expect(page.getByText("Bell 4 is already in Division 4")).toBeVisible();
+  await expectNoViolations(page, "new league: teams");
+  await page.getByRole("button", { name: "Next" }).click();
+  await expectNoViolations(page, "new league: format and points");
+  await page.getByRole("button", { name: "Create League" }).click();
+
+  await page.getByRole("textbox", { name: "Season name" }).fill("Winter");
+  await expectNoViolations(page, "new season: name");
+  await page.getByRole("button", { name: "Next" }).click();
+  await expectNoViolations(page, "new season: teams and format");
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByLabel("Start date").fill("2020-01-01");
+  await expect(page.getByText("Choose a date within a year of today")).toBeVisible();
+  await expectNoViolations(page, "new season: start date");
+
+  api.leagues = [fakeLeague({ seasons: [draftSeason([["2026-10-05", "Anchor", "Bell"], ["2026-10-05", "Crown", "Bell"], ["2026-09-28", "Crown", "Dolphin"]])] })];
+  await page.goto(`/leagues/season/fixtures?id=${LEAGUE_ID}&season=${SEASON_ID}`);
+  await expect(page.getByText("Bell plays twice on this date")).toBeVisible();
+  await page.getByRole("button", { name: "Swap home and away: Crown v Dolphin" }).click();
+  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+  await expectNoViolations(page, "the fixture editor");
+  await page.getByRole("button", { name: "Change Anchor v Bell" }).click();
+  await expectNoViolations(page, "changing a fixture");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Move day: Mon 5 Oct 2026" }).click();
+  await expectNoViolations(page, "moving a match day");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Go live" }).click();
+  await expectNoViolations(page, "going live");
+  await page.getByRole("button", { name: "Go Live" }).click();
+  await expect(page.getByText("This season is live, so only its dates can change.")).toBeVisible();
+  await expectNoViolations(page, "a live season's fixtures");
+
+  await page.goto("/leagues/season/new?id=nobody");
+  await expect(page.getByText(/^This league doesn't exist/)).toBeVisible();
+  await expectNoViolations(page, "no such league");
 });
 
 test("watching a match", async ({ page, api }) => {

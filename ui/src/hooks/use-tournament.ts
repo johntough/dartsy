@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
+import { hasStatus } from "@/lib/api-request";
 import type { Result, Tournament } from "@/lib/tournament";
 import {
   deleteTournament,
@@ -13,7 +14,6 @@ import {
   renamePlayer,
   setBoardCount,
   type TournamentEdit,
-  TournamentRequestError,
   unpairBoard,
 } from "@/lib/tournament-requests";
 import type { Destination } from "@/lib/tournament-boards";
@@ -64,11 +64,7 @@ export function useTournament(tournamentId: string) {
       console.error("Couldn't load the tournament", error);
       // Once it's shown, a failed refresh leaves it showing: the next one will catch up.
       setState((current) =>
-        error instanceof TournamentRequestError && error.status === 404
-          ? { kind: "notFound" }
-          : current.kind === "ready"
-            ? current
-            : { kind: "error" },
+        hasStatus(error, 404) ? { kind: "notFound" } : current.kind === "ready" ? current : { kind: "error" },
       );
     }
   }, [tournamentId, show]);
@@ -112,7 +108,7 @@ export function useTournament(tournamentId: string) {
       return "saved";
     } catch (error) {
       console.error(`Couldn't ${what}`, error);
-      if (error instanceof TournamentRequestError && error.status === 409) {
+      if (hasStatus(error, 409)) {
         toast({ title: "This Tournament Was Updated Elsewhere", description: "It's been reloaded: check it and try again." });
         await load();
         return "reloaded";

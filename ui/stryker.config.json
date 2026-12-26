@@ -60,6 +60,10 @@
     "src/lib/tournament-time.ts",
     "src/lib/venues.ts",
     "src/lib/bracket-layout.ts",
+    "src/lib/league.ts",
+    "src/lib/league-setup.ts",
+    "src/lib/fixtures.ts",
+    "src/lib/fixture-edits.ts",
     "src/lib/return-to.ts",
     "src/lib/tabs.ts",
     "src/lib/trail.ts"

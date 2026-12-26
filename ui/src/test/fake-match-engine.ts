@@ -3,6 +3,7 @@ import type { Result, Side } from "@/lib/tournament";
 import type { Destination } from "@/lib/tournament-boards";
 import type { CreateTournamentRequest, TournamentEdit } from "@/lib/tournament-requests";
 import { normaliseKey } from "@/lib/venues";
+import { answerLeagues, type FakeLeague } from "@/test/fake-leagues";
 import {
   type FakeCurrentLeg,
   type FakeTournament,
@@ -94,6 +95,8 @@ export class FakeMatchEngine {
   tournaments: FakeTournament[] = [];
   /** Tournaments in a page of a list; the real one has 30. */
   tournamentPageSize = 30;
+  /** Every league, by anyone. */
+  leagues: FakeLeague[] = [];
   /** How many codes to pair a board have been made, and those not used yet. */
   pairings = 0;
   codes: string[] = [];
@@ -138,6 +141,10 @@ export class FakeMatchEngine {
 
   private answer(method: string, path: string, body: unknown): Response {
     if (/^\/(tournaments|venues)(\/|\?|$)/.test(path)) return this.answerTournaments(method, path, body);
+    if (/^\/(leagues|league-addresses)\//.test(`${path}/`)) {
+      const { status, body: answered } = answerLeagues(this.leagues, this.user.idpSubject, method, path, body);
+      return json(answered, status);
+    }
     const route = `${method} ${path}`;
     if (route === "GET /user/me") return this.registered ? json(this.user) : json({ message: "Not found" }, 404);
     if (route === "PUT /user/me") {
