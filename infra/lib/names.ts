@@ -57,6 +57,13 @@ export const TOURNAMENT_SCORING_TABLE_NAME = 'dartsy-tournament-scoring';
 export const LIVE_EVENTS_API_NAME = 'dartsy-live';
 export const LIVE_CHANNEL_NAMESPACE = 'live';
 
+// Leagues (spec: leagues). Created by CDK. league-service queries the indexes by these names: keep the two in step by
+// hand.
+export const LEAGUE_SERVICE_FUNCTION_NAME = 'dartsy-league-service';
+export const LEAGUES_TABLE_NAME = 'dartsy-leagues';
+export const LEAGUES_BY_LISTING_INDEX_NAME = 'byListing';
+export const LEAGUES_BY_ADMINISTRATOR_INDEX_NAME = 'byAdministrator';
+
 // Monitoring (MonitoringStack): the topic alarms notify, and the two dashboards.
 export const ALARM_TOPIC_NAME = 'dartsy-alarms';
 export const HEALTH_DASHBOARD_NAME = 'Dartsy-Health';

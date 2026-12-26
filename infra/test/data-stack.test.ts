@@ -15,8 +15,8 @@ const table = (name: string) => {
 };
 
 describe('DataStack', () => {
-  it('has exactly the ten tables', () => {
-    expect(Object.keys(tables)).toHaveLength(10);
+  it('has exactly the eleven tables', () => {
+    expect(Object.keys(tables)).toHaveLength(11);
   });
 
   // Same keys as dynamodb/init.sh and the Lambdas' repositories.
@@ -57,6 +57,7 @@ describe('DataStack', () => {
     expect(pitr('dartsy-tournaments')).toBe(true);
     expect(pitr('dartsy-venues')).toBe(true);
     expect(pitr('dartsy-tournament-scoring')).toBe(true);
+    expect(pitr('dartsy-leagues')).toBe(true);
     expect(pitr('dartsy-matches')).toBe(false);
   });
 
@@ -211,6 +212,60 @@ describe('DataStack', () => {
     expect(t.DeletionPolicy).toBe('Retain');
     expect(t.UpdateReplacePolicy).toBe('Retain');
     expect(t.Properties.Replicas[0].DeletionProtectionEnabled).toBe(true);
+  });
+
+  describe('leagues', () => {
+    const leagues = () => table('dartsy-leagues');
+
+    // Same keys as dynamodb/init.sh.
+    it('is keyed on league and item, on demand, and can never be deleted by a deploy', () => {
+      const t = leagues();
+      expect(t.Properties.KeySchema).toEqual([
+        { AttributeName: 'leagueId', KeyType: 'HASH' },
+        { AttributeName: 'itemKey', KeyType: 'RANGE' },
+      ]);
+      expect(t.Properties.BillingMode).toBe('PAY_PER_REQUEST');
+      expect(t.DeletionPolicy).toBe('Retain');
+      expect(t.UpdateReplacePolicy).toBe('Retain');
+      expect(t.Properties.Replicas[0].DeletionProtectionEnabled).toBe(true);
+    });
+
+    it('expires invitations on expiresAt', () => {
+      expect(leagues().Properties.TimeToLiveSpecification).toEqual({ AttributeName: 'expiresAt', Enabled: true });
+    });
+
+    it('lists leagues by name, projecting only what a row shows, and finds the ones someone runs', () => {
+      expect(leagues().Properties.GlobalSecondaryIndexes).toEqual([
+        {
+          IndexName: 'byListing',
+          KeySchema: [
+            { AttributeName: 'listing', KeyType: 'HASH' },
+            { AttributeName: 'nameOrder', KeyType: 'RANGE' },
+          ],
+          Projection: { ProjectionType: 'INCLUDE', NonKeyAttributes: ['summary'] },
+          WriteOnDemandThroughputSettings: { MaxWriteRequestUnits: 100 },
+        },
+        {
+          IndexName: 'byAdministrator',
+          KeySchema: [
+            { AttributeName: 'adminSubject', KeyType: 'HASH' },
+            { AttributeName: 'leagueId', KeyType: 'RANGE' },
+          ],
+          Projection: { ProjectionType: 'KEYS_ONLY' },
+          WriteOnDemandThroughputSettings: { MaxWriteRequestUnits: 100 },
+        },
+      ]);
+    });
+
+    it('has a throughput ceiling of 100 request units a second, on the table and both indexes', () => {
+      expect(leagues().Properties.WriteOnDemandThroughputSettings).toEqual({ MaxWriteRequestUnits: 100 });
+      const [replica] = leagues().Properties.Replicas;
+      expect(replica.ReadOnDemandThroughputSettings).toEqual({ MaxReadRequestUnits: 100 });
+      expect(replica.GlobalSecondaryIndexes).toEqual([
+        { IndexName: 'byListing', ReadOnDemandThroughputSettings: { MaxReadRequestUnits: 100 } },
+        { IndexName: 'byAdministrator', ReadOnDemandThroughputSettings: { MaxReadRequestUnits: 100 } },
+      ]);
+    });
   });
 
   describe('queues', () => {

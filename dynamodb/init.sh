@@ -173,11 +173,35 @@ else
   echo "Created table tournament-scoring (tournamentId, itemKey)"
 fi
 
-if ddb describe-time-to-live --table-name matches | grep -q '"TimeToLiveStatus": "ENABLED"'; then
-  echo "TTL already enabled on matches"
+# Leagues: each league's items together (itemKey LEAGUE, ADMIN#..., SEASON#...), and two global indexes: the leagues in
+# each list by name, and the ones someone runs. Mirrors infra/lib/data-stack.ts.
+if ddb describe-table --table-name leagues >/dev/null 2>&1; then
+  echo "Table leagues already exists"
 else
-  ddb update-time-to-live \
-    --table-name matches \
-    --time-to-live-specification "Enabled=true,AttributeName=expiresAt" >/dev/null
-  echo "Enabled TTL on matches (expiresAt)"
+  ddb create-table \
+    --table-name leagues \
+    --attribute-definitions \
+      AttributeName=leagueId,AttributeType=S \
+      AttributeName=itemKey,AttributeType=S \
+      AttributeName=listing,AttributeType=S \
+      AttributeName=nameOrder,AttributeType=S \
+      AttributeName=adminSubject,AttributeType=S \
+    --key-schema AttributeName=leagueId,KeyType=HASH AttributeName=itemKey,KeyType=RANGE \
+    --global-secondary-indexes \
+      "IndexName=byListing,KeySchema=[{AttributeName=listing,KeyType=HASH},{AttributeName=nameOrder,KeyType=RANGE}],Projection={ProjectionType=INCLUDE,NonKeyAttributes=[summary]}" \
+      "IndexName=byAdministrator,KeySchema=[{AttributeName=adminSubject,KeyType=HASH},{AttributeName=leagueId,KeyType=RANGE}],Projection={ProjectionType=KEYS_ONLY}" \
+    --billing-mode PAY_PER_REQUEST >/dev/null
+  echo "Created table leagues (leagueId, itemKey; indexes byListing, byAdministrator)"
 fi
+
+# matches, and leagues' invitations.
+for table in matches leagues; do
+  if ddb describe-time-to-live --table-name "$table" | grep -q '"TimeToLiveStatus": "ENABLED"'; then
+    echo "TTL already enabled on $table"
+  else
+    ddb update-time-to-live \
+      --table-name "$table" \
+      --time-to-live-specification "Enabled=true,AttributeName=expiresAt" >/dev/null
+    echo "Enabled TTL on $table (expiresAt)"
+  fi
+done

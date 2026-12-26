@@ -52,7 +52,8 @@ export interface MatchEngineStackProps extends StackProps {
 
 /**
  * match-engine behind an API Gateway HTTP API: users, local matches and score saves. The API is this stack's, with its
- * stage and CORS; tournament-service adds its own routes to it (TournamentServiceStack).
+ * stage and CORS; tournament-service and league-service add their own routes to it
+ * (TournamentServiceStack, LeagueServiceStack).
  *
  * First built by hand with the AWS CLI and adopted with `cdk import`, so every property here matches what was
  * created. As in MatchCompletionStack, permissions are one inline policy on the role and everything is retained. The

@@ -9,6 +9,9 @@ import {
   CRICKET_HISTORY_TABLE_NAME,
   FINISH_121_HISTORY_INDEX_NAME,
   FINISH_121_HISTORY_TABLE_NAME,
+  LEAGUES_BY_ADMINISTRATOR_INDEX_NAME,
+  LEAGUES_BY_LISTING_INDEX_NAME,
+  LEAGUES_TABLE_NAME,
   MATCHES_TABLE_NAME,
   MATCH_COMPLETION_DLQ_NAME,
   MATCH_HISTORY_INDEX_NAME,
@@ -52,6 +55,12 @@ const TOURNAMENTS_MAX_REQUEST_UNITS_PER_SECOND = 100;
  * (tournament-board-scoring, Cost and capacity). The monthly budget (DartsyMonitoring) warns if it's ever abused.
  */
 const TOURNAMENT_SCORING_MAX_REQUEST_UNITS_PER_SECOND = 100;
+
+/**
+ * The leagues table's ceiling, and each of its indexes'. Saving the largest division's fixtures is about 55 write units
+ * and reading one about 25 (spec: leagues, What each action costs).
+ */
+const LEAGUES_MAX_REQUEST_UNITS_PER_SECOND = 100;
 
 /**
  * What both tournament indexes project: the fields a list shows, about 200 bytes a tournament, never the bracket. An
@@ -99,6 +108,11 @@ export class DataStack extends Stack {
    * tournament-board-scoring).
    */
   readonly tournamentScoringTable: TableV2;
+  /**
+   * Every league, with its seasons, fixtures, results, administrators and invitations. Read and written by
+   * league-service only (spec: leagues).
+   */
+  readonly leaguesTable: TableV2;
 
   constructor(scope: Construct, id: string, props: StackProps) {
     super(scope, id, { ...props, terminationProtection: true });
@@ -333,6 +347,48 @@ export class DataStack extends Stack {
         maxWriteRequestUnits: TOURNAMENT_SCORING_MAX_REQUEST_UNITS_PER_SECOND,
       }),
       // A finished match's item is its stats, which can't be rebuilt: kept for good (no TTL), and recoverable.
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+      deletionProtection: true,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    this.leaguesTable = new TableV2(this, 'LeaguesTable', {
+      tableName: LEAGUES_TABLE_NAME,
+      // A league's items together: itemKey is LEAGUE, ADMIN#<adminId>, or SEASON#<seasonId>#... for a season, its
+      // divisions and their results, so one Query reads a division whole. An address and an invitation have partition
+      // keys of their own (ADDRESS#<address>, INVITE#<hash>), which is what makes an address unique.
+      partitionKey: { name: 'leagueId', type: AttributeType.STRING },
+      sortKey: { name: 'itemKey', type: AttributeType.STRING },
+      globalSecondaryIndexes: [
+        {
+          // The Active and Finished lists, by name (D2). Only a league that has gone live has a listing, so the others
+          // aren't in here. Projects one map holding what a row shows, so a new field for the list goes inside it: an
+          // index's projection can't be changed later.
+          indexName: LEAGUES_BY_LISTING_INDEX_NAME,
+          partitionKey: { name: 'listing', type: AttributeType.STRING },
+          sortKey: { name: 'nameOrder', type: AttributeType.STRING },
+          projectionType: ProjectionType.INCLUDE,
+          nonKeyAttributes: ['summary'],
+          maxReadRequestUnits: LEAGUES_MAX_REQUEST_UNITS_PER_SECOND,
+          maxWriteRequestUnits: LEAGUES_MAX_REQUEST_UNITS_PER_SECOND,
+        },
+        {
+          // The leagues someone runs, from their ADMIN# items. The leagues themselves are then read by ID.
+          indexName: LEAGUES_BY_ADMINISTRATOR_INDEX_NAME,
+          partitionKey: { name: 'adminSubject', type: AttributeType.STRING },
+          sortKey: { name: 'leagueId', type: AttributeType.STRING },
+          projectionType: ProjectionType.KEYS_ONLY,
+          maxReadRequestUnits: LEAGUES_MAX_REQUEST_UNITS_PER_SECOND,
+          maxWriteRequestUnits: LEAGUES_MAX_REQUEST_UNITS_PER_SECOND,
+        },
+      ],
+      billing: Billing.onDemand({
+        maxReadRequestUnits: LEAGUES_MAX_REQUEST_UNITS_PER_SECOND,
+        maxWriteRequestUnits: LEAGUES_MAX_REQUEST_UNITS_PER_SECOND,
+      }),
+      // Epoch seconds, set on invitations only: everything else is kept.
+      timeToLiveAttribute: 'expiresAt',
+      // Fixtures and results entered by hand can't be rebuilt from anywhere else.
       pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
       deletionProtection: true,
       removalPolicy: RemovalPolicy.RETAIN,

@@ -1,5 +1,6 @@
 import { App, Tags } from 'aws-cdk-lib';
 import { DataStack } from '../lib/data-stack.ts';
+import { LeagueServiceStack } from '../lib/league-service-stack.ts';
 import { MatchCompletionStack } from '../lib/match-completion-stack.ts';
 import { MatchEngineStack } from '../lib/match-engine-stack.ts';
 import { MonitoringStack } from '../lib/monitoring-stack.ts';
@@ -54,6 +55,17 @@ tournamentService.addStackDependency(data);
 // Its stage sets throttles for some of tournament-service's routes, which must exist first. CI deploys in this order.
 matchEngine.addStackDependency(tournamentService);
 
+const leagueService = new LeagueServiceStack(app, 'DartsyLeagueService', {
+  env,
+  description: "Dartsy league-service Lambda: leagues, on match-engine's HTTP API",
+  apiId,
+  userPoolId,
+  appClientId,
+});
+leagueService.addStackDependency(data);
+// As tournament-service's: its busiest routes will have throttles on the stage, so they must exist first.
+matchEngine.addStackDependency(leagueService);
+
 // Dashboards and alarms. Metrics are found by name, so it references no other stack and can deploy at any time.
 const monitoring = new MonitoringStack(app, 'DartsyMonitoring', {
   env,
@@ -65,6 +77,6 @@ const monitoring = new MonitoringStack(app, 'DartsyMonitoring', {
   appClientId,
 });
 
-for (const stack of [data, matchCompletion, matchEngine, tournamentService, monitoring]) {
+for (const stack of [data, matchCompletion, matchEngine, tournamentService, leagueService, monitoring]) {
   Tags.of(stack).add('project', 'dartsy');
 }

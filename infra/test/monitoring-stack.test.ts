@@ -165,9 +165,9 @@ describe('MonitoringStack', () => {
     expect(name('LambdaErrors2')).toBe('dartsy-round-the-board-completion-errors');
   });
 
-  it("leaves the API's two functions to the 5xx alarm, which names both", () => {
+  it("leaves the API's functions to the 5xx alarm, which names each", () => {
     expect(alarms().map((properties) => properties.AlarmName)).not.toContain('dartsy-match-engine-errors');
-    expect(alarm('dartsy-api-5xx').AlarmDescription).toMatch(/match-engine or tournament-service/);
+    expect(alarm('dartsy-api-5xx').AlarmDescription).toMatch(/match-engine, tournament-service or league-service/);
   });
 
   it("alarms on any 5xx from the API's $default stage", () => {
@@ -198,6 +198,7 @@ describe('MonitoringStack', () => {
     for (const name of [
       'dartsy-match-engine',
       'dartsy-tournament-service',
+      'dartsy-league-service',
       'dartsy-match-completion',
       'dartsy-round-the-board-completion',
       'dartsy-match-completion.fifo',
@@ -214,6 +215,7 @@ describe('MonitoringStack', () => {
       'dartsy-tournaments',
       'dartsy-venues',
       'dartsy-tournament-scoring',
+      'dartsy-leagues',
     ]) {
       expect(metrics).toContain(`"${name}"`);
     }
@@ -223,6 +225,7 @@ describe('MonitoringStack', () => {
     for (const query of [...health, ...queries('Dartsy-Usage')].filter((q) => /event = "request"|level = "ERROR"/.test(q))) {
       expect(query).toContain("'/aws/lambda/dartsy-match-engine'");
       expect(query).toContain("'/aws/lambda/dartsy-tournament-service'");
+      expect(query).toContain("'/aws/lambda/dartsy-league-service'");
     }
   });
 

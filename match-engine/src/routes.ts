@@ -1,7 +1,7 @@
 /**
  * match-engine's routes, as API Gateway route keys. The single list behind the handler's route table, the local gateway
- * and the HTTP API's routes in infra/, so the three can't disagree. tournament-service has the API's other routes, in its
- * own routes.ts. No imports: infra/ imports this file directly.
+ * and the HTTP API's routes in infra/, so the three can't disagree. tournament-service and league-service have the API's other
+ * routes, each in its own routes.ts. No imports: infra/ imports this file directly.
  *
  * One route per endpoint rather than ANY /{proxy+} (D3): a catch-all route also catches CORS preflights, which then
  * hit the JWT authorizer and fail with 401. With explicit routes no route matches OPTIONS, so API Gateway answers

@@ -52,7 +52,7 @@ It costs a second set of CI jobs, a compose service, a stack and its own cold st
 
 ### Data model
 
-One table, `dartsy-leagues`: partition key `leagueId`, sort key `itemKey`. Invitations expire through the table's TTL. The league's address has an item of its own, whose partition key is the address: that's what makes it unique.
+One table, `dartsy-leagues`: partition key `leagueId`, sort key `itemKey`. Invitations expire through the table's TTL (`expiresAt`, set on nothing else). The league's address has an item of its own, whose partition key is the address: that's what makes it unique.
 
 | `itemKey` | Holds | Size |
 |---|---|---|
@@ -69,7 +69,7 @@ Two decisions matter most here:
 - **Fixtures are together, results are apart.** Fixtures are edited as a whole draft, so they're one item. Results arrive one at a time, so each is a small item. With an item per fixture, finalising the largest season would write 2,100 items, more than a 10-second Lambda could do within the table's write cap. Here, going live only changes a status.
 - **A season keeps its own copy of the teams and rules.** Teams are promoted, join and leave. Without a copy, changing next year's teams would rewrite last year's table.
 
-Two global indexes serve the lists. `byListing` holds summaries only:
+Two global indexes serve the lists. `byListing` holds summaries only: one map, `summary`, with what a row shows (D4) and the address it links to. An index's projection can't be changed later, so a new field for the list goes inside the map.
 
 | Index | Partition key | Sort key | For |
 |---|---|---|---|

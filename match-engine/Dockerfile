@@ -17,10 +17,11 @@ COPY tsconfig.json build.mjs ./
 COPY src ./src
 RUN node build.mjs
 
-# The gateway sends each request to the function whose route it matches, so it needs tournament-service's routes too, from
-# the build context named "tournament-service".
+# The gateway sends each request to the function whose route it matches, so it needs the other services' routes too, from
+# the build contexts named after them.
 FROM build AS gateway-build
 COPY --from=tournament-service src/routes.ts /tournament-service/src/routes.ts
+COPY --from=league-service src/routes.ts /league-service/src/routes.ts
 COPY local ./local
 RUN node build.mjs --gateway
 

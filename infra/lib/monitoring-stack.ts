@@ -26,6 +26,8 @@ import {
   CRICKET_HISTORY_TABLE_NAME,
   FINISH_121_HISTORY_TABLE_NAME,
   HEALTH_DASHBOARD_NAME,
+  LEAGUES_TABLE_NAME,
+  LEAGUE_SERVICE_FUNCTION_NAME,
   MATCHES_TABLE_NAME,
   MATCH_COMPLETION_DLQ_NAME,
   MATCH_COMPLETION_FUNCTION_NAME,
@@ -45,7 +47,7 @@ import {
 } from './names.ts';
 
 export interface MonitoringStackProps extends StackProps {
-  /** The HTTP API in front of match-engine and tournament-service. Its $default stage is the one served. */
+  /** The HTTP API in front of match-engine, tournament-service and league-service. Its $default stage is the one served. */
   apiId: string;
   /** The Amplify Hosting app and environment serving the UI. */
   amplifyAppName: string;
@@ -56,7 +58,7 @@ export interface MonitoringStackProps extends StackProps {
 }
 
 /** The functions behind the HTTP API, and the ones that run from the queues. */
-const API_FUNCTIONS = [MATCH_ENGINE_FUNCTION_NAME, TOURNAMENT_SERVICE_FUNCTION_NAME];
+const API_FUNCTIONS = [MATCH_ENGINE_FUNCTION_NAME, TOURNAMENT_SERVICE_FUNCTION_NAME, LEAGUE_SERVICE_FUNCTION_NAME];
 const QUEUE_FUNCTIONS = [MATCH_COMPLETION_FUNCTION_NAME, ROUND_THE_BOARD_FUNCTION_NAME];
 const FUNCTIONS = [...API_FUNCTIONS, ...QUEUE_FUNCTIONS];
 const QUEUES = [MATCH_COMPLETION_QUEUE_NAME, ROUND_THE_BOARD_QUEUE_NAME];
@@ -72,10 +74,11 @@ const TABLES = [
   TOURNAMENTS_TABLE_NAME,
   VENUES_TABLE_NAME,
   TOURNAMENT_SCORING_TABLE_NAME,
+  LEAGUES_TABLE_NAME,
 ];
 const logGroupOf = (functionName: string) => `/aws/lambda/${functionName}`;
 const LOG_GROUPS = FUNCTIONS.map(logGroupOf);
-/** Both API functions log one summary line per request. */
+/** Each API function logs one summary line per request. */
 const API_LOG_GROUPS = API_FUNCTIONS.map(logGroupOf);
 
 /** The functions' timeout (10 s in each service stack), drawn on the duration graph. */
@@ -243,7 +246,7 @@ export class MonitoringStack extends Stack {
           MAX_QUEUE_AGE_SECONDS,
         ),
       ),
-      // Only the functions that run from queues: the API's are behind dartsy-api-5xx, which a crash or timeout in either
+      // Only the functions that run from queues: the API's are behind dartsy-api-5xx, which a crash or timeout in any
       // sets off too (D37 of tournament-board-scoring). From 1, as LambdaErrors0 was match-engine's: renumbering these
       // would make CloudFormation create each alarm under a name that's still in use, then delete it.
       ...QUEUE_FUNCTIONS.map((name, i) =>
@@ -252,7 +255,7 @@ export class MonitoringStack extends Stack {
       alarm(
         'Api5xx',
         'dartsy-api-5xx',
-        'match-engine or tournament-service answered with a 5xx, crashed or timed out. The Health dashboard\'s "Recent errors" widget has the detail.',
+        'match-engine, tournament-service or league-service answered with a 5xx, crashed or timed out. The Health dashboard\'s "Recent errors" widget has the detail.',
         api5xx,
         0,
       ),
@@ -283,12 +286,8 @@ export class MonitoringStack extends Stack {
           api5xx.with({ label: 'API 5xx' }),
           // No Lambda errors, which are graphed below and have the alarms beside this, nor API latency, also graphed
           // below. Leaving them out keeps the dashboard within the free 50 metrics.
-          new MathExpression({
-            expression: `MAX([${deadLetters.map((_, i) => `d${i}`).join(', ')}])`,
-            usingMetrics: Object.fromEntries(deadLetters.map((m, i) => [`d${i}`, m])),
-            label: 'Dead-lettered messages (should be 0)',
-            period: PERIOD,
-          }),
+          // Each queue's own number: a combined one would count as a metric more.
+          ...deadLetters.map((metric, i) => metric.with({ label: `${DEAD_LETTER_QUEUES[i]} (should be 0)` })),
         ],
       }),
       new AlarmStatusWidget({ title: 'Alarms', width: 6, height: 4, alarms }),
@@ -332,21 +331,18 @@ export class MonitoringStack extends Stack {
       }),
     );
 
+    // No graph of invocations: the table of memory and cold starts below counts them, and the API's are its requests.
+    // Leaving it out keeps the dashboard within the free 50 metrics.
     health.addWidgets(
-      new GraphWidget({
-        title: 'Lambda invocations',
-        width: 6,
-        left: FUNCTIONS.map((name) => lambda(name, 'Invocations', 'Sum')),
-      }),
-      new GraphWidget({ title: 'Lambda errors', width: 6, left: lambdaErrors }),
+      new GraphWidget({ title: 'Lambda errors', width: 8, left: lambdaErrors }),
       new GraphWidget({
         title: 'Lambda throttles',
-        width: 6,
+        width: 8,
         left: FUNCTIONS.map((name) => lambda(name, 'Throttles', 'Sum')),
       }),
       new GraphWidget({
         title: 'Lambda duration p95 (ms)',
-        width: 6,
+        width: 8,
         left: FUNCTIONS.map((name) => lambda(name, 'Duration', 'p95')),
         leftAnnotations: [{ value: FUNCTION_TIMEOUT_MS, label: 'Timeout' }],
       }),
