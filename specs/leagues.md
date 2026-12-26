@@ -1,4 +1,4 @@
-# Spec: Leagues (seasons, fixtures, results, tables and achievements)
+# Spec: Leagues (seasons, fixtures, results, tables and stats)
 
 **Status:** Proposed 2026-12-26, not built. Complexity: **86 / 100** ([why](#complexity-86--100)). Revised the same day with the user: **a league can be viewed without signing in**, on by default (D34, D38, D39), and **its link is a short address the creator chooses**, such as `/leagues/ewdl` (D31). **The creator can invite other administrators** with one-time links (D41–D44). **Automatic fixture generation is left out of the first version**: fixtures are entered by hand, and the generator's design is kept under [Later](#later-generating-fixtures). There are no open questions. Decisions marked **(added)** weren't in the request: they fill a gap, and are easy to drop or change.
 
@@ -10,8 +10,8 @@ A signed-in player can create a team darts league, run it season after season, a
 - **Create a league:** its name, an optional description, the divisions (up to 5), the teams in each (up to 15), the match format (such as best of 12) and the points system.
 - **Create a season** ("2027", "Summer 2027"): a start date, then the fixtures, entered by hand. They're a **draft** that can be edited until the season goes live.
 - **Go live:** once the fixtures are finalised, the season is live.
-- **Results:** an administrator enters each match's score, and any 180s, high checkouts and low legs. The table and achievements update from them.
-- **League home page:** one short, permanent link, such as `www.dartsy.co.uk/leagues/ewdl`, that by default needs no sign-in. It opens on the table of the current season's top division, and switches between divisions, past seasons, fixtures and achievements.
+- **Results:** an administrator enters each match's score, and any 180s, high checkouts and best legs. The table and stats update from them.
+- **League home page:** one short, permanent link, such as `www.dartsy.co.uk/leagues/ewdl`, that by default needs no sign-in. It opens on the table of the current season's top division, and switches between divisions, past seasons, fixtures and stats.
 - **Administrators:** the creator can share the work by sending someone a link that makes them an administrator. Each link works once, for one signed-in player.
 
 ### Words used here
@@ -44,7 +44,7 @@ It costs a second set of CI jobs, a compose service, a stack and its own cold st
 |---|---|---|
 | API | **The same HTTP API**, with routes added by a `DartsyLeagueService` stack | Keeps one URL, CORS setup and sign-in check. `TournamentServiceStack` does the same. |
 | Queue or async work | **None** | Every action is quick, and whoever asked is waiting for it. |
-| Table and achievements | **Worked out on every read, never stored** | A corrected result can't leave a wrong total behind. The fixtures are read for the page anyway. |
+| Table and stats | **Worked out on every read, never stored** | A corrected result can't leave a wrong total behind. The fixtures are read for the page anyway. |
 | Database | **One new DynamoDB table**, `dartsy-leagues` | Every read is by league, season and division, which are its keys. A relational database would suit the data, but adds a fixed cost and a second kind of store. |
 | Viewing without signing in | **Two separate, read-only public routes**, not the signed-in ones with the check removed | What's public is then an explicit list, and nothing else in the API changes. Tournament board devices already use routes with no authorizer. |
 | Live updates | **None:** load on opening, and again when the page regains focus | League results arrive weekly. Polling would only add cost. |
@@ -62,7 +62,7 @@ One table, `dartsy-leagues`: partition key `leagueId`, sort key `itemKey`. Invit
 | `INVITE` (under partition key `INVITE#<hash>`) | The `leagueId`, when it expires, and who used it | < 0.1 KB |
 | `SEASON#<seasonId>#INFO` | Name, status, rules, start date, division count, `resultCount`, `version` | < 1 KB |
 | `SEASON#<seasonId>#D<n>#DIVISION` | One division's teams and **all** its fixtures, `version` | ≈ 5 KB; ≈ 25 KB at most |
-| `SEASON#<seasonId>#D<n>#RESULT#<fixtureId>` | One match's score, 180s, checkouts and low legs, who last changed it, `version` | ≈ 0.4 KB |
+| `SEASON#<seasonId>#D<n>#RESULT#<fixtureId>` | One match's score, 180s, checkouts and best legs, who last changed it, `version` | ≈ 0.4 KB |
 
 Two decisions matter most here:
 
@@ -98,7 +98,7 @@ There's no `Scan`. The table and both indexes get the 100 units/s ceiling the to
 
 | # | Decision | Notes |
 |---|---|---|
-| D1 | **A fifth tab, "Leagues"** (`/leagues`), between Tournaments and Stats, with lucide's `ListOrdered` icon. | It reads as a league table, and is distinct from Stats' bar chart. **Check the bar at 320 and 360 px:** five tabs leave 64 px each at 320, and "Tournaments" is about that wide already. If it doesn't fit, use smaller labels on narrow screens. |
+| D1 | **A fifth tab, "Leagues"** (`/leagues`), between Tournaments and Stats, with lucide's `ListOrdered` icon. | It reads as a league table, and is distinct from Stats' bar chart. **"Tournaments" doesn't fit on small phones.** Measured in a mock-up, it's 76 px wide at today's size, and five tabs leave 78 px each on a 390 px phone, 72 at 360 and 64 at 320. Use smaller labels below 390 px, still readable and not cut off at 320. |
 | D2 | **Three lists: Active, Finished and Mine.** Active is the default: leagues with a live season. Finished: none live, but at least one completed. Mine: every league the caller created or helps run. | The request asks for active leagues. Finished keeps old ones findable **(added)**. Mine is where administrators find a league that isn't live yet **(added)**. |
 | D3 | **Search matches league names in the open list, in the browser**, using the same "contains" match as venues. | Typing reads nothing from the server. Each list is loaded whole; add paging if there are ever about 1,000 leagues. |
 | D4 | **A row shows** the league's name, current or latest season, number of divisions and teams, and who runs it. | League names needn't be unique, so the creator's name tells two apart. |
@@ -139,31 +139,33 @@ D15–D17 and D21 were the generator's: see [Later](#later-generating-fixtures).
 |---|---|---|
 | D22 | **A valid score** `{ home, away }` for best of `N` has `home + away ≤ N`, and either one side has more than `N / 2` or both have exactly `N / 2`. | Accepts leagues that stop once the match is won (7–3 in a best of 12) and those that play every game (8–4), with no extra setting. |
 | D23 | **Any administrator can enter, edit or clear a result** while the season is live. Every view then uses the new value. | A no-show is entered as whatever score the league's rules award. Administrators see who last changed a result **(added)**, as several people may now enter them. If two enter the same one at once, the second is told and shown the first. |
-| D24 | **Columns:** position, team, **P, W, D, L, GF, GA, GD, Pts**. D is left out when best of is odd. Teams that haven't played are listed with zeros. | On narrow phones the numbers scroll sideways and the team name stays put. A key below explains the letters. |
+| D24 | **Columns.** By default: position, team, **P, W, D, L, Pts**. **View detail**, below the table, adds **GF, GA and GD** and a key to the letters; **Hide detail** takes them away again. D is left out when best of is odd. Teams that haven't played are listed with zeros. | The default stays easy to read on a phone. The choice is kept while switching division or season, and starts hidden on each visit. With detail shown on narrow phones, the numbers scroll sideways if they don't fit, and the team name stays put. |
 | D25 | **Order: points, then games difference, then head to head.** | |
 | D26 | **Head to head, exactly.** Take the teams level on points and games difference. Rank them by points from **only their matches against each other**, then by games difference in those matches. If that separates some but not all, repeat among those still level. Teams that still can't be separated **share the position** (`2=`) and are listed A to Z. | Sharing the position was agreed with the user. Repeating matters with three or more teams level. |
 
-### Achievements
+### Stats
 
 | # | Decision | Notes |
 |---|---|---|
-| D27 | **Entered with a result, all optional.** 180s: player, team, how many. High checkouts: player, team, score. Low legs: player, team, darts. Up to 40 entries per match. | The team is one of the two playing. |
+| D27 | **Entered with a result, all optional.** 180s: player, team, how many. High checkouts: player, team, score. Best legs: player, team, darts. Up to 40 entries per match. | The team is one of the two playing. |
 | D28 | **Checks.** 180s: 1–50 per entry. A checkout must be possible: 2–170, except 159, 162, 163, 165, 166, 168 and 169. A leg: 6–99 darts. | What counts as "notable" is left to whoever enters it. The form hints at 100+ checkouts and legs of 18 darts or fewer. |
 | D29 | **Player names are free text**, 1–24 characters. In a public league the form suggests a first name and initial. While typing, names already used for that team this season are suggested. The same name in the same team, ignoring case, is the same player. | Suggestions stop "Dave S" and "Dave Smith" splitting one player's 180s. They come from the division already loaded, so there's no extra request. |
-| D30 | **The Achievements tab has three lists per division, per season:** **Most 180s** (each player's total), **Highest finishes** and **Lowest legs** (each one listed, so a player can appear twice). Ties share a position. Each shows the top 10, with Show all. | |
+| D30 | **The Stats tab has three lists per division, per season:** **Most 180s** (each player's total), **Highest finishes** and **Best legs** (each one listed, so a player can appear twice). Ties share a position. Each shows the top 10, with Show all. | |
 
 ### Home page, sharing and access
 
 | # | Decision | Notes |
 |---|---|---|
-| D31 | **The permanent link is `/leagues/<address>`**, such as `/leagues/ewdl`. The wizard suggests an address from the name, and the creator can change it. 3–30 characters: `a`–`z`, `0`–`9` and single hyphens inside. **Unique, first come first served**, and capitals don't matter: `/leagues/EWDL` works. The wizard checks it's free before leaving step 1, and creating the league checks again. | It opens on the **Table** tab, for the live season, or else the most recently started completed one, and Division 1. It stays the same from season to season. Being under `/leagues/`, it can only clash with the tab's own screens, so `new`, `season` and `join` can't be chosen. |
-| D32 | **Layout:** the league's name, description and Share; a season picker; division buttons (hidden if there's only one); then tabs **Table, Fixtures & results, Achievements**. | The season, division and tab are kept in the URL, so Back and refresh work. Changing the division keeps the tab. |
+| D31 | **The permanent link is `/leagues/<address>`**, such as `/leagues/ewdl`. The wizard suggests an address from the name, and the creator can change it. 3–30 characters: `a`–`z`, `0`–`9` and single hyphens inside. **Unique, first come first served**, and capitals don't matter: `/leagues/EWDL` works. The wizard checks it's free before leaving step 1, showing a green tick (a lighter green in dark mode, as the light theme's is too dark on navy), and creating the league checks again. | It opens on the **Table** tab, for the live season, or else the most recently started completed one, and Division 1. It stays the same from season to season. Being under `/leagues/`, it can only clash with the tab's own screens, so `new`, `season` and `join` can't be chosen. |
+| D32 | **Layout:** the league's name, description and Share; a season picker; division buttons (hidden if there's only one); then tabs **Table, Fixtures, Results, Stats**. | The season, division and tab are kept in the URL, so Back and refresh work. Changing the division keeps the tab. |
+| D45 | **Fixtures and Results are separate tabs.** Fixtures lists matches without a score, soonest first. **Entering a score moves a match to Results**, which lists the latest first. Clearing the score moves it back. | Nothing is moved in the database: a fixture with a result is shown in Results. An overdue match stays at the top of Fixtures until it's scored. Administrators enter a score from Fixtures, and correct one from Results. Once everything is played, Fixtures says so. |
+| D46 | **Manage**, beside the season picker, is shown to administrators only. It opens a menu: create a season, edit the draft's fixtures, change dates, rename teams, finish or reopen the season, league details (name, address, description, who can view) and **Administrators**. Deleting the league is there for the creator only. | Keeps the page simple for everyone who's only viewing. Scores are entered from Fixtures, not here (D45). |
 | D33 | **Share** sends the permanent link, with its current address, using the device's share sheet or else copying it, as tournaments do. | |
 | D34 | **"Anyone with the link can view" is a switch, on by default.** An administrator can change it at any time. **On:** no sign-in is needed. **Off:** any signed-in player can still view the league, and a signed-out visitor is asked to log in, then returned to it. | The wizard says plainly: "Anyone can see this league, including players' names. Turn this off to show it only to signed-in Dartsy players." Every league that has gone live is in the signed-in lists either way. |
 | D35 | **Only administrators can change anything**, checked in league-service on every request (403 for others). A draft season, or a league with nothing live yet, is a 404 to anyone else. No account's `subject` is ever returned. | |
 | D36 | **Edits are guarded by `version`.** A stale one is a 409, and the screen reloads. | As tournaments. |
 | D37 | **An administrator can delete a draft season. Only the creator can delete the league**, which asks for its name. Deleting removes results in batches and the league item last, so if it's interrupted, deleting again carries on. | A large league may take more than one request; the UI repeats it. |
-| D38 | **The public view is the home page, read-only:** table, fixtures and results, achievements, past seasons and divisions. It has no bottom bar and no edit controls. Its responses have their own schema, **without the creator's name or anything about accounts**. A draft season, a private league and an address nobody has all give the same 404, shown as "This league isn't available. If you have an account, log in to check." | The same 404 means nobody signed out can tell that a private league exists. Pages ask search engines not to index them (`robots: { index: false }`), as board mode does. |
+| D38 | **The public view is the home page, read-only:** table, fixtures, results, stats, past seasons and divisions. It has no bottom bar and no edit controls. Its responses have their own schema, **without the creator's name or anything about accounts**. A draft season, a private league and an address nobody has all give the same 404, shown as "This league isn't available. If you have an account, log in to check." | The same 404 means nobody signed out can tell that a private league exists. Pages ask search engines not to index them (`robots: { index: false }`), as board mode does. |
 | D39 | **An invitation to join**, below the table, for signed-out visitors: **"Practise for your next match: free games and stats on Dartsy"**, with **Sign in to play**, which leads to Practice. A smaller **Log in** at the top returns to the league. | A banner, never a pop-up: the table is what they came for. |
 | D40 | **An address can be changed later, and the old ones keep working**, up to 5 per league. They're freed only when the league is deleted. | A link already sent to a team, or printed, never breaks. |
 | D41 | **An invited administrator can do everything the creator can, except** invite or remove administrators, and delete the league. | One level of trust keeps this simple. Keeping invitations with the creator means one person always knows who has access. |
@@ -206,7 +208,7 @@ All need a signed-in caller, except the two under `/public`. Those marked * are 
 | `PUT /leagues/{leagueId}/seasons/{seasonId}` * | Name; and the start date, while a draft |
 | `DELETE /leagues/{leagueId}/seasons/{seasonId}` * | Deletes a draft |
 | `PUT /leagues/{leagueId}/seasons/{seasonId}/status` * | Go live, back to draft, finish, reopen |
-| `GET /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}` | **The table, fixtures, results and achievements** of one division |
+| `GET /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}` | **The table, fixtures, results and stats** of one division |
 | `PUT …/divisions/{division}/fixtures` * | Saves the fixtures; only dates may differ once live |
 | `PUT …/divisions/{division}/fixtures/{fixtureId}/result` * | Enters, edits or clears (`null`) a result; returns the updated division |
 | `PUT …/divisions/{division}/teams/{teamId}` * | Renames a team |
@@ -224,7 +226,7 @@ Fixtures are saved a division at a time, to stay within the write cap. The two `
 
 | Area | Change |
 |---|---|
-| `league-service/` (new) | Scaffolded from tournament-service. Pure modules: `fixture-rules.ts`, `standings.ts`, `achievements.ts`. Then `league.ts` (schemas and service), `league-repository.ts`, `routes.ts`, `handler.ts`, `config.ts`, and `events/` samples. |
+| `league-service/` (new) | Scaffolded from tournament-service. Pure modules: `fixture-rules.ts`, `standings.ts`, `stats.ts`. Then `league.ts` (schemas and service), `league-repository.ts`, `routes.ts`, `handler.ts`, `config.ts`, and `events/` samples. |
 | `shared/` | The helpers moved from tournament-service (above), which then imports them. |
 | `infra/lib/` | `names.ts`; the table and its indexes in `data-stack.ts`; a new `league-service-stack.ts`; the four throttles in `match-engine-stack.ts`; `bin/dartsy.ts`. |
 | `infra/lib/monitoring-stack.ts` | Adds the function and table. **No new alarm is needed**: `dartsy-api-5xx` covers the whole API. The dashboards are close to the free 50 metrics, so something may have to be combined; `monitoring-stack.test.ts` checks this. |
@@ -232,7 +234,7 @@ Fixtures are saved a division at a time, to stay within the write cap. The two `
 | Local | `docker-compose.yaml`, `docker-compose.e2e.yaml`, `dynamodb/init.sh`, `.env.example`, and a third function in `match-engine/local/gateway.ts`. |
 | UI: navigation | `lib/tabs.ts`, `bottom-nav.tsx`. `lib/return-to.ts` accepts only tournament links today: its strict pattern is extended to `/leagues/<address>`, `/leagues/join#<code>` and `/practice`. |
 | UI: routes | `/leagues`, `/leagues/new`, `/leagues/[address]`, `/leagues/season/new`, `/leagues/season/fixtures`, `/leagues/join`. All but `/leagues` and `/leagues/[address]` are full-screen tasks. `[address]` is the app's first dynamic route, so `test/fake-router.ts` and `test/app.tsx` need `useParams` and pattern matching. **Check one on an Amplify preview early.** |
-| UI: components | League list, league wizard, season wizard, fixture editor, home page, its public version and banner, standings table, fixtures list, result dialog, achievements, the Administrators screen, and the page for accepting an invitation. |
+| UI: components | League list, league wizard, season wizard, fixture editor, home page with its Manage menu, its public version and banner, standings table, fixtures list, result dialog, stats, the Administrators screen, and the page for accepting an invitation. |
 | UI: other | `lib/league.ts`, `lib/league-requests.ts`, `hooks/use-league.ts`, `test/fake-leagues.ts`. |
 | Docs | `README.md`, the architecture diagram. |
 
@@ -246,14 +248,14 @@ Fixtures are saved a division at a time, to stay within the write cap. The two `
   - each tie-break in turn; two and three teams level; a three-way tie that splits, then repeats; a tie nothing separates
   - editing or clearing a result gives the same table as never having entered it
 - **Scores:** every possible score for best of 1, 2, 11 and 12, against D22.
-- **Achievements:** totals by player and team, the same name in two teams, ties, impossible checkouts.
+- **Stats:** totals by player and team, the same name in two teams, ties, impossible checkouts.
 - **Service and handler:** for every changing route, whether a creator, an administrator, another player and a removed administrator are allowed; drafts hidden from others; 409s; only dates changing once live; one live season at a time; no account's `subject` ever returned.
 - **Addresses:** suggestions from names with accents, symbols or too few letters; capitals; two leagues claiming one address at once; a resent create; old addresses still working after a change, and freed on deletion.
 - **Invitations:** used once, including two people at the same moment (against DynamoDB Local); resent; expired but not yet removed by TTL; cancelled; already an administrator; the limits; the code never stored or logged.
 - **Public access:** only the two public routes lack an authorizer (an infra test); a private league, a draft and an unknown address give identical 404s; the response holds exactly the listed fields, so a new stored field can't leak; turning the switch off takes effect on the next request.
 - **Repository contracts** on the fake and DynamoDB Local, and **UI contract tests** against league-service's schemas.
 - **Mutation testing at 100%** on the three pure modules and the league rules, as for the other services' core logic.
-- **Playwright:** create a two-division league and a season, add fixtures on two dates, move one, go live, enter a result with a 180, and see the table and achievements; view it as another player, with no edit controls; open the link signed out, and see the league with no bar or edit controls; follow the banner through sign-in to Practice; open a private league signed out, log in and land on it; view a finished season; invite an administrator, accept while signed out by logging in, enter a result as them, and see the link refused for a third player; the five-tab bar at 320 px; accessibility checks on every new screen.
+- **Playwright:** create a two-division league and a season, add fixtures on two dates, move one, go live, enter a result with a 180, and see the table, with and without detail, and stats; view it as another player, with no edit controls; open the link signed out, and see the league with no bar or edit controls; follow the banner through sign-in to Practice; open a private league signed out, log in and land on it; view a finished season; invite an administrator, accept while signed out by logging in, enter a result as them, and see the link refused for a third player; the five-tab bar at 320 px; accessibility checks on every new screen.
 
 ## Rollout
 
@@ -261,7 +263,7 @@ Each PR can be merged on its own, and nothing shows in the app until the last.
 
 1. **Infra and scaffold.** The table, the empty service, its stack, CI and local setup. **Deploy `DartsyData` by hand before merging:** CI never does.
 2. **Leagues, seasons and fixtures.** The league, address, list, season and fixture routes, and going live.
-3. **Results.** Results, standings and achievements, and the public routes.
+3. **Results.** Results, standings and stats, and the public routes.
 4. **Administrators.** Invitations, accepting and removing.
 5. **UI: create and schedule.** Both wizards and the fixture editor, reachable by URL only.
 6. **UI: follow.** The list, home page, public view, result entry, sharing, administrators, and the tab itself.
@@ -277,7 +279,7 @@ Deploy order in CI: `DartsyLeagueService`, then `DartsyMatchEngine` (whose throt
 - Venues and start times for fixtures, reminders, and calendar export.
 - Bonus points, points deductions, points per game, and play-offs.
 - A team withdrawing mid-season. For now an administrator enters whatever scores the league awards.
-- All-time achievements across seasons.
+- All-time stats across seasons.
 - Custom division names.
 - Administrators limited to one division or team, such as captains entering only their own results.
 - Handing a league over to a new creator.
@@ -318,4 +320,4 @@ For comparison, tournaments were 79 and tournament board scoring 93. This was 85
 - **The patterns exist:** the service split, wizard, list and search, sharing, and versioned edits all follow tournaments.
 - **It stands alone.** The main risk to existing features is moving the shared helpers, which tournament-service's tests cover.
 
-**Where to cut, if needed:** entering achievements (about −8), or match-day moves (about −2).
+**Where to cut, if needed:** entering stats (about −8), or match-day moves (about −2).
