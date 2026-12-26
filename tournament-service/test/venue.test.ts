@@ -1,23 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { VENUE_NAME_MAX_LENGTH, VENUE_SCOPE, VenueNameSchema, normaliseKey, toVenue } from '../src/venue';
-
-describe('normaliseKey', () => {
-  it.each([
-    ['The Rose & Crown', 'the-rose-and-crown'],
-    ['the rose and crown ', 'the-rose-and-crown'],
-    ['THE ROSE AND CROWN!', 'the-rose-and-crown'],
-    ['  The   Crown\t', 'the-crown'],
-    ["O'Neill's Bar", 'oneills-bar'],
-    ['Rose&Crown', 'rose-and-crown'],
-    ['Café 22', 'café-22'],
-    ['Ｔｈｅ Ｃｒｏｗｎ', 'the-crown'],
-    ['The Crown, Leeds', 'the-crown-leeds'],
-    ['!!!', ''],
-    ['', ''],
-  ])('%j is %j', (name, key) => {
-    expect(normaliseKey(name)).toBe(key);
-  });
-});
+import { VENUE_NAME_MAX_LENGTH, VENUE_SCOPE, VenueNameSchema, toVenue } from '../src/venue';
 
 describe('VenueNameSchema', () => {
   it('trims a name', () => {

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { type LivePublisher, NO_LIVE_PUBLISHER, announce } from './board-live';
 import { logger } from './config';
 import { badRequest, conflict, forbidden, notFound } from '@dartsy/shared/http';
+import { PRINTABLE, normaliseKey } from '@dartsy/shared/names';
 import {
   type BoardStatus,
   type Format,
@@ -21,7 +22,7 @@ import {
 } from './tournament-bracket';
 import { MAX_PLAYERS, MIN_PLAYERS, type Rng, makeDraw } from './tournament-draw';
 import { type Destination, correctResult, isLocked, moveMatch, reschedule } from './tournament-schedule';
-import { PRINTABLE, type Venue, VenueNameSchema, normaliseKey } from './venue';
+import { type Venue, VenueNameSchema } from './venue';
 
 /*
  * Knockout tournaments (spec: tournaments). Any signed-in player can read any tournament; only its creator can change

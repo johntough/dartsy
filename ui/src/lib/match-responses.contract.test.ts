@@ -79,7 +79,7 @@ const { BoardService } = await import("../../../tournament-service/src/board-ser
 const { TournamentStatsService } = await import("../../../tournament-service/src/tournament-stats");
 const { LiveMatchService } = await import("../../../tournament-service/src/tournament-live");
 const { afterLegs } = await import("../../../tournament-service/test/played-match");
-const { normaliseKey: serverKey } = await import("../../../tournament-service/src/venue");
+const { normaliseKey: serverKey } = await import("../../../shared/src/names");
 const { apiEvent: tournamentEvent } = await import("../../../tournament-service/test/events");
 const { FakeBoardRepository, FakeCreatorNames, FakeTournamentRepository } = await import("../../../tournament-service/test/fakes");
 // What match-completion-service makes of the completed match match-engine publishes: the item it stores in the history.

@@ -68,7 +68,8 @@ services:
     networks:
       - app-network
 
-  # The league-service Lambda, under the RIE as match-engine is, with its invoke endpoint on port 8086.
+  # The league-service Lambda, under the RIE as match-engine is, with its invoke endpoint on port 8086:
+  #   curl -XPOST localhost:8086/2015-03-31/functions/function/invocations -d @league-service/events/list-my-leagues.json
   league-service:
     build:
       context: ./league-service

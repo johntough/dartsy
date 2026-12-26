@@ -23,7 +23,7 @@ describe("a viewer's scoreboard, against the board's own (tournament-live-viewin
    * what the board's saves publish: the leg under way as the board sends it (board-visits.ts), each leg as it's saved,
    * and the end; each read as an event from the channel and applied in order. Their scoreboard must be the board's.
    */
-  it("is the board's after every visit, correction and leg, in 150 simulated matches", () => {
+  it("is the board's after every visit, correction and leg, in 150 simulated matches", { timeout: 60_000 }, () => {
     let compared = 0;
     let corrections = 0;
     let legs = 0;

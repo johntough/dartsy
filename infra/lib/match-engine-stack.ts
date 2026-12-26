@@ -5,6 +5,7 @@ import { Architecture, CfnPermission, Function, Runtime } from 'aws-cdk-lib/aws-
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { Construct } from 'constructs';
 import { ROUTE_KEYS } from '../../match-engine/src/routes.ts';
+import type { RouteKey as LeagueRouteKey } from '../../league-service/src/routes.ts';
 import type { DeviceRouteKey, RouteKey as TournamentRouteKey } from '../../tournament-service/src/routes.ts';
 import {
   BOBS_27_HISTORY_INDEX_NAME,
@@ -29,13 +30,16 @@ import { serviceCode } from './service-code.ts';
 /**
  * The routes with their own throttle (spec: tournament-board-scoring, D14); every other has the stage's default, which
  * API Gateway applies to each route separately. Everyone watching a tournament polls its bracket every 30 seconds, so 5
- * a second is about 150 viewers. Pairing is rare, and open to anyone, so it gets less.
+ * a second is about 150 viewers. A league's link can bring many people at once (spec: leagues, Routes): its page is the
+ * league, then a division. Pairing is rare, and open to anyone, so it gets less.
  *
  * CloudFormation passes these on as they are, so the names are its own. Each route must already exist, so
- * DartsyTournamentService deploys before this stack.
+ * DartsyTournamentService and DartsyLeagueService deploy before this stack.
  */
-const ROUTE_THROTTLES: Partial<Record<TournamentRouteKey | DeviceRouteKey, object>> = {
+const ROUTE_THROTTLES: Partial<Record<TournamentRouteKey | DeviceRouteKey | LeagueRouteKey, object>> = {
   'GET /tournaments/{tournamentId}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
+  'GET /leagues/{leagueId}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
+  'GET /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
   'POST /boards/pair': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 5 },
 };
 

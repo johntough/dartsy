@@ -1,0 +1,113 @@
+import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
+import { BatchGetCommand, BatchWriteCommand, GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DynamoDbLeagueRepository } from '../src/league-repository';
+import { useDynamoDbLocal } from './dynamodb-local';
+import { LEAGUE_ID, SEASON_ID, listedSeason, storedDivision, storedLeague, storedSeason, uuid } from './fakes';
+import { leagueRepositoryContract } from './league-repository-contract';
+
+const dynamo = useDynamoDbLocal();
+const setUp = async () => new DynamoDbLeagueRepository(dynamo.client, await dynamo.createLeaguesTable());
+
+// Against the table and indexes as infra and dynamodb/init.sh create them: the transactions, conditions and indexes are
+// what the fake can't prove.
+leagueRepositoryContract('DynamoDB', setUp);
+
+afterEach(() => vi.restoreAllMocks());
+
+/** Answers the next `count` requests of one kind with `answer` instead of sending them. */
+function intercept(kind: abstract new (...args: never[]) => object, answer: (input: any) => unknown, count = 1) {
+  const send = dynamo.client.send.bind(dynamo.client) as (command: any) => Promise<any>;
+  let left = count;
+  const calls: any[] = [];
+  vi.spyOn(dynamo.client, 'send').mockImplementation(async (command: { input: any }) => {
+    const { input } = command;
+    if (!(command instanceof kind)) return send(command);
+    calls.push(input);
+    return left-- > 0 ? answer(input) : send(command);
+  });
+  return calls;
+}
+
+describe('DynamoDbLeagueRepository', () => {
+  it('passes on any failure but another write getting in first', async () => {
+    const missing = new DynamoDbLeagueRepository(dynamo.client, 'no-such-table');
+    await expect(missing.create(storedLeague())).rejects.toThrow();
+    await expect(missing.replace(storedLeague(), 1)).rejects.toThrow();
+  });
+
+  it.each([
+    ['throttled', ['ThrottlingError', 'ConditionalCheckFailed']],
+    ['for no reason given', undefined],
+  ])('passes on a transaction cancelled %s, rather than call it a lost race', async (_, codes) => {
+    const repository = await setUp();
+    const reasons = codes === undefined ? {} : { CancellationReasons: codes.map((Code) => ({ Code })) };
+    intercept(TransactWriteCommand, () => {
+      throw new TransactionCanceledException({ $metadata: {}, message: 'cancelled', ...reasons });
+    });
+    await expect(repository.create(storedLeague())).rejects.toThrow(TransactionCanceledException);
+  });
+
+  it('takes a write to the same item at the same moment as a lost race', async () => {
+    const repository = await setUp();
+    intercept(TransactWriteCommand, () => {
+      throw new TransactionCanceledException({
+        $metadata: {},
+        message: 'cancelled',
+        CancellationReasons: [{ Code: 'TransactionConflict' }, {}],
+      });
+    });
+    expect(await repository.replace(storedLeague(), 1)).toBe('stale');
+  });
+
+  // DynamoDB Local is always consistent, so what's checked is what's asked for.
+  it('reads eventually consistently unless asked to read strongly', async () => {
+    const repository = await setUp();
+    const calls = intercept(GetCommand, () => ({}), 0);
+    for (const consistent of [undefined, true]) {
+      await repository.find(LEAGUE_ID, consistent);
+      await repository.findSeason(LEAGUE_ID, SEASON_ID, consistent);
+      await repository.findDivision(LEAGUE_ID, SEASON_ID, 1, consistent);
+    }
+    expect(calls.map((input) => input.ConsistentRead)).toEqual([false, false, false, true, true, true]);
+  });
+
+  it('keeps only a summary in the index the lists read', async () => {
+    const table = await dynamo.createLeaguesTable();
+    const repository = new DynamoDbLeagueRepository(dynamo.client, table);
+    await repository.create(storedLeague({ seasons: [listedSeason('live')] }));
+    const { Item } = await dynamo.client.send(new GetCommand({ TableName: table, Key: { leagueId: LEAGUE_ID, itemKey: 'LEAGUE' } }));
+    expect(Item).toMatchObject({ listing: 'active', nameOrder: `east-leeds-darts#${LEAGUE_ID}` });
+    // expiresAt would have the table's TTL delete it.
+    expect(Item).not.toHaveProperty('expiresAt');
+    expect(JSON.stringify(await repository.list('active'))).not.toContain('subject');
+  });
+
+  it('finds more leagues than one request can read', async () => {
+    const repository = await setUp();
+    const leagues = Array.from({ length: 101 }, (_, n) => storedLeague({ leagueId: uuid(n), addresses: [`league-${n}`] }));
+    await Promise.all(leagues.map((league) => repository.create(league)));
+    expect(await repository.findByAdministrator('alice')).toHaveLength(101);
+  });
+
+  it("asks again for leagues DynamoDB had no throughput for, and gives up after five times", async () => {
+    const repository = await setUp();
+    await repository.create(storedLeague());
+    intercept(BatchGetCommand, (input) => ({ UnprocessedKeys: input.RequestItems }));
+    expect(await repository.findByAdministrator('alice')).toEqual([storedLeague()]);
+    vi.restoreAllMocks();
+    const calls = intercept(BatchGetCommand, (input) => ({ UnprocessedKeys: input.RequestItems }), 5);
+    await expect(repository.findByAdministrator('alice')).rejects.toThrow("couldn't be read");
+    expect(calls).toHaveLength(5);
+  });
+
+  it('has more to delete when DynamoDB had no throughput for some of it', async () => {
+    const repository = await setUp();
+    await repository.create(storedLeague());
+    await repository.createSeason(storedLeague({ version: 2 }), 1, storedSeason(), [storedDivision(1)]);
+    intercept(BatchWriteCommand, (input) => ({ UnprocessedItems: input.RequestItems }));
+    expect(await repository.deleteSomeContents(LEAGUE_ID)).toBe(true);
+    expect(await repository.deleteSomeContents(LEAGUE_ID)).toBe(false);
+    expect(await repository.findSeason(LEAGUE_ID, SEASON_ID)).toBeUndefined();
+  });
+});

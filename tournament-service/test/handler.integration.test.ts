@@ -1,8 +1,8 @@
 import type { HttpResponse } from '@dartsy/shared/http';
-import { PutCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { setTimeout as wait } from 'node:timers/promises';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DynamoDbCreatorNames } from '../src/creator-names';
+import { DynamoDbCreatorNames } from '@dartsy/shared/creator-names';
 import { DynamoDbBoardRepository } from '../src/board-repository';
 import { BoardService } from '../src/board-service';
 import { createHandler } from '../src/handler';
@@ -35,7 +35,7 @@ beforeEach(async () => {
     boardService: new BoardService(tournaments, boards, (mostMs) => wait(Math.random() * mostMs)),
     statsService: new TournamentStatsService(tournaments, boards),
     liveService: new LiveMatchService(tournaments, boards),
-    creatorNames: new DynamoDbCreatorNames(dynamo.client, usersTable),
+    creatorNames: new DynamoDbCreatorNames((query) => dynamo.client.send(new GetCommand(query)), usersTable),
   });
 });
 

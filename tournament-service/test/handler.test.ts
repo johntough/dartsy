@@ -1,7 +1,8 @@
+import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { HttpResponse } from '@dartsy/shared/http';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BoardService } from '../src/board-service';
-import { createHandler } from '../src/handler';
+import { createHandler, handler as lambdaHandler } from '../src/handler';
 import { TournamentService } from '../src/tournament';
 import { LiveMatchService } from '../src/tournament-live';
 import { TournamentStatsService } from '../src/tournament-stats';
@@ -66,6 +67,16 @@ describe('tournaments', () => {
     format: { kind: 'fixed', bestOf: 3 },
     players: ['Ann', 'Bob', 'Cat', 'Dan'],
   };
+
+  it("reads the creator's name from the users table, in Lambda's own handler", async () => {
+    const send = vi.spyOn(DynamoDBDocumentClient.prototype, 'send').mockImplementation(async () => ({}));
+    const startsAt = new Date(Date.now() + 86_400_000).toISOString();
+    const response = await lambdaHandler(apiEvent('POST', '/tournaments', { body: { ...CREATE, startsAt } }));
+    const inputs = send.mock.calls.map(([command]) => command.input as any);
+    send.mockRestore();
+    expect(bodyOf(response).creatorName).toBe('A Dartsy player');
+    expect(inputs[0]).toMatchObject({ TableName: 'users', Key: { idpSubject: 'alice' } });
+  });
 
   async function create(): Promise<any> {
     creatorNames.names.set('alice', 'Alice');

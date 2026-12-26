@@ -89,7 +89,7 @@ export class TournamentServiceStack extends Stack {
       inlinePolicies: {
         'tournament-service': new PolicyDocument({
           statements: [
-            // A new tournament's "Run by ...": the name and nothing else (tournament-service/src/creator-names.ts
+            // A new tournament's "Run by ...": the name and nothing else (shared/src/creator-names.ts
             // projects just these two), so this function can't read emails or stats. The Null check stops a GetItem
             // without a projection, which returns the whole item, from passing ForAllValues vacuously.
             new PolicyStatement({

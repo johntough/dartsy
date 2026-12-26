@@ -1,0 +1,431 @@
+import { badRequest, conflict, forbidden, notFound } from '@dartsy/shared/http';
+import { z } from 'zod';
+import { logger } from './config';
+import { byDate, fixtureError, onlyDatesDiffer } from './fixture-rules';
+import {
+  AddressSchema,
+  type CreateLeagueRequest,
+  type CreateSeasonRequest,
+  type DivisionView,
+  type EditLeagueRequest,
+  type EditSeasonRequest,
+  type LeagueSeason,
+  type LeagueSummary,
+  type LeagueView,
+  type Listing,
+  MAX_OLD_ADDRESSES,
+  MAX_SEASONS,
+  type RenameTeamRequest,
+  type SaveFixturesRequest,
+  type SeasonStatus,
+  type SeasonStatusRequest,
+  type StoredDivision,
+  type StoredLeague,
+  type StoredSeason,
+  administratorFor,
+  nameOrder,
+  sameName,
+  toDivisionView,
+  toSummary,
+  viewFor,
+} from './league';
+
+/*
+ * The rules for making and changing leagues, seasons and fixtures (spec: leagues). Only a league's administrators can
+ * change anything, and only its creator can delete it. A league or season someone may not see is a 404, whether or not it
+ * exists.
+ *
+ * Every change is made from a version the caller has seen, and saved only if it's still the stored one: a 409 otherwise
+ * (D36). A season is changed along with its league, which lists it, so the league's version covers both. A division's
+ * fixtures and teams have a version of their own.
+ */
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** A season starts within a year of today (D10). The extra two days cover a leap year, and any time zone. */
+const START_RANGE_MS = 367 * DAY_MS;
+/** How long one request goes on deleting: the function has 10 seconds. */
+export const DELETE_BUDGET_MS = 5_000;
+
+export interface LeagueRepository {
+  /** Stores a new league, with its address and creator. The first of what's taken, if either is. */
+  create(league: StoredLeague): Promise<'created' | 'idTaken' | 'addressTaken'>;
+  /** The ID of the league with an address, or that had it before. */
+  findIdByAddress(address: string): Promise<string | undefined>;
+  /** Eventually consistent unless `consistent`, as each find is: a change must see what's there now. */
+  find(leagueId: string, consistent?: boolean): Promise<StoredLeague | undefined>;
+  /** Replaces a league if it's still at `expectedVersion`, claiming an address for it if there's a new one. */
+  replace(league: StoredLeague, expectedVersion: number, newAddress?: string): Promise<'replaced' | 'stale' | 'addressTaken'>;
+  /** Every league in a list, by name. */
+  list(listing: Listing): Promise<LeagueSummary[]>;
+  /** Every league someone runs, in no particular order. */
+  findByAdministrator(subject: string): Promise<StoredLeague[]>;
+  findSeason(leagueId: string, seasonId: string, consistent?: boolean): Promise<StoredSeason | undefined>;
+  findDivision(leagueId: string, seasonId: string, division: number, consistent?: boolean): Promise<StoredDivision | undefined>;
+  /** Stores a season and its divisions, with the league that now lists it. False if the league has changed. */
+  createSeason(league: StoredLeague, expectedVersion: number, season: StoredSeason, divisions: StoredDivision[]): Promise<boolean>;
+  /** Replaces a season and its league. False if either has changed, or a division's fixtures have. */
+  replaceSeason(league: StoredLeague, expectedVersion: number, season: StoredSeason, expectedSeasonVersion: number): Promise<boolean>;
+  /** Deletes a season and its divisions, with the league that no longer lists it. False as replaceSeason. */
+  deleteSeason(league: StoredLeague, expectedVersion: number, season: StoredSeason): Promise<boolean>;
+  /** Replaces a division's fixtures, if it's still at `expectedVersion` and its season still has `status`. */
+  saveFixtures(division: StoredDivision, expectedVersion: number, status: SeasonStatus): Promise<boolean>;
+  /** Replaces a division and its league. False if either has changed. */
+  replaceTeams(league: StoredLeague, expectedVersion: number, division: StoredDivision, expectedDivisionVersion: number): Promise<boolean>;
+  /** Deletes some of what a league holds besides itself. True if there may be more. */
+  deleteSomeContents(leagueId: string): Promise<boolean>;
+  /** Deletes a league that holds nothing else, freeing its addresses. False if it has changed. */
+  delete(league: StoredLeague): Promise<boolean>;
+}
+
+const IdSchema = z.uuid();
+const ListSchema = z.enum(['active', 'finished', 'mine']);
+
+/** What a season can become, from what it is (D11-D14). */
+const NEXT_STATUSES: Record<SeasonStatus, SeasonStatus[]> = {
+  draft: ['live'],
+  live: ['draft', 'complete'],
+  complete: ['live'],
+};
+
+export class LeagueService {
+  constructor(
+    private readonly repository: LeagueRepository,
+    private readonly newId: () => string,
+    private readonly clock: () => Date = () => new Date(),
+  ) {}
+
+  /** A resend of the same create returns the league it made. A 409 otherwise means the address has just been taken. */
+  async create(subject: string, creatorName: string, request: CreateLeagueRequest): Promise<LeagueView> {
+    const { leagueId, name, description, address, isPublic, divisions, rules } = request;
+    const league: StoredLeague = {
+      leagueId,
+      name,
+      description,
+      addresses: [address],
+      isPublic,
+      administrators: [{ adminId: this.newId(), subject, name: creatorName, isCreator: true }],
+      setup: { divisions, rules },
+      seasons: [],
+      createdAt: this.clock().toISOString(),
+      version: 1,
+    };
+    const outcome = await this.repository.create(league);
+    if (outcome === 'created') {
+      logger.info(`League ${leagueId} created`, { event: 'league_created', leagueId });
+      return viewFor(league, subject)!;
+    }
+    // Just written, perhaps by this request's first attempt: read it as it is now. If it's the address that's taken,
+    // there's none to find.
+    const stored = await this.repository.find(leagueId, true);
+    if (stored === undefined || administratorFor(stored, subject)?.isCreator !== true) {
+      throw conflict(`League ${leagueId} wasn't created: ${outcome}`);
+    }
+    return viewFor(stored, subject)!;
+  }
+
+  /** ?list=active, finished or mine (D2), by name. */
+  async list(subject: string, list: string | undefined): Promise<LeagueSummary[]> {
+    const parsed = ListSchema.safeParse(list);
+    if (!parsed.success) throw badRequest(`Unknown list: ${list}`);
+    if (parsed.data !== 'mine') return this.repository.list(parsed.data);
+    const leagues = await this.repository.findByAdministrator(subject);
+    // Stryker disable next-line EqualityOperator: no two are equal, as each ends in the league's ID.
+    return leagues.toSorted((a, b) => (nameOrder(a) < nameOrder(b) ? -1 : 1)).map(toSummary);
+  }
+
+  /** Whether a new league could have an address. One that can't be an address isn't free. */
+  async isAddressFree(address: string): Promise<boolean> {
+    const parsed = AddressSchema.safeParse(address);
+    return parsed.success && (await this.repository.findIdByAddress(parsed.data)) === undefined;
+  }
+
+  /** By ID or address: an address is too short to be mistaken for an ID. */
+  async find(idOrAddress: string, subject: string): Promise<LeagueView> {
+    const league = await this.lookUp(idOrAddress);
+    const view = league && viewFor(league, subject);
+    if (view === undefined) throw notFound(`No league ${idOrAddress}`);
+    return view;
+  }
+
+  private async lookUp(idOrAddress: string): Promise<StoredLeague | undefined> {
+    if (IdSchema.safeParse(idOrAddress).success) return this.repository.find(idOrAddress);
+    const address = AddressSchema.safeParse(idOrAddress);
+    const leagueId = address.success ? await this.repository.findIdByAddress(address.data) : undefined;
+    return leagueId === undefined ? undefined : this.repository.find(leagueId);
+  }
+
+  /** Its name, description, address and who can view. Its old address still works, and it can go back to it (D40). */
+  async edit(leagueId: string, subject: string, request: EditLeagueRequest): Promise<LeagueView> {
+    const league = await this.loadToChange(leagueId, subject, request.expectedVersion);
+    const { name, description, address, isPublic } = request;
+    const addresses = [address, ...league.addresses.filter((existing) => existing !== address)];
+    if (addresses.length > MAX_OLD_ADDRESSES + 1) {
+      throw badRequest(`League ${leagueId} has had ${MAX_OLD_ADDRESSES} other addresses already`);
+    }
+    const edited = changed(league, { name, description, addresses, isPublic });
+    const newAddress = league.addresses.includes(address) ? undefined : address;
+    const outcome = await this.repository.replace(edited, league.version, newAddress);
+    if (outcome !== 'replaced') throw conflict(`League ${leagueId} wasn't changed: ${outcome}`);
+    return viewFor(edited, subject)!;
+  }
+
+  /**
+   * Deletes the league and everything in it (D37). The league itself goes last, so if this stops part way, deleting it
+   * again carries on. False if there wasn't time for all of it: the caller asks again.
+   */
+  async delete(leagueId: string, subject: string): Promise<boolean> {
+    const league = await this.loadAsAdministrator(leagueId, subject);
+    if (!administratorFor(league, subject)!.isCreator) throw forbidden('Only its creator can delete a league');
+    const started = this.clock().getTime();
+    while (await this.repository.deleteSomeContents(leagueId)) {
+      if (this.clock().getTime() - started >= DELETE_BUDGET_MS) return false;
+    }
+    if (!(await this.repository.delete(league))) throw stale(`League ${leagueId}`);
+    logger.info(`League ${leagueId} deleted`, { event: 'league_deleted', leagueId });
+    return true;
+  }
+
+  /** A draft season with no fixtures (D9). Its divisions and rules are what the next one will start from. */
+  async createSeason(leagueId: string, subject: string, request: CreateSeasonRequest): Promise<LeagueView> {
+    const { seasonId, name, startDate, divisions, rules, expectedVersion } = request;
+    const league = await this.loadAsAdministrator(leagueId, subject);
+    // A resend of the create that made it.
+    if (league.seasons.some((season) => season.seasonId === seasonId)) return viewFor(league, subject)!;
+    requireVersion(league, expectedVersion);
+    this.requireStartInRange(startDate);
+    requireNoOther(league, 'draft');
+    requireNameFree(league.seasons, name);
+    if (league.seasons.length >= MAX_SEASONS) throw badRequest(`A league can have ${MAX_SEASONS} seasons`);
+
+    const season: StoredSeason = {
+      leagueId,
+      seasonId,
+      name,
+      startDate,
+      status: 'draft',
+      rules,
+      fixtureCounts: divisions.map(() => 0),
+      resultCount: 0,
+      version: 1,
+    };
+    const stored = divisions.map(
+      (teams, index): StoredDivision => ({
+        leagueId,
+        seasonId,
+        division: index + 1,
+        teams: teams.map((team, place) => ({ teamId: `t${place + 1}`, name: team })),
+        fixtures: [],
+        version: 1,
+      }),
+    );
+    const listed: LeagueSeason = {
+      seasonId,
+      name,
+      startDate,
+      status: 'draft',
+      divisionCount: divisions.length,
+      teamCount: divisions.flat().length,
+    };
+    const updated = changed(league, { setup: { divisions, rules }, seasons: [...league.seasons, listed] });
+    if (!(await this.repository.createSeason(updated, league.version, season, stored))) throw stale(`League ${leagueId}`);
+    return viewFor(updated, subject)!;
+  }
+
+  /** Its name, at any time, and its start date while it's a draft. */
+  async editSeason(leagueId: string, seasonId: string, subject: string, request: EditSeasonRequest): Promise<LeagueView> {
+    const { league, season } = await this.loadSeasonToChange(leagueId, seasonId, subject, request.expectedVersion);
+    const { name, startDate } = request;
+    if (startDate !== season.startDate) {
+      if (season.status !== 'draft') throw conflict(`Season ${seasonId} has started`);
+      this.requireStartInRange(startDate);
+    }
+    requireNameFree(league.seasons.filter((other) => other.seasonId !== seasonId), name);
+    return this.saveSeason(league, season, { name, startDate }, subject);
+  }
+
+  /** Goes live, back to draft, finishes or reopens (D11-D14). */
+  async setStatus(leagueId: string, seasonId: string, subject: string, request: SeasonStatusRequest): Promise<LeagueView> {
+    const { league, season } = await this.loadSeasonToChange(leagueId, seasonId, subject, request.expectedVersion);
+    const { status } = request;
+    if (!NEXT_STATUSES[season.status].includes(status)) {
+      throw conflict(`Season ${seasonId} can't go from ${season.status} to ${status}`);
+    }
+    if (status !== 'complete') requireNoOther(league, status);
+    // Only a draft can have one.
+    if (season.fixtureCounts.includes(0)) {
+      throw conflict(`Season ${seasonId} has a division with no fixtures`);
+    }
+    if (status === 'draft' && season.resultCount > 0) throw conflict(`Season ${seasonId} has results`);
+    const view = await this.saveSeason(league, season, { status }, subject);
+    logger.info(`Season ${seasonId} is ${status}`, { event: `season_${status}`, leagueId, seasonId });
+    return view;
+  }
+
+  /** Deletes a draft (D37). */
+  async deleteSeason(leagueId: string, seasonId: string, subject: string): Promise<LeagueView> {
+    const { league, season } = await this.loadSeason(await this.loadAsAdministrator(leagueId, subject), seasonId);
+    if (season.status !== 'draft') throw conflict(`Season ${seasonId} has started`);
+    const updated = changed(league, { seasons: league.seasons.filter((other) => other.seasonId !== seasonId) });
+    if (!(await this.repository.deleteSeason(updated, league.version, season))) throw stale(`Season ${seasonId}`);
+    return viewFor(updated, subject)!;
+  }
+
+  /** One division of a season the caller can see. */
+  async findDivision(leagueId: string, seasonId: string, division: string, subject: string): Promise<DivisionView> {
+    const league = await this.repository.find(leagueId);
+    const visible = league && viewFor(league, subject)?.seasons.some((season) => season.seasonId === seasonId);
+    if (!visible) throw notFound(`No season ${seasonId} in league ${leagueId}`);
+    const [season, stored] = await Promise.all([
+      this.repository.findSeason(leagueId, seasonId),
+      this.repository.findDivision(leagueId, seasonId, Number(division)),
+    ]);
+    if (season === undefined || stored === undefined) throw notFound(`No division ${division} in season ${seasonId}`);
+    return toDivisionView(season, stored);
+  }
+
+  /** All of a division's fixtures while its season is a draft, and only their dates once it's live (D12). */
+  async saveFixtures(
+    leagueId: string,
+    seasonId: string,
+    division: string,
+    subject: string,
+    request: SaveFixturesRequest,
+  ): Promise<DivisionView> {
+    const { season, stored } = await this.loadDivisionToChange(leagueId, seasonId, division, subject, request.expectedVersion);
+    const { fixtures } = request;
+    const error = fixtureError(fixtures, stored.teams.map((team) => team.teamId));
+    if (error !== undefined) throw badRequest(error);
+    if (season.status === 'live' && !onlyDatesDiffer(stored.fixtures, fixtures)) {
+      throw conflict(`Season ${seasonId} is live: only its fixtures' dates can change`);
+    }
+    const saved = { ...stored, fixtures: byDate(fixtures), version: stored.version + 1 };
+    if (!(await this.repository.saveFixtures(saved, stored.version, season.status))) throw stale(`Division ${division}`);
+    return toDivisionView(season, saved);
+  }
+
+  /**
+   * Renames a team in a season that hasn't finished. Also in what the next season starts from, so that a corrected name
+   * stays corrected. Saving the league too means two renames at once can't give two divisions the same name.
+   */
+  async renameTeam(
+    leagueId: string,
+    seasonId: string,
+    division: string,
+    teamId: string,
+    subject: string,
+    request: RenameTeamRequest,
+  ): Promise<DivisionView> {
+    const loaded = await this.loadDivisionToChange(leagueId, seasonId, division, subject, request.expectedVersion);
+    const { league, season, stored } = loaded;
+    const { name } = request;
+    const team = stored.teams.find((other) => other.teamId === teamId);
+    if (team === undefined) throw notFound(`No team ${teamId} in division ${division}`);
+
+    const divisions = await Promise.all(
+      season.fixtureCounts.map((_, index) => this.repository.findDivision(leagueId, seasonId, index + 1, true)),
+    );
+    const others = divisions.flatMap((other) =>
+      other!.teams.filter((entry) => other!.division !== stored.division || entry.teamId !== teamId),
+    );
+    requireNameFree(others, name);
+
+    const renamed = {
+      ...stored,
+      teams: stored.teams.map((other) => (other === team ? { teamId, name } : other)),
+      version: stored.version + 1,
+    };
+    const updated = changed(league, { setup: renameInSetup(league.setup, team.name, name) });
+    if (!(await this.repository.replaceTeams(updated, league.version, renamed, stored.version))) {
+      throw stale(`Division ${division}`);
+    }
+    return toDivisionView(season, renamed);
+  }
+
+  private async saveSeason(
+    league: StoredLeague,
+    season: StoredSeason,
+    change: Partial<Pick<StoredSeason, 'name' | 'startDate' | 'status'>>,
+    subject: string,
+  ): Promise<LeagueView> {
+    const seasons = league.seasons.map((other) => (other.seasonId === season.seasonId ? { ...other, ...change } : other));
+    const updated = changed(league, { seasons });
+    const saved = { ...season, ...change, version: season.version + 1 };
+    if (!(await this.repository.replaceSeason(updated, league.version, saved, season.version))) {
+      throw stale(`Season ${season.seasonId}`);
+    }
+    return viewFor(updated, subject)!;
+  }
+
+  /** The league as it is now, for one of its administrators: a 403 for anyone else who can see it, or else a 404. */
+  private async loadAsAdministrator(leagueId: string, subject: string): Promise<StoredLeague> {
+    const league = await this.repository.find(leagueId, true);
+    if (league === undefined || viewFor(league, subject) === undefined) throw notFound(`No league ${leagueId}`);
+    if (administratorFor(league, subject) === undefined) throw forbidden(`Not an administrator of league ${leagueId}`);
+    return league;
+  }
+
+  private async loadToChange(leagueId: string, subject: string, expectedVersion: number): Promise<StoredLeague> {
+    const league = await this.loadAsAdministrator(leagueId, subject);
+    requireVersion(league, expectedVersion);
+    return league;
+  }
+
+  private async loadSeason(league: StoredLeague, seasonId: string) {
+    const season = await this.repository.findSeason(league.leagueId, seasonId, true);
+    if (season === undefined) throw notFound(`No season ${seasonId} in league ${league.leagueId}`);
+    return { league, season };
+  }
+
+  private async loadSeasonToChange(leagueId: string, seasonId: string, subject: string, expectedVersion: number) {
+    return this.loadSeason(await this.loadToChange(leagueId, subject, expectedVersion), seasonId);
+  }
+
+  private async loadDivisionToChange(
+    leagueId: string,
+    seasonId: string,
+    division: string,
+    subject: string,
+    expectedVersion: number,
+  ) {
+    const { league, season } = await this.loadSeason(await this.loadAsAdministrator(leagueId, subject), seasonId);
+    const stored = await this.repository.findDivision(leagueId, seasonId, Number(division), true);
+    if (stored === undefined) throw notFound(`No division ${division} in season ${seasonId}`);
+    if (season.status === 'complete') throw conflict(`Season ${seasonId} has finished`);
+    if (stored.version !== expectedVersion) throw stale(`Division ${division}`);
+    return { league, season, stored };
+  }
+
+  private requireStartInRange(startDate: string): void {
+    if (Math.abs(Date.parse(startDate) - this.clock().getTime()) > START_RANGE_MS) {
+      throw badRequest(`A season can't start on ${startDate}`);
+    }
+  }
+}
+
+function changed(league: StoredLeague, change: Partial<StoredLeague>): StoredLeague {
+  return { ...league, ...change, version: league.version + 1 };
+}
+
+const stale = (what: string) => conflict(`${what} has changed`);
+
+function requireVersion(league: StoredLeague, expectedVersion: number): void {
+  if (league.version !== expectedVersion) throw stale(`League ${league.leagueId}`);
+}
+
+/** A league has at most one draft season and one live one (D11). */
+function requireNoOther(league: StoredLeague, status: SeasonStatus): void {
+  if (league.seasons.some((season) => season.status === status)) {
+    throw conflict(`League ${league.leagueId} already has a ${status} season`);
+  }
+}
+
+function requireNameFree(others: { name: string }[], name: string): void {
+  if (others.some((other) => sameName(other.name, name))) throw badRequest(`There's already one called ${name}`);
+}
+
+/** The old name replaced wherever it is, unless the new one is there already. */
+function renameInSetup(setup: StoredLeague['setup'], from: string, to: string): StoredLeague['setup'] {
+  const taken = setup.divisions.flat().some((team) => sameName(team, to) && !sameName(team, from));
+  if (taken) return setup;
+  return { ...setup, divisions: setup.divisions.map((teams) => teams.map((team) => (sameName(team, from) ? to : team))) };
+}

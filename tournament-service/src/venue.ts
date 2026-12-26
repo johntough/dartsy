@@ -1,3 +1,4 @@
+import { PRINTABLE, normaliseKey } from '@dartsy/shared/names';
 import { z } from 'zod';
 
 /*
@@ -11,21 +12,6 @@ export const VENUE_NAME_MAX_LENGTH = 40;
 
 /** Every venue item's partition key: venues are few and small, so they're listed with one Query. */
 export const VENUE_SCOPE = 'VENUE';
-
-/** A name normalised for matching: NFKC, lower case, & as "and", punctuation dropped, words joined by "-". */
-export function normaliseKey(name: string): string {
-  return name
-    .normalize('NFKC')
-    .toLowerCase()
-    .replaceAll('&', ' and ')
-    .replace(/[^\p{L}\p{N}\s]/gu, '')
-    .trim()
-    .split(/\s+/)
-    .join('-');
-}
-
-/** Letters, digits, spaces and punctuation: no control or invisible formatting characters. */
-export const PRINTABLE = /^[^\p{C}]+$/u;
 
 /** A venue's name as typed: trimmed, 1-40 printable characters, with at least one letter or digit to key it by. */
 export const VenueNameSchema = z

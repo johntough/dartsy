@@ -64,9 +64,11 @@ One table, `dartsy-leagues`: partition key `leagueId`, sort key `itemKey`. Invit
 | `SEASON#<seasonId>#D<n>#DIVISION` | One division's teams and **all** its fixtures, `version` | ≈ 5 KB; ≈ 25 KB at most |
 | `SEASON#<seasonId>#D<n>#RESULT#<fixtureId>` | One match's score, 180s, checkouts and best legs, who last changed it, `version` | ≈ 0.4 KB |
 
-Two decisions matter most here:
+These decisions matter most:
 
 - **Fixtures are together, results are apart.** Fixtures are edited as a whole draft, so they're one item. Results arrive one at a time, so each is a small item. With an item per fixture, finalising the largest season would write 2,100 items, more than a 10-second Lambda could do within the table's write cap. Here, going live only changes a status.
+- **`#INFO` counts each division's fixtures** (`fixtureCounts`), changed with them. Going live then checks one small item, and fails if any fixtures were changed at that moment.
+- **The league's `version` covers its seasons too**, as its item lists them. A division has its own, for its fixtures and team names.
 - **A season keeps its own copy of the teams and rules.** Teams are promoted, join and leave. Without a copy, changing next year's teams would rewrite last year's table.
 
 Two global indexes serve the lists. `byListing` holds summaries only: one map, `summary`, with what a row shows (D4) and the address it links to. An index's projection can't be changed later, so a new field for the list goes inside the map.
@@ -118,7 +120,7 @@ There's no `Scan`. The table and both indexes get the 100 units/s ceiling the to
 |---|---|---|
 | D9 | **Creating a season** (`/leagues/season/new?id=`): **1)** its name, 1–30 characters, unique in the league; **2)** divisions, teams and rules, **filled in from the last season**, or from the league for the first; **3)** the start date. The fixture editor (D18) then opens. | Step 2 is where promotion and relegation happen, by moving teams. For a first season it only needs a glance. |
 | D10 | **A season has a start date**, up to a year ago or a year ahead. Match days, frequency and how many times teams meet aren't asked for: only the generator would use them. | A league already under way can be entered. |
-| D11 | **A season is `draft`, `live` or `complete`.** Only administrators see a draft. A league has at most one draft and one live season. | Next season can be prepared while this one finishes. |
+| D11 | **A season is `draft`, `live` or `complete`.** Only administrators see a draft. A league has at most one draft and one live season, and 50 seasons in all **(added)**. | Next season can be prepared while this one finishes. |
 | D12 | **Going live** needs at least one fixture in every division. The rules, divisions and list of fixtures are then fixed. **Dates can still be changed**, for postponements, and teams renamed. | Every result always has a fixture. |
 | D13 | **Back to draft** is allowed while a live season has no results **(added)**. | Undoes finalising too soon. |
 | D14 | **An administrator ends a season with Finish season.** Dartsy suggests it once every fixture has a result. Finishing early asks for confirmation, and unplayed fixtures stay unplayed. A finished season can be reopened if no other is live. | Agreed with the user. Ending it automatically would lock in any mistake in the last result. |
@@ -200,10 +202,10 @@ All need a signed-in caller, except the two under `/public`. Those marked * are 
 |---|---|
 | `POST /leagues` | Creates a league |
 | `GET /leagues?list=active\|finished\|mine` | A list (D2) |
-| `GET /league-addresses/{address}` | Whether an address is free, for the wizards |
+| `GET /league-addresses/{address}` | Whether an address is free, for the wizards. A 409 on creating or editing could be this or an out-of-date copy, so the UI asks here which |
 | `GET /leagues/{leagueId}` | By ID or address (an address is too short to be mistaken for an ID): the league, its seasons, the caller's `role`, and which season to show. For administrators, also who else is one; for the creator, unused invitations |
 | `PUT /leagues/{leagueId}` * | Name, description, address and who can view |
-| `DELETE /leagues/{leagueId}` ** | Deletes it (D37) |
+| `DELETE /leagues/{leagueId}` ** | Deletes it (D37): a 204 once it's gone, or a 202 if there's more to do, and the UI asks again |
 | `POST /leagues/{leagueId}/seasons` * | Creates a draft season |
 | `PUT /leagues/{leagueId}/seasons/{seasonId}` * | Name; and the start date, while a draft |
 | `DELETE /leagues/{leagueId}/seasons/{seasonId}` * | Deletes a draft |
@@ -211,7 +213,7 @@ All need a signed-in caller, except the two under `/public`. Those marked * are 
 | `GET /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}` | **The table, fixtures, results and stats** of one division |
 | `PUT …/divisions/{division}/fixtures` * | Saves the fixtures; only dates may differ once live |
 | `PUT …/divisions/{division}/fixtures/{fixtureId}/result` * | Enters, edits or clears (`null`) a result; returns the updated division |
-| `PUT …/divisions/{division}/teams/{teamId}` * | Renames a team |
+| `PUT …/divisions/{division}/teams/{teamId}` * | Renames a team, until the season finishes. The next season starts from the new name too |
 | `POST /leagues/{leagueId}/invitations` ** | Makes an invitation, returning its code this once |
 | `DELETE /leagues/{leagueId}/invitations/{invitationId}` ** | Cancels one |
 | `DELETE /leagues/{leagueId}/administrators/{adminId}` ** | Removes an administrator, or lets one leave (their own `adminId`) |
@@ -226,8 +228,8 @@ Fixtures are saved a division at a time, to stay within the write cap. The two `
 
 | Area | Change |
 |---|---|
-| `league-service/` (new) | Scaffolded from tournament-service. Pure modules: `fixture-rules.ts`, `standings.ts`, `stats.ts`. Then `league.ts` (schemas and service), `league-repository.ts`, `routes.ts`, `handler.ts`, `config.ts`, and `events/` samples. |
-| `shared/` | The helpers moved from tournament-service (above), which then imports them. |
+| `league-service/` (new) | Scaffolded from tournament-service. Pure modules: `fixture-rules.ts`, `standings.ts`, `stats.ts`. Then `league.ts` (schemas and views), `league-service.ts` (the rules), `league-repository.ts`, `routes.ts`, `handler.ts`, `config.ts`, and `events/` samples. |
+| `shared/` | The helpers moved from tournament-service (above), which then imports them: `names.ts` and `creator-names.ts` with the league routes, and `hashSecret` with invitations. |
 | `infra/lib/` | `names.ts`; the table and its indexes in `data-stack.ts`; a new `league-service-stack.ts`; the four throttles in `match-engine-stack.ts`; `bin/dartsy.ts`. |
 | `infra/lib/monitoring-stack.ts` | Adds the function and table. **No new alarm is needed**: `dartsy-api-5xx` covers the whole API. The dashboards are close to the free 50 metrics, so something may have to be combined; `monitoring-stack.test.ts` checks this. |
 | CI and automation | `ci.yml`: league-service's check, integration, mutation and coverage jobs, added to `CI result`; its deploy job, before match-engine's; path filters for `ui`, `infra` and `match-engine`. Also `dependabot.yml`, `dependabot-fix.yml` and `claude-rca.yml`. |

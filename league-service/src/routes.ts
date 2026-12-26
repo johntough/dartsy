@@ -2,16 +2,28 @@
  * league-service's routes, as API Gateway route keys, on the same HTTP API as match-engine's
  * (match-engine/src/routes.ts, which says why there's one per endpoint). The single list behind the handler's route
  * table, the local gateway and the HTTP API's routes in infra/. No imports: infra/ imports this file directly.
- *
- * None yet: they come with the features behind them (spec: leagues, Routes and Rollout).
  */
-export const ROUTE_KEYS = [] as const;
+export const ROUTE_KEYS = [
+  'POST /leagues',
+  'GET /leagues',
+  'GET /league-addresses/{address}',
+  'GET /leagues/{leagueId}',
+  'PUT /leagues/{leagueId}',
+  'DELETE /leagues/{leagueId}',
+  'POST /leagues/{leagueId}/seasons',
+  'PUT /leagues/{leagueId}/seasons/{seasonId}',
+  'DELETE /leagues/{leagueId}/seasons/{seasonId}',
+  'PUT /leagues/{leagueId}/seasons/{seasonId}/status',
+  'GET /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}',
+  'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/fixtures',
+  'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/teams/{teamId}',
+] as const;
 
 export type RouteKey = (typeof ROUTE_KEYS)[number];
 
 /**
  * The read-only routes under /public, for people who aren't signed in (spec: leagues, D38): these have no JWT
- * authorizer, so their functions are given no caller.
+ * authorizer, so their functions are given no caller. None yet: they come with results.
  */
 export const PUBLIC_ROUTE_KEYS = [] as const;
 
