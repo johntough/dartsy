@@ -15,7 +15,7 @@ import { LEAGUE_ID, SEASON_ID, createLeagueRequest, createSeasonRequest, fixture
 
 const dynamo = useDynamoDbLocal();
 
-it("makes a league under its creator's profile name, takes a season live, lists it, and deletes it all", async () => {
+it("makes a league under its creator's profile name, takes a season live, lists it, enters a result, and deletes it all", async () => {
   const usersTable = await dynamo.createTable('users', 'idpSubject');
   await dynamo.client.send(new PutCommand({ TableName: usersTable, Item: { idpSubject: 'alice', name: 'Alice', email: 'a@example.com' } }));
   const handler = createHandler({
@@ -43,6 +43,14 @@ it("makes a league under its creator's profile name, takes a season live, lists 
   expect((await call('GET', '/leagues/ewdl', undefined, 'bob')).body).toMatchObject({ role: 'viewer', currentSeasonId: SEASON_ID });
   expect((await call('GET', `${season}/divisions/2`, undefined, 'bob')).body).toMatchObject({ fixtures: [fixture(1)] });
   expect((await call('GET', '/leagues', undefined, 'bob', { list: 'active' })).body.leagues).toMatchObject([{ address: 'ewdl', teamCount: 5 }]);
+
+  const result = { score: { home: 7, away: 5 }, oneEighties: [], checkouts: [{ teamId: 't1', player: 'Dave', score: 121 }], bestLegs: [] };
+  const entered = await call('PUT', `${season}/divisions/1/fixtures/fixture1/result`, { result, expectedChangeId: null });
+  expect(entered).toMatchObject({ status: 200, body: { results: [{ manage: { changedBy: 'Alice' } }] } });
+  // Someone who isn't signed in sees the same table.
+  const shown = await handler(apiEvent('GET', `/public${season}/divisions/1`, { subject: null }));
+  expect(JSON.parse(shown.body!)).toMatchObject({ standings: entered.body.standings, stats: { highestCheckouts: [{ score: 121 }] } });
+  expect((await call('PUT', `${season}/status`, { status: 'draft', expectedVersion: 3 })).status).toBe(409);
 
   expect((await call('DELETE', `/leagues/${LEAGUE_ID}`)).status).toBe(204);
   expect((await call('GET', '/leagues/ewdl')).status).toBe(404);

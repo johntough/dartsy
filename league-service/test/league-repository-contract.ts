@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { StoredLeague } from '../src/league';
 import type { LeagueRepository } from '../src/league-service';
-import { LEAGUE_ID, SEASON_ID, fixture, listedSeason, storedDivision, storedLeague, storedSeason, uuid } from './fakes';
+import { LEAGUE_ID, SEASON_ID, fixture, listedSeason, storedDivision, storedLeague, storedResult, storedSeason, uuid } from './fakes';
 
 /**
  * The behaviour LeagueService relies on from a LeagueRepository. Run against the in-memory fake (unit, fakes.test.ts) and
@@ -188,6 +188,88 @@ export function leagueRepositoryContract(name: string, setUp: () => Promise<Leag
         expect(await repository.replaceTeams(updated, 2, renamed, 1)).toBe(true);
         expect(await repository.findDivision(LEAGUE_ID, SEASON_ID, 1)).toEqual(renamed);
         expect(await repository.find(LEAGUE_ID)).toEqual(updated);
+      });
+    });
+
+    describe('results', () => {
+      /** A live season, at version 2, with no results. */
+      async function withLiveSeason(): Promise<void> {
+        await withSeason();
+        const listing = storedLeague({ seasons: [listedSeason('live')], version: 3 });
+        await repository.replaceSeason(listing, 2, storedSeason({ status: 'live', version: 2 }), 1);
+      }
+      const played = async (division = 1) => (await repository.findPlayedDivision(LEAGUE_ID, SEASON_ID, division))?.results;
+      const season = () => repository.findSeason(LEAGUE_ID, SEASON_ID);
+
+      it("stores, replaces and clears one, counting it on the season, whose version goes up each time", async () => {
+        await withLiveSeason();
+        const entries = { oneEighties: [{ teamId: 't1', player: 'Dave', count: 2 }] };
+        expect(await repository.saveResult(storedResult(1, entries), null)).toBe(true);
+        expect(await repository.findPlayedDivision(LEAGUE_ID, SEASON_ID, 1)).toEqual({
+          division: storedDivision(1),
+          results: [storedResult(1, entries)],
+        });
+        expect(await season()).toMatchObject({ resultCount: 1, version: 3 });
+
+        const edited = storedResult(1, { score: { home: 6, away: 6 }, changeId: 'change-2' });
+        expect(await repository.saveResult(edited, 'change-1')).toBe(true);
+        expect(await played()).toEqual([edited]);
+        expect(await season()).toMatchObject({ resultCount: 1, version: 4 });
+
+        expect(await repository.clearResult(edited)).toBe(true);
+        expect(await played()).toEqual([]);
+        expect(await season()).toMatchObject({ resultCount: 0, version: 5 });
+      });
+
+      it('changes nothing if the one stored is not the one expected', async () => {
+        await withLiveSeason();
+        const other = storedResult(1, { changeId: 'change-9' });
+        expect(await repository.saveResult(other, 'change-1')).toBe(false);
+        expect(await repository.clearResult(other)).toBe(false);
+        await repository.saveResult(storedResult(1), null);
+        expect(await repository.saveResult(other, null)).toBe(false);
+        expect(await repository.saveResult(other, 'change-8')).toBe(false);
+        expect(await repository.clearResult(other)).toBe(false);
+        expect(await played()).toEqual([storedResult(1)]);
+        expect(await season()).toMatchObject({ resultCount: 1, version: 3 });
+      });
+
+      it('changes nothing unless the season is live', async () => {
+        await withLiveSeason();
+        await repository.saveResult(storedResult(1), null);
+        const listing = storedLeague({ seasons: [listedSeason('complete')], version: 4 });
+        await repository.replaceSeason(listing, 3, storedSeason({ status: 'complete', resultCount: 1, version: 4 }), 3);
+        expect(await repository.saveResult(storedResult(2), null)).toBe(false);
+        expect(await repository.saveResult(storedResult(1, { changeId: 'change-2' }), 'change-1')).toBe(false);
+        expect(await repository.clearResult(storedResult(1))).toBe(false);
+        expect(await repository.saveResult(storedResult(1, { seasonId: uuid(199) }), null)).toBe(false);
+        expect(await played()).toEqual([storedResult(1)]);
+      });
+
+      it("keeps a division's from the others', and finds none for a division that isn't there", async () => {
+        await withLiveSeason();
+        await repository.saveResult(storedResult(1, { division: 2 }), null);
+        expect(await played(1)).toEqual([]);
+        expect(await played(2)).toHaveLength(1);
+        expect(await played(3)).toBeUndefined();
+      });
+
+      it('takes results of different matches at the same moment, and one of two for the same match', async () => {
+        await withLiveSeason();
+        const outcomes = await Promise.all([1, 2, 3].map((n) => repository.saveResult(storedResult(n), null)));
+        expect(outcomes).toEqual([true, true, true]);
+        expect((await season())?.resultCount).toBe(3);
+        const same = await Promise.all(['a', 'b'].map((changeId) => repository.saveResult(storedResult(4, { changeId }), null)));
+        expect(same.toSorted()).toEqual([false, true]);
+        expect((await season())?.resultCount).toBe(4);
+      });
+
+      it('go with their league', async () => {
+        await withLiveSeason();
+        await repository.saveResult(storedResult(1), null);
+        while (await repository.deleteSomeContents(LEAGUE_ID));
+        await repository.createSeason(storedLeague({ version: 4 }), 3, storedSeason(), [storedDivision(1)]);
+        expect(await played()).toEqual([]);
       });
     });
 

@@ -12,6 +12,7 @@ import {
   EditSeasonRequestSchema,
   RenameTeamRequestSchema,
   SaveFixturesRequestSchema,
+  SaveResultRequestSchema,
   SeasonStatusRequestSchema,
 } from './league';
 import { DynamoDbLeagueRepository } from './league-repository';
@@ -44,11 +45,15 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
   'PUT /leagues/{leagueId}/seasons/{seasonId}/status': setSeasonStatus,
   'GET /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}': getDivision,
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/fixtures': saveFixtures,
+  'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/fixtures/{fixtureId}/result': saveResult,
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/teams/{teamId}': renameTeam,
 };
 
 /** Without an authorizer, so each may only return what anyone can see (spec: leagues, D38). */
-const publicRoutes: Record<PublicRouteKey, DeviceRouteHandler<Services>> = {};
+const publicRoutes: Record<PublicRouteKey, DeviceRouteHandler<Services>> = {
+  'GET /public/leagues/{leagueId}': getPublicLeague,
+  'GET /public/leagues/{leagueId}/seasons/{seasonId}/divisions/{division}': getPublicDivision,
+};
 
 /** The creator's name is their profile's, copied in so that a viewer never reads another player's user item. */
 async function createLeague({ event, caller }: ApiRequest, { leagueService, creatorNames }: Services): Promise<HttpResponse> {
@@ -111,10 +116,26 @@ async function saveFixtures({ event, caller, params }: ApiRequest, { leagueServi
   return json(200, await leagueService.saveFixtures(leagueId!, seasonId!, division!, caller.subject, request));
 }
 
+/** Returns the division, with its table and stats worked out again. */
+async function saveResult({ event, caller, params }: ApiRequest, { leagueService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, SaveResultRequestSchema);
+  const { leagueId, seasonId, division, fixtureId } = params;
+  return json(200, await leagueService.saveResult(leagueId!, seasonId!, division!, fixtureId!, caller.subject, request));
+}
+
 async function renameTeam({ event, caller, params }: ApiRequest, { leagueService }: Services): Promise<HttpResponse> {
   const request = parseBody(event, RenameTeamRequestSchema);
   const { leagueId, seasonId, division, teamId } = params;
   return json(200, await leagueService.renameTeam(leagueId!, seasonId!, division!, teamId!, caller.subject, request));
+}
+
+/** By ID or address, as getLeague. */
+async function getPublicLeague({ params }: Omit<ApiRequest, 'caller'>, { leagueService }: Services): Promise<HttpResponse> {
+  return json(200, await leagueService.findPublic(params.leagueId!));
+}
+
+async function getPublicDivision({ params }: Omit<ApiRequest, 'caller'>, { leagueService }: Services): Promise<HttpResponse> {
+  return json(200, await leagueService.findPublicDivision(params.leagueId!, params.seasonId!, params.division!));
 }
 
 /** Creates a handler over the given services. Tests pass services built on fakes; Lambda uses the ones below. */

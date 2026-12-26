@@ -1,6 +1,9 @@
 import { PRINTABLE, normaliseKey } from '@dartsy/shared/names';
 import { z } from 'zod';
 import type { Fixture } from './fixture-rules';
+import { type MatchResult, isCheckout } from './result-rules';
+import { type StandingsRow, standings } from './standings';
+import { type DivisionStats, divisionStats } from './stats';
 
 /*
  * Leagues, their seasons and divisions (spec: leagues): what's asked for, what's stored, and what each caller is shown.
@@ -146,6 +149,31 @@ export const RenameTeamRequestSchema = z.object({ name: TeamNameSchema, expected
 
 export type RenameTeamRequest = z.infer<typeof RenameTeamRequestSchema>;
 
+const ScoreSchema = z.object({ home: z.number().int().min(0), away: z.number().int().min(0) });
+
+/** Who it was: a name as typed (D29), in one of the two teams. */
+const playerFields = { teamId: z.string(), player: z.string().trim().min(1).max(24).regex(PRINTABLE) };
+
+/** One match's result (D27, D28). result-rules.ts has what depends on the fixture and the format. */
+const MatchResultSchema = z.object({
+  score: ScoreSchema,
+  oneEighties: z.array(z.object({ ...playerFields, count: z.number().int().min(1).max(50) })),
+  checkouts: z.array(
+    z.object({ ...playerFields, score: z.number().int().refine(isCheckout, { message: 'Not a possible checkout' }) }),
+  ),
+  bestLegs: z.array(z.object({ ...playerFields, darts: z.number().int().min(6).max(99) })),
+}) satisfies z.ZodType<MatchResult>;
+
+/**
+ * PUT .../fixtures/{fixtureId}/result: enters, edits or, with a null result, clears one (D23). `expectedChangeId` is that
+ * of the result the caller saw, or null if there was none.
+ */
+export const SaveResultRequestSchema = z
+  .object({ result: MatchResultSchema.nullable(), expectedChangeId: z.string().nullable() })
+  .refine(({ result, expectedChangeId }) => result !== null || expectedChangeId !== null, { message: 'There is nothing to clear' });
+
+export type SaveResultRequest = z.infer<typeof SaveResultRequestSchema>;
+
 // What's stored, checked when it's read: a corrupt item fails loudly.
 
 const AdministratorSchema = z.object({
@@ -198,7 +226,7 @@ export const StoredSeasonSchema = z.object({
   /** How many fixtures each division has, so that going live needn't read them (D12). */
   fixtureCounts: z.array(z.number().int()),
   resultCount: z.number().int(),
-  /** Changed by every save of the season or its fixtures. */
+  /** Changed by every save of the season, its fixtures or a result, so none can be missed by a change of status. */
   version: z.number().int(),
 });
 
@@ -219,6 +247,29 @@ export const StoredDivisionSchema = z.object({
 });
 
 export type StoredDivision = z.infer<typeof StoredDivisionSchema>;
+
+export const StoredResultSchema = MatchResultSchema.extend({
+  leagueId: z.string(),
+  seasonId: z.string(),
+  division: z.number().int(),
+  fixtureId: z.string(),
+  /**
+   * New each time it's saved. A version number would start again after a result is cleared, so an edit of the old one could
+   * replace whatever was entered since.
+   */
+  changeId: z.string(),
+  /** The administrator's name, kept here as they may have left. */
+  changedBy: z.string(),
+  changedAt: z.string(),
+});
+
+export type StoredResult = z.infer<typeof StoredResultSchema>;
+
+/** A division and what's been played in it, in no particular order. */
+export interface PlayedDivision {
+  division: StoredDivision;
+  results: StoredResult[];
+}
 
 /** The lists a league that has gone live is in: one or the other (D2). */
 export type Listing = 'active' | 'finished';
@@ -274,7 +325,8 @@ export function nameOrder(league: { name: string; leagueId: string }): string {
 
 export type Role = 'creator' | 'administrator' | 'viewer';
 
-export function administratorFor(league: StoredLeague, subject: string): Administrator | undefined {
+/** None for someone who isn't signed in, whose subject is undefined. */
+export function administratorFor(league: StoredLeague, subject: string | undefined): Administrator | undefined {
   return league.administrators.find((administrator) => administrator.subject === subject);
 }
 
@@ -301,7 +353,7 @@ export interface LeagueView {
 }
 
 /** Undefined if the caller may not know of it: one that's never gone live is its administrators' alone (D35). */
-export function viewFor(league: StoredLeague, subject: string): LeagueView | undefined {
+export function viewFor(league: StoredLeague, subject: string | undefined): LeagueView | undefined {
   const caller = administratorFor(league, subject);
   if (caller === undefined && listingOf(league) === undefined) return undefined;
   const [address, ...oldAddresses] = league.addresses;
@@ -332,23 +384,113 @@ export function viewFor(league: StoredLeague, subject: string): LeagueView | und
   };
 }
 
+const PlaceFields = { position: z.number(), isShared: z.boolean() };
+const PlayerFields = { ...PlaceFields, teamId: z.string(), player: z.string() };
+
+/**
+ * What someone who isn't signed in is shown of a league (D38). Everything they get is parsed by this schema or the next,
+ * which drop any field not listed, however deep: nothing added to a league is public until it's added here.
+ */
+export const PublicLeagueSchema = z.object({
+  leagueId: z.string(),
+  address: z.string(),
+  name: z.string(),
+  description: z.string(),
+  seasons: z.array(LeagueSeasonSchema),
+  currentSeasonId: z.string().nullable(),
+});
+
+export type PublicLeague = z.infer<typeof PublicLeagueSchema>;
+
+/** What they're shown of a division. */
+export const PublicDivisionSchema = z.object({
+  season: z.object({
+    seasonId: z.string(),
+    name: z.string(),
+    startDate: z.string(),
+    status: StatusSchema,
+    rules: z.object({ bestOf: z.number(), win: z.number(), draw: z.number().nullable() }),
+    divisionCount: z.number(),
+  }),
+  division: z.number(),
+  teams: z.array(z.object({ teamId: z.string(), name: z.string() })),
+  fixtures: z.array(z.object({ fixtureId: z.string(), date: z.string(), homeId: z.string(), awayId: z.string() })),
+  results: z.array(
+    z.object({
+      fixtureId: z.string(),
+      score: z.object({ home: z.number(), away: z.number() }),
+      oneEighties: z.array(z.object({ teamId: z.string(), player: z.string(), count: z.number() })),
+      checkouts: z.array(z.object({ teamId: z.string(), player: z.string(), score: z.number() })),
+      bestLegs: z.array(z.object({ teamId: z.string(), player: z.string(), darts: z.number() })),
+    }),
+  ),
+  standings: z.array(
+    z.object({
+      ...PlaceFields,
+      teamId: z.string(),
+      played: z.number(),
+      won: z.number(),
+      drawn: z.number(),
+      lost: z.number(),
+      gamesFor: z.number(),
+      gamesAgainst: z.number(),
+      gamesDifference: z.number(),
+      points: z.number(),
+    }),
+  ),
+  stats: z.object({
+    most180s: z.array(z.object({ ...PlayerFields, count: z.number() })),
+    highestCheckouts: z.array(z.object({ ...PlayerFields, score: z.number() })),
+    bestLegs: z.array(z.object({ ...PlayerFields, darts: z.number() })),
+  }),
+});
+
+export type PublicDivision = z.infer<typeof PublicDivisionSchema>;
+
+/** One match's result, as a division lists it. */
+export interface ResultView extends MatchResult {
+  fixtureId: string;
+  /** For administrators only: what to send to change it, and who last did (D23). */
+  manage: { changeId: string; changedBy: string; changedAt: string } | null;
+}
+
 /** One division of a season, as GET .../divisions/{division} returns it. */
 export interface DivisionView {
   season: { seasonId: string; name: string; startDate: string; status: SeasonStatus; rules: Rules; divisionCount: number };
   division: number;
   teams: Team[];
-  /** Soonest first. */
+  /** Every one, played or not, soonest first. */
   fixtures: Fixture[];
+  /** In the order of their fixtures. */
+  results: ResultView[];
+  standings: StandingsRow[];
+  stats: DivisionStats;
   version: number;
 }
 
-export function toDivisionView(season: StoredSeason, { division, teams, fixtures, version }: StoredDivision): DivisionView {
+export function toDivisionView(season: StoredSeason, { division: stored, results }: PlayedDivision, isAdministrator: boolean): DivisionView {
   const { seasonId, name, startDate, status, rules, fixtureCounts } = season;
+  const { division, teams, fixtures, version } = stored;
+  const byFixture = new Map(results.map((result) => [result.fixtureId, result]));
+  const played = fixtures.flatMap(({ fixtureId, homeId, awayId }) => {
+    const result = byFixture.get(fixtureId);
+    return result === undefined ? [] : [{ homeId, awayId, ...result }];
+  });
   return {
     season: { seasonId, name, startDate, status, rules, divisionCount: fixtureCounts.length },
     division,
     teams,
     fixtures,
+    results: played.map(({ fixtureId, score, oneEighties, checkouts, bestLegs, changeId, changedBy, changedAt }) => ({
+      fixtureId,
+      score,
+      oneEighties,
+      checkouts,
+      bestLegs,
+      manage: isAdministrator ? { changeId, changedBy, changedAt } : null,
+    })),
+    standings: standings(teams, played, rules),
+    stats: divisionStats(played),
     version,
   };
 }

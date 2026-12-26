@@ -1,5 +1,5 @@
 import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
-import { BatchGetCommand, BatchWriteCommand, GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { BatchGetCommand, BatchWriteCommand, GetCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DynamoDbLeagueRepository } from '../src/league-repository';
 import { useDynamoDbLocal } from './dynamodb-local';
@@ -48,16 +48,27 @@ describe('DynamoDbLeagueRepository', () => {
     await expect(repository.create(storedLeague())).rejects.toThrow(TransactionCanceledException);
   });
 
-  it('takes a write to the same item at the same moment as a lost race', async () => {
-    const repository = await setUp();
-    intercept(TransactWriteCommand, () => {
-      throw new TransactionCanceledException({
-        $metadata: {},
-        message: 'cancelled',
-        CancellationReasons: [{ Code: 'TransactionConflict' }, {}],
-      });
+  /** Another write changing the same item at that very moment. */
+  const conflict = () => {
+    throw new TransactionCanceledException({
+      $metadata: {},
+      message: 'cancelled',
+      CancellationReasons: [{ Code: 'TransactionConflict' }, {}],
     });
+  };
+
+  it('tries again when another write is changing the same item', async () => {
+    const repository = await setUp();
+    const calls = intercept(TransactWriteCommand, conflict, 2);
+    expect(await repository.create(storedLeague())).toBe('created');
+    expect(calls).toHaveLength(3);
+  });
+
+  it('takes it as a lost race after five times', async () => {
+    const repository = await setUp();
+    const calls = intercept(TransactWriteCommand, conflict, 5);
     expect(await repository.replace(storedLeague(), 1)).toBe('stale');
+    expect(calls).toHaveLength(5);
   });
 
   // DynamoDB Local is always consistent, so what's checked is what's asked for.
@@ -70,6 +81,10 @@ describe('DynamoDbLeagueRepository', () => {
       await repository.findDivision(LEAGUE_ID, SEASON_ID, 1, consistent);
     }
     expect(calls.map((input) => input.ConsistentRead)).toEqual([false, false, false, true, true, true]);
+    vi.restoreAllMocks();
+    const queries = intercept(QueryCommand, () => ({}), 0);
+    for (const consistent of [undefined, true]) await repository.findPlayedDivision(LEAGUE_ID, SEASON_ID, 1, consistent);
+    expect(queries.map((input) => input.ConsistentRead)).toEqual([false, true]);
   });
 
   it('keeps only a summary in the index the lists read', async () => {

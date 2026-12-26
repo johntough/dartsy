@@ -4,9 +4,11 @@ import {
   type CreateSeasonRequest,
   type LeagueSummary,
   type Listing,
+  type PlayedDivision,
   type SeasonStatus,
   type StoredDivision,
   type StoredLeague,
+  type StoredResult,
   type StoredSeason,
   listingOf,
   nameOrder,
@@ -115,6 +117,24 @@ export function fixture(n: number, home = 't1', away = 't2', date = '2027-01-04'
   return { fixtureId: `fixture${n}`, date, homeId: home, awayId: away };
 }
 
+/** Test fixture `n`'s result: 7-5 to the home team unless changed. */
+export function storedResult(n: number, change: Partial<StoredResult> = {}): StoredResult {
+  return {
+    leagueId: LEAGUE_ID,
+    seasonId: SEASON_ID,
+    division: 1,
+    fixtureId: `fixture${n}`,
+    score: { home: 7, away: 5 },
+    oneEighties: [],
+    checkouts: [],
+    bestLegs: [],
+    changeId: `change-${n}`,
+    changedBy: 'Alice',
+    changedAt: '2027-01-04T22:00:00.000Z',
+    ...change,
+  };
+}
+
 const seasonKey = (leagueId: string, seasonId: string) => `${leagueId}/${seasonId}`;
 const divisionKey = (leagueId: string, seasonId: string, division: number) => `${leagueId}/${seasonId}/${division}`;
 
@@ -127,6 +147,7 @@ export class FakeLeagueRepository implements LeagueRepository {
   readonly addresses = new Map<string, string>();
   readonly seasons = new Map<string, StoredSeason>();
   readonly divisions = new Map<string, StoredDivision>();
+  readonly results = new Map<string, StoredResult>();
   /** Which finds asked for a strongly consistent read: the fake is always consistent. */
   readonly finds: { what: 'league' | 'season' | 'division'; consistent: boolean }[] = [];
   /** Run once, before the next write: another change getting in first. */
@@ -189,6 +210,14 @@ export class FakeLeagueRepository implements LeagueRepository {
     return structuredClone(this.divisions.get(divisionKey(leagueId, seasonId, division)));
   }
 
+  async findPlayedDivision(leagueId: string, seasonId: string, division: number, consistent = false): Promise<PlayedDivision | undefined> {
+    const stored = await this.findDivision(leagueId, seasonId, division, consistent);
+    if (stored === undefined) return undefined;
+    const prefix = `${divisionKey(leagueId, seasonId, division)}/`;
+    const results = [...this.results].filter(([key]) => key.startsWith(prefix)).map(([, result]) => structuredClone(result));
+    return { division: stored, results };
+  }
+
   async createSeason(league: StoredLeague, expectedVersion: number, season: StoredSeason, divisions: StoredDivision[]): Promise<boolean> {
     this.interrupt();
     if (!this.isAt(league, expectedVersion) || this.storedSeason(season) !== undefined) return false;
@@ -225,6 +254,27 @@ export class FakeLeagueRepository implements LeagueRepository {
     return true;
   }
 
+  async saveResult(result: StoredResult, expectedChangeId: string | null): Promise<boolean> {
+    return this.changeResult(result, expectedChangeId, expectedChangeId === null ? 1 : 0, (key) =>
+      this.results.set(key, structuredClone(result)),
+    );
+  }
+
+  async clearResult(result: StoredResult): Promise<boolean> {
+    return this.changeResult(result, result.changeId, -1, (key) => this.results.delete(key));
+  }
+
+  private changeResult(result: StoredResult, expectedChangeId: string | null, count: number, change: (key: string) => void): boolean {
+    this.interrupt();
+    const key = `${divisionKey(result.leagueId, result.seasonId, result.division)}/${result.fixtureId}`;
+    const season = this.storedSeason(result);
+    if (season?.status !== 'live' || (this.results.get(key)?.changeId ?? null) !== expectedChangeId) return false;
+    season.resultCount += count;
+    season.version++;
+    change(key);
+    return true;
+  }
+
   async replaceTeams(league: StoredLeague, expectedVersion: number, division: StoredDivision, expectedDivisionVersion: number): Promise<boolean> {
     this.interrupt();
     if (!this.isAt(league, expectedVersion) || this.storedDivision(division)?.version !== expectedDivisionVersion) return false;
@@ -239,7 +289,7 @@ export class FakeLeagueRepository implements LeagueRepository {
   async deleteSomeContents(leagueId: string): Promise<boolean> {
     const under = (items: Map<string, unknown>) =>
       [...items.keys()].filter((key) => key.startsWith(leagueId)).map((key) => () => items.delete(key));
-    const deletes = [...under(this.seasons), ...under(this.divisions)];
+    const deletes = [...under(this.seasons), ...under(this.divisions), ...under(this.results)];
     deletes.slice(0, FakeLeagueRepository.BATCH).forEach((run) => run());
     return deletes.length > FakeLeagueRepository.BATCH;
   }

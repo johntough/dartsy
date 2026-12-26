@@ -16,11 +16,14 @@ import {
   type LeagueSummary,
   LeagueSummarySchema,
   type Listing,
+  type PlayedDivision,
   type SeasonStatus,
   type StoredDivision,
   StoredDivisionSchema,
   type StoredLeague,
   StoredLeagueSchema,
+  type StoredResult,
+  StoredResultSchema,
   type StoredSeason,
   StoredSeasonSchema,
   listingOf,
@@ -31,7 +34,7 @@ import type { LeagueRepository } from './league-service';
 
 /*
  * dartsy-leagues (spec: leagues, Data model): partition key leagueId, sort key itemKey. A league's own item, its
- * administrators, seasons and divisions are together under its ID. An address is under a partition key of its own, so that
+ * administrators, seasons, divisions and results are together under its ID. An address is under a partition key of its own, so that
  * storing it only if it isn't there makes it unique.
  *
  * Anything that changes two items is one transaction, whose conditions are the versions the change was made from.
@@ -48,7 +51,10 @@ const SEASON_PREFIX = 'SEASON#';
 const addressPartition = (address: string) => `ADDRESS#${address}`;
 const adminKey = (adminId: string) => `ADMIN#${adminId}`;
 const seasonKey = (seasonId: string) => `${SEASON_PREFIX}${seasonId}#INFO`;
-const divisionKey = (seasonId: string, division: number) => `${SEASON_PREFIX}${seasonId}#D${division}#DIVISION`;
+/** What a division's key and its results' start with, so that one Query reads them all. */
+const divisionPrefix = (seasonId: string, division: number) => `${SEASON_PREFIX}${seasonId}#D${division}#`;
+const divisionKey = (seasonId: string, division: number) => `${divisionPrefix(seasonId, division)}DIVISION`;
+const resultKey = ({ seasonId, division, fixtureId }: StoredResult) => `${divisionPrefix(seasonId, division)}RESULT#${fixtureId}`;
 
 /** The most BatchWriteItem takes, and BatchGetItem. */
 const WRITE_BATCH = 25;
@@ -56,6 +62,9 @@ const READ_BATCH = 100;
 /** How long to leave the table when it hands back requests it had no throughput for. */
 const THROTTLED_PAUSE_MS = 200;
 const READ_ATTEMPTS = 5;
+/** How often a transaction is tried, and the longest pause between, when another is changing the same item. */
+const WRITE_ATTEMPTS = 5;
+const CONFLICT_PAUSE_MS = 100;
 
 type Write = NonNullable<TransactWriteCommandInput['TransactItems']>[number];
 
@@ -131,6 +140,21 @@ export class DynamoDbLeagueRepository implements LeagueRepository {
     return item && StoredDivisionSchema.parse(item);
   }
 
+  async findPlayedDivision(leagueId: string, seasonId: string, division: number, consistent = false): Promise<PlayedDivision | undefined> {
+    const items = await this.queryAll({
+      KeyConditionExpression: 'leagueId = :leagueId AND begins_with(itemKey, :prefix)',
+      ExpressionAttributeValues: { ':leagueId': leagueId, ':prefix': divisionPrefix(seasonId, division) },
+      ConsistentRead: consistent,
+    });
+    const key = divisionKey(seasonId, division);
+    const stored = items.find((item) => item.itemKey === key);
+    if (stored === undefined) return undefined;
+    return {
+      division: StoredDivisionSchema.parse(stored),
+      results: items.filter((item) => item !== stored).map((item) => StoredResultSchema.parse(item)),
+    };
+  }
+
   async createSeason(league: StoredLeague, expectedVersion: number, season: StoredSeason, divisions: StoredDivision[]): Promise<boolean> {
     const lost = await this.transact([
       this.putOver(toItem(league), expectedVersion),
@@ -181,6 +205,38 @@ export class DynamoDbLeagueRepository implements LeagueRepository {
       },
     ]);
     return lost === undefined;
+  }
+
+  async saveResult(result: StoredResult, expectedChangeId: string | null): Promise<boolean> {
+    const Item = { ...result, itemKey: resultKey(result) };
+    const lost = await this.transact([
+      expectedChangeId === null ? this.putNew(Item) : { Put: { TableName: this.tableName, Item, ...isChange(expectedChangeId) } },
+      this.countResults(result, expectedChangeId === null ? 1 : 0),
+    ]);
+    return lost === undefined;
+  }
+
+  async clearResult(result: StoredResult): Promise<boolean> {
+    const Key = { leagueId: result.leagueId, itemKey: resultKey(result) };
+    const lost = await this.transact([
+      { Delete: { TableName: this.tableName, Key, ...isChange(result.changeId) } },
+      this.countResults(result, -1),
+    ]);
+    return lost === undefined;
+  }
+
+  /** The season's version goes up too, so that it can't finish, or go back to a draft, on a count that has just changed. */
+  private countResults({ leagueId, seasonId }: StoredResult, change: number): Write {
+    return {
+      Update: {
+        TableName: this.tableName,
+        Key: { leagueId, itemKey: seasonKey(seasonId) },
+        UpdateExpression: 'ADD resultCount :change, version :one',
+        ConditionExpression: '#status = :live',
+        ExpressionAttributeNames: { '#status': 'status' },
+        ExpressionAttributeValues: { ':change': change, ':one': 1, ':live': 'live' },
+      },
+    };
   }
 
   async replaceTeams(league: StoredLeague, expectedVersion: number, division: StoredDivision, expectedDivisionVersion: number): Promise<boolean> {
@@ -267,20 +323,26 @@ export class DynamoDbLeagueRepository implements LeagueRepository {
   }
 
   /**
-   * All of the writes, or none. Undefined once they're made. If other writes got in the way, by a condition or at that
-   * very moment, the places in the list of the ones that lost. Anything else throws.
+   * All of the writes, or none. Undefined once they're made. If other writes got there first, the places in the list of
+   * the ones that lost. Anything else throws.
+   *
+   * DynamoDB also refuses a transaction for touching an item another is changing at that very moment, such as a season two
+   * results are being counted on. That says nothing about the conditions, so it's tried again.
    */
   private async transact(writes: Write[]): Promise<number[] | undefined> {
-    try {
-      await this.client.send(new TransactWriteCommand({ TransactItems: writes }));
-      return undefined;
-    } catch (error) {
-      if (!(error instanceof TransactionCanceledException)) throw error;
-      const codes = (error.CancellationReasons ?? []).map((reason) => reason.Code ?? 'None');
-      const lost = [...codes.keys()].filter((index) => codes[index] !== 'None');
-      const isLoss = (index: number) => codes[index] === 'ConditionalCheckFailed' || codes[index] === 'TransactionConflict';
-      if (lost.length === 0 || !lost.every(isLoss)) throw error;
-      return lost;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await this.client.send(new TransactWriteCommand({ TransactItems: writes }));
+        return undefined;
+      } catch (error) {
+        if (!(error instanceof TransactionCanceledException)) throw error;
+        const codes = (error.CancellationReasons ?? []).map((reason) => reason.Code ?? 'None');
+        const lost = [...codes.keys()].filter((index) => codes[index] !== 'None');
+        const isLoss = (index: number) => codes[index] === 'ConditionalCheckFailed' || codes[index] === 'TransactionConflict';
+        if (lost.length === 0 || !lost.every(isLoss)) throw error;
+        if (codes.includes('ConditionalCheckFailed') || attempt === WRITE_ATTEMPTS) return lost;
+      }
+      await wait(Math.random() * CONFLICT_PAUSE_MS);
     }
   }
 
@@ -309,6 +371,11 @@ const isAt = (version: number) => ({
   ConditionExpression: '#version = :expected',
   ExpressionAttributeNames: { '#version': 'version' },
   ExpressionAttributeValues: { ':expected': version },
+});
+
+const isChange = (changeId: string) => ({
+  ConditionExpression: 'changeId = :expected',
+  ExpressionAttributeValues: { ':expected': changeId },
 });
 
 /** The stored item: the league, and its place in the lists once it has gone live, which is only for the index. */

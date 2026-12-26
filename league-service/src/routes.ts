@@ -16,6 +16,7 @@ export const ROUTE_KEYS = [
   'PUT /leagues/{leagueId}/seasons/{seasonId}/status',
   'GET /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}',
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/fixtures',
+  'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/fixtures/{fixtureId}/result',
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/teams/{teamId}',
 ] as const;
 
@@ -23,8 +24,11 @@ export type RouteKey = (typeof ROUTE_KEYS)[number];
 
 /**
  * The read-only routes under /public, for people who aren't signed in (spec: leagues, D38): these have no JWT
- * authorizer, so their functions are given no caller. None yet: they come with results.
+ * authorizer, so their functions are given no caller.
  */
-export const PUBLIC_ROUTE_KEYS = [] as const;
+export const PUBLIC_ROUTE_KEYS = [
+  'GET /public/leagues/{leagueId}',
+  'GET /public/leagues/{leagueId}/seasons/{seasonId}/divisions/{division}',
+] as const;
 
 export type PublicRouteKey = (typeof PUBLIC_ROUTE_KEYS)[number];
