@@ -1,8 +1,8 @@
+import { hashSecret } from '@dartsy/shared/secrets';
 import { describe, expect, it } from 'vitest';
 import {
   PAIRING_MS,
   formatCredential,
-  hashSecret,
   isSecret,
   newBoardToken,
   newPairingCode,

@@ -1,4 +1,5 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
+import { hashSecret, newSecret } from '@dartsy/shared/secrets';
 
 /*
  * How a device proves which board it scores (spec: tournament-board-scoring, D4). Its organiser shows a pairing code as
@@ -21,11 +22,11 @@ export interface BoardCredential {
 }
 
 export function newPairingCode(tournamentId: string, board: number): BoardCredential {
-  return { tournamentId, board, secret: randomBytes(CODE_BYTES).toString('base64url') };
+  return { tournamentId, board, secret: newSecret(CODE_BYTES) };
 }
 
 export function newBoardToken(tournamentId: string, board: number): BoardCredential {
-  return { tournamentId, board, secret: randomBytes(TOKEN_BYTES).toString('base64url') };
+  return { tournamentId, board, secret: newSecret(TOKEN_BYTES) };
 }
 
 export function formatCredential({ tournamentId, board, secret }: BoardCredential): string {
@@ -51,10 +52,6 @@ function toCredential(match: RegExpExecArray | null): BoardCredential | undefine
   if (match === null) return undefined;
   const [, tournamentId, board, secret] = match;
   return { tournamentId: tournamentId!, board: Number(board), secret: secret! };
-}
-
-export function hashSecret(secret: string): string {
-  return createHash('sha256').update(secret).digest('base64url');
 }
 
 /** Whether a secret is the one a stored hash was made from. Never if there's no hash: the board isn't paired. */

@@ -24,7 +24,8 @@
     "src/creator-names.ts",
     "src/match-rules.ts",
     "src/match-state.ts",
-    "src/names.ts"
+    "src/names.ts",
+    "src/secrets.ts"
   ],
   "mutator": {
     "excludedMutations": [

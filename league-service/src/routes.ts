@@ -18,6 +18,11 @@ export const ROUTE_KEYS = [
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/fixtures',
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/fixtures/{fixtureId}/result',
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/teams/{teamId}',
+  'POST /leagues/{leagueId}/invitations',
+  'DELETE /leagues/{leagueId}/invitations/{invitationId}',
+  'DELETE /leagues/{leagueId}/administrators/{adminId}',
+  'POST /league-invitations/check',
+  'POST /league-invitations/accept',
 ] as const;
 
 export type RouteKey = (typeof ROUTE_KEYS)[number];

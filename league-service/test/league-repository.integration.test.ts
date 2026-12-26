@@ -98,6 +98,16 @@ describe('DynamoDbLeagueRepository', () => {
     expect(JSON.stringify(await repository.list('active'))).not.toContain('subject');
   });
 
+  it('has the table drop an invitation once it expires, by its TTL in seconds', async () => {
+    const table = await dynamo.createLeaguesTable();
+    const repository = new DynamoDbLeagueRepository(dynamo.client, table);
+    await repository.create(storedLeague());
+    const expiresAt = '2027-01-02T12:00:00.500Z';
+    await repository.addInvitation(storedLeague({ version: 2 }), 1, { invitationId: 'i-1', codeHash: 'hash-1', createdAt: '', expiresAt });
+    const { Item } = await dynamo.client.send(new GetCommand({ TableName: table, Key: { leagueId: 'INVITE#hash-1', itemKey: 'INVITE' } }));
+    expect(Item).toEqual({ leagueId: 'INVITE#hash-1', itemKey: 'INVITE', target: LEAGUE_ID, expiresAt: Date.parse('2027-01-02T12:00:00Z') / 1000 });
+  });
+
   it('finds more leagues than one request can read', async () => {
     const repository = await setUp();
     const leagues = Array.from({ length: 101 }, (_, n) => storedLeague({ leagueId: uuid(n), addresses: [`league-${n}`] }));

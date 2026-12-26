@@ -15,6 +15,9 @@ export const MAX_TEAMS = 15;
 /** An address changed more often than this would leave the league's item growing for ever (D40). */
 export const MAX_OLD_ADDRESSES = 5;
 export const MAX_SEASONS = 50;
+/** The creator included (D42). */
+export const MAX_ADMINISTRATORS = 10;
+export const MAX_INVITATIONS = 5;
 
 /** The tab's own screens, which an address would hide (D31). */
 const RESERVED_ADDRESSES = ['new', 'season', 'join'];
@@ -174,6 +177,9 @@ export const SaveResultRequestSchema = z
 
 export type SaveResultRequest = z.infer<typeof SaveResultRequestSchema>;
 
+/** POST /league-invitations/check and /accept. In the body, so that it's in no access log. */
+export const InvitationRequestSchema = z.object({ code: z.string() });
+
 // What's stored, checked when it's read: a corrupt item fails loudly.
 
 const AdministratorSchema = z.object({
@@ -185,6 +191,16 @@ const AdministratorSchema = z.object({
 });
 
 export type Administrator = z.infer<typeof AdministratorSchema>;
+
+/** An unused invitation to run a league (D42). Its code is stored nowhere: only the hash that finds it. */
+const InvitationSchema = z.object({
+  invitationId: z.string(),
+  codeHash: z.string(),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+});
+
+export type Invitation = z.infer<typeof InvitationSchema>;
 
 /** A season as the league's item lists it, so that a league's page and the lists need read no season. */
 const LeagueSeasonSchema = z.object({
@@ -206,6 +222,11 @@ export const StoredLeagueSchema = z.object({
   addresses: z.array(z.string()),
   isPublic: z.boolean(),
   administrators: z.array(AdministratorSchema),
+  /**
+   * Taken off when used or cancelled, so being here is what makes one usable. An expired one may stay until the next is
+   * made. Leagues made before there were any have none.
+   */
+  invitations: z.array(InvitationSchema).default([]),
   /** What the next season starts from: the last season's divisions and rules, or the league's own for the first (D9). */
   setup: z.object({ divisions: z.array(z.array(z.string())), rules: RulesSchema }),
   /** In the order they were made. */
@@ -348,8 +369,18 @@ export interface LeagueView {
     version: number;
     oldAddresses: string[];
     administrators: { adminId: string; name: string; isCreator: boolean; isYou: boolean }[];
+    /** Unused ones, for the creator only: null for other administrators. The code can't be shown again. */
+    invitations: { invitationId: string; createdAt: string; expiresAt: string }[] | null;
     setup: StoredLeague['setup'];
   } | null;
+}
+
+/** What an invitation's link leads to, as POST /league-invitations/check returns it. */
+export interface InvitationView {
+  name: string;
+  address: string;
+  /** The caller already runs it: there's nothing to accept, and the invitation stays unused (D43). */
+  isAdministrator: boolean;
 }
 
 /** Undefined if the caller may not know of it: one that's never gone live is its administrators' alone (D35). */
@@ -379,6 +410,9 @@ export function viewFor(league: StoredLeague, subject: string | undefined): Leag
               isCreator,
               isYou: theirs === subject,
             })),
+            invitations: caller.isCreator
+              ? league.invitations.map(({ invitationId, createdAt, expiresAt }) => ({ invitationId, createdAt, expiresAt }))
+              : null,
             setup: league.setup,
           },
   };
