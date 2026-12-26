@@ -2,7 +2,7 @@
   "name": "@dartsy/shared",
   "version": "0.0.1",
   "private": true,
-  "description": "Code match-engine and tournament-service both use: the match and its rules, and the HTTP API's requests, routes, callers and responses.",
+  "description": "Code match-engine, tournament-service and league-service use: the match and its rules, and the HTTP API's requests, routes, callers and responses.",
   "type": "module",
   "engines": {
     "node": ">=26"

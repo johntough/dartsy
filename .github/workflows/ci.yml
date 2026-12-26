@@ -30,6 +30,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       infra: ${{ steps.diff.outputs.infra }}
+      league-service: ${{ steps.diff.outputs.league-service }}
       match-completion-service: ${{ steps.diff.outputs.match-completion-service }}
       match-engine: ${{ steps.diff.outputs.match-engine }}
       shared: ${{ steps.diff.outputs.shared }}
@@ -57,9 +58,9 @@ jobs:
           fi
           echo "Changed files:"; echo "$changed"
           # output name, then the paths (regex alternatives) whose change makes it true. ci.yml itself counts for all.
-          # match-engine and tournament-service are built with shared's code, so both rerun when it changes.
+          # match-engine, tournament-service and league-service are built with shared's code, so all rerun when it changes.
           # match-engine's contract test imports match-completion-service's schema, and its local gateway and routes test
-          # import tournament-service's routes, so it reruns when those change.
+          # import tournament-service's and league-service's routes, so it reruns when those change.
           # infra's stacks take routes and IAM attributes from the services' code and its tests build every service,
           # so it reruns when any changes. ui's contract tests run match-engine's and tournament-service's code (schemas,
           # rules, handlers and test fakes) against the UI's requests and readers, with match-completion-service's history
@@ -72,9 +73,10 @@ jobs:
               echo "$name=false" >> "$GITHUB_OUTPUT"
             fi
           done <<'MAP'
-          infra infra/|match-completion-service/|match-engine/|tournament-service/|shared/
+          infra infra/|match-completion-service/|match-engine/|tournament-service/|league-service/|shared/
+          league-service league-service/|shared/|\.github/actions/mutation-comment/
           match-completion-service match-completion-service/|\.github/actions/mutation-comment/
-          match-engine match-engine/|shared/|match-completion-service/|tournament-service/src/routes\.ts$|\.github/actions/mutation-comment/
+          match-engine match-engine/|shared/|match-completion-service/|(tournament-service|league-service)/src/routes\.ts$|\.github/actions/mutation-comment/
           shared shared/|\.github/actions/mutation-comment/
           tournament-service tournament-service/|shared/|\.github/actions/mutation-comment/
           ui ui/|shared/|(match-engine|tournament-service)/(src/|test/(events|fakes)\.ts$)|match-completion-service/src/|\.github/actions/mutation-comment/
@@ -509,7 +511,148 @@ jobs:
           name: tournament-service
           working-directory: tournament-service
 
-  # The code match-engine and tournament-service share. Its own tests; theirs rerun too when it changes.
+  league-service-check:
+    name: league-service / typecheck, unit and mutation tests, build
+    needs: changes
+    if: needs.changes.outputs.league-service == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: league-service
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: |
+            league-service/package-lock.json
+            shared/package-lock.json
+      # What shared's code imports (zod) resolves from shared/node_modules in the tests.
+      - run: npm ci --no-audit --no-fund
+        working-directory: shared
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      # Stryker over the core logic (stryker.config.json): seconds, and fails below a 100% score. Survivors are listed
+      # in the log, and on the PR by league-service-mutation-comment.
+      - run: npm run test:mutation
+      - if: ${{ !cancelled() && hashFiles('league-service/reports/mutation/mutation.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-league-service
+          path: league-service/reports/mutation/mutation.json
+          retention-days: 7
+
+  # Posts league-service's mutation score on the PR, as match-engine-mutation-comment does.
+  league-service-mutation-comment:
+    name: league-service / mutation comment
+    needs: league-service-check
+    if: >-
+      !cancelled()
+      && needs.league-service-check.result != 'skipped'
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # For the local action only.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No artifact when an earlier step failed (the mutation tests didn't run); there's nothing to post then.
+      - id: download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: mutation-league-service
+          path: ${{ runner.temp }}/mutation
+      - if: steps.download.outcome == 'success'
+        uses: ./.github/actions/mutation-comment
+        with:
+          name: league-service
+          report: ${{ runner.temp }}/mutation/mutation.json
+
+  league-service-integration:
+    name: league-service / integration tests
+    needs: changes
+    if: needs.changes.outputs.league-service == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: league-service
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: |
+            league-service/package-lock.json
+            shared/package-lock.json
+      # What shared's code imports (zod) resolves from shared/node_modules in the tests.
+      - run: npm ci --no-audit --no-fund
+        working-directory: shared
+      - run: npm ci --no-audit --no-fund
+      # Unit and integration tests together with coverage (the repositories are only exercised by the integration
+      # tests). Fails if any src/ file is below the per-file thresholds in vitest.config.ts.
+      # Testcontainers starts DynamoDB Local in the runner's Docker.
+      - run: npm run test:coverage
+      # For the coverage comment job. Also when the thresholds fail, so the report shows which file fell short.
+      # Vitest writes no report when a test fails, hence the check that it exists.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && hashFiles('league-service/coverage/coverage-summary.json') != '' }}
+        with:
+          name: coverage-league-service
+          path: |
+            league-service/coverage/coverage-summary.json
+            league-service/coverage/coverage-final.json
+          retention-days: 7
+
+  # As match-completion-service-coverage-comment, for league-service.
+  league-service-coverage-comment:
+    name: league-service / coverage comment
+    needs: league-service-integration
+    if: >-
+      !cancelled()
+      && needs.league-service-integration.result != 'skipped'
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No artifact when a test failed (no coverage report); there's nothing to post then.
+      - id: download
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: coverage-league-service
+          path: league-service/coverage
+      - if: steps.download.outcome == 'success'
+        uses: davelosert/vitest-coverage-report-action@74c2d9210b4fc44c84d8213f61d7ec99837b7aa0 # v2.13.2
+        with:
+          name: league-service
+          working-directory: league-service
+
+  # The code match-engine, tournament-service and league-service share. Its own tests; theirs rerun too when it changes.
   shared-check:
     name: shared / typecheck, unit and mutation tests
     needs: changes
@@ -635,6 +778,7 @@ jobs:
             match-completion-service/package-lock.json
             match-engine/package-lock.json
             tournament-service/package-lock.json
+            league-service/package-lock.json
       # The stack tests synthesize every stack, which builds each service's Lambda code with its own esbuild.
       - run: npm ci --no-audit --no-fund
         working-directory: match-completion-service
@@ -642,6 +786,8 @@ jobs:
         working-directory: match-engine
       - run: npm ci --no-audit --no-fund
         working-directory: tournament-service
+      - run: npm ci --no-audit --no-fund
+        working-directory: league-service
       - run: npm ci --no-audit --no-fund
         working-directory: infra
       - run: npm run typecheck
@@ -850,7 +996,8 @@ jobs:
       && (needs.changes.outputs.infra == 'true'
         || needs.changes.outputs.match-completion-service == 'true'
         || needs.changes.outputs.match-engine == 'true'
-        || needs.changes.outputs.tournament-service == 'true')
+        || needs.changes.outputs.tournament-service == 'true'
+        || needs.changes.outputs.league-service == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -870,6 +1017,7 @@ jobs:
             match-completion-service/package-lock.json
             match-engine/package-lock.json
             tournament-service/package-lock.json
+            league-service/package-lock.json
       # Synth builds every stack's Lambda code with that service's own esbuild.
       - run: npm ci --no-audit --no-fund
         working-directory: match-completion-service
@@ -877,6 +1025,8 @@ jobs:
         working-directory: match-engine
       - run: npm ci --no-audit --no-fund
         working-directory: tournament-service
+      - run: npm ci --no-audit --no-fund
+        working-directory: league-service
       - run: npm ci --no-audit --no-fund
         working-directory: infra
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
@@ -907,7 +1057,7 @@ jobs:
           {
             echo "$marker"
             echo "### cdk diff: what merging this PR changes in AWS"
-            echo "Commit \`${SHA:0:7}\`. DartsyMatchCompletion, DartsyTournamentService, DartsyMatchEngine and DartsyMonitoring deploy on merge; DartsyData changes need a manual \`cdk deploy DartsyData\`."
+            echo "Commit \`${SHA:0:7}\`. DartsyMatchCompletion, DartsyTournamentService, DartsyLeagueService, DartsyMatchEngine and DartsyMonitoring deploy on merge; DartsyData changes need a manual \`cdk deploy DartsyData\`."
             echo '```'
             head -c 60000 "$RUNNER_TEMP/diff.txt"
             echo '```'
@@ -981,6 +1131,8 @@ jobs:
       - match-engine-integration
       - tournament-service-check
       - tournament-service-integration
+      - league-service-check
+      - league-service-integration
       - shared-check
       - infra-check
       - ui-check
@@ -1094,16 +1246,65 @@ jobs:
       - run: npx cdk deploy DartsyTournamentService --exclusively --require-approval never --ci --progress events
         working-directory: infra
 
-  # Same as above, for the match-engine stack (Lambda + HTTP API), once tournament-service's is deployed.
+  # Same as above, for the league-service stack, which adds its routes to match-engine's HTTP API. Before
+  # DartsyMatchEngine: if this fails, match-engine stays as it is.
+  deploy-league-service:
+    name: Deploy DartsyLeagueService
+    needs: result
+    # !cancelled() because some of result's needs may have been skipped, which would otherwise skip this job too.
+    if: >-
+      !cancelled()
+      && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.result.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The AWS role trusts only this environment, which only main may use.
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    # One deploy of this stack at a time; a queued one waits rather than cancelling the running one. A newer deploy of
+    # the same stack may replace a queued one, which is safe: it checks out a later commit of main, so it includes the
+    # replaced changes. Each stack has its own group, so one stack's deploy can never replace the other's.
+    concurrency:
+      group: deploy-production-DartsyLeagueService
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: |
+            infra/package-lock.json
+            league-service/package-lock.json
+      # Synth builds the Lambda code with the service's own esbuild. Deploying one stack only builds that stack's code.
+      - run: npm ci --no-audit --no-fund
+        working-directory: league-service
+      - run: npm ci --no-audit --no-fund
+        working-directory: infra
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: arn:aws:iam::982081071683:role/dartsy-github-deploy
+          role-session-name: github-${{ github.run_id }}
+          aws-region: eu-west-2
+      # --exclusively: don't also deploy DartsyData, which the stack depends on.
+      - run: npx cdk deploy DartsyLeagueService --exclusively --require-approval never --ci --progress events
+        working-directory: infra
+
+  # Same as above, for the match-engine stack (Lambda + HTTP API), once tournament-service's and league-service's are deployed.
   deploy-match-engine:
     name: Deploy DartsyMatchEngine
-    needs: [result, deploy-tournament-service]
+    needs: [result, deploy-tournament-service, deploy-league-service]
     # !cancelled() because some of result's needs may have been skipped, which would otherwise skip this job too.
     if: >-
       !cancelled()
       && github.event_name == 'push' && github.ref == 'refs/heads/main'
       && needs.result.result == 'success'
       && needs.deploy-tournament-service.result == 'success'
+      && needs.deploy-league-service.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # The AWS role trusts only this environment, which only main may use.
@@ -1185,13 +1386,14 @@ jobs:
   # build of main is off, so this is the only way main reaches production. PR previews still build in Amplify.
   deploy-ui:
     name: Deploy ui (Amplify)
-    needs: [result, deploy-match-completion, deploy-tournament-service, deploy-match-engine]
+    needs: [result, deploy-match-completion, deploy-tournament-service, deploy-league-service, deploy-match-engine]
     if: >-
       !cancelled()
       && github.event_name == 'push' && github.ref == 'refs/heads/main'
       && needs.result.result == 'success'
       && needs.deploy-match-completion.result == 'success'
       && needs.deploy-tournament-service.result == 'success'
+      && needs.deploy-league-service.result == 'success'
       && needs.deploy-match-engine.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 40

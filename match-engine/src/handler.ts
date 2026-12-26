@@ -29,7 +29,7 @@ import { UserService } from './user-service';
 /*
  * Lambda entry point behind an API Gateway HTTP API (payload format 2.0) with one route per endpoint (routes.ts) and a
  * JWT authorizer on each (D3, D4). The table below is every route this service answers; tournaments and venues, on the
- * same API, are tournament-service's. shared's createApiHandler does the rest (caller, route matching, errors, the
+ * same API, are tournament-service's, and leagues league-service's. shared's createApiHandler does the rest (caller, route matching, errors, the
  * request log line).
  */
 

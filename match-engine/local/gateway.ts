@@ -1,17 +1,18 @@
 /*
- * Local stand-in for the API Gateway HTTP API in front of match-engine and tournament-service (D6): CORS, the routes, the
- * JWT authorizer, and the Lambda proxy integration. Never part of the Lambda image.
+ * Local stand-in for the API Gateway HTTP API in front of match-engine, tournament-service and league-service (D6): CORS,
+ * the routes, the JWT authorizer, and the Lambda proxy integration. Never part of the Lambda image.
  *
  * Listens where the Java service did (port 8080), so the UI's MATCH_ENGINE_URL doesn't change. For each request:
  * answer a CORS preflight itself; answer 404 if no route matches (each service's src/routes.ts, the lists the real API
  * is built from); otherwise authorize the bearer token as the JWT authorizer would (401 without calling a function if
- * it fails), unless it's a device route, which has no authorizer; build a payload 2.0 event; POST it to the Runtime Interface Emulator of the route's function; and map the
+ * it fails), unless it's a device or public route, which has no authorizer; build a payload 2.0 event; POST it to the Runtime Interface Emulator of the route's function; and map the
  * result back to an HTTP response.
  */
 import { randomUUID } from 'node:crypto';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import { createRemoteJWKSet } from 'jose';
 import { routeMatcher } from '@dartsy/shared/routes';
+import { PUBLIC_ROUTE_KEYS, ROUTE_KEYS as LEAGUE_ROUTE_KEYS } from '../../league-service/src/routes';
 import { DEVICE_ROUTE_KEYS, ROUTE_KEYS as TOURNAMENT_ROUTE_KEYS } from '../../tournament-service/src/routes';
 import { ROUTE_KEYS } from '../src/routes';
 import { type AuthorizerSettings, authorize, issuerFor } from './jwt-authorizer';
@@ -44,9 +45,14 @@ const functions = [
     matchRoute: routeMatcher<string>([...TOURNAMENT_ROUTE_KEYS, ...DEVICE_ROUTE_KEYS]),
     invokeSerially: oneAtATime(),
   },
+  {
+    url: requiredEnv('LEAGUE_FUNCTION_URL'),
+    matchRoute: routeMatcher<string>([...LEAGUE_ROUTE_KEYS, ...PUBLIC_ROUTE_KEYS]),
+    invokeSerially: oneAtATime(),
+  },
 ];
-/** Routes without the JWT authorizer: their function checks the request's own credential. */
-const openRoutes = new Set<string>(DEVICE_ROUTE_KEYS);
+/** Routes without the JWT authorizer: a device's function checks its credential, and a public one needs none. */
+const openRoutes = new Set<string>([...DEVICE_ROUTE_KEYS, ...PUBLIC_ROUTE_KEYS]);
 const region = process.env.AWS_REGION || 'eu-west-2';
 const port = Number(process.env.PORT || '8080');
 
