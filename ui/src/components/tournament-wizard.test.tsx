@@ -55,6 +55,13 @@ async function addPlayers(...names: string[]) {
 }
 
 describe("TournamentWizard", () => {
+  it("leads to the guide, in a tab of its own", () => {
+    openWizard();
+    const guide = screen.getByRole("link", { name: /^Read how to run a tournament/ });
+    expect(guide).toHaveAttribute("href", "/guides/run-a-tournament");
+    expect(guide).toHaveAttribute("target", "_blank");
+  });
+
   it("asks for care with players' names, where they're typed", async () => {
     await renderWizard();
     await toPlayers();

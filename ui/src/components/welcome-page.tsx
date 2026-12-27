@@ -1,33 +1,32 @@
 "use client";
 
 import { LogIn } from "lucide-react";
+import Link from "next/link";
+import AppPicture from "@/components/app-picture";
 import ContactLink from "@/components/contact-link";
+import GuideLinks from "@/components/guide-links";
 import PrivacyLink from "@/components/privacy-link";
 import { Button } from "@/components/ui/button";
+import { GUIDES_PATH } from "@/lib/guides";
+import { PICTURES } from "@/lib/pictures";
 import { cn } from "@/lib/utils";
 import { CONTACT_EMAIL } from "@/lib/site";
 
 const FEATURES = [
   {
-    image: "tournament",
-    height: 1232,
-    alt: "A knockout's draw, with one match being played",
+    picture: PICTURES.tournament,
     title: "Run a knockout",
     text: "Add the players and Dartsy makes the draw. Pair a phone or tablet with each board, and everyone can follow the scores live.",
     needsCode: true,
   },
   {
-    image: "league",
-    height: 1010,
-    alt: "A league's table of four teams",
+    picture: PICTURES.league,
     title: "Run a league",
     text: "Enter each result, and the table and player stats update themselves. Share one link that anyone can open.",
     needsCode: true,
   },
   {
-    image: "practice",
-    height: 1232,
-    alt: "The four practice games: Round the Board, Bob's 27, 121 Finish and Cricket",
+    picture: PICTURES.practice,
     title: "Practise with a purpose",
     text: "Play a match against the bot, at a level that suits you, or work on your doubles and finishing with four practice games. Every game is saved, so you can see yourself improve.",
     needsCode: false,
@@ -43,9 +42,14 @@ export default function WelcomePage({ onLogin }: { onLogin: () => void }) {
           <img src="/images/dart.png" alt="" className="h-9 w-9" />
           Dartsy
         </div>
-        <Button variant="outline" onClick={onLogin} className="h-11 px-4 text-base">
-          Log in
-        </Button>
+        <div className="flex items-center gap-4">
+          <Link href={GUIDES_PATH} className="inline-flex min-h-11 items-center underline underline-offset-4">
+            Guides
+          </Link>
+          <Button variant="outline" onClick={onLogin} className="h-11 px-4 text-base">
+            Log in
+          </Button>
+        </div>
       </header>
       <main>
         <section className="bg-secondary">
@@ -67,10 +71,10 @@ export default function WelcomePage({ onLogin }: { onLogin: () => void }) {
                 Free to play. Tournaments and leagues are free while we&apos;re testing.
               </p>
             </div>
-            <Phone image="match" height={1232} alt="Scoring a match: 120 left against 211" className="max-w-[18rem] md:max-w-xs" />
+            <AppPicture picture={PICTURES.match} className="max-w-[18rem] md:max-w-xs" />
           </div>
         </section>
-        {FEATURES.map(({ title, text, needsCode, ...phone }, index) => (
+        {FEATURES.map(({ picture, title, text, needsCode }, index) => (
           <section key={title} className={index % 2 === 0 ? "bg-background" : "bg-secondary"}>
             <div
               className={cn(
@@ -83,12 +87,13 @@ export default function WelcomePage({ onLogin }: { onLogin: () => void }) {
                 <p className="mt-3.5 max-w-lg text-lg text-muted-foreground">{text}</p>
                 {needsCode && <p className="mt-3 text-[0.9375rem] text-muted-foreground">Needs a code while we&apos;re testing.</p>}
               </div>
-              <Phone {...phone} className="max-w-[17rem] md:max-w-[18.75rem]" />
+              <AppPicture picture={picture} className="max-w-[17rem] md:max-w-[18.75rem]" />
             </div>
           </section>
         ))}
         <section className="bg-secondary px-5 py-12 sm:px-12 md:py-[4.5rem]">
-          <div className="mx-auto max-w-2xl rounded-xl border bg-card p-7 text-card-foreground">
+          <div className="mx-auto flex max-w-5xl flex-col gap-6 md:flex-row">
+            <div className="rounded-xl border bg-card p-7 text-card-foreground md:flex-1">
             <h2 className="text-2xl font-bold leading-tight">Want to run a tournament or league?</h2>
             <p className="mb-5 mt-3 text-muted-foreground">
               You&apos;ll need a code to create one while Dartsy is being tested. It&apos;s free: tell us about your club at{" "}
@@ -97,6 +102,11 @@ export default function WelcomePage({ onLogin }: { onLogin: () => void }) {
             <Button asChild className="h-14 w-full px-7 text-lg sm:w-auto">
               <a href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("A code for Dartsy")}`}>Ask for a code</a>
             </Button>
+            </div>
+            <div className="rounded-xl border bg-card p-7 text-card-foreground md:flex-1">
+              <h2 className="mb-2 text-2xl font-bold leading-tight">Guides</h2>
+              <GuideLinks />
+            </div>
           </div>
         </section>
       </main>
@@ -106,36 +116,6 @@ export default function WelcomePage({ onLogin }: { onLogin: () => void }) {
           <PrivacyLink />
         </div>
       </footer>
-    </div>
-  );
-}
-
-interface PhoneProps {
-  image: string;
-  /** The picture's, in its own pixels: each is 780 wide. */
-  height: number;
-  alt: string;
-  className: string;
-}
-
-/**
- * The top of a phone showing a screen of the app, standing on the section's edge. There's a picture for each theme:
- * lazy, so the one that isn't showing isn't fetched.
- */
-function Phone({ image, height, alt, className }: PhoneProps) {
-  return (
-    <div className={cn("mx-auto w-full shrink-0 overflow-hidden rounded-t-[1.75rem] border-8 border-b-0 border-slate-900 dark:border-slate-950", className)}>
-      {(["light", "dark"] as const).map((theme) => (
-        <img
-          key={theme}
-          src={`/images/welcome/${image}-${theme}.webp`}
-          alt={alt}
-          width={780}
-          height={height}
-          loading="lazy"
-          className={cn("h-auto w-full", theme === "light" ? "block dark:hidden" : "hidden dark:block")}
-        />
-      ))}
     </div>
   );
 }

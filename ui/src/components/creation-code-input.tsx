@@ -1,3 +1,4 @@
+import { GUIDES } from "@/lib/guides";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CODE_MAX_LENGTH, type CodeKind, codeExample } from "@/lib/creation-codes";
@@ -45,6 +46,14 @@ export default function CreationCodeInput({ kind, what = kind, value, onChange, 
           {problem}
         </p>
       </div>
+      <p>
+        New to this?{" "}
+        {/* In a tab of its own, so what's been entered here stays. */}
+        <a href={GUIDES[kind].path} target="_blank" className="inline-flex min-h-11 items-center underline underline-offset-4">
+          Read how to run a {kind}
+          <span className="sr-only"> (opens a new tab)</span>
+        </a>
+      </p>
     </div>
   );
 }

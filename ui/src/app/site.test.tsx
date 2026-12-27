@@ -13,9 +13,14 @@ it("opens from a home screen as an app, with icons that exist", () => {
   for (const { src } of icons!) expect(existsSync(`public${src}`), src).toBe(true);
 });
 
-it("lets search engines read every page, and lists the home page", () => {
+it("lets search engines read every page, and lists the home page and guides", () => {
   expect(robots()).toEqual({ rules: { userAgent: "*", allow: "/" }, sitemap: "https://www.dartsy.co.uk/sitemap.xml" });
-  expect(sitemap()).toEqual([{ url: "https://www.dartsy.co.uk/" }]);
+  expect(sitemap().map(({ url }) => url)).toEqual([
+    "https://www.dartsy.co.uk/",
+    "https://www.dartsy.co.uk/guides",
+    "https://www.dartsy.co.uk/guides/run-a-tournament",
+    "https://www.dartsy.co.uk/guides/run-a-league",
+  ]);
 });
 
 it("leads back from an address with nothing at it", () => {

@@ -66,6 +66,28 @@ test.describe("signed out", () => {
     await page.screenshot({ path: test.info().outputPath("welcome-small.png"), fullPage: true });
   });
 
+  test("the guides, from the welcome page, on a small phone too", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("banner").getByRole("link", { name: "Guides" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Guides" })).toBeVisible();
+    await expectNoViolations(page, "the list of guides", "Guides | Dartsy");
+    for (const title of ["Run a tournament", "Run a league"]) {
+      await page.getByRole("link", { name: title }).click();
+      await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+      await expectNoViolations(page, title, `${title} | Dartsy`);
+      for (const picture of await page.locator("main img:visible").all()) {
+        await picture.scrollIntoViewIfNeeded();
+        await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(780);
+      }
+      await page.screenshot({ path: test.info().outputPath(`${title}.png`), fullPage: true });
+      const size = page.viewportSize()!;
+      await page.setViewportSize({ width: 320, height: 568 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      await page.setViewportSize(size);
+      await page.getByRole("link", { name: "All guides" }).click();
+    }
+  });
+
   test("the login on any other screen", async ({ page }) => {
     await page.goto("/practice");
     await expect(page.getByText("Please log in to start playing.")).toBeVisible();
