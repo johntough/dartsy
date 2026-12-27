@@ -131,7 +131,7 @@ export default function PrivacyPage() {
             <Item name="Games in progress and unsaved fixtures">so that a refresh or a lost connection doesn&apos;t lose them.</Item>
             <Item name="A scoring device's link to its board">for a device paired with a tournament&apos;s board.</Item>
             <Item name="The page to return to">while you sign in.</Item>
-            <Item name="Light or dark mode">if you&apos;ve changed it. You can change it back at any time in your profile.</Item>
+            <Item name="Light or dark mode">if you&apos;ve changed it. You can change it back at any time.</Item>
           </List>
           <p>You can clear all of it in your browser&apos;s settings. You&apos;ll be signed out, and lose any game that isn&apos;t finished.</p>
         </Section>
