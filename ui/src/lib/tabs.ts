@@ -1,7 +1,7 @@
 /*
  * The bottom navigation bar's tabs, each a route of its own so Back and links work as in a native app. Screens within
  * a tab (a venue's tournaments, the match history) are routes under it. Full-screen tasks (a match, its setup, a
- * practice game, making a tournament, the profile) have no bar.
+ * practice game, making a tournament or a league, the profile) have no bar.
  */
 
 export type TabId = "play" | "practice" | "tournaments" | "stats";
@@ -35,6 +35,9 @@ const TASKS = [
   "/practice/121-finish",
   "/practice/cricket",
   "/tournaments/new",
+  "/leagues/new",
+  "/leagues/season/new",
+  "/leagues/season/fixtures",
   "/profile",
 ];
 

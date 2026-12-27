@@ -62,8 +62,8 @@ jobs:
           # match-engine's contract test imports match-completion-service's schema, and its local gateway and routes test
           # import tournament-service's and league-service's routes, so it reruns when those change.
           # infra's stacks take routes and IAM attributes from the services' code and its tests build every service,
-          # so it reruns when any changes. ui's contract tests run match-engine's and tournament-service's code (schemas,
-          # rules, handlers and test fakes) against the UI's requests and readers, with match-completion-service's history
+          # so it reruns when any changes. ui's contract tests run match-engine's, tournament-service's and league-service's code
+          # (schemas, rules, handlers and test fakes) against the UI's requests and readers, with match-completion-service's history
           # item in between.
           # Every service's mutation comment job uses .github/actions/mutation-comment.
           while read -r name paths; do
@@ -79,7 +79,7 @@ jobs:
           match-engine match-engine/|shared/|match-completion-service/|(tournament-service|league-service)/src/routes\.ts$|\.github/actions/mutation-comment/
           shared shared/|\.github/actions/mutation-comment/
           tournament-service tournament-service/|shared/|\.github/actions/mutation-comment/
-          ui ui/|shared/|(match-engine|tournament-service)/(src/|test/(events|fakes)\.ts$)|match-completion-service/src/|\.github/actions/mutation-comment/
+          ui ui/|shared/|(match-engine|tournament-service|league-service)/(src/|test/(events|fakes)\.ts$)|match-completion-service/src/|\.github/actions/mutation-comment/
           MAP
 
   match-completion-service-check:
@@ -818,8 +818,9 @@ jobs:
             match-completion-service/package-lock.json
             shared/package-lock.json
             tournament-service/package-lock.json
-      # The contract tests (src/lib/*.contract.test.ts) run match-engine's, tournament-service's and shared's code, and
-      # match-completion-service's history item, whose own imports (zod, the AWS SDK, Powertools) resolve from each one's
+            league-service/package-lock.json
+      # The contract tests (src/lib/*.contract.test.ts) run match-engine's, tournament-service's, league-service's and shared's
+      # code, and match-completion-service's history item, whose own imports (zod, the AWS SDK, Powertools) resolve from each one's
       # node_modules. The typecheck covers those tests too.
       - run: npm ci --no-audit --no-fund
         working-directory: match-engine
@@ -829,6 +830,8 @@ jobs:
         working-directory: shared
       - run: npm ci --no-audit --no-fund
         working-directory: tournament-service
+      - run: npm ci --no-audit --no-fund
+        working-directory: league-service
       - run: npm ci --no-audit --no-fund
       # next.config.ts sets typescript.ignoreBuildErrors, so the build doesn't typecheck: this step is the only one that does.
       - run: npm run typecheck
