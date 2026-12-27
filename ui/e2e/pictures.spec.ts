@@ -6,7 +6,7 @@ import { fakeTournament } from "../src/test/fake-tournaments";
 import { fixturesPath } from "../src/lib/league";
 import { dateLimits } from "../src/lib/tournament-time";
 import { PICTURE_WIDTH } from "../src/lib/pictures";
-import { enter, enterCode, expect, openHome, openTab, test } from "./fixtures";
+import { enter, enterCode, expect, openHome, openTab, startMatch, test, winLegAsPlayer1 } from "./fixtures";
 
 /*
  * Takes the pictures of the app on the welcome page and in the guides, in each theme: npm run pictures. Not a test, so
@@ -76,12 +76,50 @@ for (const dark of [false, true]) {
       await openTab(page, "Practice");
       await take(page, "practice");
       await page.goto("/new-match");
+      await take(page, "match-setup", 500);
       await page.getByRole("button", { name: "Someone here" }).click();
       await page.getByRole("button", { name: "Next" }).click();
       await page.getByRole("button", { name: "Next" }).click();
       await page.getByRole("button", { name: "Start Game" }).click();
       for (const score of [100, 60, 140, 85, 81, 45, 60, 100]) await enter(page, score);
       await take(page, "match");
+      await page.getByRole("button", { name: /^Correct .* score of 60 at 3 darts/ }).click();
+      await take(page, "match-correct");
+    });
+
+    test("a match's stats", async ({ page }) => {
+      await openHome(page);
+      await startMatch(page, "Someone here", { player2: "Sam" });
+      await winLegAsPlayer1(page);
+      await page.getByRole("button", { name: "View Match Stats" }).click();
+      await take(page, "match-stats");
+    });
+
+    test("each practice game", async ({ page }) => {
+      const press = async (...names: string[]) => {
+        for (const name of names) await page.getByRole("button", { name, exact: true }).click();
+      };
+      await page.goto("/practice");
+      await page.getByRole("button", { name: /^Start Round The Board/ }).click();
+      await press("Miss", "Hit", "Miss", "Miss", "Hit", "Hit", "Miss", "Hit", "Miss");
+      await take(page, "round-the-board", 780);
+      await page.goto("/practice");
+      await page.getByRole("button", { name: /^Start Bob's 27/ }).click();
+      await press("1 hit", "2 hits", "0 hits", "1 hit");
+      await take(page, "bobs-27", 780);
+      await page.goto("/practice");
+      await page.getByRole("button", { name: /^Start 121 Finish/ }).click();
+      await press("Within 9", "Missed", "3 darts", "Within 6", "Within 9");
+      await take(page, "121-finish", 780);
+      await page.goto("/practice");
+      await page.getByRole("button", { name: /^Start Cricket/ }).click();
+      await press("Start");
+      // Not a whole visit, as the bot's would be different each time.
+      for (const [target, bed] of [["20", "Treble"], ["19", "Double"]] as const) {
+        await page.getByRole("button", { name: new RegExp(`^${target}, `) }).click();
+        await page.getByRole("dialog").getByRole("button", { name: new RegExp(`^${bed}`) }).click();
+      }
+      await take(page, "cricket", 780);
     });
 
     test("a tournament", async ({ page, api }) => {

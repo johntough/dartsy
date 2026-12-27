@@ -18,6 +18,9 @@ it("lets search engines read every page, and lists the home page and guides", ()
   expect(sitemap().map(({ url }) => url)).toEqual([
     "https://www.dartsy.co.uk/",
     "https://www.dartsy.co.uk/guides",
+    "https://www.dartsy.co.uk/guides/score-a-match",
+    "https://www.dartsy.co.uk/guides/practice-games",
+    "https://www.dartsy.co.uk/guides/add-to-your-phone",
     "https://www.dartsy.co.uk/guides/run-a-tournament",
     "https://www.dartsy.co.uk/guides/run-a-league",
   ]);

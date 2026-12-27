@@ -15,6 +15,13 @@ export interface Picture {
 
 export const PICTURES = {
   match: { name: "match", height: 1232, alt: "Scoring a match: 120 left against 211" },
+  matchSetup: { name: "match-setup", height: 1000, alt: "Setting up a match: play the bot, or someone here" },
+  matchCorrect: { name: "match-correct", height: 1232, alt: "Correcting a score of 60 in the list of scores" },
+  matchStats: { name: "match-stats", height: 1232, alt: "A finished match's stats for both players" },
+  roundTheBoard: { name: "round-the-board", height: 1560, alt: "Round the Board: aiming at double 5, with buttons for a hit or a miss" },
+  bobs27: { name: "bobs-27", height: 1560, alt: "Bob's 27: aiming at double 5, with buttons for 0 to 3 hits" },
+  finish121: { name: "121-finish", height: 1560, alt: "121 Finish: a target of 124, with buttons for how the attempt went" },
+  cricket: { name: "cricket", height: 1560, alt: "Cricket against the bot: the scoreboard, and the board to select what you hit" },
   practice: { name: "practice", height: 1232, alt: "The four practice games: Round the Board, Bob's 27, 121 Finish and Cricket" },
   tournament: { name: "tournament", height: 1232, alt: "A knockout's draw, with one match being played" },
   tournamentScoring: { name: "tournament-scoring", height: 1280, alt: "Choosing how a new tournament is scored, its starting score and its number of boards" },

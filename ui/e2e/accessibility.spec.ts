@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { bobs27HistoryGame, cricketHistoryGame, finish121HistoryGame, historyMatch, LEAGUE_CODE, roundTheBoardHistoryGame, TOURNAMENT_CODE } from "../src/test/fake-match-engine";
 import { HOME_TITLE } from "../src/lib/site";
+import { GUIDES } from "../src/lib/guides";
 import { dateLimits } from "../src/lib/tournament-time";
 import { draftSeason, fakeLeague, fakeResult, INVITATION_CODE, LEAGUE_ID, SEASON_ID } from "../src/test/fake-leagues";
 import { fakeTournament, saveVisits, startOnBoard, undrawnTournament } from "../src/test/fake-tournaments";
@@ -71,7 +72,7 @@ test.describe("signed out", () => {
     await page.getByRole("banner").getByRole("link", { name: "Guides" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Guides" })).toBeVisible();
     await expectNoViolations(page, "the list of guides", "Guides | Dartsy");
-    for (const title of ["Run a tournament", "Run a league"]) {
+    for (const { title } of Object.values(GUIDES)) {
       await page.getByRole("link", { name: title }).click();
       await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
       await expectNoViolations(page, title, `${title} | Dartsy`);
