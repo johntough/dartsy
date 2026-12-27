@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import TournamentWizard from "@/components/tournament-wizard";
 import { dateLimits, toStartsAt } from "@/lib/tournament-time";
-import { api, fakeTournament, resetFakes, session, toasts } from "@/test/fakes";
+import { api, fakeTournament, resetFakes, toasts } from "@/test/fakes";
+import { TOURNAMENT_CODE } from "@/test/fake-match-engine";
 
 vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
 vi.mock("@/hooks/use-toast", async () => (await import("@/test/fakes")).toastModule);
@@ -13,14 +14,24 @@ beforeEach(() => {
   api.tournaments = [fakeTournament({ venueName: "The Rose & Crown" })];
 });
 
-function renderWizard() {
+function openWizard() {
   const onCreated = vi.fn();
   const onCancel = vi.fn();
   render(<TournamentWizard onCreated={onCreated} onCancel={onCancel} />);
   return { onCreated, onCancel };
 }
 
+/** Opened, and past the code. */
+async function renderWizard() {
+  const opened = openWizard();
+  await enterCode(TOURNAMENT_CODE);
+  await screen.findByRole("textbox", { name: "Tournament name" });
+  return opened;
+}
+
 const click = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
+const codeBox = () => screen.getByRole("textbox", { name: "Code" });
+const enterCode = (code: string) => userEvent.type(codeBox(), `${code}{Enter}`);
 const venueBox = () => screen.getByRole("combobox", { name: "Venue" });
 const playerBox = () => screen.getByRole("textbox", { name: "Player name" });
 const players = () => within(screen.getByRole("list", { name: "Players" })).queryAllByRole("listitem").map((li) => li.textContent);
@@ -44,9 +55,87 @@ async function addPlayers(...names: string[]) {
 }
 
 describe("TournamentWizard", () => {
+  describe("the code (creation-codes, D11)", () => {
+    const problem = "This code can't be used. Check it, or ask for a new one.";
+
+    it("comes first, says why, and is checked without being used", async () => {
+      const { onCancel } = openWizard();
+      expect(screen.getByText("Creating a tournament needs a code while Dartsy is being tested. It's free.")).toBeInTheDocument();
+      expect(screen.getByText("Step 1 of 3: Code")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+      await userEvent.type(codeBox(), "  {Enter}");
+      expect(api.requests.filter(({ path }) => path.includes("codes"))).toEqual([]);
+      await click("Cancel");
+      expect(onCancel).toHaveBeenCalledOnce();
+
+      await userEvent.clear(codeBox());
+      await userEvent.type(codeBox(), TOURNAMENT_CODE);
+      const answer = api.hold("POST", /codes\/check$/);
+      await click("Next");
+      expect(screen.getByRole("button", { name: "Checking…" })).toBeDisabled();
+      await userEvent.type(codeBox(), "{Enter}");
+      answer();
+      expect(await screen.findByText(/^Step 2 of 3/)).toBeInTheDocument();
+      expect(api.requests.filter(({ path }) => path.includes("codes"))).toHaveLength(1);
+      expect(api.tournamentCodes).toEqual([TOURNAMENT_CODE]);
+    });
+
+    it("says when it can't be used, is for a league, or couldn't be checked", async () => {
+      openWizard();
+      await enterCode("T-0000-0000-0000");
+      expect(await screen.findByText(problem)).toBeInTheDocument();
+      expect(codeBox()).toHaveAttribute("aria-invalid", "true");
+      await userEvent.clear(codeBox());
+      expect(screen.queryByText(problem)).toBeNull();
+
+      await enterCode("L-7K4M-Q2XP-9RWD");
+      expect(screen.getByText("That's a league code. This needs a tournament code.")).toBeInTheDocument();
+      expect(api.requests.filter(({ path }) => path.includes("codes"))).toHaveLength(1);
+
+      await userEvent.clear(codeBox());
+      api.fail("POST", /codes\/check$/, 429);
+      await enterCode(TOURNAMENT_CODE);
+      expect(await screen.findByText("Couldn't check the code. Please try again.")).toBeInTheDocument();
+      await click("Next");
+      expect(await screen.findByText(/^Step 2 of 3/)).toBeInTheDocument();
+    });
+
+    it("isn't checked again on the way back through, as it may have made the tournament", async () => {
+      await renderWizard();
+      await click("Back");
+      expect(codeBox()).toHaveValue(TOURNAMENT_CODE);
+      api.tournamentCodes = [];
+      await click("Next");
+      expect(screen.getByText(/^Step 2 of 3/)).toBeInTheDocument();
+    });
+
+    it("is asked for again if it's been used by the end, keeping everything else", async () => {
+      const { onCreated } = await renderWizard();
+      await toPlayers();
+      await addPlayers("Ann", "Bob", "Cat", "Dan");
+      api.tournamentCodes = [];
+      await click("Create Tournament");
+      expect(await screen.findByText(problem)).toBeInTheDocument();
+      expect(toasts).toEqual([]);
+      await click("Next");
+      expect(await screen.findByText(problem)).toBeInTheDocument();
+
+      api.tournamentCodes = ["T-NEW"];
+      await userEvent.clear(codeBox());
+      await enterCode("T-NEW");
+      await screen.findByText(/^Step 2 of 3/);
+      expect(venueBox()).toHaveValue("The Bell");
+      await click("Next");
+      expect(players()).toHaveLength(4);
+      await click("Create Tournament");
+      await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
+      expect(api.requests.at(-1)?.body).toMatchObject({ code: "T-NEW" });
+    });
+  });
+
   describe("step 1", () => {
     it("starts with a dated name, best of 5 throughout, and says tournaments are public", async () => {
-      renderWizard();
+      await renderWizard();
 
       expect(screen.getByRole("textbox", { name: "Tournament name" })).toHaveValue(
         `Tournament ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`,
@@ -54,11 +143,11 @@ describe("TournamentWizard", () => {
       expect(screen.getByRole("switch", { name: "Keep format throughout tournament" })).toBeChecked();
       expect(screen.getByRole("slider", { name: "Best of" })).toHaveAttribute("aria-valuenow", "5");
       expect(screen.getByText("Tournaments are visible to all Dartsy players.")).toBeInTheDocument();
-      expect(screen.getByText("Step 1 of 2: Name, venue, date and format")).toBeInTheDocument();
+      expect(screen.getByText("Step 2 of 3: Name, venue, date and format")).toBeInTheDocument();
     });
 
     it("needs a name, a venue, a date and a time to go on, the last two empty to start with", async () => {
-      renderWizard();
+      await renderWizard();
       const next = () => screen.getByRole("button", { name: "Next" });
       expect(next()).toBeDisabled();
       expect(dateBox()).toHaveValue("");
@@ -79,7 +168,7 @@ describe("TournamentWizard", () => {
     });
 
     it("offers today to this day next year, and says why another date can't be chosen", async () => {
-      renderWizard();
+      await renderWizard();
       await userEvent.type(venueBox(), "The Bell");
       set(timeBox(), "19:30");
       const { min, max } = dateLimits(new Date());
@@ -97,7 +186,7 @@ describe("TournamentWizard", () => {
     });
 
     it("refuses a venue match-engine wouldn't accept", async () => {
-      renderWizard();
+      await renderWizard();
       set(dateBox(), DATE);
       set(timeBox(), "19:30");
       await userEvent.type(venueBox(), "?!");
@@ -106,7 +195,7 @@ describe("TournamentWizard", () => {
     });
 
     it("asks for a best of for each stage when the format changes by round, odd numbers only", async () => {
-      renderWizard();
+      await renderWizard();
       await userEvent.click(screen.getByRole("switch", { name: "Keep format throughout tournament" }));
 
       const sliders = screen.getAllByRole("slider");
@@ -135,7 +224,7 @@ describe("TournamentWizard", () => {
 
   describe("step 2", () => {
     it("adds each name on Enter, keeping the keyboard up, newest at the top", async () => {
-      renderWizard();
+      await renderWizard();
       await toPlayers();
 
       await addPlayers("Ann", "Bob");
@@ -147,7 +236,7 @@ describe("TournamentWizard", () => {
     });
 
     it("adds with the Add button, which needs a name", async () => {
-      renderWizard();
+      await renderWizard();
       await toPlayers();
       expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
 
@@ -159,7 +248,7 @@ describe("TournamentWizard", () => {
     });
 
     it("says why a name can't be added, and keeps it to correct", async () => {
-      renderWizard();
+      await renderWizard();
       await toPlayers();
       await addPlayers("Ann", "ann");
 
@@ -169,7 +258,7 @@ describe("TournamentWizard", () => {
     });
 
     it("adds every line of a pasted list", async () => {
-      renderWizard();
+      await renderWizard();
       await toPlayers();
       act(() => playerBox().focus());
 
@@ -179,7 +268,7 @@ describe("TournamentWizard", () => {
     });
 
     it("pastes a single name into the box as usual", async () => {
-      renderWizard();
+      await renderWizard();
       await toPlayers();
       act(() => playerBox().focus());
 
@@ -190,7 +279,7 @@ describe("TournamentWizard", () => {
     });
 
     it("removes a player", async () => {
-      renderWizard();
+      await renderWizard();
       await toPlayers();
       await addPlayers("Ann", "Bob");
 
@@ -200,7 +289,7 @@ describe("TournamentWizard", () => {
     });
 
     it("keeps the players, date and time when going back to step 1 and on again", async () => {
-      renderWizard();
+      await renderWizard();
       await toPlayers();
       await addPlayers("Ann");
 
@@ -214,7 +303,7 @@ describe("TournamentWizard", () => {
     });
 
     it("needs 4 players", async () => {
-      renderWizard();
+      await renderWizard();
       await toPlayers();
       await addPlayers("Ann", "Bob", "Cat");
       expect(screen.getByRole("button", { name: "Create Tournament" })).toBeDisabled();
@@ -226,7 +315,7 @@ describe("TournamentWizard", () => {
 
   describe("creating it", () => {
     it("sends the tournament as entered, and makes no draw", async () => {
-      const { onCreated } = renderWizard();
+      const { onCreated } = await renderWizard();
       await userEvent.clear(screen.getByRole("textbox", { name: "Tournament name" }));
       await userEvent.type(screen.getByRole("textbox", { name: "Tournament name" }), "  Friday Cup ");
       await userEvent.click(screen.getByRole("switch", { name: "Keep format throughout tournament" }));
@@ -236,7 +325,7 @@ describe("TournamentWizard", () => {
       await click("Create Tournament");
 
       await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
-      const sent = api.requests.find((request) => request.method === "POST")!.body;
+      const sent = api.requests.find((request) => request.method === "POST" && request.path === "/tournaments")!.body;
       expect(sent).toEqual({
         tournamentId: expect.stringMatching(/^[0-9a-f-]{36}$/),
         name: "Friday Cup",
@@ -244,12 +333,13 @@ describe("TournamentWizard", () => {
         startsAt: toStartsAt({ date: DATE, time: "19:30" }),
         format: { kind: "byRound", earlierRounds: 3, quarterFinal: 5, semiFinal: 7, final: 9 },
         players: ["Ann", "Bob", "Cat", "Dan", "Eve"],
+        code: TOURNAMENT_CODE,
       });
       expect(onCreated.mock.calls[0]![0]).toMatchObject({ name: "Friday Cup", playerCount: 5, isCreator: true, status: "upcoming", rounds: [] });
     });
 
     it("sends the starting score and boards of one scored on boards", async () => {
-      renderWizard();
+      await renderWizard();
       expect(screen.getByRole("tab", { name: "Draw only" })).toHaveAttribute("aria-selected", "true");
       expect(screen.queryByRole("slider", { name: "Number of boards" })).toBeNull();
       await userEvent.click(screen.getByRole("tab", { name: "Draw and scoring" }));
@@ -257,7 +347,7 @@ describe("TournamentWizard", () => {
       expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
         "Draw only",
         "Draw and scoring",
-        "Draw, scoring & live viewing (reserved for admin users)",
+        "Draw, scoring & live viewing",
         "301",
         "501",
         "801",
@@ -277,24 +367,10 @@ describe("TournamentWizard", () => {
       expect(api.requests.at(-1)?.body).toMatchObject({ scoring: { startingScore: 301, boardCount: 6 } });
     });
 
-    it("shows live viewing locked, as reserved for admin users, to anyone outside its group (tournament-live-viewing, D4)", async () => {
-      renderWizard();
-      await waitFor(() => expect(venueBox()).toHaveAttribute("placeholder", "Where is it being played?"));
-
-      const locked = screen.getByRole("tab", { name: "Draw, scoring & live viewing (reserved for admin users)" });
-      expect(locked).toBeDisabled();
-      expect(screen.getByText("Live viewing is reserved for admin users.")).toBeInTheDocument();
-      await userEvent.click(locked);
-      expect(screen.getByRole("tab", { name: "Draw only" })).toHaveAttribute("aria-selected", "true");
-      expect(locked).toHaveAttribute("aria-selected", "false");
-    });
-
-    it("offers live viewing to members of its group, and sends it with the scoring (tournament-live-viewing, D4)", async () => {
-      session.groups = ["admins", "dartsy-live-viewing"];
-      renderWizard();
+    it("offers live viewing, and sends it with the scoring (tournament-live-viewing, D4)", async () => {
+      await renderWizard();
       const live = await screen.findByRole("tab", { name: "Draw, scoring & live viewing" });
       expect(live).toBeEnabled();
-      expect(screen.queryByText("Live viewing is reserved for admin users.")).toBeNull();
       await userEvent.click(live);
       expect(screen.getByText(/anyone signed in can watch a live match from the bracket/)).toBeInTheDocument();
       expect(screen.getByRole("slider", { name: "Number of boards" })).toBeInTheDocument();
@@ -306,9 +382,8 @@ describe("TournamentWizard", () => {
       expect(api.requests.at(-1)?.body).toMatchObject({ scoring: { startingScore: 501, boardCount: 4, liveViewing: true } });
     });
 
-    it("sends no live viewing for Draw and scoring, even for a member", async () => {
-      session.groups = ["dartsy-live-viewing"];
-      renderWizard();
+    it("sends no live viewing for Draw and scoring, once it has been chosen instead", async () => {
+      await renderWizard();
       await userEvent.click(await screen.findByRole("tab", { name: "Draw, scoring & live viewing" }));
       await userEvent.click(screen.getByRole("tab", { name: "Draw and scoring" }));
       await toPlayers();
@@ -320,7 +395,7 @@ describe("TournamentWizard", () => {
     });
 
     it("uses a saved venue's own name however it was typed", async () => {
-      renderWizard();
+      await renderWizard();
       await waitFor(() => expect(venueBox()).toHaveAttribute("placeholder", "Where is it being played?"));
       await toPlayers("the rose and crown");
       await addPlayers("Ann", "Bob", "Cat", "Dan");
@@ -328,14 +403,14 @@ describe("TournamentWizard", () => {
       await click("Create Tournament");
 
       await waitFor(() => expect(api.tournaments).toHaveLength(2));
-      expect(api.requests.find((request) => request.method === "POST")!.body).toMatchObject({
+      expect(api.requests.find((request) => request.method === "POST" && request.path === "/tournaments")!.body).toMatchObject({
         venueName: "The Rose & Crown",
         format: { kind: "fixed", bestOf: 5 },
       });
     });
 
     it("can be tried again after a failure, with the same tournament ID", async () => {
-      const { onCreated } = renderWizard();
+      const { onCreated } = await renderWizard();
       await toPlayers();
       await addPlayers("Ann", "Bob", "Cat", "Dan");
       api.fail("POST", /^\/tournaments$/, "network");
@@ -346,12 +421,12 @@ describe("TournamentWizard", () => {
       expect(screen.getByRole("button", { name: "Create Tournament" })).toBeEnabled();
       await click("Create Tournament");
       await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
-      const ids = api.requests.filter((request) => request.method === "POST").map((request) => (request.body as { tournamentId: string }).tournamentId);
+      const ids = api.requests.filter((request) => request.method === "POST" && request.path === "/tournaments").map((request) => (request.body as { tournamentId: string }).tournamentId);
       expect(ids[0]).toBe(ids[1]);
     });
 
     it("can't be asked for twice while it's being made", async () => {
-      renderWizard();
+      await renderWizard();
       await toPlayers();
       await addPlayers("Ann", "Bob", "Cat", "Dan");
       const release = api.hold("POST", /^\/tournaments$/);
@@ -364,17 +439,9 @@ describe("TournamentWizard", () => {
     });
   });
 
-  it("cancels from step 1", async () => {
-    const { onCancel } = renderWizard();
-
-    await click("Cancel");
-
-    expect(onCancel).toHaveBeenCalledOnce();
-  });
-
   it("still takes a venue when the saved venues can't be loaded", async () => {
     api.fail("GET", /^\/venues$/, 500);
-    renderWizard();
+    await renderWizard();
 
     await waitFor(() => expect(venueBox()).toHaveAttribute("placeholder", "Where is it being played?"));
     await toPlayers();

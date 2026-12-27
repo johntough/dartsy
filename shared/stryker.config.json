@@ -21,6 +21,7 @@
   "coverageAnalysis": "perTest",
   "tsconfigFile": "no-tsconfig-for-stryker.json",
   "mutate": [
+    "src/creation-codes.ts",
     "src/creator-names.ts",
     "src/match-rules.ts",
     "src/match-state.ts",

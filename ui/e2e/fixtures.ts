@@ -1,4 +1,4 @@
-import type { BrowserContext, Page, Route } from "@playwright/test";
+import type { BrowserContext, Route } from "@playwright/test";
 import { ALICE, FakeMatchEngine } from "../src/test/fake-match-engine";
 import { answer as answerFrom, corsHeaders, storeSession as storeSessionIn, test as checked } from "./browser";
 import { APP_URL, COGNITO, MATCH_ENGINE_URL } from "./settings";
@@ -12,7 +12,7 @@ import { THEME_KEY } from "../src/lib/theme-script";
  * - network: takes the browser offline and back.
  */
 
-export { enter, expect, openHome, openTab, startMatch, winLegAsPlayer1 } from "./browser";
+export { enter, enterCode, expect, openHome, openTab, startMatch, winLegAsPlayer1 } from "./browser";
 
 /** Takes the browser offline and back. Requests the tests answer fail while it's offline, as real ones would. */
 export interface Network {
@@ -37,10 +37,9 @@ const USERNAME = "google_1234567890";
 const ISSUER = `https://cognito-idp.${COGNITO.region}.amazonaws.com/${COGNITO.userPoolId}`;
 
 /**
- * Tokens for Alice, as Cognito issues them; the access token expires `expiresIn` seconds from now. In these Cognito
- * groups: Cognito leaves the claim out for none.
+ * Tokens for Alice, as Cognito issues them; the access token expires `expiresIn` seconds from now.
  */
-export function tokens(expiresIn = 3600, groups: string[] = []) {
+export function tokens(expiresIn = 3600) {
   const now = Math.floor(Date.now() / 1000);
   const common = { sub: ALICE.idpSubject, iss: ISSUER, iat: now, auth_time: now, exp: now + expiresIn };
   return {
@@ -50,17 +49,10 @@ export function tokens(expiresIn = 3600, groups: string[] = []) {
       client_id: COGNITO.clientId,
       username: USERNAME,
       scope: "openid email profile",
-      ...(groups.length > 0 && { "cognito:groups": groups }),
     }),
     idToken: jwt({ ...common, token_use: "id", aud: COGNITO.clientId, "cognito:username": USERNAME, email: ALICE.email }),
     refreshToken: "e2e-refresh-token",
   };
-}
-
-/** Puts Alice in these Cognito groups, as a token refresh would: from the next page load. */
-export async function joinGroups(page: Page, groups: string[]): Promise<void> {
-  const key = `CognitoIdentityServiceProvider.${COGNITO.clientId}.${USERNAME}.accessToken`;
-  await page.evaluate(([name, token]) => localStorage.setItem(name!, token!), [key, tokens(3600, groups).accessToken]);
 }
 
 /** Puts Alice's session (or the given tokens) where Amplify keeps it, before the app loads. */

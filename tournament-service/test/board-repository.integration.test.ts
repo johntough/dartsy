@@ -3,9 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { applySave, matchInfo, startMatch } from '../src/board-match';
 import { DynamoDbBoardRepository } from '../src/board-repository';
 import { nextVersion } from '../src/tournament';
+import type { StoredTournament } from '../src/tournament-bracket';
 import { DynamoDbTournamentRepository } from '../src/tournament-repository';
 import { boardRepositoryContract } from './board-repository-contract';
-import { useDynamoDbLocal } from './dynamodb-local';
+import { createTournament, useDynamoDbLocal } from './dynamodb-local';
 import { scoringOf, storedTournament } from './fakes';
 import { afterLegs } from './played-match';
 
@@ -14,7 +15,12 @@ const dynamo = useDynamoDbLocal();
 async function setUp() {
   const tables = await dynamo.createTournamentTables();
   const tournaments = new DynamoDbTournamentRepository(dynamo.client, tables);
-  return { tables, tournaments, boards: new DynamoDbBoardRepository(dynamo.client, tables) };
+  return {
+    tables,
+    tournaments,
+    boards: new DynamoDbBoardRepository(dynamo.client, tables),
+    addTournament: (tournament: StoredTournament) => createTournament(dynamo.client, tables, tournament),
+  };
 }
 
 boardRepositoryContract('DynamoDB', setUp);
@@ -46,8 +52,8 @@ describe('DynamoDbBoardRepository', () => {
   });
 
   it('stores one of two matches finished at once from the same version', async () => {
-    const { tournaments, boards } = await setUp();
-    await tournaments.create(tournament);
+    const { tournaments, boards, addTournament } = await setUp();
+    await addTournament(tournament);
     const finish = async (index: number, board: number) => {
       await boards.offerPairing(tournamentId, board, 'code', later);
       await boards.redeemPairing(tournamentId, board, 'code', 'token', now);

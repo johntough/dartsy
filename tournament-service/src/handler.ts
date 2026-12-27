@@ -15,6 +15,7 @@ import { loadConfig, logger } from './config';
 import type { DeviceRouteKey, RouteKey } from './routes';
 import {
   BoardCountRequestSchema,
+  CheckCodeRequestSchema,
   CreateTournamentRequestSchema,
   DrawRequestSchema,
   EditTournamentRequestSchema,
@@ -44,6 +45,7 @@ export interface Services {
 /** One function per route key: the Record type makes TypeScript require exactly the keys in routes.ts. */
 const routes: Record<RouteKey, RouteHandler<Services>> = {
   'POST /tournaments': createTournament,
+  'POST /tournament-codes/check': checkCode,
   'GET /tournaments': listTournaments,
   'GET /tournaments/{tournamentId}': getTournament,
   'PUT /tournaments/{tournamentId}': editTournament,
@@ -78,7 +80,13 @@ const deviceRoutes: Record<DeviceRouteKey, DeviceRouteHandler<Services>> = {
 async function createTournament({ event, caller }: ApiRequest, { tournamentService, creatorNames }: Services): Promise<HttpResponse> {
   const request = parseBody(event, CreateTournamentRequestSchema);
   const creatorName = await creatorNames.findName(caller.subject);
-  return json(201, await tournamentService.create(caller.subject, creatorName ?? UNNAMED_CREATOR, request, caller.groups));
+  return json(201, await tournamentService.create(caller.subject, creatorName ?? UNNAMED_CREATOR, request));
+}
+
+/** Whether a code would let the caller create a tournament, before they fill anything in (spec: creation-codes, D11). */
+async function checkCode({ event }: ApiRequest, { tournamentService }: Services): Promise<HttpResponse> {
+  await tournamentService.checkCode(parseBody(event, CheckCodeRequestSchema));
+  return empty(204);
 }
 
 /** One tab of the list: ?tab=live, upcoming or results (D32). ?cursor= is the previous page's. */

@@ -1,3 +1,4 @@
+import { hashCode, newCode } from '@dartsy/shared/creation-codes';
 import type { HttpResponse } from '@dartsy/shared/http';
 import { GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -10,7 +11,7 @@ import { TournamentService } from '../src/tournament';
 import { DynamoDbTournamentRepository } from '../src/tournament-repository';
 import { LiveMatchService } from '../src/tournament-live';
 import { TournamentStatsService } from '../src/tournament-stats';
-import { useDynamoDbLocal } from './dynamodb-local';
+import { putCode, useDynamoDbLocal } from './dynamodb-local';
 import { type EventOptions, apiEvent } from './events';
 import { afterLegs } from './played-match';
 
@@ -23,10 +24,12 @@ const dynamo = useDynamoDbLocal();
 const ID = '00000000-0000-4000-8000-000000000001';
 
 let usersTable: string;
+let scoringTable: string;
 let handler: ReturnType<typeof createHandler>;
 
 beforeEach(async () => {
   const tables = await dynamo.createTournamentTables();
+  scoringTable = tables.scoring;
   usersTable = await dynamo.createTable('users', 'idpSubject');
   const tournaments = new DynamoDbTournamentRepository(dynamo.client, tables);
   const boards = new DynamoDbBoardRepository(dynamo.client, tables);
@@ -45,10 +48,11 @@ function call(method: string, path: string, options?: EventOptions): Promise<Htt
 
 const bodyOf = (response: HttpResponse) => JSON.parse(response.body!);
 
-async function create(subject: string, change: object = {}, claims: Record<string, string> = {}) {
+async function create(subject: string, change: object = {}) {
+  const code = newCode('tournament');
+  await putCode(dynamo.client, scoringTable, hashCode(code, 'tournament')!);
   const response = await call('POST', '/tournaments', {
     subject,
-    claims,
     body: {
       tournamentId: ID,
       name: 'Friday Knockout',
@@ -56,6 +60,7 @@ async function create(subject: string, change: object = {}, claims: Record<strin
       startsAt: new Date().toISOString(),
       format: { kind: 'fixed', bestOf: 3 },
       players: ['Ann', 'Bob', 'Cat', 'Dan'],
+      code,
       ...change,
     },
   });
@@ -91,7 +96,7 @@ describe('running a tournament', () => {
 
   it('keeps live viewing, for a member of its group (tournament-live-viewing, D4)', async () => {
     const scoring = { startingScore: 501, boardCount: 1, liveViewing: true };
-    await create('alice', { scoring }, { 'cognito:groups': '[dartsy-live-viewing]' });
+    await create('alice', { scoring });
 
     expect(bodyOf(await call('GET', `/tournaments/${ID}`, { subject: 'bob' })).scoring).toEqual(scoring);
   });

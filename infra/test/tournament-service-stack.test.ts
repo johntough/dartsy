@@ -217,6 +217,13 @@ describe('TournamentServiceStack', () => {
         Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-tournament-scoring',
       },
       {
+        Sid: 'NeverMakeCodes',
+        Effect: 'Deny',
+        Action: ['dynamodb:BatchWriteItem', 'dynamodb:DeleteItem', 'dynamodb:PutItem'],
+        Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-tournament-scoring',
+        Condition: { 'ForAnyValue:StringEquals': { 'dynamodb:LeadingKeys': ['CODES'] } },
+      },
+      {
         Sid: 'PublishLiveEvents',
         Effect: 'Allow',
         Action: 'appsync:EventPublish',

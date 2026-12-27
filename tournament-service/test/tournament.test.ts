@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { hashCode } from '@dartsy/shared/creation-codes';
 import { HttpError } from '@dartsy/shared/http';
 import { logger } from '../src/config';
 import {
   BoardCountRequestSchema,
   CreateTournamentRequestSchema,
-  LIVE_VIEWING_GROUP,
   type CreateTournamentRequest,
   DrawRequestSchema,
   EditTournamentRequestSchema,
@@ -20,7 +20,7 @@ import {
   toSummary,
 } from '../src/tournament';
 import type { BoardStatus, Scoring, StoredTournament } from '../src/tournament-bracket';
-import { FakeTournamentRepository, fixedRng, scoringOf, storedTournament, tournamentId, undrawnTournament } from './fakes';
+import { FakeTournamentRepository, fixedRng, scoringOf, storedCode, storedTournament, tournamentId, undrawnTournament } from './fakes';
 
 const NOW = new Date('2026-12-16T20:00:00.000Z');
 const ID = tournamentId(1);
@@ -38,6 +38,9 @@ async function rejection(promise: Promise<unknown>): Promise<HttpError> {
   throw new Error('expected a rejection');
 }
 
+/** Tournament n's code: 1 to 9 can be used. */
+const codeOf = (n: number) => `T-0000-0000-000${n}`;
+
 function createRequest(change: Partial<CreateTournamentRequest> = {}): CreateTournamentRequest {
   return {
     tournamentId: ID,
@@ -46,6 +49,7 @@ function createRequest(change: Partial<CreateTournamentRequest> = {}): CreateTou
     startsAt: '2026-12-18T19:30:00.000Z',
     format: { kind: 'fixed', bestOf: 5 },
     players: ['Ann', 'Bob', 'Cat', 'Dan', 'Eve'],
+    code: codeOf(Number((change.tournamentId ?? ID).slice(-4))),
     ...change,
   };
 }
@@ -56,6 +60,7 @@ describe('TournamentService', () => {
 
   beforeEach(() => {
     repository = new FakeTournamentRepository();
+    for (let n = 1; n <= 9; n++) repository.codes.set(hashCode(codeOf(n), 'tournament')!, storedCode());
     // The rng that keeps names in the order given: Fisher-Yates picks i at each step.
     service = new TournamentService(repository, (max) => max - 1, () => NOW);
   });
@@ -63,7 +68,7 @@ describe('TournamentService', () => {
   /** Stores a tournament as the service would have made it. */
   async function seed(change: Partial<StoredTournament> = {}): Promise<StoredTournament> {
     const tournament = storedTournament({ tournamentId: ID, ...change });
-    await repository.create(tournament);
+    repository.store(tournament);
     return tournament;
   }
 
@@ -99,7 +104,7 @@ describe('TournamentService', () => {
     });
 
     it('is a 409 when the ID is taken but the tournament has gone by the time it is read', async () => {
-      repository.create = async () => false;
+      repository.create = async () => 'idTaken';
 
       expect((await rejection(service.create('alice', 'Alice', createRequest()))).statusCode).toBe(409);
     });
@@ -150,6 +155,37 @@ describe('TournamentService', () => {
 
       expect(again).toEqual(drawn);
       expect(repository.venueItems.get('the-crown')?.tournamentCount).toBe(1);
+    });
+
+    it('needs a code that can be used, and uses it once (creation-codes, D1)', async () => {
+      const refused = async (code: string) =>
+        (await rejection(service.create('alice', 'Alice', createRequest({ tournamentId: tournamentId(2), code })))).statusCode;
+
+      expect(await refused('L-0000-0000-0001')).toBe(403);
+      expect(await refused('T-0000-0000-00ZZ')).toBe(403);
+      expect(repository.tournaments.size).toBe(0);
+      await service.create('alice', 'Alice', createRequest());
+      expect(await refused(codeOf(1))).toBe(403);
+      expect([...repository.tournaments.keys()]).toEqual([ID]);
+    });
+
+    it("never looks for something that can't be a code", async () => {
+      repository.create = repository.findCode = () => {
+        throw new Error('should not ask');
+      };
+
+      expect((await rejection(service.create('alice', 'Alice', createRequest({ code: 'please' })))).statusCode).toBe(403);
+      expect((await rejection(service.checkCode({ code: 'please' }))).statusCode).toBe(404);
+    });
+
+    it('says whether a code can be used, without using it (creation-codes, D11)', async () => {
+      await service.checkCode({ code: 't 0000 0000 0001' });
+      await service.checkCode({ code: codeOf(1) });
+
+      repository.codes.set(hashCode(codeOf(1), 'tournament')!, storedCode({ validUntil: NOW.toISOString() }));
+      for (const code of [codeOf(1), 'T-0000-0000-00ZZ', 'L-0000-0000-0002', '']) {
+        expect((await rejection(service.checkCode({ code }))).statusCode, code).toBe(404);
+      }
     });
 
     it("is a 409 when the ID is someone else's tournament", async () => {
@@ -477,32 +513,13 @@ describe('TournamentService', () => {
       expect(repository.tournaments.get(tournamentId(2))).not.toHaveProperty('scoring');
     });
 
-    describe('with live viewing (tournament-live-viewing, D3, D4)', () => {
+    it("is created with live viewing by anyone with a code, and says so in everyone's view (tournament-live-viewing, D4)", async () => {
       const liveViewing = { startingScore: 501, boardCount: 2, liveViewing: true } as const;
+      const view = await service.create('alice', 'Alice', createRequest({ scoring: liveViewing }));
 
-      it("is created for a member of the group, and says so in everyone's view", async () => {
-        const view = await service.create('alice', 'Alice', createRequest({ scoring: liveViewing }), ['admins', LIVE_VIEWING_GROUP]);
-
-        expect(LIVE_VIEWING_GROUP).toBe('dartsy-live-viewing');
-        expect(stored().scoring).toEqual({ ...liveViewing, schedule: {}, held: [], scored: [], corrected: [] });
-        expect(view.scoring).toEqual(liveViewing);
-        expect((await service.find(ID, 'bob')).scoring).toEqual(liveViewing);
-      });
-
-      it('is a 403, and nothing is stored, for anyone else', async () => {
-        for (const groups of [undefined, [], ['admins'], ['dartsy-live-viewing-x']]) {
-          expect((await rejection(service.create('alice', 'Alice', createRequest({ scoring: liveViewing }), groups))).statusCode).toBe(403);
-        }
-        expect(repository.tournaments.size).toBe(0);
-      });
-
-      it("isn't needed to create one scored without it, or draw only", async () => {
-        await service.create('alice', 'Alice', createRequest({ scoring: { startingScore: 501, boardCount: 2 } }), []);
-        await service.create('alice', 'Alice', createRequest({ tournamentId: tournamentId(2) }), []);
-
-        expect(stored().scoring).not.toHaveProperty('liveViewing');
-        expect(repository.tournaments.size).toBe(2);
-      });
+      expect(stored().scoring).toEqual({ ...liveViewing, schedule: {}, held: [], scored: [], corrected: [] });
+      expect(view.scoring).toEqual(liveViewing);
+      expect((await service.find(ID, 'bob')).scoring).toEqual(liveViewing);
     });
 
     it('puts the first matches on the boards with the draw, and the next ready one on when a result frees a board', async () => {
@@ -556,7 +573,7 @@ describe('TournamentService', () => {
       expect(stored().scoring!.schedule).toEqual({ 0: waiting(1), 1: live(2) });
 
       const complete = { tournamentId: tournamentId(2), status: 'complete' as const, champion: 'Ann', results: [win, win, win] };
-      await repository.create(storedTournament({ ...complete, scoring: scoringOf() }));
+      repository.store(storedTournament({ ...complete, scoring: scoringOf() }));
       expect((await rejection(service.setBoardCount(tournamentId(2), 'alice', { boardCount: 1, expectedVersion: 1 }))).statusCode).toBe(400);
     });
 
@@ -636,7 +653,7 @@ describe('TournamentService', () => {
       await service.find(ID, 'bob');
       expect(repository.boardReads).toEqual([ID, ID]);
 
-      await repository.create(storedTournament({ tournamentId: tournamentId(2) }));
+      repository.store(storedTournament({ tournamentId: tournamentId(2) }));
       await service.find(tournamentId(2), 'alice');
       expect(repository.boardReads).toEqual([ID, ID]);
     });
@@ -713,8 +730,8 @@ describe('TournamentService', () => {
     const numbers = (page: { tournaments: { tournamentId: string }[] }) => page.tournaments.map((t) => Number(t.tournamentId.slice(-12)));
     /** Stores tournament n, with a start. */
     const drawn = (n: number, startsAt: string, change: Partial<StoredTournament> = {}) =>
-      repository.create(storedTournament({ tournamentId: tournamentId(n), startsAt, ...change }));
-    const undrawn = (n: number, startsAt: string) => repository.create(undrawnTournament({ tournamentId: tournamentId(n), startsAt }));
+      repository.store(storedTournament({ tournamentId: tournamentId(n), startsAt, ...change }));
+    const undrawn = (n: number, startsAt: string) => repository.store(undrawnTournament({ tournamentId: tournamentId(n), startsAt }));
     const finished = (n: number, startsAt: string) => drawn(n, startsAt, { status: 'complete', champion: 'Ann' });
     /** Every page of a list, following the cursors. */
     async function allPages(load: (cursor: string | undefined) => ReturnType<TournamentService['list']>): Promise<number[][]> {

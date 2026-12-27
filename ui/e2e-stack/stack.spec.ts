@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { storeSession } from "../e2e/browser";
-import { enter, expect, newPlayer, openHome, openTab, startMatch, test, winLegAsPlayer1 } from "./fixtures";
+import { enter, enterCode, expect, newPlayer, openHome, openTab, startMatch, test, tournamentCode, winLegAsPlayer1 } from "./fixtures";
 import { formatDate } from "../src/lib/fixtures";
 import { dateLimits } from "../src/lib/tournament-time";
 import { STACK } from "./settings";
@@ -201,6 +201,7 @@ test("a tournament is stored and drawn by tournament-service, takes a result, an
   await openHome(page);
   await openTab(page, "Tournaments");
   await page.getByRole("button", { name: "Create", exact: true }).click();
+  await enterCode(page, await tournamentCode());
   await page.getByRole("textbox", { name: "Tournament name" }).fill("Stack Cup");
   await page.getByRole("combobox", { name: "Venue" }).fill(venue);
   await page.getByRole("combobox", { name: "Venue" }).press("Escape");
@@ -336,45 +337,38 @@ test("a league and its first season are stored by league-service, scheduled, tak
   await expect(page.getByText("That address is taken")).toBeVisible();
 });
 
-// The gate is tournament-service's, from the token's cognito:groups claim as the gateway's authorizer passes it on.
-test("only a member of dartsy-live-viewing can make a tournament with live viewing", async ({ page, browser }) => {
-  const body = (tournamentId: string) => ({
-    tournamentId,
-    name: "Live Cup",
-    venueName: "Stack Live",
-    startsAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-    format: { kind: "fixed", bestOf: 3 },
-    players: ["Ann", "Bob", "Cat", "Dan"],
-    scoring: { startingScore: 501, boardCount: 2, liveViewing: true },
-  });
+// The gate is tournament-service's, in the same transaction as the create.
+test("a code makes one tournament, with live viewing if it's chosen, and no more", async ({ page }) => {
   const signedIn = page.waitForRequest((sent) => sent.headers().authorization?.startsWith("Bearer ") ?? false);
   await openHome(page);
-  const refused = await page.request.post(`${STACK.matchEngine}/tournaments`, {
-    headers: { authorization: (await signedIn).headers().authorization! },
-    data: body(crypto.randomUUID()),
-  });
-  expect(refused.status()).toBe(403);
-  await openTab(page, "Tournaments");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  await expect(page.getByRole("tab", { name: "Draw and scoring" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Draw, scoring & live viewing (reserved for admin users)" })).toBeDisabled();
+  const headers = { authorization: (await signedIn).headers().authorization! };
+  const code = await tournamentCode();
+  const check = async () => (await page.request.post(`${STACK.matchEngine}/tournament-codes/check`, { headers, data: { code } })).status();
+  const create = (tournamentId: string, using = code) =>
+    page.request.post(`${STACK.matchEngine}/tournaments`, {
+      headers,
+      data: {
+        tournamentId,
+        name: "Code Cup",
+        venueName: "Stack Codes",
+        startsAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        format: { kind: "fixed", bestOf: 3 },
+        players: ["Ann", "Bob", "Cat", "Dan"],
+        scoring: { startingScore: 501, boardCount: 2, liveViewing: true },
+        code: using,
+      },
+    });
 
-  const context = await browser.newContext();
-  await context.route(/^https:\/\/fonts\./, (route) => route.abort());
-  await storeSession(context, await newPlayer(["dartsy-live-viewing"]));
-  const member = await context.newPage();
-  const memberSignedIn = member.waitForRequest((sent) => sent.headers().authorization?.startsWith("Bearer ") ?? false);
-  await openHome(member);
-  const created = await member.request.post(`${STACK.matchEngine}/tournaments`, {
-    headers: { authorization: (await memberSignedIn).headers().authorization! },
-    data: body(crypto.randomUUID()),
-  });
+  expect(await check()).toBe(204);
+  const tournamentId = crypto.randomUUID();
+  expect((await create(tournamentId, "T-0000-0000-0000")).status()).toBe(403);
+  const created = await create(tournamentId);
   expect(created.status()).toBe(201);
   expect((await created.json()).scoring).toEqual({ startingScore: 501, boardCount: 2, liveViewing: true });
-  await openTab(member, "Tournaments");
-  await member.getByRole("button", { name: "Create", exact: true }).click();
-  await expect(member.getByRole("tab", { name: "Draw, scoring & live viewing" })).toBeVisible();
-  await context.close();
+  // Resent, as when the answer was lost; then for another.
+  expect((await create(tournamentId)).status()).toBe(201);
+  expect((await create(crypto.randomUUID())).status()).toBe(403);
+  expect(await check()).toBe(404);
 });
 
 // The device's side is through the API here, to see what each request is let through to do: the gateway lets a device
@@ -395,6 +389,7 @@ test("a device's token scores its board and opens nothing else, until its organi
     startsAt: new Date().toISOString(),
     format: { kind: "fixed", bestOf: 1 },
     players: ["Ann", "Bob", "Cat", "Dan"],
+    code: await tournamentCode(),
     scoring: { startingScore: 501, boardCount: 1 },
   });
   expect(created.status()).toBe(201);
@@ -473,6 +468,7 @@ test("a tournament scored on two boards, from its draw to its winner's stats", a
       startsAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
       format: { kind: "fixed", bestOf: 3 },
       players: ["Ann", "Bob", "Cat", "Dan"],
+      code: await tournamentCode(),
       scoring: { startingScore: 301, boardCount: 2 },
     },
   });
@@ -570,7 +566,7 @@ test("a live-viewing match watched visit by visit, through a device that takes o
     return context;
   };
   const running = await open();
-  await storeSession(running, await newPlayer(["dartsy-live-viewing"]));
+  await storeSession(running, await newPlayer());
   const organiser = await running.newPage();
   const signedIn = organiser.waitForRequest((sent) => sent.headers().authorization?.startsWith("Bearer ") ?? false);
   await openHome(organiser);
@@ -584,6 +580,7 @@ test("a live-viewing match watched visit by visit, through a device that takes o
       startsAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
       format: { kind: "fixed", bestOf: 3 },
       players: ["Ann", "Bob", "Cat", "Dan"],
+      code: await tournamentCode(),
       scoring: { startingScore: 301, boardCount: 1, liveViewing: true },
     },
   });

@@ -1,7 +1,11 @@
 import { CreateTableCommand, DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
+import { CODES_PARTITION, type StoredCode, codeKey } from '@dartsy/shared/creation-codes';
 import { GenericContainer, type StartedTestContainer } from 'testcontainers';
-import { afterAll, beforeAll } from 'vitest';
+import { afterAll, beforeAll, expect } from 'vitest';
+import type { StoredTournament } from '../src/tournament-bracket';
+import { DynamoDbTournamentRepository, type TournamentTables } from '../src/tournament-repository';
+import { storedCode } from './fakes';
 
 /*
  * One DynamoDB Local container per test file; each test creates its own uniquely named table with the same key
@@ -12,11 +16,23 @@ export interface DynamoDbLocal {
   client: DynamoDBDocumentClient;
   createTable(prefix: string, key: string): Promise<string>;
   /** Tournaments (with its two indexes), venues and tournament scoring tables, as dynamodb/init.sh creates them. */
-  createTournamentTables(): Promise<{ tournaments: string; venues: string; scoring: string }>;
+  createTournamentTables(): Promise<TournamentTables>;
 }
 
 /** What both tournament indexes project besides their keys (infra/lib/data-stack.ts): the fields a list shows. */
 const TOURNAMENT_SUMMARY_ATTRIBUTES = ['name', 'venueName', 'startsAt', 'playerCount', 'champion', 'creatorName'];
+
+/** Puts a code there, as infra/scripts/creation-codes.ts would. */
+export function putCode(client: DynamoDBDocumentClient, scoring: string, codeHash: string, code: StoredCode = storedCode()) {
+  return client.send(new PutCommand({ TableName: scoring, Item: { tournamentId: CODES_PARTITION, itemKey: codeKey(codeHash), ...code } }));
+}
+
+/** Creates a tournament, with a code of its own. */
+export async function createTournament(client: DynamoDBDocumentClient, tables: TournamentTables, tournament: StoredTournament): Promise<void> {
+  const codeHash = crypto.randomUUID();
+  await putCode(client, tables.scoring, codeHash);
+  expect(await new DynamoDbTournamentRepository(client, tables).create(tournament, codeHash)).toBe('created');
+}
 
 export function useDynamoDbLocal(): DynamoDbLocal {
   let container: StartedTestContainer;

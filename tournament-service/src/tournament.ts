@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { type LivePublisher, NO_LIVE_PUBLISHER, announce } from './board-live';
 import { logger } from './config';
+import { type StoredCode, hashCode, isUsable } from '@dartsy/shared/creation-codes';
 import { badRequest, conflict, forbidden, notFound } from '@dartsy/shared/http';
 import { PRINTABLE, normaliseKey } from '@dartsy/shared/names';
 import {
@@ -112,12 +113,15 @@ const BoardCountSchema = z.number().int().min(1).max(MAX_BOARDS);
 const CreateScoringSchema = z.strictObject({
   startingScore: z.union([z.literal(301), z.literal(501), z.literal(801), z.literal(1001)]),
   boardCount: BoardCountSchema,
-  /** Draw, scoring & live viewing (spec: tournament-live-viewing, D4): for LIVE_VIEWING_GROUP only. Absent: not. */
+  /** Draw, scoring & live viewing (spec: tournament-live-viewing, D4). Absent: not. */
   liveViewing: z.literal(true).optional(),
 });
 
-/** The Cognito group whose members may create a tournament with live viewing (tournament-live-viewing, D3). */
-export const LIVE_VIEWING_GROUP = 'dartsy-live-viewing';
+/** More than any code: what can't be one is refused by creation-codes.ts, as an unknown one is. */
+const CodeSchema = z.string().max(50);
+
+/** POST /tournament-codes/check. */
+export const CheckCodeRequestSchema = z.object({ code: CodeSchema });
 
 /** POST /tournaments. The creator is always the caller, never the body. */
 export const CreateTournamentRequestSchema = z.object({
@@ -130,6 +134,8 @@ export const CreateTournamentRequestSchema = z.object({
   players: PlayersSchema,
   /** Absent: draw only. */
   scoring: CreateScoringSchema.optional(),
+  /** Lets the caller create it, and is used up by it (spec: creation-codes, D1). */
+  code: CodeSchema,
 });
 
 export type CreateTournamentRequest = z.infer<typeof CreateTournamentRequestSchema>;
@@ -289,8 +295,13 @@ export interface DiscardedScores {
 }
 
 export interface TournamentRepository {
-  /** Stores a new tournament and counts it at its venue, adding the venue if it's new. False if the ID is taken. */
-  create(tournament: StoredTournament): Promise<boolean>;
+  /**
+   * Stores a new tournament, uses up the code it's made with, and counts it at its venue, adding the venue if it's new:
+   * all of it or none. A taken ID is said first, so that a resend can find what it made.
+   */
+  create(tournament: StoredTournament, codeHash: string): Promise<'created' | 'idTaken' | 'codeRefused'>;
+  /** Strongly consistent: a code can be checked the moment it's made. */
+  findCode(codeHash: string): Promise<StoredCode | undefined>;
   /**
    * A tournament by ID. Eventually consistent unless `consistent`: viewing can be a moment behind, at half the cost,
    * but a change must check the version as it is now, or a save just after another would be refused (a false 409).
@@ -358,18 +369,11 @@ export class TournamentService {
 
   /**
    * Stores the tournament, not drawn yet (D28). A resend of the same create returns the tournament it made, rather
-   * than making a second. The venue's first spelling is kept: a tournament at "the crown" goes under "The Crown".
+   * than making a second, and needs no second code. The venue's first spelling is kept: a tournament at "the crown" goes under "The Crown".
    */
-  async create(
-    subject: string,
-    creatorName: string,
-    request: CreateTournamentRequest,
-    /** The caller's Cognito groups. */
-    groups?: readonly string[],
-  ): Promise<TournamentView> {
-    if (request.scoring?.liveViewing === true && groups?.includes(LIVE_VIEWING_GROUP) !== true) {
-      throw forbidden(`Only members of ${LIVE_VIEWING_GROUP} can create a tournament with live viewing`);
-    }
+  async create(subject: string, creatorName: string, request: CreateTournamentRequest): Promise<TournamentView> {
+    const codeHash = hashCode(request.code, 'tournament');
+    if (codeHash === undefined) throw forbidden('Not a tournament code');
     this.requireStartInRange(request.startsAt);
     const venueKey = normaliseKey(request.venueName);
     const venue = await this.repository.findVenue(venueKey);
@@ -393,19 +397,28 @@ export class TournamentService {
         scoring: { ...request.scoring, schedule: {}, held: [], scored: [], corrected: [] },
       }),
     };
-    if (await this.repository.create(tournament)) {
+    const outcome = await this.repository.create(tournament, codeHash);
+    if (outcome === 'created') {
       logger.info(`Tournament ${tournament.tournamentId} created`, {
         event: 'tournament_created',
         tournamentId: tournament.tournamentId,
       });
       return toView(tournament, subject);
     }
+    if (outcome === 'codeRefused') throw forbidden("The code can't be used");
     // Just written, perhaps by this request's first attempt: read it as it is now.
     const stored = await this.repository.find(request.tournamentId, true);
     if (stored?.creatorSubject !== subject) {
       throw conflict(`Tournament ${request.tournamentId} already exists`);
     }
     return this.view(stored, subject);
+  }
+
+  /** Whether a code can be used, which doesn't use it. A 404 whatever the reason it can't be (spec: creation-codes, D16). */
+  async checkCode({ code }: z.infer<typeof CheckCodeRequestSchema>): Promise<void> {
+    const codeHash = hashCode(code, 'tournament');
+    const stored = codeHash === undefined ? undefined : await this.repository.findCode(codeHash);
+    if (!isUsable(stored, this.clock().toISOString())) throw notFound('No such code can be used');
   }
 
   /** Any signed-in caller may read any tournament (D10). */

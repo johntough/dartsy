@@ -22,21 +22,21 @@ Everything else stays as it is: viewing, following, sharing, scoring, entering r
 | D6 | **Codes live in the tables the services already have:** league codes in `dartsy-leagues`, tournament codes in `dartsy-tournament-scoring`. Partition key `CODES`, sort key `CODE#<hash>`. | Using a code must be in the same transaction as what it creates. No new table or index, so **no `DartsyData` deploy**. |
 | D7 | **A used or cancelled code's item is kept**, with when it was used and the ID of what it made. | Shows which testers are active. The items are tiny. |
 
-A code's item: `kind`, `note`, `batchId`, `createdAt`, `validUntil`, then `usedAt` and `usedFor` (a tournament's ID, or a league's and season's), or `cancelledAt`.
+A code's item: `kind`, `note`, `createdAt`, `validUntil`, then `usedAt` and `usedFor` (a tournament's ID, or a league's and season's), or `cancelledAt`.
 
 ### Making codes
 
 | # | Decision | Why |
 |---|---|---|
-| D8 | **A script, run by the user with their own AWS credentials:** create (a kind, how many, and a note of who they're for), list, and cancel. It always passes `eu-west-2`. | AWS sign-in is the lock. There's no admin page or route to protect. |
-| D9 | **No route creates a code, and each service's role is denied `PutItem` on the `CODES` partition.** | A fault in a service can't mint codes. The services need only read a code and mark it used. |
+| D8 | **A script (`npm run codes` in `infra`), run by the user with their own AWS credentials:** create (a kind, how many, and a note of who they're for), list, and cancel. It always passes `eu-west-2`. | AWS sign-in is the lock. There's no admin page or route to protect. |
+| D9 | **No route creates a code, and each service's role is denied `PutItem`, `BatchWriteItem` and `DeleteItem` on the `CODES` partition.** | A fault in a service can't mint codes. The services need only read a code and mark it used. |
 | D10 | `list` shows each code's note, state and what it made, never the code. | It can't: only the hash is stored. |
 
 ### Using a code
 
 | # | Decision | Why |
 |---|---|---|
-| D11 | **Create is still shown to everyone, and starts with the code:** "Creating a tournament needs a code while Dartsy is being tested. It's free." The code is checked before the wizard opens, which doesn't use it up. | Nobody fills in a wizard and is then refused. |
+| D11 | **Create is still shown to everyone, and starts with the code:** "Creating a tournament needs a code while Dartsy is being tested. It's free." The code is the wizard's first step, and is checked there without being used up. | Nobody fills in a wizard and is then refused. |
 | D12 | **The services enforce it.** Hiding a button isn't enough, as anyone can call the API. | |
 | D13 | **Creating and using the code are one transaction:** both happen or neither does. The code must be the right kind, unused, not cancelled and still valid. | A failed attempt never costs a code, and two people can't use one. |
 | D14 | **A resent create needs nothing new.** The browser makes the ID, so the services already return what the first attempt made. | A dropped connection doesn't cost a second code. |

@@ -12,6 +12,7 @@ import {
   QueryCommand,
   TransactWriteCommand,
 } from '@aws-sdk/lib-dynamodb';
+import { CODES_PARTITION, type StoredCode, codeKey, useCode } from '@dartsy/shared/creation-codes';
 import { setTimeout as wait } from 'node:timers/promises';
 import {
   type DiscardedScores,
@@ -58,9 +59,10 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
 
   /**
    * One transaction (D25): the tournament, if its ID is free, and its venue's count, creating the venue with this
-   * spelling if it's new. A taken ID cancels both, so a resend can't count a tournament twice.
+   * spelling if it's new; and the code it's made with, used up. A taken ID or a refused code cancels it all, so a resend
+   * can't count a tournament twice, and a create that fails never costs a code.
    */
-  async create(tournament: StoredTournament): Promise<boolean> {
+  async create(tournament: StoredTournament, codeHash: string): Promise<'created' | 'idTaken' | 'codeRefused'> {
     try {
       await this.client.send(
         new TransactWriteCommand({
@@ -87,16 +89,33 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
                 },
               },
             },
+            {
+              Update: {
+                TableName: this.tables.scoring,
+                Key: { tournamentId: CODES_PARTITION, itemKey: codeKey(codeHash) },
+                ...useCode(tournament.tournamentId, tournament.createdAt),
+              },
+            },
           ],
         }),
       );
-      return true;
+      return 'created';
     } catch (error) {
-      if (tournamentConditionFailed(error)) {
-        return false;
-      }
+      if (conditionFailed(error, 0)) return 'idTaken';
+      if (conditionFailed(error, 2)) return 'codeRefused';
       throw error;
     }
+  }
+
+  async findCode(codeHash: string): Promise<StoredCode | undefined> {
+    const { Item } = await this.client.send(
+      new GetCommand({
+        TableName: this.tables.scoring,
+        Key: { tournamentId: CODES_PARTITION, itemKey: codeKey(codeHash) },
+        ConsistentRead: true,
+      }),
+    );
+    return Item as StoredCode | undefined;
   }
 
   /** Eventually consistent: every change returns the tournament as changed, so nothing reads its own write. */
@@ -222,7 +241,7 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
       }),
       );
     } catch (error) {
-      if (!tournamentConditionFailed(error)) {
+      if (!conditionFailed(error, 0)) {
         throw error;
       }
     }
@@ -310,7 +329,7 @@ function toItem(tournament: StoredTournament) {
   return { ...tournament, startOrder: startOrder(tournament) };
 }
 
-/** A transaction cancelled by its first item's condition: the tournament's. */
-function tournamentConditionFailed(error: unknown): boolean {
-  return error instanceof TransactionCanceledException && error.CancellationReasons?.[0]?.Code === 'ConditionalCheckFailed';
+/** A transaction cancelled by the condition of the item at `index`. The first is the tournament's. */
+function conditionFailed(error: unknown, index: number): boolean {
+  return error instanceof TransactionCanceledException && error.CancellationReasons?.[index]?.Code === 'ConditionalCheckFailed';
 }

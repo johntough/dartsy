@@ -108,8 +108,9 @@ the other `tournament-*` files but the repository, the `board-*` ones but theirs
   for a change from an out-of-date copy.
   And tournaments scored on boards (`specs/tournament-board-scoring.md`): the number of boards, moving, holding and
   abandoning matches, when a result can be changed by hand, and the scores that go with it.
-  And live viewing (`specs/tournament-live-viewing.md`): only a member of the `dartsy-live-viewing` Cognito group can
-  create a tournament with it, and its viewers and boards are told.
+  And live viewing (`specs/tournament-live-viewing.md`): its viewers and boards are told.
+  And the codes that let someone create a tournament (`specs/creation-codes.md`): checked without being used, used once
+  in the same transaction as the create, and refused if used, expired, cancelled or for a league.
   `tournament-live.test.ts` and `board-live.test.ts`: what a viewer of a match reads (pending, waiting, live with the
   leg under way, or complete), and the visits a board sends, checked as a leg could be.
   `appsync-publisher.test.ts`: publishing to the Event API, signed, given up after a second, and only where there is one.
@@ -170,8 +171,9 @@ npm run test:mutation     # Stryker over match-rules and match-state
   lifetime stats: no negative counts, no more legs than win the match, no checkout over 170, no more scored than 60
   a dart, enough darts for the 100+/140+/180 counts, totals that fit the legs won, and one winner when completed.
   Only rules no real game breaks; the UI's tests check that by simulation (below).
-- **`caller.test.ts`**: reading the caller's identity from the authorizer's claims, and their Cognito groups from
-  `cognito:groups` (as the HTTP API passes an array claim, `"[a b]"`; anything else is none).
+- **`caller.test.ts`**: reading the caller's identity from the authorizer's claims.
+- **`creation-codes.test.ts`**: the codes that let someone create a tournament or a league: made at random, read however
+  they're typed, stored as a hash, and when one can be used.
 
 CI reruns both services' checks, and the UI's, when `shared` changes.
 
@@ -241,6 +243,7 @@ code with that service's own esbuild, so run `npm ci` in `match-engine`, `tourna
   and publishing to live viewing's Event API, which viewers subscribe to signed in.
 - **`league-service-stack.test.ts`**: the same for league-service: its routes, its own authorizer on all but the public
   ones, and permissions on leagues and users' names only.
+- **`creation-codes.test.ts`**: the script that makes, lists and cancels creation codes.
 - **`live-channel-handler.test.ts`**: the Event API's subscribe handler, which allows one match's channel and nothing
   else (no wildcards), run in Node, and using only what AppSync's JavaScript runtime supports.
 - **`monitoring-stack.test.ts`**: the alarms, the budget and the dashboards, all within the free tier, and who may publish
@@ -453,13 +456,14 @@ reaches the player's lifetime stats through the queue; a refresh after a saved l
 copy; a profile change is kept; a finished Round the Board, Bob's 27, 121 Finish or Cricket game is accepted and reaches its history; a tournament is listed as upcoming, edited, drawn, takes
 a result, survives a reload and is found under its venue; a league and its season are made, given a fixture and taken live, then an invited administrator enters its result and a visitor sees it; a device's token opens its board and nothing
 else; a tournament is scored on two paired devices, from its draw to its winner's stats, as someone else follows it;
-only a member of the live viewing group can make a tournament with live viewing; and a live-viewing match is watched
+a code made by the real script makes one tournament and no more; and a live-viewing match is watched
 visit by visit as a second device takes over its board mid-leg. CI runs them on every push to `main`, before deploying anything.
 
 `docker-compose.e2e.yaml` signs in through a stand-in for Cognito (`fake-cognito/server.mjs`) instead of the dev user
 pool, so it needs no AWS account or `.env`. It signs tokens with a key made when it starts; the gateway checks them
 against its keys (`JWKS_URL`) as against the real pool's, and match-engine reads the player's name and email from its
-userInfo (`COGNITO_USER_INFO_URL`). Each test signs in as a new player, in any Cognito groups it asks for. It runs as its own compose project, on the dev
+userInfo (`COGNITO_USER_INFO_URL`). Each test signs in as a new player and makes its codes with `infra/scripts/creation-codes.ts`,
+so run `npm ci` in `infra` too. It runs as its own compose project, on the dev
 stack's ports, so stop that first:
 
 ```sh
@@ -473,6 +477,20 @@ COMPOSE_FILE=docker-compose.yaml:docker-compose.e2e.yaml COGNITO_USER_POOL_ID=x 
 ```
 
 On a failure, CI keeps Playwright's report and every container's log as the `full-stack-report` artifact.
+
+## Creation codes
+
+Creating a tournament needs a one-time code while Dartsy is being tested (`specs/creation-codes.md`). Only someone with
+AWS access can make one: there's no route or page for it. In `infra`, after `npm ci` and signing in to AWS:
+
+```sh
+npm run codes -- create tournament --note "The Crown" --count 3   # shows each code once; valid for 31 days
+npm run codes -- list tournament                                  # who each was for, and whether it's been used
+npm run codes -- cancel tournament <ID from the list>
+```
+
+Add `--local` for the local stack's own codes. Codes are stored as hashes, so a lost one is cancelled and replaced. Keep
+real codes and people's details out of this repo, which is public.
 
 ## Running locally
 

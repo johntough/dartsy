@@ -1,4 +1,5 @@
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { hashCode } from '@dartsy/shared/creation-codes';
 import type { HttpResponse } from '@dartsy/shared/http';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BoardService } from '../src/board-service';
@@ -7,7 +8,7 @@ import { TournamentService } from '../src/tournament';
 import { LiveMatchService } from '../src/tournament-live';
 import { TournamentStatsService } from '../src/tournament-stats';
 import { type EventOptions, apiEvent } from './events';
-import { FakeBoardRepository, FakeCreatorNames, FakeTournamentRepository, RecordingPublisher } from './fakes';
+import { FakeBoardRepository, FakeCreatorNames, FakeTournamentRepository, RecordingPublisher, storedCode } from './fakes';
 import { afterLegs } from './played-match';
 
 /*
@@ -23,6 +24,7 @@ let handler: ReturnType<typeof createHandler>;
 
 beforeEach(() => {
   tournaments = new FakeTournamentRepository();
+  tournaments.codes.set(hashCode('T-0000-0000-0001', 'tournament')!, storedCode());
   creatorNames = new FakeCreatorNames();
   boards = new FakeBoardRepository(tournaments);
   publisher = new RecordingPublisher();
@@ -66,6 +68,7 @@ describe('tournaments', () => {
     startsAt: '2026-12-18T19:30:00.000Z',
     format: { kind: 'fixed', bestOf: 3 },
     players: ['Ann', 'Bob', 'Cat', 'Dan'],
+    code: 'T-0000-0000-0001',
   };
 
   it("reads the creator's name from the users table, in Lambda's own handler", async () => {
@@ -107,15 +110,17 @@ describe('tournaments', () => {
     expect(bodyOf(response).creatorName).toBe('A Dartsy player');
   });
 
-  it("POST /tournaments with live viewing takes the caller's groups from the token (tournament-live-viewing, D3)", async () => {
-    const body = { ...CREATE, scoring: { startingScore: 501, boardCount: 2, liveViewing: true } };
+  it('POST /tournament-codes/check says whether a code can be used, and POST /tournaments needs one', async () => {
+    const check = (body: object) => call('POST', '/tournament-codes/check', { body });
 
-    expect((await call('POST', '/tournaments', { body })).statusCode).toBe(403);
-    expect((await call('POST', '/tournaments', { body, claims: { 'cognito:groups': '[admins]' } })).statusCode).toBe(403);
-    expect(tournaments.tournaments.size).toBe(0);
-    const created = await call('POST', '/tournaments', { body, claims: { 'cognito:groups': '[admins dartsy-live-viewing]' } });
-    expect(created.statusCode).toBe(201);
-    expect(bodyOf(created).scoring).toEqual({ startingScore: 501, boardCount: 2, liveViewing: true });
+    expect((await check({ code: CREATE.code })).statusCode).toBe(204);
+    expect((await check({ code: 'T-0000-0000-0002' })).statusCode).toBe(404);
+    expect((await check({})).statusCode).toBe(400);
+    expect((await check({ code: '0'.repeat(51) })).statusCode).toBe(400);
+    expect((await call('POST', '/tournaments', { body: { ...CREATE, code: undefined } })).statusCode).toBe(400);
+    expect((await call('POST', '/tournaments', { body: { ...CREATE, code: 'T-0000-0000-0002' } })).statusCode).toBe(403);
+    await create();
+    expect((await check({ code: CREATE.code })).statusCode).toBe(404);
   });
 
   it('POST /tournaments is a 400 for an invalid tournament', async () => {
@@ -206,8 +211,7 @@ describe('tournaments', () => {
     /** A drawn tournament with a device paired to its one board. */
     async function pairedBoard(liveViewing = false): Promise<string> {
       const scoring = { startingScore: 501, boardCount: 1, ...(liveViewing && { liveViewing }) };
-      const claims = { 'cognito:groups': '[dartsy-live-viewing]' };
-      expect((await call('POST', '/tournaments', { body: { ...CREATE, scoring }, claims })).statusCode).toBe(201);
+      expect((await call('POST', '/tournaments', { body: { ...CREATE, scoring } })).statusCode).toBe(201);
       await call('POST', `/tournaments/${ID}/draw`, { body: { expectedVersion: 1 } });
       const offered = await call('POST', `/tournaments/${ID}/boards/1/pairing`);
       expect(offered.statusCode).toBe(201);

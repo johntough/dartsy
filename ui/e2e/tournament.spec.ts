@@ -1,7 +1,7 @@
 import { dateLimits } from "../src/lib/tournament-time";
-import { historyMatch } from "../src/test/fake-match-engine";
+import { historyMatch, TOURNAMENT_CODE } from "../src/test/fake-match-engine";
 import { fakeTournament, fillBoards, saveVisits, startOnBoard, undrawnTournament } from "../src/test/fake-tournaments";
-import { answer, CORS, expect, openHome, openTab, test, tokens } from "./fixtures";
+import { answer, CORS, enterCode, expect, openHome, openTab, test, tokens } from "./fixtures";
 import { APP_URL, COGNITO } from "./settings";
 
 /*
@@ -19,6 +19,9 @@ test("creates a tournament, makes its draw, enters its results to a champion, an
 
   await openTab(page, "Tournaments");
   await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Code" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("code.png") });
+  await enterCode(page, TOURNAMENT_CODE);
   await page.getByRole("textbox", { name: "Tournament name" }).fill("Friday Cup");
   await page.getByRole("combobox", { name: "Venue" }).fill("rose");
   await page.getByRole("option", { name: "The Rose & Crown" }).click();
@@ -121,6 +124,7 @@ test("runs a tournament scored on boards: its boards, its queue, and the stats o
   await openHome(page);
   await openTab(page, "Tournaments");
   await page.getByRole("button", { name: "Create", exact: true }).click();
+  await enterCode(page, TOURNAMENT_CODE);
   await page.getByRole("combobox", { name: "Venue" }).fill("The Bell");
   await page.getByLabel("Date").fill(dateLimits(new Date()).min);
   await page.getByLabel("Time").fill("00:00");

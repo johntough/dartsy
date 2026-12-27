@@ -3,10 +3,11 @@ import { ArnFormat, CfnOutput, Duration, RemovalPolicy, Stack, type StackProps }
 import { CfnAuthorizer, CfnIntegration, CfnRoute, type CfnRouteProps } from 'aws-cdk-lib/aws-apigatewayv2';
 import { AppSyncAuthorizationType, Code, EventApi } from 'aws-cdk-lib/aws-appsync';
 import { UserPool } from 'aws-cdk-lib/aws-cognito';
-import { PolicyDocument, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
+import { Effect, PolicyDocument, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import { Architecture, CfnPermission, Function, Runtime } from 'aws-cdk-lib/aws-lambda';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { Construct } from 'constructs';
+import { CODES_PARTITION } from '../../shared/src/creation-codes.ts';
 import { DEVICE_ROUTE_KEYS, ROUTE_KEYS } from '../../tournament-service/src/routes.ts';
 import {
   LIVE_CHANNEL_NAMESPACE,
@@ -138,6 +139,15 @@ export class TournamentServiceStack extends Stack {
                 'dynamodb:UpdateItem',
               ],
               resources: [tableArn(TOURNAMENT_SCORING_TABLE_NAME)],
+            }),
+            // The codes that let someone create a tournament are in the same table (spec: creation-codes). This function
+            // marks one used (UpdateItem), but only the user's script makes them, so a fault here can't (D9).
+            new PolicyStatement({
+              sid: 'NeverMakeCodes',
+              effect: Effect.DENY,
+              actions: ['dynamodb:BatchWriteItem', 'dynamodb:DeleteItem', 'dynamodb:PutItem'],
+              resources: [tableArn(TOURNAMENT_SCORING_TABLE_NAME)],
+              conditions: { 'ForAnyValue:StringEquals': { 'dynamodb:LeadingKeys': [CODES_PARTITION] } },
             }),
             // A live-viewing tournament's events, to its viewers (spec: tournament-live-viewing, D9).
             new PolicyStatement({

@@ -59,6 +59,7 @@
     "src/lib/tournament-names.ts",
     "src/lib/tournament-time.ts",
     "src/lib/venues.ts",
+    "src/lib/creation-codes.ts",
     "src/lib/bracket-layout.ts",
     "src/lib/league.ts",
     "src/lib/league-setup.ts",

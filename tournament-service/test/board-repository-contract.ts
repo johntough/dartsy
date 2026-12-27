@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { type BoardMatch, applySave, matchInfo, startMatch } from '../src/board-match';
 import type { BoardRepository } from '../src/board-service';
 import type { TournamentRepository } from '../src/tournament';
+import type { StoredTournament } from '../src/tournament-bracket';
 import { scoringOf, storedTournament } from './fakes';
 import { afterLegs } from './played-match';
 
@@ -11,7 +12,11 @@ import { afterLegs } from './played-match';
  */
 export function boardRepositoryContract(
   name: string,
-  setUp: () => Promise<{ tournaments: TournamentRepository; boards: BoardRepository }>,
+  setUp: () => Promise<{
+    tournaments: TournamentRepository;
+    boards: BoardRepository;
+    addTournament: (tournament: StoredTournament) => Promise<void>;
+  }>,
 ): void {
   describe(`BoardRepository contract: ${name}`, () => {
     let tournaments: TournamentRepository;
@@ -21,8 +26,9 @@ export function boardRepositoryContract(
     const at = (minute: number) => `2026-12-18T19:${String(minute).padStart(2, '0')}:00.000Z`;
 
     beforeEach(async () => {
-      ({ tournaments, boards } = await setUp());
-      await tournaments.create(tournament);
+      const made = await setUp();
+      ({ tournaments, boards } = made);
+      await made.addTournament(tournament);
     });
 
     async function pair(board: number, tokenHash: string, minute = 0): Promise<void> {

@@ -10,9 +10,12 @@
   "scripts": {
     "cdk": "cdk",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "codes": "tsx scripts/creation-codes.ts"
   },
   "devDependencies": {
+    "@aws-sdk/client-dynamodb": "3.1186.0",
+    "@aws-sdk/lib-dynamodb": "3.1186.0",
     "@types/node": "26.6.11",
     "aws-cdk": "2.1149.0",
     "tsx": "4.23.15",

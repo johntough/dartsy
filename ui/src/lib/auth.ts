@@ -42,16 +42,6 @@ export async function getIdToken(): Promise<string | undefined> {
   return tokens?.idToken?.toString();
 }
 
-/**
- * The Cognito groups the signed-in user is in, from their access token: none when signed out. Joining one shows at the
- * next token refresh, or sign-in.
- */
-export async function getGroups(): Promise<string[]> {
-  const { tokens } = await fetchAuthSession();
-  const groups = tokens?.accessToken?.payload['cognito:groups'];
-  return Array.isArray(groups) ? groups.filter((group): group is string => typeof group === 'string') : [];
-}
-
 /*
  * The header loads the signed-in user's profile. "Log in" with a session already in place (the profile load failed,
  * e.g. match-engine was down) asks it to load again, on this Hub channel, rather than redirecting to Cognito: Amplify

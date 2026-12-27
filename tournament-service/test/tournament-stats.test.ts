@@ -29,7 +29,7 @@ beforeEach(() => {
 
 async function seed(change: Partial<StoredTournament>): Promise<StoredTournament> {
   const tournament = storedTournament(change);
-  await tournaments.create(tournament);
+  tournaments.store(tournament);
   return tournament;
 }
 function play(tournament: StoredTournament, index: number, ...winners: Side[]): void {
@@ -50,7 +50,7 @@ describe('match', () => {
   it("is a 404 for a match no board's result stands for, without a read, and a 400 for no such match", async () => {
     const tournament = await seed({ results: [win, win, null], scoring: scoringOf({ schedule: { 2: { board: 1, state: 'live', attempt: 2 } } }) });
     play(tournament, 2, 'top');
-    await tournaments.create(storedTournament({ tournamentId: tournamentId(2), results: [win, null, null] }));
+    tournaments.store(storedTournament({ tournamentId: tournamentId(2), results: [win, null, null] }));
 
     expect(await statusOf(service.match(ID, '0'))).toBe(404);
     expect(await statusOf(service.match(ID, '2'))).toBe(404);

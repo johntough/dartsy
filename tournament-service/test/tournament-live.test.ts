@@ -26,7 +26,7 @@ beforeEach(() => {
 
 /** Four players with live viewing on two boards, both first matches waiting. */
 const seed = (scoring: Partial<Scoring> = {}, change: Partial<StoredTournament> = {}) =>
-  tournaments.create(
+  tournaments.store(
     storedTournament({ scoring: scoringOf({ liveViewing: true, schedule: { 0: waiting(1), 1: waiting(2) }, ...scoring }), ...change }),
   );
 const item = (board: number) => tournaments.boardItems.get(ID)!.find((found) => found.board === board)!;
@@ -163,8 +163,8 @@ describe('LiveMatchService.view (tournament-live-viewing, D8)', () => {
   });
 
   it('is a 404 for a tournament without live viewing, or none, and a 400 for a match it does not have', async () => {
-    await tournaments.create(storedTournament({ tournamentId: tournamentId(2), scoring: scoringOf() }));
-    await tournaments.create(storedTournament({ tournamentId: tournamentId(3) }));
+    tournaments.store(storedTournament({ tournamentId: tournamentId(2), scoring: scoringOf() }));
+    tournaments.store(storedTournament({ tournamentId: tournamentId(3) }));
     await seed();
 
     expect(await statusOf(service.view(tournamentId(2), '0'))).toBe(404);

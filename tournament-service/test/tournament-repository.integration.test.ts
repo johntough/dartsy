@@ -3,7 +3,7 @@ import { BatchWriteCommand, DeleteCommand, PutCommand, QueryCommand } from '@aws
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DynamoDbTournamentRepository } from '../src/tournament-repository';
 import { scoringOf, storedTournament } from './fakes';
-import { useDynamoDbLocal } from './dynamodb-local';
+import { createTournament, putCode, useDynamoDbLocal } from './dynamodb-local';
 import { tournamentRepositoryContract } from './tournament-repository-contract';
 
 const dynamo = useDynamoDbLocal();
@@ -13,7 +13,10 @@ const NO_TABLES = { tournaments: 'no-such-tournaments', venues: 'no-such-venues'
 // indexes' start keys are what the fake can't prove.
 tournamentRepositoryContract('DynamoDB', async () => {
   const tables = await dynamo.createTournamentTables();
-  return new DynamoDbTournamentRepository(dynamo.client, tables);
+  return {
+    repository: new DynamoDbTournamentRepository(dynamo.client, tables),
+    addCode: (codeHash, code) => putCode(dynamo.client, tables.scoring, codeHash, code),
+  };
 });
 
 describe('DynamoDbTournamentRepository errors', () => {
@@ -22,7 +25,7 @@ describe('DynamoDbTournamentRepository errors', () => {
   const missing = () => new DynamoDbTournamentRepository(dynamo.client, NO_TABLES);
 
   it('passes on any failure but a taken ID when creating', async () => {
-    await expect(missing().create(storedTournament())).rejects.toThrow();
+    await expect(missing().create(storedTournament(), 'hash')).rejects.toThrow();
   });
 
   it('passes on any failure but a stale version when replacing', async () => {
@@ -52,7 +55,7 @@ describe('DynamoDbTournamentRepository errors', () => {
   it("fails a delete whose venue has gone, rather than make a venue with no name", async () => {
     const tables = await dynamo.createTournamentTables();
     const repository = new DynamoDbTournamentRepository(dynamo.client, tables);
-    await repository.create(storedTournament());
+    await createTournament(dynamo.client, tables, storedTournament());
     await dynamo.client.send(new DeleteCommand({ TableName: tables.venues, Key: { scope: 'VENUE', venueKey: 'the-crown' } }));
 
     await expect(repository.delete(storedTournament())).rejects.toThrow(TransactionCanceledException);
@@ -64,10 +67,11 @@ describe('tournament scoring items', () => {
   const ID = storedTournament().tournamentId;
   const OTHER = '00000000-0000-4000-8000-000000000002';
   let scoring: string;
+  let tables: Awaited<ReturnType<typeof dynamo.createTournamentTables>>;
   let repository: DynamoDbTournamentRepository;
 
   beforeEach(async () => {
-    const tables = await dynamo.createTournamentTables();
+    tables = await dynamo.createTournamentTables();
     scoring = tables.scoring;
     repository = new DynamoDbTournamentRepository(dynamo.client, tables);
   });
@@ -96,7 +100,7 @@ describe('tournament scoring items', () => {
   });
 
   it("discards an abandoned match's scores with the change, leaving its board paired", async () => {
-    await repository.create(storedTournament({ scoring: scoringOf() }));
+    await createTournament(dynamo.client, tables, storedTournament({ scoring: scoringOf() }));
     await put('BOARD#2', { tokenHash: 'hash', live });
     await put('MATCH#0001');
     await put('MATCH#0000');
@@ -110,7 +114,7 @@ describe('tournament scoring items', () => {
   });
 
   it("discards a corrected match's scores, touching no board, and nothing at all from a stale version", async () => {
-    await repository.create(storedTournament());
+    await createTournament(dynamo.client, tables, storedTournament());
     await put('BOARD#2', { live });
     await put('MATCH#0001');
 
