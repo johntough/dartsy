@@ -487,6 +487,9 @@ The privacy policy is at `/privacy` (`ui/src/app/privacy/page.tsx`; who runs Dar
 stored about people or on their device, for how long, or who it's sent to. There's no cookie banner because nothing is
 stored but what the player asked for: adding analytics or advertising would need one.
 
+The policy leaves out two deadlines that apply anyway, from when an email arrives: reply to a request about someone's data
+within a month, and acknowledge a complaint within 30 days.
+
 ## Creation codes
 
 Creating a tournament or a league needs a one-time code while Dartsy is being tested (`specs/creation-codes.md`). A league's

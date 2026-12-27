@@ -28,6 +28,7 @@ export default function PrivacyPage() {
             Dartsy is a darts scoring app at www.dartsy.co.uk, run by {OPERATOR}, who is responsible for your personal data (the
             &ldquo;data controller&rdquo;). For anything about your data, email <Email />.
           </p>
+          <p>If you&apos;re under 13, please ask a parent or guardian to set up your account and look after it for you.</p>
         </Section>
 
         <Section title="What we hold, and why">
@@ -81,8 +82,8 @@ export default function PrivacyPage() {
 
         <Section title="If your name is in a tournament or league">
           <p>
-            Organisers type in players&apos; names, so yours may be there without you having an account. If you&apos;d like it corrected
-            or removed, ask the organiser, or email <Email /> with a link to the page.
+            Organisers type in players&apos; names, so yours may be there without you having an account. If something&apos;s wrong or
+            you&apos;d rather not be listed, ask the organiser first. If that doesn&apos;t help, email <Email /> with a link to the page.
           </p>
           <p>
             Organisers: please use a first name and initial, check that players are happy to be listed, and ask a parent or guardian
@@ -142,7 +143,7 @@ export default function PrivacyPage() {
         <Section title="Your rights">
           <p>
             You can ask for a copy of your data, or for it to be corrected, deleted, moved elsewhere or used less, and you can object to
-            how we use it. Email <Email />. It&apos;s free, and we&apos;ll reply within a month. We may need to check that it&apos;s you.
+            how we use it. Email <Email />.
           </p>
           <p>You can change your name and country yourself, in your profile.</p>
           <p>
@@ -152,8 +153,7 @@ export default function PrivacyPage() {
             email us if you&apos;d like your name taken off those.
           </p>
           <p>
-            If you&apos;re unhappy with how we&apos;ve used your data, please email us and we&apos;ll acknowledge your complaint within 30
-            days. You can also complain to the{" "}
+            If you&apos;re unhappy with how we&apos;ve used your data, please email us. You can also complain to the{" "}
             <a href="https://ico.org.uk/make-a-complaint/" className="underline underline-offset-4">
               Information Commissioner&apos;s Office
             </a>
