@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Lock, Trophy } from "lucide-react";
+import { Trophy } from "lucide-react";
 import Choice from "@/components/choice";
+import CreationCodeInput from "@/components/creation-code-input";
 import TournamentPlayersInput from "@/components/tournament-players-input";
 import TournamentStartInput from "@/components/tournament-start-input";
 import { Button } from "@/components/ui/button";
@@ -15,10 +16,10 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import VenueCombobox from "@/components/venue-combobox";
 import { useToast } from "@/hooks/use-toast";
-import { getGroups } from "@/lib/auth";
+import { hasStatus } from "@/lib/api-request";
+import { checkCode, CODE_REFUSED, wrongKind } from "@/lib/creation-codes";
 import {
   type Format,
-  LIVE_VIEWING_GROUP,
   MAX_BOARDS,
   MIN_PLAYERS,
   STARTING_SCORES,
@@ -36,12 +37,13 @@ interface TournamentWizardProps {
   onCancel: () => void;
 }
 
+const STEP_NAMES = { 1: "Code", 2: "Name, venue, date and format", 3: "Players" };
+
 const DEFAULT_BEST_OF = 5;
 const DEFAULT_BOARDS = 4;
 
 const DRAW_ONLY = "Draw only";
 const SCORED = "Draw and scoring";
-/** For members of LIVE_VIEWING_GROUP only (spec: tournament-live-viewing, D4). */
 const LIVE_VIEWING = "Draw, scoring & live viewing";
 
 const SCORING_NOTES: Record<string, string> = {
@@ -59,15 +61,19 @@ function defaultName(): string {
 
 /**
  * Making a tournament (spec: tournaments, D1-D4, D24; tournament-board-scoring, D1, D27, D28; tournament-live-viewing,
- * D4): its name, venue, date,
- * time, format and whether its matches are scored on boards, then its players. The draw comes later, from the tournament's own page. Going back from the players keeps
+ * D4; creation-codes, D11): the code that lets them, then its name, venue, date, time, format and whether its matches are scored on boards, then its players. The draw comes later, from the tournament's own page. Going back from the players keeps
  * them. The tournament's ID is made when the wizard opens, so if the request fails after it was stored, trying again
  * returns the same tournament rather than making a second one.
  */
 export default function TournamentWizard({ onCreated, onCancel }: TournamentWizardProps) {
   const { toast } = useToast();
   const [tournamentId] = useState(() => crypto.randomUUID());
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [code, setCode] = useState("");
+  const [codeProblem, setCodeProblem] = useState<string | null>(null);
+  /** The code that was found to be usable. Not checked again: once it's made the tournament, it would be refused. */
+  const [checkedCode, setCheckedCode] = useState<string | null>(null);
+  const [isChecking, setIsChecking] = useState(false);
   const [name, setName] = useState(defaultName);
   const [venueName, setVenueName] = useState("");
   const [venues, setVenues] = useState<Venue[] | null>(null);
@@ -77,7 +83,6 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
   const [bestOf, setBestOf] = useState(DEFAULT_BEST_OF);
   const [rounds, setRounds] = useState({ earlierRounds: 3, quarterFinal: 5, semiFinal: 7, final: 9 });
   const [scoringChoice, setScoringChoice] = useState(DRAW_ONLY);
-  const [canLiveView, setCanLiveView] = useState(false);
   const [boardCount, setBoardCount] = useState(DEFAULT_BOARDS);
   const [startingScore, setStartingScore] = useState<number>(501);
   const [players, setPlayers] = useState<string[]>([]);
@@ -98,18 +103,6 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
     };
   }, []);
 
-  useEffect(() => {
-    let current = true;
-    getGroups().then(
-      (groups) => current && setCanLiveView(groups.includes(LIVE_VIEWING_GROUP)),
-      // Without them, the choice isn't offered: the server would refuse it anyway.
-      (error) => console.error("Couldn't read the user's groups", error),
-    );
-    return () => {
-      current = false;
-    };
-  }, []);
-
   const isScored = scoringChoice !== DRAW_ONLY;
 
   const trimmedName = name.trim();
@@ -119,6 +112,24 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
   const canGoOn = trimmedName !== "" && venueChosen && startsAt !== null && startProblem === null;
 
   const format: Format = keepFormat ? { kind: "fixed", bestOf } : { kind: "byRound", ...rounds };
+
+  const submitCode = async () => {
+    if (code.trim() === "" || isChecking) return;
+    if (code === checkedCode) return setStep(2);
+    const problem = wrongKind(code, "tournament");
+    setCodeProblem(problem);
+    if (problem !== null) return;
+    setIsChecking(true);
+    try {
+      await checkCode("tournament", code);
+      setCheckedCode(code);
+      setStep(2);
+    } catch (error) {
+      console.error("Couldn't check the code", error);
+      setCodeProblem(hasStatus(error, 404) ? CODE_REFUSED : "Couldn't check the code. Please try again.");
+    }
+    setIsChecking(false);
+  };
 
   const create = async () => {
     if (startsAt === null) return;
@@ -133,6 +144,7 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
           startsAt,
           format,
           players,
+          code,
           ...(isScored && {
             scoring: { startingScore, boardCount, ...(scoringChoice === LIVE_VIEWING && { liveViewing: true as const }) },
           }),
@@ -140,8 +152,14 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
       );
     } catch (error) {
       console.error("Couldn't create the tournament", error);
-      toast({ title: "Couldn't Create the Tournament", description: "Please try again.", variant: "destructive" });
       setIsCreating(false);
+      if (hasStatus(error, 403)) {
+        // Used or expired since it was checked. Everything else is kept (D15).
+        setCheckedCode(null);
+        setCodeProblem(CODE_REFUSED);
+        return setStep(1);
+      }
+      toast({ title: "Couldn't Create the Tournament", description: "Please try again.", variant: "destructive" });
     }
   };
 
@@ -152,9 +170,20 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
         <div className="min-h-0 flex-1 overflow-y-auto">
           {/* Cancel and Back are at the bottom, with Next: a form's buttons, together. */}
           <ScreenHeading icon={Trophy} title="New Tournament" />
-          <StepBar step={step} of={2} name={step === 1 ? "Name, venue, date and format" : "Players"} />
+          <StepBar step={step} of={3} name={STEP_NAMES[step]} />
           <CardContent className="px-4 pt-5 sm:px-6">
             {step === 1 ? (
+              <CreationCodeInput
+                kind="tournament"
+                value={code}
+                onChange={(typed) => {
+                  setCode(typed);
+                  setCodeProblem(null);
+                }}
+                onEnter={submitCode}
+                problem={codeProblem}
+              />
+            ) : step === 2 ? (
               <div className="space-y-6">
                 <div className="space-y-2">
                   <Label htmlFor="tournamentName" className="text-lg">
@@ -214,15 +243,8 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
                     onChange={setScoringChoice}
                     className="grid-cols-3"
                     wrap
-                    locked={canLiveView ? [] : [LIVE_VIEWING]}
                   />
                   <p className="text-sm text-muted-foreground">{SCORING_NOTES[scoringChoice]}</p>
-                  {!canLiveView && (
-                    <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                      <Lock aria-hidden className="size-4 shrink-0" />
-                      Live viewing is reserved for admin users.
-                    </p>
-                  )}
                   {isScored && (
                     <>
                       <div className="space-y-2">
@@ -264,14 +286,18 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
           <CardFooter className="flex justify-between gap-3 border-t p-4 sm:p-6">
             <Button
               variant="outline"
-              onClick={step === 1 ? onCancel : () => setStep(1)}
+              onClick={step === 1 ? onCancel : () => setStep(step === 3 ? 2 : 1)}
               disabled={isCreating}
               className="h-14 px-5 text-lg sm:px-8"
             >
               {step === 1 ? "Cancel" : "Back"}
             </Button>
             {step === 1 ? (
-              <Button onClick={() => setStep(2)} disabled={!canGoOn} className="h-14 px-8 text-lg">
+              <Button onClick={submitCode} disabled={code.trim() === "" || isChecking} className="h-14 px-8 text-lg">
+                {isChecking ? "Checking…" : "Next"}
+              </Button>
+            ) : step === 2 ? (
+              <Button onClick={() => setStep(3)} disabled={!canGoOn} className="h-14 px-8 text-lg">
                 Next
               </Button>
             ) : (

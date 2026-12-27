@@ -14,6 +14,7 @@ import {
   router,
   session,
 } from "@/test/fakes";
+import { TOURNAMENT_CODE } from "@/test/fake-match-engine";
 
 vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
 vi.mock("aws-amplify/auth", async () => (await import("@/test/fakes")).amplifyAuthModule);
@@ -1197,8 +1198,9 @@ describe("Tournaments", () => {
     await click("Cancel");
     expect(router.history).toEqual(["/", "/tournaments"]);
     await click("Create");
+    await userEvent.type(screen.getByRole("textbox", { name: "Code" }), `${TOURNAMENT_CODE}{Enter}`);
 
-    await userEvent.type(screen.getByRole("combobox", { name: "Venue" }), "The Bell");
+    await userEvent.type(await screen.findByRole("combobox", { name: "Venue" }), "The Bell");
     fireEvent.change(screen.getByLabelText("Date"), { target: { value: dateLimits(new Date()).max } });
     fireEvent.change(screen.getByLabelText("Time"), { target: { value: "19:30" } });
     await click("Next");

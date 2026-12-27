@@ -1,5 +1,8 @@
 # Spec: Tournament live viewing (watch a live board match, visit by visit)
 
+> **Changed 2026-12-27:** the Cognito group is gone (`specs/creation-codes.md`, D24, D25). Creating any tournament needs a
+> code, and anyone with one can choose live viewing. R2, D3, D4's gate and the group's tests below no longer apply.
+
 **Status:** Proposed 2026-12-22. The user agreed the architecture in conversation: **push over WebSockets**, using
 **AWS AppSync Events** rather than an API Gateway WebSocket API (D1); **each visit saved onto the small `BOARD#`
 item**, not the whole match (D5); and the creator gate as a **Cognito group** (D3). The two open questions were

@@ -32,7 +32,7 @@ import { serviceCode } from './service-code.ts';
  * API Gateway applies to each route separately. Everyone watching a tournament polls its bracket every 30 seconds, so 5
  * a second is about 150 viewers. A league's link can bring many people at once (spec: leagues, Routes): its page is the
  * league, then a division, through the public routes for those who aren't signed in. Pairing is rare, and open to
- * anyone, so it gets less.
+ * anyone, so it gets less; and so does checking a code to create something with, which is guessed at (creation-codes, D17).
  *
  * CloudFormation passes these on as they are, so the names are its own. Each route must already exist, so
  * DartsyTournamentService and DartsyLeagueService deploy before this stack.
@@ -44,6 +44,7 @@ const ROUTE_THROTTLES: Partial<Record<TournamentRouteKey | DeviceRouteKey | Leag
   'GET /public/leagues/{leagueId}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
   'GET /public/leagues/{leagueId}/seasons/{seasonId}/divisions/{division}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
   'POST /boards/pair': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 5 },
+  'POST /tournament-codes/check': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 5 },
 };
 
 export interface MatchEngineStackProps extends StackProps {

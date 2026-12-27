@@ -43,7 +43,7 @@ afterEach(() => {
 
 /** Four players on two boards, both first matches waiting. */
 const seed = (scoring: Partial<Scoring> = {}, change: Partial<StoredTournament> = {}) =>
-  tournaments.create(storedTournament({ scoring: scoringOf({ schedule: { 0: waiting(1), 1: waiting(2) }, ...scoring }), ...change }));
+  tournaments.store(storedTournament({ scoring: scoringOf({ schedule: { 0: waiting(1), 1: waiting(2) }, ...scoring }), ...change }));
 const stored = () => tournaments.tournaments.get(ID)!;
 const item = (board: number) => tournaments.boardItems.get(ID)!.find((found) => found.board === board)!;
 const events = () => vi.mocked(logger.info).mock.calls.map(([, fields]) => (fields as { event: string }).event);
@@ -99,8 +99,8 @@ describe('pairing', () => {
 
   it("is the creator's only, for boards of a scored tournament that has matches to play", async () => {
     await seed({ schedule: { 0: { board: 4, state: 'live', attempt: 2 } } });
-    await tournaments.create(storedTournament({ tournamentId: tournamentId(2) }));
-    await tournaments.create(storedTournament({ tournamentId: tournamentId(3), scoring: scoringOf(), status: 'complete', champion: 'Ann', results: [win, win, win] }));
+    tournaments.store(storedTournament({ tournamentId: tournamentId(2) }));
+    tournaments.store(storedTournament({ tournamentId: tournamentId(3), scoring: scoringOf(), status: 'complete', champion: 'Ann', results: [win, win, win] }));
     const offer = (id: string, board: string, subject = 'alice') => statusOf(service.offerPairing(id, board, subject));
     const unpair = (id: string, board: string, subject = 'alice') => statusOf(service.unpair(id, board, subject));
 
@@ -165,7 +165,7 @@ describe('the token', () => {
 
   it('is good only for its own board of its own tournament', async () => {
     await seed();
-    await tournaments.create(storedTournament({ tournamentId: tournamentId(2), scoring: scoringOf() }));
+    tournaments.store(storedTournament({ tournamentId: tournamentId(2), scoring: scoringOf() }));
     const device = await pair(1);
     await pair(2);
 
@@ -225,7 +225,7 @@ describe('view', () => {
   });
 
   it('works before the draw, so the room can be set up first', async () => {
-    await tournaments.create(undrawnTournament({ scoring: scoringOf() }));
+    tournaments.store(undrawnTournament({ scoring: scoringOf() }));
     expect(await service.view(await pair(1))).toMatchObject({ state: 'notDrawn' });
   });
 

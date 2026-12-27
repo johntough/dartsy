@@ -189,3 +189,9 @@ export async function winLegAsPlayer1(page: Page): Promise<void> {
   await enter(page, 121);
   await page.getByRole("alertdialog", { name: "Checkout Successful!" }).getByRole("button", { name: "3 Darts" }).click();
 }
+
+/** The tournament wizard's first step (spec: creation-codes, D11). */
+export async function enterCode(page: Page, code: string): Promise<void> {
+  await page.getByRole("textbox", { name: "Code" }).fill(code);
+  await page.getByRole("button", { name: "Next" }).click();
+}

@@ -11,13 +11,14 @@ import {
   readFinish121HistoryPage,
   readRoundTheBoardHistoryPage,
 } from "@/lib/match-responses";
+import { TOURNAMENT_CODE } from "@/test/fake-match-engine";
 import { normaliseRestored } from "@/lib/match-storage";
 import * as bobs27 from "@/lib/bobs-27";
 import * as cricket from "@/lib/cricket";
 import * as finish121 from "@/lib/finish-121";
 import { DOUBLES, hit, miss, newGame, roundTheBoardRequest, totalDarts } from "@/lib/round-the-board";
 import { applyVisit } from "@/lib/visit";
-import { groupByVenue, LIVE_VIEWING_GROUP, lineOf, readTournament, readTournamentPage, readVenues, type Result, type Tournament } from "@/lib/tournament";
+import { groupByVenue, lineOf, readTournament, readTournamentPage, readVenues, type Result, type Tournament } from "@/lib/tournament";
 import {
   boardChoices,
   type Destination,
@@ -74,14 +75,15 @@ const {
 } = await import("../../../match-engine/test/fakes");
 // tournament-service has the API's tournament and venue routes.
 const { createHandler: createTournamentHandler } = await import("../../../tournament-service/src/handler");
-const { LIVE_VIEWING_GROUP: SERVER_LIVE_VIEWING_GROUP, TournamentService } = await import("../../../tournament-service/src/tournament");
+const { TournamentService } = await import("../../../tournament-service/src/tournament");
 const { BoardService } = await import("../../../tournament-service/src/board-service");
 const { TournamentStatsService } = await import("../../../tournament-service/src/tournament-stats");
 const { LiveMatchService } = await import("../../../tournament-service/src/tournament-live");
 const { afterLegs } = await import("../../../tournament-service/test/played-match");
+const { hashCode } = await import("../../../shared/src/creation-codes");
 const { normaliseKey: serverKey } = await import("../../../shared/src/names");
 const { apiEvent: tournamentEvent } = await import("../../../tournament-service/test/events");
-const { FakeBoardRepository, FakeCreatorNames, FakeTournamentRepository } = await import("../../../tournament-service/test/fakes");
+const { FakeBoardRepository, FakeCreatorNames, FakeTournamentRepository, storedCode } = await import("../../../tournament-service/test/fakes");
 // What match-completion-service makes of the completed match match-engine publishes: the item it stores in the history.
 const { MatchStateSchema: CompletedMatchSchema } = await import("../../../match-completion-service/src/match-state");
 const { toHistoryItem } = await import("../../../match-completion-service/src/match-history");
@@ -136,6 +138,7 @@ beforeEach(() => {
     cricketHistoryService: new CricketHistoryService(cricketHistory),
   });
   const tournaments = new FakeTournamentRepository();
+  tournaments.codes.set(hashCode(TOURNAMENT_CODE, "tournament")!, storedCode());
   const boards = new FakeBoardRepository(tournaments);
   tournamentHandler = createTournamentHandler({
     // Keeps the names in the order given, so the draw is known.
@@ -151,7 +154,7 @@ beforeEach(() => {
 async function call(method: string, url: string, body?: unknown): Promise<unknown> {
   const [path, query] = url.split("?") as [string, string?];
   const options = { subject: profile.idpSubject, body, ...(query && { query: Object.fromEntries(new URLSearchParams(query)) }) };
-  const response = /^\/(tournaments|venues)/.test(path)
+  const response = /^\/(tournaments|tournament-codes|venues)/.test(path)
     ? await tournamentHandler(tournamentEvent(method, path, options))
     : await handler(apiEvent(method, path, options));
   expect(response.statusCode, `${method} ${url}`).toBeLessThan(300);
@@ -431,7 +434,12 @@ describe("tournament-service's responses, read by the UI", () => {
       startsAt: startsAt(),
       format: { kind: "byRound", earlierRounds: 3, quarterFinal: 3, semiFinal: 5, final: 7 },
       players: ["Ann", "Bob", "Cat", "Dan", "Eve"],
+      code: TOURNAMENT_CODE,
     } satisfies CreateTournamentRequest);
+
+  it("POST /tournament-codes/check: nothing to read, before the code is used", async () => {
+    expect(await call("POST", "/tournament-codes/check", { code: TOURNAMENT_CODE })).toBeFalsy();
+  });
 
   it("POST and PUT /tournaments, before the draw: the start and players, no rounds", async () => {
     const created = readTournament(await create());
@@ -498,6 +506,7 @@ describe("tournament-service's responses, read by the UI", () => {
       startsAt: startsAt(),
       format: { kind: "fixed", bestOf: 3 },
       players: ["Ann", "Bob", "Cat", "Dan"],
+      code: TOURNAMENT_CODE,
       scoring: { startingScore: 501, boardCount },
     } satisfies CreateTournamentRequest);
     return readTournament(await makeDraw());
@@ -516,11 +525,10 @@ describe("tournament-service's responses, read by the UI", () => {
   const get = async () => readTournament(await call("GET", `/tournaments/${ID}`));
   const places = ({ rounds }: Tournament) => rounds[0]!.matches.map(matchStatus);
 
-  it("a tournament with live viewing, made by a member of its group, for its viewers and boards", async () => {
+  it("a tournament with live viewing, for its viewers and boards", async () => {
     const response = await tournamentHandler(
       tournamentEvent("POST", "/tournaments", {
         subject: profile.idpSubject,
-        claims: { "cognito:groups": `[${LIVE_VIEWING_GROUP}]` },
         body: {
           tournamentId: ID,
           name: "Friday Knockout",
@@ -528,12 +536,12 @@ describe("tournament-service's responses, read by the UI", () => {
           startsAt: startsAt(),
           format: { kind: "fixed", bestOf: 3 },
           players: ["Ann", "Bob", "Cat", "Dan"],
+          code: TOURNAMENT_CODE,
           scoring: { startingScore: 501, boardCount: 1, liveViewing: true },
         } satisfies CreateTournamentRequest,
       }),
     );
     expect(response.statusCode).toBe(201);
-    expect(LIVE_VIEWING_GROUP).toBe(SERVER_LIVE_VIEWING_GROUP);
     expect(readTournament(JSON.parse(response.body!)).scoring).toEqual({ startingScore: 501, boardCount: 1, liveViewing: true });
     const token = await pair(1);
     expect(readBoardView(await device("GET", "/board", undefined, token))).toMatchObject({ liveViewing: true, state: "notDrawn" });
@@ -609,6 +617,7 @@ describe("tournament-service's responses, read by the UI", () => {
       startsAt: startsAt(),
       format: { kind: "fixed", bestOf: 3 },
       players: ["Ann", "Bob", "Cat", "Dan"],
+      code: TOURNAMENT_CODE,
       scoring: { startingScore: 501, boardCount: 2 },
     } satisfies CreateTournamentRequest);
     const pairing = readPairing(await call("POST", `/tournaments/${ID}/boards/1/pairing`));

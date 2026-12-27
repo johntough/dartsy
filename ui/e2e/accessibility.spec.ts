@@ -1,10 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { bobs27HistoryGame, cricketHistoryGame, finish121HistoryGame, historyMatch, roundTheBoardHistoryGame } from "../src/test/fake-match-engine";
+import { bobs27HistoryGame, cricketHistoryGame, finish121HistoryGame, historyMatch, roundTheBoardHistoryGame, TOURNAMENT_CODE } from "../src/test/fake-match-engine";
 import { dateLimits } from "../src/lib/tournament-time";
 import { draftSeason, fakeLeague, fakeResult, INVITATION_CODE, LEAGUE_ID, SEASON_ID } from "../src/test/fake-leagues";
 import { fakeTournament, saveVisits, startOnBoard, undrawnTournament } from "../src/test/fake-tournaments";
-import { enter, expect, joinGroups, openHome, openTab, test, winLegAsPlayer1 } from "./fixtures";
+import { enter, enterCode, expect, openHome, openTab, test, winLegAsPlayer1 } from "./fixtures";
 
 /*
  * axe's automated checks (WCAG 2.1 A and AA) on each screen. They catch what can be checked by machine (names, roles,
@@ -318,6 +318,13 @@ test("the tournament screens", async ({ page, api }) => {
   await expect(page.getByRole("button", { name: /^Friday Knockout/ })).toBeVisible();
   await expectNoViolations(page, "the tournament list: results");
   await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Code" })).toBeVisible();
+  await expectNoViolations(page, "create: the code");
+  await enterCode(page, "T-0000-0000-0000");
+  await expect(page.getByText(/^This code can't be used/)).toBeVisible();
+  await expectNoViolations(page, "create: a code that can't be used");
+  await page.screenshot({ path: test.info().outputPath("code-refused.png") });
+  await enterCode(page, TOURNAMENT_CODE);
   await page.getByRole("combobox", { name: "Venue" }).fill("cr");
   await expect(page.getByRole("option", { name: "The Crown" })).toBeVisible();
   await expectNoViolations(page, "create: name, venue and format");
@@ -337,7 +344,7 @@ test("the tournament screens", async ({ page, api }) => {
   }
   await expect(page.getByText("Ann is already in the list")).toBeVisible();
   await expectNoViolations(page, "create: players");
-  await page.getByRole("button", { name: "Back" }).click();
+  for (let step = 0; step < 2; step++) await page.getByRole("button", { name: "Back", exact: true }).click();
   await page.getByRole("button", { name: "Cancel" }).click();
 
   await page.getByRole("button", { name: /^Friday Knockout/ }).click();
@@ -451,13 +458,12 @@ test("the screens of a tournament scored on boards", async ({ page, api }) => {
   await shot("champion");
 
   await page.goto("/tournaments/new");
+  await enterCode(page, TOURNAMENT_CODE);
   await page.getByRole("tab", { name: "Draw and scoring" }).click();
   await expect(page.getByRole("slider", { name: "Number of boards" })).toBeVisible();
   await expectNoViolations(page, "create: scored on boards");
   await page.screenshot({ path: test.info().outputPath("wizard.png"), fullPage: true });
 
-  await joinGroups(page, ["dartsy-live-viewing"]);
-  await page.goto("/tournaments/new");
   await page.getByRole("tab", { name: "Draw, scoring & live viewing" }).click();
   await expect(page.getByText(/anyone signed in can watch a live match/)).toBeVisible();
   await expectNoViolations(page, "create: with live viewing");

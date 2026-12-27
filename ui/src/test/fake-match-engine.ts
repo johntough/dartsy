@@ -53,6 +53,9 @@ type Fault = { method: string; path: RegExp; result: number | "network" | Promis
 const json = (body: unknown, status = 200) =>
   new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
+/** A code that creates a tournament. */
+export const TOURNAMENT_CODE = "T-7K4M-Q2XP-9RWD";
+
 export class FakeMatchEngine {
   user: PlayerProfile = { ...ALICE };
   /** Whether GET /user/me finds the user (a first sign-in isn't registered until PUT /user/me). */
@@ -93,6 +96,8 @@ export class FakeMatchEngine {
   cricketHistory: CricketHistoryEntry[] = [];
   /** Every tournament, by anyone: GET /tournaments?tab= lists them by startsAt, and whether they're drawn and finished. */
   tournaments: FakeTournament[] = [];
+  /** The codes that can still be used to create a tournament, as the browser sends them. */
+  tournamentCodes = [TOURNAMENT_CODE];
   /** Tournaments in a page of a list; the real one has 30. */
   tournamentPageSize = 30;
   /** Every league, by anyone. */
@@ -140,6 +145,10 @@ export class FakeMatchEngine {
   }
 
   private answer(method: string, path: string, body: unknown): Response {
+    if (path === "/tournament-codes/check") {
+      const { code } = body as { code: string };
+      return this.tournamentCodes.includes(code) ? new Response(null, { status: 204 }) : json({ message: "Not Found" }, 404);
+    }
     if (/^\/(tournaments|venues)(\/|\?|$)/.test(path)) return this.answerTournaments(method, path, body);
     if (/^\/(leagues|league-addresses|league-invitations|public)[/?]/.test(`${path}/`)) {
       const { status, body: answered } = answerLeagues(this.leagues, this.user.idpSubject, method, path, body);
@@ -352,6 +361,8 @@ export class FakeMatchEngine {
       const request = body as CreateTournamentRequest;
       const existing = this.tournaments.find((tournament) => tournament.tournamentId === request.tournamentId);
       if (existing) return json(view(existing, caller), 201);
+      if (!this.tournamentCodes.includes(request.code)) return json({ message: "Forbidden" }, 403);
+      this.tournamentCodes = this.tournamentCodes.filter((code) => code !== request.code);
       const venueKey = normaliseKey(request.venueName);
       const venue = venuesOf(this.tournaments).find((known) => known.venueKey === venueKey);
       const tournament: FakeTournament = {

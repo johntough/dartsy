@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { StoredCode } from '@dartsy/shared/creation-codes';
 import { type TournamentRepository, startOrder } from '../src/tournament';
 import type { StoredTournament } from '../src/tournament-bracket';
-import { scoringOf, storedTournament, tournamentId, undrawnTournament } from './fakes';
+import { scoringOf, storedCode, storedTournament, tournamentId, undrawnTournament } from './fakes';
 
 /**
  * The behaviour TournamentService relies on from a TournamentRepository. Run against the in-memory fake (unit,
@@ -9,13 +10,14 @@ import { scoringOf, storedTournament, tournamentId, undrawnTournament } from './
  */
 export function tournamentRepositoryContract(
   name: string,
-  setUp: () => Promise<TournamentRepository>,
+  setUp: () => Promise<{ repository: TournamentRepository; addCode: (codeHash: string, code: StoredCode) => Promise<unknown> }>,
 ): void {
   describe(`TournamentRepository contract: ${name}`, () => {
     let repository: TournamentRepository;
+    let addCode: (codeHash: string, code: StoredCode) => Promise<unknown>;
 
     beforeEach(async () => {
-      repository = await setUp();
+      ({ repository, addCode } = await setUp());
     });
 
     /** Tournament n, created and starting on day n of December (so a higher n starts later). */
@@ -33,15 +35,46 @@ export function tournamentRepositoryContract(
     const ids = (entries: { tournamentId: string }[]) => entries.map((entry) => entry.tournamentId);
 
     async function createAll(...tournaments: StoredTournament[]): Promise<void> {
-      for (const t of tournaments) expect(await repository.create(t)).toBe(true);
+      for (const t of tournaments) expect(await create(t)).toBe('created');
+    }
+    /** With a new code. */
+    async function create(t: StoredTournament) {
+      const codeHash = crypto.randomUUID();
+      await addCode(codeHash, storedCode());
+      return repository.create(t, codeHash);
     }
 
     it('stores a new tournament and reads it back whole', async () => {
       const t = tournament(1, { results: [{ top: 3, bottom: 1 }, { walkover: 'bottom' }, null], champion: undefined });
 
-      expect(await repository.create(t)).toBe(true);
+      await createAll(t);
 
       expect(await repository.find(t.tournamentId)).toEqual(t);
+    });
+
+    it('uses up its code, once, and says a taken ID before a used code', async () => {
+      await addCode('one', storedCode());
+      expect(await repository.findCode('one')).toMatchObject({ kind: 'tournament', note: 'The Crown' });
+
+      expect(await repository.create(tournament(1), 'one')).toBe('created');
+      expect(await repository.findCode('one')).toMatchObject({ usedAt: at(1).createdAt, usedFor: tournamentId(1) });
+      expect(await repository.create(tournament(1), 'one')).toBe('idTaken');
+      expect(await repository.create(tournament(2), 'one')).toBe('codeRefused');
+
+      expect(await repository.find(tournamentId(2))).toBeUndefined();
+      expect((await repository.findVenue('the-crown'))?.tournamentCount).toBe(1);
+    });
+
+    it('stores nothing with a code that has expired, was cancelled or was never made', async () => {
+      await addCode('expired', storedCode({ validUntil: at(1).createdAt }));
+      await addCode('cancelled', storedCode({ cancelledAt: '2026-01-02T00:00:00.000Z' }));
+
+      for (const codeHash of ['expired', 'cancelled', 'unknown']) {
+        expect(await repository.create(tournament(1), codeHash), codeHash).toBe('codeRefused');
+      }
+      expect(await repository.findCode('unknown')).toBeUndefined();
+      expect(await repository.find(tournamentId(1))).toBeUndefined();
+      expect(await repository.findVenue('the-crown')).toBeUndefined();
     });
 
     it('stores a tournament before its draw, then with it, the players gone', async () => {
@@ -82,7 +115,7 @@ export function tournamentRepositoryContract(
     it('refuses a second tournament with the same ID, and counts it at its venue once', async () => {
       await createAll(tournament(1));
 
-      expect(await repository.create(tournament(1, { name: 'Other' }))).toBe(false);
+      expect(await create(tournament(1, { name: 'Other' }))).toBe('idTaken');
 
       expect((await repository.find(tournamentId(1)))?.name).toBe('Friday Knockout');
       expect((await repository.findVenue('the-crown'))?.tournamentCount).toBe(1);

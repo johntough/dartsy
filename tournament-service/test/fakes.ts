@@ -1,3 +1,4 @@
+import { type StoredCode, isUsable } from '@dartsy/shared/creation-codes';
 import { legsPlayed } from '@dartsy/shared/match-state';
 import { type BoardMatch, legsOf } from '../src/board-match';
 import type { LiveEvent, LivePublisher } from '../src/board-live';
@@ -49,6 +50,11 @@ export function scoringOf(change: Partial<Scoring> = {}): Scoring {
   return { startingScore: 501, boardCount: 2, schedule: {}, held: [], scored: [], corrected: [], ...change };
 }
 
+/** A code as made, with optional changes: usable at any time a test runs or pretends to. */
+export function storedCode(change: Partial<StoredCode> = {}): StoredCode {
+  return { kind: 'tournament', note: 'The Crown', createdAt: '2026-01-01T00:00:00.000Z', validUntil: '2999-01-01T00:00:00.000Z', ...change };
+}
+
 /** A tournament ID for test number `n`. */
 export function tournamentId(n: number): string {
   return `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -64,8 +70,24 @@ export class FakeTournamentRepository implements TournamentRepository {
   /** Each tournament's boards and the numbers of its matches with scores, by its ID. Tests put them there. */
   readonly boardItems = new Map<string, BoardStatus[]>();
   readonly matchScores = new Map<string, number[]>();
-  async create(tournament: StoredTournament): Promise<boolean> {
-    if (this.tournaments.has(tournament.tournamentId)) return false;
+  /** Codes to create a tournament with, by their hashes. */
+  readonly codes = new Map<string, StoredCode>();
+
+  async create(tournament: StoredTournament, codeHash: string): Promise<'created' | 'idTaken' | 'codeRefused'> {
+    if (this.tournaments.has(tournament.tournamentId)) return 'idTaken';
+    const code = this.codes.get(codeHash);
+    if (code === undefined || !isUsable(code, tournament.createdAt)) return 'codeRefused';
+    this.codes.set(codeHash, { ...code, usedAt: tournament.createdAt, usedFor: tournament.tournamentId });
+    this.store(tournament);
+    return 'created';
+  }
+
+  async findCode(codeHash: string): Promise<StoredCode | undefined> {
+    return this.codes.get(codeHash);
+  }
+
+  /** Puts a tournament there, as if it had been created. */
+  store(tournament: StoredTournament): void {
     this.tournaments.set(tournament.tournamentId, structuredClone(tournament));
     const venue = this.venueItems.get(tournament.venueKey);
     this.venueItems.set(tournament.venueKey, {
@@ -74,7 +96,6 @@ export class FakeTournamentRepository implements TournamentRepository {
       tournamentCount: (venue?.tournamentCount ?? 0) + 1,
       lastTournamentAt: tournament.createdAt,
     });
-    return true;
   }
 
   /** Every find, and whether it asked for a strongly consistent read: the fake is always consistent. */

@@ -30,9 +30,10 @@ export interface CreateTournamentRequest {
   startsAt: string;
   format: Format;
   players: string[];
-  /** Absent: draw only. */
-  /** `liveViewing`: Draw, scoring & live viewing, for members of LIVE_VIEWING_GROUP only (tournament-live-viewing, D4). */
+  /** Absent: draw only. `liveViewing`: Draw, scoring & live viewing (tournament-live-viewing, D4). */
   scoring?: { startingScore: number; boardCount: number; liveViewing?: true };
+  /** Used up by creating it (spec: creation-codes, D1). */
+  code: string;
 }
 
 /** What can be changed before the draw (D30). */
@@ -44,7 +45,7 @@ const query = (parameters: Record<string, string | null>) => {
   return given.length === 0 ? "" : `?${new URLSearchParams(given)}`;
 };
 
-/** Stores the tournament, not drawn yet. */
+/** Stores the tournament, not drawn yet. A 403: its code can't be used. */
 export async function createTournament(request: CreateTournamentRequest): Promise<Tournament> {
   const response = await send("/tournaments", asJson("POST", request), "create the tournament");
   return readTournament(await response.json());
