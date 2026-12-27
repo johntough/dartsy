@@ -190,6 +190,10 @@ export class FakeUserRepository implements UserRepository {
     this.users.set(idpSubject, { ...user, name: update.name, location: update.location });
     return true;
   }
+
+  async delete(idpSubject: string): Promise<void> {
+    this.users.delete(idpSubject);
+  }
 }
 
 /** Answers with the given user info, or fails if none is set; records the tokens it was called with. */

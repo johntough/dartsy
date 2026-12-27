@@ -1,10 +1,13 @@
+import { CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-provider';
 import { SQSClient } from '@aws-sdk/client-sqs';
 import { type ApiRequest, type RouteHandler, createApiHandler, parseBody } from '@dartsy/shared/api-handler';
 import { type HttpResponse, empty, json, notFound, text } from '@dartsy/shared/http';
 import { MatchConfigRequestSchema, MatchStateSchema, ProfileUpdateSchema } from '@dartsy/shared/match-state';
+import { AccountDeletionService } from './account-deletion';
 import { Bobs27RequestSchema, Bobs27Service } from './bobs-27';
 import { Bobs27HistoryService } from './bobs-27-history';
 import { DynamoDbBobs27HistoryRepository } from './bobs-27-history-repository';
+import { CognitoSignIns } from './cognito-sign-ins';
 import { CognitoUserInfoClient } from './cognito-user-info';
 import { loadConfig, logger } from './config';
 import { CricketRequestSchema, CricketService } from './cricket';
@@ -18,6 +21,7 @@ import { MatchHistoryService } from './match-history';
 import { DynamoDbMatchHistoryRepository } from './match-history-repository';
 import { DynamoDbMatchRepository } from './match-repository';
 import { MatchService } from './match-service';
+import { DynamoDbPlayerHistory } from './player-history-repository';
 import { RoundTheBoardRequestSchema, RoundTheBoardService } from './round-the-board';
 import { RoundTheBoardHistoryService } from './round-the-board-history';
 import { DynamoDbRoundTheBoardHistoryRepository } from './round-the-board-history-repository';
@@ -36,6 +40,7 @@ import { UserService } from './user-service';
 export interface Services {
   matchService: MatchService;
   userService: UserService;
+  accountDeletionService: AccountDeletionService;
   matchHistoryService: MatchHistoryService;
   roundTheBoardService: RoundTheBoardService;
   roundTheBoardHistoryService: RoundTheBoardHistoryService;
@@ -54,6 +59,7 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
   'GET /match/restore/{matchId}': restoreMatch,
   'GET /user/me': getMe,
   'PUT /user/me': registerMe,
+  'DELETE /user/me': deleteMe,
   'PUT /user/me/profile': updateProfile,
   'GET /user/me/lifetimeStats': getLifetimeStats,
   'GET /user/me/matches': listMatchHistory,
@@ -98,6 +104,14 @@ async function getMe({ caller }: ApiRequest, { userService }: Services): Promise
 /** Registers the caller on first sign-in. Idempotent: returns the existing user if there is one. */
 async function registerMe({ caller }: ApiRequest, { userService }: Services): Promise<HttpResponse> {
   return json(200, await userService.findOrRegister(caller.subject, caller.accessToken));
+}
+
+/** Deletes the caller's account. 202 if there's more to delete: the same request again carries on. */
+async function deleteMe({ event, caller }: ApiRequest, { accountDeletionService }: Services): Promise<HttpResponse> {
+  const { username } = event.requestContext.authorizer.jwt.claims;
+  // Before anything is deleted: without it, the account couldn't be deleted completely.
+  if (typeof username !== 'string' || username === '') throw new Error('The access token has no username');
+  return empty((await accountDeletionService.delete(caller.subject, username)) ? 204 : 202);
 }
 
 async function updateProfile({ event, caller }: ApiRequest, { userService }: Services): Promise<HttpResponse> {
@@ -182,6 +196,7 @@ export function createHandler(services: Services) {
 const config = loadConfig();
 const documentClient = createDocumentClient();
 const sqs = new SQSClient({});
+const userRepository = new DynamoDbUserRepository(documentClient, config.usersTableName);
 const practicePublisher = new SqsRoundTheBoardPublisher(sqs, config.roundTheBoardQueueUrl);
 
 export const handler = createHandler({
@@ -189,9 +204,17 @@ export const handler = createHandler({
     new DynamoDbMatchRepository(documentClient, config.matchesTableName),
     new SqsMatchCompletionPublisher(sqs, config.matchCompletionQueueUrl),
   ),
-  userService: new UserService(
-    new DynamoDbUserRepository(documentClient, config.usersTableName),
-    new CognitoUserInfoClient(config.userInfoUrl),
+  userService: new UserService(userRepository, new CognitoUserInfoClient(config.userInfoUrl)),
+  accountDeletionService: new AccountDeletionService(
+    [
+      new DynamoDbPlayerHistory(documentClient, config.matchHistoryTableName, 'matchId'),
+      new DynamoDbPlayerHistory(documentClient, config.roundTheBoardHistoryTableName, 'gameId'),
+      new DynamoDbPlayerHistory(documentClient, config.bobs27HistoryTableName, 'gameId'),
+      new DynamoDbPlayerHistory(documentClient, config.finish121HistoryTableName, 'gameId'),
+      new DynamoDbPlayerHistory(documentClient, config.cricketHistoryTableName, 'gameId'),
+    ],
+    userRepository,
+    new CognitoSignIns(new CognitoIdentityProviderClient({}), config.userPoolId),
   ),
   matchHistoryService: new MatchHistoryService(
     new DynamoDbMatchHistoryRepository(documentClient, config.matchHistoryTableName),

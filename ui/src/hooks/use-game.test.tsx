@@ -911,6 +911,43 @@ describe("signing in and out", () => {
   });
 });
 
+describe("deleting the account", () => {
+  it("deletes it, forgets the player on this device without saving what's owed, and signs out", async () => {
+    const game = await signIn();
+    localStorage.setItem("dartsy.cricket", JSON.stringify({ ownerSubject: ALICE.idpSubject }));
+    await start(game);
+    api.fail("PUT", /updateState/, 500);
+    await winLeg(game, "player1");
+    await waitFor(() => expect(api.saves()).toHaveLength(1));
+
+    let isDeleted: boolean | undefined;
+    await act(async () => { isDeleted = await game.current.handleDeleteAccount(); });
+
+    expect(isDeleted).toBe(true);
+    expect(api.registered).toBe(false);
+    expect(api.saves()).toHaveLength(1);
+    expect(localStorage.getItem(MATCH_STORAGE_KEY)).toBeNull();
+    expect(localStorage.getItem("dartsy.cricket")).toBeNull();
+    expect(amplifyAuthModule.signOut).toHaveBeenCalled();
+    expect(game.current).toMatchObject({ isLoggedIn: false, gameConfig: null, profile: { idpSubject: "" } });
+  });
+
+  it("stays signed in, with everything kept, when it fails", async () => {
+    const game = await signIn();
+    localStorage.setItem("dartsy.cricket", JSON.stringify({ ownerSubject: ALICE.idpSubject }));
+    api.fail("DELETE", /^\/user\/me$/, 500);
+
+    let isDeleted: boolean | undefined;
+    await act(async () => { isDeleted = await game.current.handleDeleteAccount(); });
+
+    expect(isDeleted).toBe(false);
+    expect(toasts.at(-1)?.title).toBe("Couldn't Delete Your Account");
+    expect(localStorage.getItem("dartsy.cricket")).not.toBeNull();
+    expect(amplifyAuthModule.signOut).not.toHaveBeenCalled();
+    expect(game.current.isLoggedIn).toBe(true);
+  });
+});
+
 describe("profile and lifetime stats", () => {
   it("saves the profile's name and location", async () => {
     const game = await signIn();

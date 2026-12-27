@@ -13,6 +13,7 @@ export const ROUTE_KEYS = [
   'GET /match/restore/{matchId}',
   'GET /user/me',
   'PUT /user/me',
+  'DELETE /user/me',
   'PUT /user/me/profile',
   'GET /user/me/lifetimeStats',
   'GET /user/me/matches',

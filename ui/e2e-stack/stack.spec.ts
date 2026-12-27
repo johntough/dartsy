@@ -86,6 +86,34 @@ test("a profile change is saved, and is there after a refresh", async ({ page })
   await expect(page.getByRole("combobox", { name: "Location" })).toHaveText(/Ireland/);
 });
 
+test("a deleted account is gone, with its history and sign-in, and the player is signed out", async ({ page, player }) => {
+  await openHome(page);
+  await openTab(page, "Practice");
+  await page.getByRole("button", { name: "Start Bob's 27" }).click();
+  for (let round = 1; round <= 21; round++) await page.getByRole("button", { name: "3 hits" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Finish" }).click();
+  await expect(page.getByRole("button", { name: "Play Again" })).toBeEnabled();
+  const asPlayer = (method: string, path: string) =>
+    fetch(`${STACK.matchEngine}${path}`, { method, headers: { authorization: `Bearer ${player.accessToken}` } });
+  const games = async () => ((await (await asPlayer("GET", "/practice/bobs27/history")).json()) as { games: unknown[] }).games;
+  await expect.poll(async () => (await games()).length, { timeout: 30_000 }).toBe(1);
+
+  await openHome(page);
+  await page.getByRole("button", { name: /Edit profile$/ }).click();
+  await page.getByRole("button", { name: "Delete Account" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Delete Your Account?" });
+  await dialog.getByRole("textbox").fill("delete");
+  const deletion = page.waitForResponse((response) => response.request().method() === "DELETE");
+  await dialog.getByRole("button", { name: "Delete Account" }).click();
+
+  expect((await deletion).status()).toBe(204);
+  await expect(page.getByRole("heading", { name: "Welcome to Dartsy" })).toBeVisible();
+  // The token still passes the gateway until it expires, but there's nothing left, and no sign-in to register again.
+  expect((await asPlayer("GET", "/user/me")).status).toBe(404);
+  expect(await games()).toEqual([]);
+  expect((await asPlayer("PUT", "/user/me")).status).toBe(500);
+});
+
 test("a finished Round the Board game is saved, and shown in the player's history as their personal best", async ({ page }) => {
   await openHome(page);
   await openTab(page, "Practice");

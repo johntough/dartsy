@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { type GameConfig, useScorer } from "@/hooks/use-scorer";
+import { deleteAccount, forgetPlayer } from "@/lib/account";
 import { LEGACY_MATCH_ID_KEY } from "@/lib/match-storage";
 import type { LifetimeStats, PlayerProfile } from "@/lib/types";
 import { configureRequest, newMatch, profileUpdate } from "@/lib/match-requests";
@@ -146,6 +147,11 @@ export function useGame() {
   const handleLogout = async () => {
       // Last chance to send an unsaved leg (or a completed match's stats) while still signed in.
       await sync.saveOwed();
+      await leave();
+  };
+
+  /** Shows signed out, forgets the match, and signs out. */
+  const leave = async () => {
       setIsLoggedIn(false);
       setProfile(INITIAL_PROFILE);
       discard();
@@ -157,7 +163,22 @@ export function useGame() {
           console.error('Sign-out failed', error);
       }
   };
-  
+
+  /** Deletes the player's account, forgets them on this device, and signs out. Returns whether it was deleted. */
+  const handleDeleteAccount = async (): Promise<boolean> => {
+    try {
+      await deleteAccount();
+    } catch (error) {
+      console.error("Failed to delete the account:", error);
+      toast({ title: "Couldn't Delete Your Account", description: "Check your connection and try again.", variant: "destructive" });
+      return false;
+    }
+    // Nothing unsaved is sent first, as signing out does: it would only be stored again.
+    forgetPlayer(profile.idpSubject);
+    toast({ title: "Account Deleted" });
+    await leave();
+    return true;
+  };
 
   /** Loads the lifetime stats afresh. Never throws: all zeros if they can't be loaded. */
   const loadLifetimeStats = useCallback(async () => {
@@ -209,6 +230,7 @@ export function useGame() {
     handleSaveProfile,
     handleLogin,
     handleLogout,
+    handleDeleteAccount,
     handleSetupComplete,
     lifetimeStats,
     loadLifetimeStats,

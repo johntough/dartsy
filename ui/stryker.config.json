@@ -26,6 +26,7 @@
   "coverageAnalysis": "perTest",
   "tsconfigFile": "no-tsconfig-for-stryker.json",
   "mutate": [
+    "src/lib/account.ts",
     "src/lib/visit.ts",
     "src/lib/score-edit.ts",
     "src/lib/board-visits.ts",

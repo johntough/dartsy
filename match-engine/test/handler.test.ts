@@ -1,5 +1,6 @@
 import type { Context } from 'aws-lambda';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { AccountDeletionService } from '../src/account-deletion';
 import { createHandler } from '../src/handler';
 import type { HttpResponse } from '@dartsy/shared/http';
 import { MatchHistoryService } from '../src/match-history';
@@ -56,6 +57,10 @@ let bobs27History: FakeBobs27HistoryRepository;
 let finish121History: FakeFinish121HistoryRepository;
 let cricketHistory: FakeCricketHistoryRepository;
 let handler: ReturnType<typeof createHandler>;
+/** What deleting an account did, in order, and whether its history takes another request. */
+let deleted: string[];
+let isMoreHistory: boolean;
+let minutes = 0;
 
 beforeEach(() => {
   matches = new FakeMatchRepository();
@@ -68,9 +73,25 @@ beforeEach(() => {
   bobs27History = new FakeBobs27HistoryRepository();
   finish121History = new FakeFinish121HistoryRepository();
   cricketHistory = new FakeCricketHistoryRepository();
+  deleted = [];
+  isMoreHistory = false;
   handler = createHandler({
     matchService: new MatchService(matches, publisher, () => 'new-match-id'),
     userService: new UserService(users, userInfo),
+    accountDeletionService: new AccountDeletionService(
+      [
+        {
+          deleteSome: async (subject) => {
+            deleted.push(`history ${subject}`);
+            return isMoreHistory;
+          },
+        },
+      ],
+      users,
+      { delete: async (username) => void deleted.push(`sign-in ${username}`) },
+      // Each look at the clock is a minute later, so there's time for one batch.
+      () => (minutes += 60_000),
+    ),
     matchHistoryService: new MatchHistoryService(history),
     roundTheBoardService: new RoundTheBoardService(roundTheBoard),
     roundTheBoardHistoryService: new RoundTheBoardHistoryService(roundTheBoardHistory),
@@ -97,7 +118,7 @@ describe('routing and auth', () => {
       ['GET', '/match/remote/configure'],
       ['GET', '/sse/subscribe'],
       ['GET', '/remote/users'],
-      ['DELETE', '/user/me'],
+      ['DELETE', '/user/me/profile'],
       ['GET', '/match/local/configure'],
       ['GET', '/user/me/'],
       // tournament-service's.
@@ -328,6 +349,44 @@ describe('/user/me', () => {
 
     expect((await call('PUT', '/user/me')).statusCode).toBe(500);
     expect(users.created).toEqual([]);
+  });
+});
+
+describe('DELETE /user/me', () => {
+  const claims = { username: 'google_1' };
+
+  it("deletes the token's user, with their history and sign-in, and returns 204; again, the same", async () => {
+    await call('PUT', '/user/me');
+    await call('PUT', '/user/me', { subject: 'bob' });
+
+    for (let i = 0; i < 2; i++) {
+      const response = await call('DELETE', '/user/me', { claims });
+      expect(response.statusCode).toBe(204);
+      expect(response.body ?? '').toBe('');
+    }
+
+    expect(deleted).toEqual(['history alice', 'sign-in google_1', 'history alice', 'sign-in google_1']);
+    expect([...users.users.keys()]).toEqual(['bob']);
+  });
+
+  it('returns 202, keeping the user, while there is more history to delete', async () => {
+    await call('PUT', '/user/me');
+    isMoreHistory = true;
+
+    expect((await call('DELETE', '/user/me', { claims })).statusCode).toBe(202);
+
+    expect(deleted).toEqual(['history alice']);
+    expect(users.users.has('alice')).toBe(true);
+  });
+
+  it.each([undefined, ''])('deletes nothing for a token whose username is %j', async (username) => {
+    await call('PUT', '/user/me');
+
+    const response = await call('DELETE', '/user/me', username === undefined ? {} : { claims: { username } });
+
+    expect(response.statusCode).toBe(500);
+    expect(deleted).toEqual([]);
+    expect(users.users.has('alice')).toBe(true);
   });
 });
 

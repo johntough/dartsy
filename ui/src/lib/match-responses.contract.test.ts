@@ -47,6 +47,7 @@ process.env.ROUND_THE_BOARD_QUEUE_URL ??= "http://localhost:9324/000000000000/ro
 process.env.COGNITO_DOMAIN ??= "auth.example.test";
 process.env.AWS_REGION ??= "eu-west-2";
 process.env.POWERTOOLS_LOG_LEVEL ??= "SILENT";
+const { AccountDeletionService } = await import("../../../match-engine/src/account-deletion");
 const { createHandler } = await import("../../../match-engine/src/handler");
 const { MatchService } = await import("../../../match-engine/src/match-service");
 const { MatchHistoryService } = await import("../../../match-engine/src/match-history");
@@ -127,6 +128,7 @@ beforeEach(() => {
   handler = createHandler({
     matchService: new MatchService(new FakeMatchRepository(), publisher, () => "m1"),
     userService: new UserService(users, new FakeUserInfoClient({ email: "alice@example.com", name: "Alice" })),
+    accountDeletionService: new AccountDeletionService([], users, { delete: async () => {} }),
     matchHistoryService: new MatchHistoryService(history),
     roundTheBoardService: new RoundTheBoardService(roundTheBoard),
     roundTheBoardHistoryService: new RoundTheBoardHistoryService(roundTheBoardHistory),

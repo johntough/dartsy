@@ -62,6 +62,8 @@ export class FakeMatchEngine {
   user: PlayerProfile = { ...ALICE };
   /** Whether GET /user/me finds the user (a first sign-in isn't registered until PUT /user/me). */
   registered = true;
+  /** How many requests deleting the account takes: each before the last answers 202. */
+  accountDeletionsLeft = 1;
   matches = new Map<string, MatchData>();
   lifetimeStats: Omit<LifetimeStats, "winPercentage" | "lifetimeAverage" | "firstNineAverage"> = {
     gamesPlayed: 0,
@@ -164,6 +166,12 @@ export class FakeMatchEngine {
     if (route === "PUT /user/me") {
       this.registered = true;
       return json(this.user);
+    }
+    if (route === "DELETE /user/me") {
+      this.accountDeletionsLeft--;
+      if (this.accountDeletionsLeft > 0) return new Response(null, { status: 202 });
+      this.registered = false;
+      return new Response(null, { status: 204 });
     }
     if (route === "PUT /user/me/profile") {
       Object.assign(this.user, body);
