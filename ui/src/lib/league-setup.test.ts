@@ -13,6 +13,7 @@ import {
   isLeagueName,
   moveTeam,
   removeTeam,
+  renameProblem,
   rulesFrom,
   seasonNameProblem,
   setupFrom,
@@ -217,4 +218,13 @@ describe("a season's start", () => {
   ])("on %j: %j", (date, problem) => {
     expect(startProblem(date, now)).toBe(problem);
   });
+});
+
+it("says why a team can't be renamed", () => {
+  expect(renameProblem(" ", [])).toBe("Enter a name");
+  expect(renameProblem(` ${"a".repeat(30)} `, [])).toBeNull();
+  expect(renameProblem("a".repeat(31), [])).toBe("Names can be at most 30 characters");
+  expect(renameProblem("a\tb", [])).toBe("Names can't contain special characters");
+  expect(renameProblem(" bell ", ["Crown", "Bell"])).toBe("bell is already in this division");
+  expect(renameProblem("Anchor", ["Bell"])).toBeNull();
 });

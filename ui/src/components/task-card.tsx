@@ -13,12 +13,15 @@ interface TaskCardProps {
   isBusy?: boolean;
   /** A wizard's step: each starts at its top. */
   step?: number;
+  /** In a dialog over a page, which has the main landmark already. */
+  isDialog?: boolean;
 }
 
 /** A full-screen task's card, one screen high: its contents scroll, its buttons stay at the bottom. */
-export default function TaskCard({ heading, children, footer, note, isBusy = false, step }: TaskCardProps) {
+export default function TaskCard({ heading, children, footer, note, isBusy = false, step, isDialog = false }: TaskCardProps) {
+  const Frame = isDialog ? "div" : "main";
   return (
-    <main className="flex h-[100dvh] w-full flex-col items-center bg-secondary p-2 sm:p-4">
+    <Frame className="flex h-[100dvh] w-full flex-col items-center bg-secondary p-2 sm:p-4">
       <Card className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden shadow-2xl">
         <div key={step} className="min-h-0 flex-1 overflow-y-auto" inert={isBusy}>
           {heading}
@@ -29,7 +32,7 @@ export default function TaskCard({ heading, children, footer, note, isBusy = fal
           <CardFooter className="flex justify-between gap-3 p-4 sm:p-6">{footer}</CardFooter>
         </div>
       </Card>
-    </main>
+    </Frame>
   );
 }
 

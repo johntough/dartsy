@@ -9,11 +9,17 @@ import { startTransition, useEffect, useState } from "react";
  * use Next's own.
  */
 
+// A path's hash, as an invitation's link has, goes in the window's address, where the app reads it.
 let entries = ["/"];
 let index = 0;
 const listeners = new Set<() => void>();
 
 const notify = () => {
+  const [path, hash] = current().split("#");
+  if (hash !== undefined) {
+    entries[index] = path!;
+    window.location.hash = hash;
+  }
   for (const listener of listeners) listener();
 };
 const subscribe = (listener: () => void) => {
@@ -67,8 +73,17 @@ function useLocation(): string {
   return location;
 }
 
+// What Next adds to the browser's own: its router follows it. Not for board mode, which only takes the code off its address.
+if (typeof window !== "undefined") {
+  const replaceState = window.history.replaceState.bind(window.history);
+  window.history.replaceState = (state, unused, href) =>
+    String(href).startsWith("/leagues") ? router.replace(String(href)) : replaceState(state, unused, href);
+}
+
 export const navigationModule = {
   useRouter: () => router,
   usePathname: () => useLocation().split("?")[0]!,
+  /** The only dynamic segment there is: a league's address. */
+  useParams: () => ({ address: decodeURIComponent(useLocation().split("?")[0]!.split("/")[2] ?? "") }),
   useSearchParams: () => new URLSearchParams(useLocation().split("?")[1] ?? ""),
 };

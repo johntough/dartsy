@@ -30,6 +30,20 @@ describe("useSignedInUser", () => {
     expect(setProfile).not.toHaveBeenCalled();
   });
 
+  it("says when it's known who's signed in: once they're loaded, or can't be", async () => {
+    const release = api.hold("GET", /^\/user\/me$/);
+    const { result, unmount } = mount();
+    await waitFor(() => expect(api.requests).toHaveLength(1));
+    expect(result.current).toBe(false);
+    release();
+    await waitFor(() => expect(result.current).toBe(true));
+    unmount();
+
+    api.fail("GET", /^\/user\/me$/, 500);
+    const failed = mount();
+    await waitFor(() => expect(failed.result.current).toBe(true));
+  });
+
   it("loads a registered user's profile", async () => {
     mount();
 

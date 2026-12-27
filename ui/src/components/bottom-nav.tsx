@@ -1,20 +1,26 @@
 "use client";
 
-import { BarChart3, Crosshair, Target, Trophy } from "lucide-react";
+import { BarChart3, Crosshair, ListOrdered, Target, Trophy } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useApp } from "@/components/app-provider";
 import { type TabId, TABS, tabHref, tabOf } from "@/lib/tabs";
 import { cn } from "@/lib/utils";
 
-const ICONS: Record<TabId, typeof Target> = { play: Target, practice: Crosshair, tournaments: Trophy, stats: BarChart3 };
+const ICONS: Record<TabId, typeof Target> = {
+  play: Target,
+  practice: Crosshair,
+  tournaments: Trophy,
+  leagues: ListOrdered,
+  stats: BarChart3,
+};
 
 /** The bar's height, without the safe area beneath it: screens leave this much room (tab-screen.tsx). */
 export const BOTTOM_NAV_HEIGHT = "4rem";
 
 /**
- * The bottom navigation bar, as native apps have it: Play, Practice, Tournaments and Stats, each a route (lib/tabs.ts).
- * A tab returns to where it was; the tab showing returns to its start. Links, not ARIA tabs: each opens a page.
- * Padded for the iPhone's home indicator.
+ * The bottom navigation bar, as native apps have it: Play, Practice, Tournaments, Leagues and Stats, each a route
+ * (lib/tabs.ts). A tab returns to where it was; the tab showing returns to its start. Links, not ARIA tabs: each opens a page.
+ * Padded for the iPhone's home indicator. "Tournaments" only just fits a fifth of a small phone, so labels are smaller there.
  */
 export default function BottomNav() {
   const pathname = usePathname();
@@ -32,7 +38,7 @@ export default function BottomNav() {
           const href = tabHref(tab, current, tabLocations);
           const isCurrent = tab.id === current;
           return (
-            <li key={tab.id} className="flex-1">
+            <li key={tab.id} className="min-w-0 flex-1">
               <a
                 href={href}
                 aria-current={isCurrent ? "page" : undefined}
@@ -44,7 +50,7 @@ export default function BottomNav() {
                 }}
                 style={{ height: BOTTOM_NAV_HEIGHT }}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-1 text-xs font-medium focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:text-sm",
+                  "flex flex-col items-center justify-center gap-1 text-[10px] font-medium min-[360px]:text-[11px] min-[390px]:text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:text-sm",
                   isCurrent ? "text-primary" : "text-muted-foreground hover:text-foreground",
                 )}
               >

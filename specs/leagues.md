@@ -1,6 +1,6 @@
 # Spec: Leagues (seasons, fixtures, results, tables and stats)
 
-**Status:** Proposed 2026-12-26, not built. Complexity: **86 / 100** ([why](#complexity-86--100)). Revised the same day with the user: **a league can be viewed without signing in**, on by default (D34, D38, D39), and **its link is a short address the creator chooses**, such as `/leagues/ewdl` (D31). **The creator can invite other administrators** with one-time links (D41–D44). **Automatic fixture generation is left out of the first version**: fixtures are entered by hand, and the generator's design is kept under [Later](#later-generating-fixtures). There are no open questions. Decisions marked **(added)** weren't in the request: they fill a gap, and are easy to drop or change.
+**Status:** Proposed 2026-12-26; all six PRs [built](#rollout) 2026-12-27. Complexity: **86 / 100** ([why](#complexity-86--100)). Revised the same day with the user: **a league can be viewed without signing in**, on by default (D34, D38, D39), and **its link is a short address the creator chooses**, such as `/leagues/ewdl` (D31). **The creator can invite other administrators** with one-time links (D41–D44). **Automatic fixture generation is left out of the first version**: fixtures are entered by hand, and the generator's design is kept under [Later](#later-generating-fixtures). There are no open questions. Decisions marked **(added)** weren't in the request: they fill a gap, and are easy to drop or change.
 
 ## Goal
 
@@ -161,7 +161,7 @@ D15–D17 and D21 were the generator's: see [Later](#later-generating-fixtures).
 | # | Decision | Notes |
 |---|---|---|
 | D31 | **The permanent link is `/leagues/<address>`**, such as `/leagues/ewdl`. The wizard suggests an address from the name, and the creator can change it. 3–30 characters: `a`–`z`, `0`–`9` and single hyphens inside. **Unique, first come first served**, and capitals don't matter: `/leagues/EWDL` works. The wizard checks it's free before leaving step 1, showing a green tick (a lighter green in dark mode, as the light theme's is too dark on navy), and creating the league checks again. | It opens on the **Table** tab, for the live season, or else the most recently started completed one, and Division 1. It stays the same from season to season. Being under `/leagues/`, it can only clash with the tab's own screens, so `new`, `season` and `join` can't be chosen. |
-| D32 | **Layout:** the league's name, description and Share; a season picker; division buttons (hidden if there's only one); then tabs **Table, Fixtures, Results, Stats**. | The season, division and tab are kept in the URL, so Back and refresh work. Changing the division keeps the tab. |
+| D32 | **Layout:** the league's name, description and Share; a season picker; division buttons (hidden if there's only one); then tabs **Table, Fixtures, Results, Stats**. | The season, division and tab are kept in the URL, so a refresh or a link keeps them. Changing the division keeps the tab. |
 | D45 | **Fixtures and Results are separate tabs.** Fixtures lists matches without a score, soonest first. **Entering a score moves a match to Results**, which lists the latest first. Clearing the score moves it back. | Nothing is moved in the database: a fixture with a result is shown in Results. An overdue match stays at the top of Fixtures until it's scored. Administrators enter a score from Fixtures, and correct one from Results. Once everything is played, Fixtures says so. |
 | D46 | **Manage**, beside the season picker, is shown to administrators only. It opens a menu: create a season, edit the draft's fixtures, change dates, rename teams, finish or reopen the season, league details (name, address, description, who can view) and **Administrators**. Deleting the league is there for the creator only. | Keeps the page simple for everyone who's only viewing. Scores are entered from Fixtures, not here (D45). |
 | D33 | **Share** sends the permanent link, with its current address, using the device's share sheet or else copying it, as tournaments do. | |
@@ -270,8 +270,13 @@ Each PR can be merged on its own, and nothing shows in the app until the last.
 3. **Results.** Results, standings and stats, and the public routes.
 4. **Administrators.** Invitations, accepting and removing.
 5. **UI: create and schedule.** Both wizards and the fixture editor, reachable by URL only.
-   Until there's a home page, a new league leads straight to its first season's wizard, and that to the fixture editor, which also has **Go live**.
-6. **UI: follow.** The list, home page, public view, result entry, sharing, administrators, and the tab itself.
+   The fixture editor also has **Go live**.
+6. **UI: follow.** The list, home page, public view, result entry, sharing, administrators, and the tab itself. Settled while building it:
+   - **Going live opens the league's page**, ready to share. Share is hidden until a season has gone live, as nobody else could open the link.
+   - **A new invitation's link is shown with a Share button**, rather than opening the share sheet by itself (D42): a browser only allows that straight after a tap, and the link is never shown again.
+   - **Moving between tabs, divisions and seasons isn't a step in the history**: the URL has them, so a refresh or a shared link keeps them, and Back leaves the league.
+   - **Finishing is suggested** once every match in every division has a result (D14). It's never automatic.
+   - **Rename a team** is for the division showing.
 
 Deploy order in CI: `DartsyLeagueService`, then `DartsyMatchEngine` (whose throttles need the routes to exist), then the UI.
 

@@ -4,14 +4,15 @@ import { isTask, START_LOCATIONS, TABS, tabHref, tabOf, visit } from "@/lib/tabs
 const tab = (id: string) => TABS.find((t) => t.id === id)!;
 
 describe("tabs", () => {
-  it("are Play, Practice, Tournaments and Stats, each with a route of its own", () => {
+  it("are Play, Practice, Tournaments, Leagues and Stats, each with a route of its own", () => {
     expect(TABS.map((t) => [t.label, t.root])).toEqual([
       ["Play", "/"],
       ["Practice", "/practice"],
       ["Tournaments", "/tournaments"],
+      ["Leagues", "/leagues"],
       ["Stats", "/stats"],
     ]);
-    expect(START_LOCATIONS).toEqual({ play: "/", practice: "/practice", tournaments: "/tournaments", stats: "/stats" });
+    expect(START_LOCATIONS).toEqual({ play: "/", practice: "/practice", tournaments: "/tournaments", leagues: "/leagues", stats: "/stats" });
   });
 
   it.each([
@@ -23,6 +24,9 @@ describe("tabs", () => {
     ["/tournaments", "tournaments"],
     ["/tournaments/venue", "tournaments"],
     ["/tournament", "tournaments"],
+    ["/leagues", "leagues"],
+    ["/leagues/eastwick", "leagues"],
+    ["/leagues/eastwick/administrators", "leagues"],
     ["/stats", "stats"],
     ["/stats/lifetime", "stats"],
     ["/stats/matches", "stats"],
@@ -36,8 +40,8 @@ describe("tabs", () => {
   });
 
   it("knows the full-screen tasks", () => {
-    expect(["/match", "/new-match", "/practice/round-the-board", "/practice/bobs-27", "/practice/121-finish", "/practice/cricket", "/tournaments/new", "/leagues/new", "/leagues/season/new", "/leagues/season/fixtures", "/profile"].every(isTask)).toBe(true);
-    expect(["/", "/practice", "/tournaments", "/tournament", "/stats/matches", "/match/x"].some(isTask)).toBe(false);
+    expect(["/match", "/new-match", "/practice/round-the-board", "/practice/bobs-27", "/practice/121-finish", "/practice/cricket", "/tournaments/new", "/leagues/new", "/leagues/join", "/leagues/season/new", "/leagues/season/fixtures", "/profile"].every(isTask)).toBe(true);
+    expect(["/", "/practice", "/tournaments", "/tournament", "/leagues", "/leagues/eastwick", "/stats/matches", "/match/x"].some(isTask)).toBe(false);
   });
 
   describe("visit", () => {

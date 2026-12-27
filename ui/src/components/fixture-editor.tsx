@@ -77,7 +77,10 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
   const goLive = async () => {
     setIsGoingLive(false);
     setLastChange(null);
-    if ((await onGoLive()) === "saved") toast({ title: `${season.name} Is Live` });
+    if ((await onGoLive()) !== "saved") return;
+    toast({ title: `${season.name} Is Live` });
+    // To the league's page, to be shared.
+    onClose();
   };
 
   const empty = divisions.filter((other) => fixturesOf(edited, other).length === 0).map((other) => other.division);

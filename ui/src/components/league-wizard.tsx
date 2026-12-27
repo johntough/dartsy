@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ListOrdered } from "lucide-react";
-import LeagueDetailsInput, { addressOf, type LeagueDetails } from "@/components/league-details-input";
+import LeagueDetailsInput, { addressOf, DivisionCount, type LeagueDetails } from "@/components/league-details-input";
 import LeagueRulesInput from "@/components/league-rules-input";
 import LeagueTeamsInput from "@/components/league-teams-input";
 import ScreenHeading from "@/components/screen-heading";
@@ -126,13 +126,9 @@ export default function LeagueWizard({ onCreated, onCancel }: LeagueWizardProps)
       }
     >
       {step === 1 && (
-        <LeagueDetailsInput
-          value={details}
-          onChange={setDetails}
-          isFree={isFree}
-          divisionCount={divisions.count}
-          onDivisionCount={(count) => setDivisions({ ...divisions, count })}
-        />
+        <LeagueDetailsInput value={details} onChange={setDetails} isFree={isFree}>
+          <DivisionCount value={divisions.count} onChange={(count) => setDivisions({ ...divisions, count })} />
+        </LeagueDetailsInput>
       )}
       {step === 2 && <LeagueTeamsInput value={divisions} onChange={setDivisions} />}
       {step === 3 && <LeagueRulesInput value={rules} onChange={setRules} />}

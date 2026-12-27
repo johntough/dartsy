@@ -156,6 +156,15 @@ export function moveTeam(setup: DivisionSetup, from: number, to: number, name: s
   return withTeams(removeTeam(setup, from, name), to, [...setup.divisions[to]!, name]);
 }
 
+/** Why a team can't be renamed to something, or null if it can. `others` are the rest of its division's (D12). */
+export function renameProblem(name: string, others: readonly string[]): string | null {
+  const trimmed = name.trim();
+  if (trimmed === "") return "Enter a name";
+  if (trimmed.length > TEAM_NAME_MAX_LENGTH) return `Names can be at most ${TEAM_NAME_MAX_LENGTH} characters`;
+  if (!PRINTABLE.test(trimmed)) return "Names can't contain special characters";
+  return others.some((other) => sameName(other, trimmed)) ? `${trimmed} is already in this division` : null;
+}
+
 /** What's still to do before the divisions can be used, or null if they can. */
 export function divisionsProblem(setup: DivisionSetup): string | null {
   const short = chosenDivisions(setup).findIndex((teams) => teams.length < MIN_TEAMS);

@@ -1,5 +1,24 @@
 import { asJson, send } from "@/lib/api-request";
-import { type Division, type Fixture, type League, readDivision, readIsFree, readLeague, type Rules, type SeasonStatus } from "@/lib/league";
+import {
+  type Division,
+  type Fixture,
+  type InvitedTo,
+  type League,
+  type LeagueSummary,
+  type MatchResult,
+  type PlayedDivision,
+  readDivision,
+  readInvitedTo,
+  readIsFree,
+  readLeague,
+  readLeagues,
+  readNewInvitation,
+  readPlayedDivision,
+  readPublicDivision,
+  readPublicLeague,
+  type Rules,
+  type SeasonStatus,
+} from "@/lib/league";
 
 /*
  * Leagues through league-service's API (spec: leagues). Every call throws on failure, with an ApiRequestError if it was
@@ -29,6 +48,18 @@ export interface CreateSeasonRequest {
   expectedVersion: number;
 }
 
+/** PUT /leagues/{leagueId}. */
+export interface EditLeagueRequest {
+  name: string;
+  description: string;
+  address: string;
+  isPublic: boolean;
+  expectedVersion: number;
+}
+
+/** The lists of leagues (D2). */
+export type LeagueList = "active" | "finished" | "mine";
+
 const leagueUrl = (leagueId: string) => `/leagues/${encodeURIComponent(leagueId)}`;
 const seasonUrl = (leagueId: string, seasonId: string) => `${leagueUrl(leagueId)}/seasons/${encodeURIComponent(seasonId)}`;
 
@@ -44,14 +75,58 @@ export async function isAddressFree(address: string): Promise<boolean> {
   return readIsFree(await response.json());
 }
 
-export async function fetchLeague(leagueId: string): Promise<League> {
-  const response = await send(leagueUrl(leagueId), {}, "load the league");
+/** By ID or address. */
+export async function fetchLeague(idOrAddress: string): Promise<League> {
+  const response = await send(leagueUrl(idOrAddress), {}, "load the league");
   return readLeague(await response.json());
+}
+
+/** The same for someone who isn't signed in: a 404 if it's not for them, whatever the reason (D38). */
+export async function fetchPublicLeague(idOrAddress: string): Promise<League> {
+  const response = await send(`/public${leagueUrl(idOrAddress)}`, {}, "load the league");
+  return readPublicLeague(await response.json());
+}
+
+/** Every league in a list, by name. */
+export async function fetchLeagues(list: LeagueList): Promise<LeagueSummary[]> {
+  const response = await send(`/leagues?list=${list}`, {}, "load the leagues");
+  return readLeagues(await response.json());
+}
+
+/** Its name, description, address and who can view. A 409 is an address that has been taken, or a change since. */
+export async function editLeague(leagueId: string, request: EditLeagueRequest): Promise<League> {
+  const response = await send(leagueUrl(leagueId), asJson("PUT", request), "save the league");
+  return readLeague(await response.json());
+}
+
+/** Deletes a league and everything in it: a 202 means there's more to go, so it's asked again (D37). */
+export async function deleteLeague(leagueId: string): Promise<void> {
+  let status: number;
+  do {
+    ({ status } = await send(leagueUrl(leagueId), { method: "DELETE" }, "delete the league"));
+  } while (status === 202);
 }
 
 /** Makes a draft season with no fixtures. */
 export async function createSeason(leagueId: string, request: CreateSeasonRequest): Promise<League> {
   const response = await send(`${leagueUrl(leagueId)}/seasons`, asJson("POST", request), "create the season");
+  return readLeague(await response.json());
+}
+
+/** Its name; and its start date, while it's a draft. From `version` of the league. */
+export async function editSeason(
+  leagueId: string,
+  seasonId: string,
+  { name, startDate }: { name: string; startDate: string },
+  version: number,
+): Promise<League> {
+  const response = await send(seasonUrl(leagueId, seasonId), asJson("PUT", { name, startDate, expectedVersion: version }), "save the season");
+  return readLeague(await response.json());
+}
+
+/** Deletes a draft. */
+export async function deleteSeason(leagueId: string, seasonId: string): Promise<League> {
+  const response = await send(seasonUrl(leagueId, seasonId), { method: "DELETE" }, "delete the season");
   return readLeague(await response.json());
 }
 
@@ -70,6 +145,49 @@ export async function fetchDivision(leagueId: string, seasonId: string, division
   return readDivision(await response.json());
 }
 
+/** A division with its results, table and stats. */
+export async function fetchPlayedDivision(leagueId: string, seasonId: string, division: number): Promise<PlayedDivision> {
+  const response = await send(`${seasonUrl(leagueId, seasonId)}/divisions/${division}`, {}, "load the division");
+  return readPlayedDivision(await response.json());
+}
+
+/** The same for someone who isn't signed in. */
+export async function fetchPublicDivision(leagueId: string, seasonId: string, division: number): Promise<PlayedDivision> {
+  const response = await send(`/public${seasonUrl(leagueId, seasonId)}/divisions/${division}`, {}, "load the division");
+  return readPublicDivision(await response.json());
+}
+
+/** Enters or corrects a match's result, or clears it with null, in place of the one with `changeId` (null for none). */
+export async function saveResult(
+  leagueId: string,
+  { season, division }: PlayedDivision,
+  fixtureId: string,
+  result: MatchResult | null,
+  changeId: string | null,
+): Promise<PlayedDivision> {
+  const response = await send(
+    `${seasonUrl(leagueId, season.seasonId)}/divisions/${division}/fixtures/${encodeURIComponent(fixtureId)}/result`,
+    asJson("PUT", { result, expectedChangeId: changeId }),
+    "save the result",
+  );
+  return readPlayedDivision(await response.json());
+}
+
+/** Renames a team, from the division as it was read. Changes the league's version too. */
+export async function renameTeam(
+  leagueId: string,
+  { season, division, version }: PlayedDivision,
+  teamId: string,
+  name: string,
+): Promise<PlayedDivision> {
+  const response = await send(
+    `${seasonUrl(leagueId, season.seasonId)}/divisions/${division}/teams/${encodeURIComponent(teamId)}`,
+    asJson("PUT", { name, expectedVersion: version }),
+    "rename the team",
+  );
+  return readPlayedDivision(await response.json());
+}
+
 /** Saves all of a division's fixtures, in place of those in `version` of the division. */
 export async function saveFixtures(
   leagueId: string,
@@ -84,4 +202,41 @@ export async function saveFixtures(
     "save the fixtures",
   );
   return readDivision(await response.json());
+}
+
+/** Makes an invitation to run a league. This is the only time its code is known (D42). */
+export async function createInvitation(leagueId: string): Promise<{ code: string; league: League }> {
+  const response = await send(`${leagueUrl(leagueId)}/invitations`, { method: "POST" }, "make an invitation");
+  return readNewInvitation(await response.json());
+}
+
+export async function cancelInvitation(leagueId: string, invitationId: string): Promise<League> {
+  const response = await send(
+    `${leagueUrl(leagueId)}/invitations/${encodeURIComponent(invitationId)}`,
+    { method: "DELETE" },
+    "cancel the invitation",
+  );
+  return readLeague(await response.json());
+}
+
+/** Removes an administrator, or lets the caller leave: null if they can't see the league any more (D44). */
+export async function removeAdministrator(leagueId: string, adminId: string): Promise<League | null> {
+  const response = await send(
+    `${leagueUrl(leagueId)}/administrators/${encodeURIComponent(adminId)}`,
+    { method: "DELETE" },
+    "remove the administrator",
+  );
+  return response.status === 204 ? null : readLeague(await response.json());
+}
+
+/** The league an invitation is to, without using it: a 404 if it can't be used (D43). */
+export async function checkInvitation(code: string): Promise<InvitedTo> {
+  const response = await send("/league-invitations/check", asJson("POST", { code }), "check the invitation");
+  return readInvitedTo(await response.json());
+}
+
+/** Uses an invitation: the caller now runs the league. */
+export async function acceptInvitation(code: string): Promise<League> {
+  const response = await send("/league-invitations/accept", asJson("POST", { code }), "accept the invitation");
+  return readLeague(await response.json());
 }

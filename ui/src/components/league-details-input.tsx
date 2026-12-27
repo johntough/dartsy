@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Check } from "lucide-react";
 import Choice from "@/components/choice";
 import { Input } from "@/components/ui/input";
@@ -23,12 +24,12 @@ interface LeagueDetailsInputProps {
   value: LeagueDetails;
   onChange: (value: LeagueDetails) => void;
   isFree: IsFree;
-  divisionCount: number;
-  onDivisionCount: (count: number) => void;
+  /** Between the description and who can see it: a new league's number of divisions. */
+  children?: ReactNode;
 }
 
-/** A new league's name, address, description, who can see it and how many divisions it has (spec: leagues, D5, D31, D34). */
-export default function LeagueDetailsInput({ value, onChange, isFree, divisionCount, onDivisionCount }: LeagueDetailsInputProps) {
+/** A league's name, address, description and who can see it (spec: leagues, D5, D31, D34). */
+export default function LeagueDetailsInput({ value, onChange, isFree, children }: LeagueDetailsInputProps) {
   const address = addressOf(value);
   // Nothing's wrong with an empty one until it's been typed in.
   const problem = isFree === false ? "That address is taken" : address === "" && value.address === null ? null : addressProblem(address);
@@ -88,7 +89,7 @@ export default function LeagueDetailsInput({ value, onChange, isFree, divisionCo
           className="block w-full rounded-md border border-input bg-background px-3 py-2 text-base ring-offset-background focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         />
       </div>
-      <DivisionCount value={divisionCount} onChange={onDivisionCount} />
+      {children}
       <div className="space-y-2 rounded-md border p-4">
         <div className="flex items-center justify-between gap-4">
           <Label htmlFor="isPublic" className="text-lg">

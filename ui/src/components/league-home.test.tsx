@@ -1,0 +1,493 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { RETURN_TO_KEY } from "@/lib/return-to";
+import { App } from "@/test/app";
+import { amplifyAuthModule, api, draftSeason, fakeLeague, fakeResult, LEAGUE_ID, resetFakes, router, SEASON_ID, session, toasts } from "@/test/fakes";
+
+vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
+vi.mock("@/hooks/use-toast", async () => (await import("@/test/fakes")).toastModule);
+vi.mock("next/navigation", async () => (await import("@/test/fakes")).navigationModule);
+vi.mock("aws-amplify/auth", async () => (await import("@/test/fakes")).amplifyAuthModule);
+vi.mock("aws-amplify/utils", async () => (await import("@/test/fakes")).utilsModule);
+vi.mock("@/components/amplify-provider", () => ({ default: ({ children }: { children: React.ReactNode }) => children }));
+
+const HOME = "/leagues/eastwick";
+const FIXTURES: [string, string, string][] = [
+  ["2026-10-05", "Anchor", "Bell"],
+  ["2026-10-05", "Crown", "Dolphin"],
+  ["2026-10-12", "Bell", "Crown"],
+  ["2026-10-19", "Dolphin", "Anchor"],
+];
+
+/** Alice's league with a live season: two of Division 1's four matches played, on Thu 8 Oct 2026. */
+function liveSeason() {
+  const season = draftSeason(FIXTURES, { status: "live" });
+  season.divisions[0]!.results = {
+    fixture1: fakeResult(7, 4, { oneEighties: [{ teamId: "t1", player: "Dave S", count: 2 }], checkouts: [{ teamId: "t2", player: "Bo", score: 121 }] }),
+    fixture2: fakeResult(6, 6, { bestLegs: [{ teamId: "t3", player: "Cy", darts: 15 }] }),
+  };
+  return season;
+}
+
+beforeEach(() => {
+  resetFakes();
+  sessionStorage.clear();
+  vi.useFakeTimers({ now: new Date("2026-10-08T12:00:00Z"), toFake: ["Date"] });
+  api.leagues = [fakeLeague({ description: "Mondays\nat 8", seasons: [liveSeason()] })];
+});
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const click = (name: string | RegExp) => userEvent.click(button(name));
+const chooseTab = (name: string | RegExp) => userEvent.click(screen.getByRole("tab", { name }));
+const rows = () => screen.getAllByRole("row").slice(1).map((row) => Array.from(row.children, (cell) => cell.textContent));
+const day = (name: string) => within(screen.getByRole("region", { name }));
+const matches = (name: string) => day(name).getAllByRole("listitem").map((item) => item.textContent);
+const season = () => api.leagues[0]!.seasons.find(({ seasonId }) => seasonId === SEASON_ID)!;
+const asBob = () => (api.user = { ...api.user, idpSubject: "sub-bob" });
+
+async function open(path = HOME, heading: string | RegExp = "Eastwick Darts") {
+  router.reset(path);
+  render(<App />);
+  await screen.findByRole("heading", { name: heading });
+}
+/** Once its division has loaded. */
+async function openHome(path = HOME) {
+  await open(path);
+  await waitFor(() => expect(screen.queryByRole("status", { name: /^Loading/ })).not.toBeInTheDocument());
+}
+const manage = async (item: string) => {
+  await click("Manage");
+  await click(item);
+};
+
+describe("a league's page", () => {
+  it("opens on the table, with its detail hidden until it's asked for", async () => {
+    await openHome();
+    expect(screen.getByText(/^Mondays/)).toBeInTheDocument();
+    expect(rows()).toEqual([
+      ["1", "Anchor", "1", "1", "0", "0", "3"],
+      ["2=", "Crown", "1", "0", "1", "0", "1"],
+      ["2=", "Dolphin", "1", "0", "1", "0", "1"],
+      ["4", "Bell", "1", "0", "0", "1", "0"],
+    ]);
+    await click("View detail");
+    expect(rows()[0]).toEqual(["1", "Anchor", "1", "1", "0", "0", "7", "4", "+3", "3"]);
+    expect(screen.getByText(/D drawn/)).toBeInTheDocument();
+
+    // Kept while moving about.
+    await chooseTab(/Division\s2/);
+    await waitFor(() => expect(rows()[0]).toEqual(["1=", "Eagle", "0", "0", "0", "0", "0", "0", "0", "0"]));
+    await click("Hide detail");
+    expect(rows()[0]).toHaveLength(7);
+    expect(router.location).toBe(`${HOME}?division=2`);
+  });
+
+  it("has no draws where there can't be any", async () => {
+    api.leagues[0]!.setup.rules = { bestOf: 11, win: 3, draw: null };
+    season().divisions[0]!.results = {};
+    await openHome();
+    expect(rows()[0]).toHaveLength(6);
+    await click("View detail");
+    expect(screen.queryByText(/D drawn/)).not.toBeInTheDocument();
+  });
+
+  it("splits matches into fixtures and results", async () => {
+    asBob();
+    await openHome();
+    await chooseTab("Fixtures");
+    expect(matches("Mon 12 Oct")).toEqual(["BellvCrown"]);
+    expect(day("Mon 12 Oct").getByText("Next")).toBeInTheDocument();
+    expect(matches("Mon 19 Oct")).toEqual(["DolphinvAnchor"]);
+    await chooseTab("Results");
+    expect(matches("Mon 5 Oct")).toEqual(["Anchor7 – 4Bell", "Crown6 – 6Dolphin"]);
+    expect(router.location).toBe(`${HOME}?tab=results`);
+    // Only administrators can change anything.
+    expect(screen.queryByRole("button", { name: /result|Manage|Enter/ })).not.toBeInTheDocument();
+  });
+
+  it("keeps an overdue match at the top", async () => {
+    vi.setSystemTime(new Date("2026-10-13T12:00:00Z"));
+    await openHome(`${HOME}?tab=fixtures`);
+    expect(day("Mon 12 Oct").getByText("Overdue")).toBeInTheDocument();
+    expect(day("Mon 19 Oct").getByText("Next")).toBeInTheDocument();
+  });
+
+  it("lists the stats, ten at first", async () => {
+    await openHome(`${HOME}?tab=stats`);
+    expect(within(screen.getByRole("region", { name: "Most 180s" })).getByRole("listitem")).toHaveTextContent("1Dave S Anchor2");
+    expect(within(screen.getByRole("region", { name: "Best legs (darts)" })).getByRole("listitem")).toHaveTextContent("1Cy Crown15");
+
+    season().divisions[0]!.results = {
+      fixture1: fakeResult(7, 4, { checkouts: Array.from({ length: 12 }, (_, index) => ({ teamId: "t1", player: `P${index}`, score: 100 + index })) }),
+    };
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    await screen.findByRole("button", { name: "Show all 12" });
+    await click("Show all 12");
+    const finishes = within(screen.getByRole("region", { name: "Highest finishes" }));
+    expect(finishes.getAllByRole("listitem")).toHaveLength(12);
+    await click("Show the top 10");
+    expect(finishes.getAllByRole("listitem")).toHaveLength(10);
+    expect(within(screen.getByRole("region", { name: "Most 180s" })).getByText("None yet.")).toBeInTheDocument();
+
+    await chooseTab(/Division\s2/);
+    expect(await screen.findByText("No 180s, high checkouts or best legs yet.")).toBeInTheDocument();
+  });
+
+  it("shows a past season, and what it never played", async () => {
+    const past = { ...draftSeason(FIXTURES.slice(0, 1), { seasonId: "past", name: "Summer", startDate: "2026-04-06", status: "complete" }) };
+    api.leagues[0]!.seasons.unshift(past);
+    await openHome(`${HOME}?tab=fixtures`);
+    const picker = screen.getByRole("combobox", { name: "Season" });
+    expect(within(picker).getAllByRole("option").map((option) => option.textContent)).toEqual(["Winter · Live", "Summer · Finished"]);
+    await userEvent.selectOptions(picker, "Summer · Finished");
+    expect(await screen.findByText("These matches weren't played.")).toBeInTheDocument();
+    expect(router.location).toBe(`${HOME}?season=past&tab=fixtures`);
+    expect(screen.queryByRole("button", { name: /^Enter/ })).not.toBeInTheDocument();
+    await chooseTab("Results");
+    expect(screen.getByText("No results yet.")).toBeInTheDocument();
+  });
+
+  it("goes back to the list, and shares its link", async () => {
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    await openHome();
+    await click("Share");
+    await waitFor(() => expect(toasts).toEqual([{ title: "Link Copied", description: "Anyone can open it." }]));
+    expect(writeText.mock.lastCall![0]).toMatch(/\/leagues\/eastwick$/);
+    api.leagues[0]!.isPublic = false;
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    await waitFor(async () => {
+      await click("Share");
+      expect(toasts.at(-1)).toMatchObject({ description: "Anyone signed in to Dartsy can open it." });
+    });
+    await click("Back to Leagues");
+    await waitFor(() => expect(router.location).toBe("/leagues"));
+  });
+
+  it("can try again if it or a division can't be loaded, and says if there's none", async () => {
+    api.fail("GET", /^\/leagues\/eastwick$/, 500);
+    await open(HOME, "League");
+    await screen.findByRole("button", { name: "Try again" });
+    await click("Try again");
+    await screen.findByRole("heading", { name: "Eastwick Darts" });
+    await waitFor(() => expect(rows()).toHaveLength(4));
+    api.fail("GET", /divisions\/2$/, "network");
+    await chooseTab(/Division\s2/);
+    expect(await screen.findByText("This division couldn't be loaded.")).toBeInTheDocument();
+    await click("Try again");
+    await waitFor(() => expect(rows()).toHaveLength(2));
+
+    act(() => router.push("/leagues/nobody"));
+    expect(await screen.findByText(/^This league isn't available. It may have been deleted/)).toBeInTheDocument();
+  });
+});
+
+describe("a league's page without signing in", () => {
+  beforeEach(() => {
+    session.token = undefined;
+  });
+
+  it("is the same, with no bar and nothing to change, and asks for nothing that needs an account", async () => {
+    await openHome(`${HOME}?tab=results`);
+    expect(matches("Mon 5 Oct")).toEqual(["Anchor7 – 4Bell", "Crown6 – 6Dolphin"]);
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Manage|Back|change/ })).not.toBeInTheDocument();
+    expect(api.requests.every(({ path }) => path.startsWith("/public/leagues/"))).toBe(true);
+
+    await click("Login");
+    expect(sessionStorage.getItem(RETURN_TO_KEY)).toBe(`${HOME}?tab=results`);
+    expect(amplifyAuthModule.signInWithRedirect).toHaveBeenCalledTimes(1);
+  });
+
+  it("invites them to play, which leads to Practice", async () => {
+    await openHome();
+    expect(screen.getByRole("heading", { name: "Practise for your next match" })).toBeInTheDocument();
+    await click("Sign in to play");
+    expect(sessionStorage.getItem(RETURN_TO_KEY)).toBe("/practice");
+  });
+
+  it("says the same of a private league as of none", async () => {
+    api.leagues[0]!.isPublic = false;
+    await open(HOME, "League");
+    expect(await screen.findByText("This league isn't available. If you have an account, log in to check.")).toBeInTheDocument();
+    await click("Log in to check");
+    expect(sessionStorage.getItem(RETURN_TO_KEY)).toBe(HOME);
+    act(() => router.push("/leagues/nobody"));
+    await waitFor(() => expect(screen.getByText("This league isn't available. If you have an account, log in to check.")).toBeInTheDocument());
+  });
+
+  it("is never shown to a player who's still being loaded, but is if they can't be", async () => {
+    session.token = "token";
+    const release = api.hold("GET", /^\/user\/me$/);
+    router.reset(HOME);
+    render(<App />);
+    await waitFor(() => expect(api.requests).toHaveLength(1));
+    expect(screen.queryByText("Dartsy")).not.toBeInTheDocument();
+    api.fail("GET", /^\/user\/me$/, 500);
+    release();
+    // Loaded: the player's own page.
+    expect(await screen.findByRole("navigation", { name: "Sections" })).toBeInTheDocument();
+  });
+});
+
+describe("entering a result", () => {
+  const dialog = () => within(screen.getByRole("dialog"));
+  const games = (team: string) => dialog().getByRole("textbox", { name: `${team}'s games` });
+  const inDialog = (name: string | RegExp) => userEvent.click(dialog().getByRole("button", { name }));
+  const type = async (team: string, text: string) => {
+    await userEvent.click(games(team));
+    await userEvent.keyboard(text);
+  };
+
+  it("moves the match to Results, with its stats", async () => {
+    await openHome(`${HOME}?tab=fixtures`);
+    await click("Enter result: Bell v Crown");
+    expect(screen.getByRole("dialog", { name: "Enter Result: Bell v Crown" })).toBeInTheDocument();
+    expect(dialog().getByText("A win takes 7 games. A draw is 6–6.")).toBeInTheDocument();
+    expect(dialog().getByRole("button", { name: "Save Result" })).toBeDisabled();
+    await type("Bell", "7");
+    await inDialog("One game more for Crown");
+    await inDialog("One game more for Crown");
+    await inDialog("One game fewer for Crown");
+    expect(games("Crown")).toHaveValue("1");
+
+    await inDialog("Add 180s");
+    expect(dialog().getByText("Add or cancel the entry above first.")).toBeInTheDocument();
+    expect(dialog().getByRole("button", { name: "Save Result" })).toBeDisabled();
+    // Bell's own player this season.
+    await inDialog("Bo");
+    expect(dialog().getByRole("textbox", { name: "Player" })).toHaveValue("Bo");
+    await inDialog("Add");
+    await inDialog("Add a high checkout");
+    await userEvent.click(dialog().getByRole("tab", { name: "Crown" }));
+    await userEvent.type(dialog().getByRole("textbox", { name: "Player" }), "Cy");
+    await userEvent.type(dialog().getByRole("textbox", { name: "Checkout" }), "169");
+    expect(dialog().getByText("169 can't be checked out")).toBeInTheDocument();
+    expect(dialog().getByRole("button", { name: "Add" })).toBeDisabled();
+    await userEvent.clear(dialog().getByRole("textbox", { name: "Checkout" }));
+    await userEvent.type(dialog().getByRole("textbox", { name: "Checkout" }), "110{Enter}");
+    await inDialog("Add a best leg");
+    await userEvent.click(within(dialog().getByRole("form", { name: "Add a best leg" })).getByRole("button", { name: "Cancel" }));
+    await inDialog("Save Result");
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByRole("region", { name: "Mon 12 Oct" })).not.toBeInTheDocument();
+    await chooseTab("Results");
+    expect(matches("Mon 12 Oct")).toEqual(["Bell7 – 1Crown"]);
+    expect(season().divisions[0]!.results!.fixture3).toMatchObject({
+      score: { home: 7, away: 1 },
+      oneEighties: [{ teamId: "t2", player: "Bo", count: 1 }],
+      checkouts: [{ teamId: "t3", player: "Cy", score: 110 }],
+      bestLegs: [],
+    });
+  });
+
+  it("corrects one, saying who last changed it, and clears one", async () => {
+    await openHome(`${HOME}?tab=results`);
+    await click("7 – 4, change result: Anchor v Bell");
+    expect(dialog().getByText("Last changed by Alice, Tue 6 Oct.")).toBeInTheDocument();
+    await inDialog("Remove Dave S, × 2");
+    await type("Bell", "5");
+    await inDialog("Save Result");
+    await waitFor(() => expect(matches("Mon 5 Oct")[0]).toBe("Anchor7 – 5Bell"));
+    expect(season().divisions[0]!.results!.fixture1!.oneEighties).toEqual([]);
+
+    await click("7 – 5, change result: Anchor v Bell");
+    await inDialog("Clear this result");
+    await inDialog("Keep It");
+    await inDialog("Clear this result");
+    await inDialog("Clear Result");
+    await waitFor(() => expect(matches("Mon 5 Oct")).toEqual(["Crown6 – 6Dolphin"]));
+    await chooseTab("Fixtures");
+    expect(day("Mon 5 Oct").getByText("Overdue")).toBeInTheDocument();
+  });
+
+  it("shows the one entered elsewhere first, instead", async () => {
+    await openHome(`${HOME}?tab=fixtures`);
+    await click("Enter result: Bell v Crown");
+    await type("Bell", "7");
+    season().divisions[0]!.results!.fixture3 = fakeResult(3, 7, { changedBy: "Morgan" });
+    await inDialog("Save Result");
+    expect(await screen.findByText(/^Last changed by Morgan/)).toBeInTheDocument();
+    expect([games("Bell"), games("Crown")].map((input) => (input as HTMLInputElement).value)).toEqual(["3", "7"]);
+    expect(toasts).toEqual([expect.objectContaining({ title: "This League Was Updated Elsewhere" })]);
+    await inDialog("Cancel");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps what's been entered if it can't be saved", async () => {
+    await openHome(`${HOME}?tab=fixtures`);
+    await click("Enter result: Bell v Crown");
+    await type("Bell", "7");
+    api.fail("PUT", /result$/, 500);
+    await inDialog("Save Result");
+    await waitFor(() => expect(toasts).toEqual([expect.objectContaining({ title: "Couldn't Save the Result" })]));
+    expect(games("Bell")).toHaveValue("7");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("managing a league", () => {
+  const ask = () => within(screen.getByRole("alertdialog"));
+  const answer = (name: string) => userEvent.click(ask().getByRole("button", { name }));
+
+  it("finishes a season early, saying what's unplayed, and reopens it", async () => {
+    await openHome();
+    await manage("Finish season");
+    expect(await screen.findByText(/^3 matches without a result will stay unplayed/)).toBeInTheDocument();
+    await answer("Finish Season");
+    await waitFor(() => expect(season().status).toBe("complete"));
+    expect(toasts.at(-1)).toEqual({ title: "Winter Has Finished" });
+    await manage("Reopen season");
+    await answer("Reopen Season");
+    await waitFor(() => expect(season().status).toBe("live"));
+  });
+
+  it("suggests finishing once every division's matches are played", async () => {
+    const [first, second] = season().divisions;
+    first!.results = { ...first!.results, fixture3: fakeResult(7, 0), fixture4: fakeResult(7, 0) };
+    await openHome();
+    await waitFor(() => expect(api.requests.some(({ path }) => path.endsWith("/divisions/2"))).toBe(true));
+    expect(screen.queryByText("Every match of Winter has been played.")).not.toBeInTheDocument();
+    second!.results = { fixture1: fakeResult(7, 0) };
+    await chooseTab(/Division\s2/);
+    expect(await screen.findByText("Every match of Winter has been played.")).toBeInTheDocument();
+    await click("Finish season");
+    expect(await screen.findByText(/^Every match has been played/)).toBeInTheDocument();
+    await answer("Cancel");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("goes back to draft only if no division has a result", async () => {
+    const [first, second] = season().divisions;
+    first!.results = {};
+    second!.results = { fixture1: fakeResult(7, 0) };
+    await openHome();
+    await manage("Back to draft");
+    expect(await screen.findByText("It has 1 match with a result. Clear them first.")).toBeInTheDocument();
+    expect(ask().getByRole("button", { name: "Back to Draft" })).toBeDisabled();
+    await answer("Cancel");
+    second!.results = {};
+    await manage("Back to draft");
+    await waitFor(() => expect(ask().getByRole("button", { name: "Back to Draft" })).toBeEnabled());
+    await answer("Back to Draft");
+    expect(await screen.findByText("This season is a draft, so only the league's administrators can see it.")).toBeInTheDocument();
+    // Nobody else could open the link now.
+    expect(screen.queryByRole("button", { name: "Share" })).not.toBeInTheDocument();
+    await click("Edit fixtures");
+    expect(await screen.findByRole("heading", { name: "Winter Fixtures" })).toBeInTheDocument();
+    await click("Close");
+    expect(await screen.findByRole("heading", { name: "Eastwick Darts" })).toBeInTheDocument();
+  });
+
+  it("changes a draft's name and start date, then deletes it", async () => {
+    api.leagues = [fakeLeague({ seasons: [draftSeason(FIXTURES)] })];
+    await openHome();
+    await manage("Name and start date");
+    const name = ask().getByRole("textbox", { name: "Name" });
+    await userEvent.clear(name);
+    expect(ask().getByText("Enter a name")).toBeInTheDocument();
+    await userEvent.type(name, "Spring");
+    fireEvent.change(ask().getByLabelText("Start date"), { target: { value: "" } });
+    expect(ask().getByText("Choose a date")).toBeInTheDocument();
+    fireEvent.change(ask().getByLabelText("Start date"), { target: { value: "2026-11-02" } });
+    await answer("Save");
+    await waitFor(() => expect(season()).toMatchObject({ name: "Spring", startDate: "2026-11-02" }));
+    await manage("Delete draft");
+    await answer("Delete Draft");
+    expect(await screen.findByText(/^No seasons yet/)).toBeInTheDocument();
+    await click("Create a season");
+    await waitFor(() => expect(router.location).toBe(`/leagues/season/new?id=${LEAGUE_ID}`));
+  });
+
+  it("renames a season that's live, but not its start", async () => {
+    await openHome();
+    await manage("Rename season");
+    expect(ask().queryByLabelText("Start date")).not.toBeInTheDocument();
+    await userEvent.type(ask().getByRole("textbox", { name: "Name" }), " A");
+    api.fail("PUT", /./, 500);
+    await answer("Save");
+    await waitFor(() => expect(toasts.at(-1)).toMatchObject({ title: "Couldn't Save the Season" }));
+    await answer("Save");
+    await waitFor(() => expect(season().name).toBe("Winter A"));
+  });
+
+  it("renames a team", async () => {
+    await openHome();
+    await manage("Rename a team");
+    await userEvent.selectOptions(ask().getByRole("combobox", { name: "Team" }), "Bell");
+    const name = ask().getByRole("textbox", { name: "New name" });
+    expect(name).toHaveValue("Bell");
+    await userEvent.clear(name);
+    await userEvent.type(name, "crown");
+    expect(ask().getByText("crown is already in this division")).toBeInTheDocument();
+    await userEvent.type(name, " B");
+    await answer("Rename");
+    await waitFor(() => expect(screen.getByRole("rowheader", { name: "crown B" })).toBeInTheDocument());
+    // The league's version went up with it, and the next change is made from that.
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await manage("Finish season");
+    await waitFor(() => expect(ask().getByRole("button", { name: "Finish Season" })).toBeEnabled());
+    await answer("Finish Season");
+    await waitFor(() => expect(season().status).toBe("complete"));
+  });
+
+  it("changes the league's details, and moves to its new address", async () => {
+    await openHome();
+    await manage("League details");
+    const details = within(screen.getByRole("dialog", { name: "League Details" }));
+    const address = details.getByRole("textbox", { name: "Web address" });
+    await userEvent.clear(address);
+    await userEvent.type(address, "ewdl");
+    expect(details.getByText("Links to dartsy.co.uk/leagues/eastwick will keep working.")).toBeInTheDocument();
+    await userEvent.click(details.getByRole("switch", { name: "Anyone with the link can view" }));
+    await waitFor(() => expect(details.getByRole("button", { name: "Save" })).toBeEnabled());
+    await userEvent.click(details.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(router.location).toBe("/leagues/ewdl"));
+    expect(api.leagues[0]).toMatchObject({ address: "ewdl", oldAddresses: ["eastwick"], isPublic: false });
+  });
+
+  it("can go back to an old address, but not have a seventh", async () => {
+    api.leagues[0]!.oldAddresses = ["aa1", "aa2", "aa3", "aa4", "aa5"];
+    await openHome();
+    await manage("League details");
+    const details = within(screen.getByRole("dialog"));
+    const address = details.getByRole("textbox", { name: "Web address" });
+    fireEvent.change(address, { target: { value: "aa6" } });
+    expect(details.getByText(/^This league has had 5 other addresses/)).toBeInTheDocument();
+    expect(details.getByRole("button", { name: "Save" })).toBeDisabled();
+    fireEvent.change(address, { target: { value: "aa3" } });
+    expect(details.getByRole("button", { name: "Save" })).toBeEnabled();
+    await userEvent.click(details.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await manage("League details");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("deletes the league once its name is typed", async () => {
+    await openHome();
+    await manage("Delete league");
+    expect(ask().getByRole("button", { name: "Delete League" })).toBeDisabled();
+    await userEvent.type(ask().getByRole("textbox", { name: "League name" }), "eastwick darts");
+    await answer("Delete League");
+    await waitFor(() => expect(router.location).toBe("/leagues?list=mine"));
+    expect(api.leagues).toEqual([]);
+    expect(toasts.at(-1)).toEqual({ title: "Eastwick Darts Has Been Deleted" });
+  });
+
+  it("opens the fixtures, a new season and the administrators", async () => {
+    await openHome();
+    await manage("Change dates");
+    expect(await screen.findByRole("heading", { name: "Winter Fixtures" })).toBeInTheDocument();
+    await click("Close");
+    await screen.findByRole("heading", { name: "Eastwick Darts" });
+    await manage("Create a season");
+    expect(await screen.findByRole("heading", { name: "New Season" })).toBeInTheDocument();
+    await click("Cancel");
+    await screen.findByRole("heading", { name: "Eastwick Darts" });
+    await manage("Administrators");
+    expect(await screen.findByRole("heading", { name: "Administrators" })).toBeInTheDocument();
+  });
+});

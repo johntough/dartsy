@@ -488,7 +488,7 @@ describe("the app", () => {
 });
 
 describe("the bottom bar", () => {
-  it("has Play, Practice, Tournaments and Stats, as links to their routes, Play showing", async () => {
+  it("has Play, Practice, Tournaments, Leagues and Stats, as links to their routes, Play showing", async () => {
     await signedInHome();
 
     const links = within(bar()).getAllByRole("link");
@@ -496,6 +496,7 @@ describe("the bottom bar", () => {
       ["Play", "/"],
       ["Practice", "/practice"],
       ["Tournaments", "/tournaments"],
+      ["Leagues", "/leagues"],
       ["Stats", "/stats"],
     ]);
     expect(currentTab()).toBe("Play");

@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { bobs27HistoryGame, cricketHistoryGame, finish121HistoryGame, historyMatch, roundTheBoardHistoryGame } from "../src/test/fake-match-engine";
 import { dateLimits } from "../src/lib/tournament-time";
-import { draftSeason, fakeLeague, LEAGUE_ID, SEASON_ID } from "../src/test/fake-leagues";
+import { draftSeason, fakeLeague, fakeResult, INVITATION_CODE, LEAGUE_ID, SEASON_ID } from "../src/test/fake-leagues";
 import { fakeTournament, saveVisits, startOnBoard, undrawnTournament } from "../src/test/fake-tournaments";
 import { enter, expect, joinGroups, openHome, openTab, test, winLegAsPlayer1 } from "./fixtures";
 
@@ -488,6 +488,9 @@ test("the screens for setting up a league", async ({ page, api }) => {
   await page.getByRole("button", { name: "Next" }).click();
   await expectNoViolations(page, "new league: format and points");
   await page.getByRole("button", { name: "Create League" }).click();
+  await page.getByRole("button", { name: "Create a season" }).waitFor();
+  await expectNoViolations(page, "a league with no season");
+  await page.getByRole("button", { name: "Create a season" }).click();
 
   await page.getByRole("textbox", { name: "Season name" }).fill("Winter");
   await expectNoViolations(page, "new season: name");
@@ -513,12 +516,104 @@ test("the screens for setting up a league", async ({ page, api }) => {
   await page.getByRole("button", { name: "Go live" }).click();
   await expectNoViolations(page, "going live");
   await page.getByRole("button", { name: "Go Live" }).click();
+  await expect(page.getByRole("button", { name: "Manage" })).toBeVisible();
+  await page.goto(`/leagues/season/fixtures?id=${LEAGUE_ID}&season=${SEASON_ID}`);
   await expect(page.getByText("This season is live, so only its dates can change.")).toBeVisible();
   await expectNoViolations(page, "a live season's fixtures");
 
   await page.goto("/leagues/season/new?id=nobody");
   await expect(page.getByText(/^This league doesn't exist/)).toBeVisible();
   await expectNoViolations(page, "no such league");
+});
+
+/** A live season with a stat of each kind, matches to play, and one overdue. */
+function leagueToFollow(change: Parameters<typeof fakeLeague>[0] = {}) {
+  const season = draftSeason([["2026-10-05", "Anchor", "Bell"], ["2026-10-12", "Bell", "Crown"], ["2099-10-19", "Dolphin", "Anchor"]], { status: "live" });
+  const who = { teamId: "t1", player: "Dave S" };
+  season.divisions[0]!.results = {
+    fixture1: fakeResult(7, 4, { oneEighties: [{ ...who, count: 2 }], checkouts: [{ ...who, score: 121 }], bestLegs: [{ ...who, darts: 15 }] }),
+  };
+  return fakeLeague({ description: "Monday nights.", seasons: [season], ...change });
+}
+
+async function checkLeagueTabs(page: Page, who: string) {
+  await page.goto("/leagues/eastwick");
+  await page.getByRole("button", { name: "View detail" }).click();
+  await expectNoViolations(page, `a league's table, ${who}`);
+  for (const [tab, shown] of [["Fixtures", "Overdue"], ["Results", "7 – 4"], ["Stats", "121"]] as const) {
+    await page.getByRole("tab", { name: tab }).click();
+    await expect(page.getByText(shown, { exact: true })).toBeVisible();
+    await expectNoViolations(page, `a league's ${tab}, ${who}`);
+  }
+}
+
+test("following a league, and entering a result", async ({ page, api }) => {
+  api.leagues = [leagueToFollow()];
+  await page.goto("/leagues");
+  await expect(page.getByRole("button", { name: /^Eastwick Darts/ })).toBeVisible();
+  await expectNoViolations(page, "the leagues");
+  await checkLeagueTabs(page, "for its administrator");
+
+  await page.getByRole("tab", { name: "Results" }).click();
+  await page.getByRole("button", { name: /change result/ }).click();
+  await expectNoViolations(page, "changing a result");
+  await page.getByRole("button", { name: "Add a high checkout" }).click();
+  await page.getByRole("textbox", { name: "Checkout" }).fill("169");
+  await expectNoViolations(page, "a checkout it can't have");
+  await page.getByRole("button", { name: "Clear this result" }).click();
+  await expectNoViolations(page, "clearing a result");
+});
+
+test("running a league", async ({ page, api }) => {
+  api.leagues = [leagueToFollow({ others: [{ adminId: "a2", subject: "sub-bob", name: "Bob" }] })];
+  await page.goto("/leagues/eastwick");
+  const manage = async (item: string) => {
+    await page.getByRole("button", { name: "Manage" }).click();
+    await page.getByRole("button", { name: item }).click();
+  };
+  await page.getByRole("button", { name: "Manage" }).click();
+  await expectNoViolations(page, "managing a league");
+  await page.keyboard.press("Escape");
+  await manage("Rename a team");
+  await page.getByRole("textbox", { name: "New name" }).fill("Bell");
+  await expectNoViolations(page, "renaming a team");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await manage("League details");
+  await expectNoViolations(page, "a league's details");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await manage("Delete league");
+  await expectNoViolations(page, "deleting a league");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await manage("Administrators");
+  await page.getByRole("button", { name: "Invite an administrator" }).click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await expectNoViolations(page, "a new invitation");
+  await page.getByRole("button", { name: "Done" }).click();
+  await expectNoViolations(page, "a league's administrators");
+});
+
+test("an invitation to run a league", async ({ page, api }) => {
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const invitations = [{ invitationId: "i1", code: INVITATION_CODE, createdAt: new Date().toISOString(), expiresAt }];
+  api.leagues = [leagueToFollow({ creatorSubject: "sub-bob", invitations })];
+  await page.goto(`/leagues/join#${INVITATION_CODE}`);
+  await expect(page.getByRole("heading", { name: "Help run Eastwick Darts" })).toBeVisible();
+  await expectNoViolations(page, "an invitation");
+});
+
+test.describe("leagues, signed out", () => {
+  test.use({ signedIn: false });
+
+  test("a league's page, one that can't be seen, and an invitation", async ({ page, api }) => {
+    api.leagues = [leagueToFollow()];
+    await checkLeagueTabs(page, "signed out");
+    await page.goto("/leagues/nobody");
+    await expect(page.getByRole("button", { name: "Log in to check" })).toBeVisible();
+    await expectNoViolations(page, "a league that isn't available");
+    await page.goto(`/leagues/join#${INVITATION_CODE}`);
+    await expect(page.getByRole("button", { name: "Log in or sign up" })).toBeVisible();
+    await expectNoViolations(page, "an invitation, signed out");
+  });
 });
 
 test("watching a match", async ({ page, api }) => {

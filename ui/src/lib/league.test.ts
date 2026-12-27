@@ -1,12 +1,40 @@
 import { describe, expect, it } from "vitest";
-import { fixturesPath, newSeasonPath, readDivision, readIsFree, readLeague } from "@/lib/league";
+import {
+  administratorsPath,
+  fixturesPath,
+  invitationPath,
+  leaguePath,
+  newSeasonPath,
+  readDivision,
+  readInvitedTo,
+  readIsFree,
+  readLeague,
+  readLeagues,
+  readNewInvitation,
+  readPlayedDivision,
+  readPublicDivision,
+  readPublicLeague,
+} from "@/lib/league";
 
-const LEAGUE = {
+const PUBLIC_LEAGUE = {
   leagueId: "l1",
   name: "Eastwick",
+  description: "Mondays",
   address: "eastwick",
-  seasons: [{ seasonId: "s1", name: "Winter", status: "draft", divisionCount: 1 }],
-  manage: { version: 2, setup: { divisions: [["Anchor", "Bell"]], rules: { bestOf: 11, win: 3, draw: null } } },
+  seasons: [{ seasonId: "s1", name: "Winter", startDate: "2026-10-05", status: "live", divisionCount: 1 }],
+  currentSeasonId: "s1",
+};
+const LEAGUE = {
+  ...PUBLIC_LEAGUE,
+  isPublic: false,
+  role: "creator",
+  manage: {
+    version: 2,
+    oldAddresses: [],
+    administrators: [{ adminId: "a1", name: "Alice", isCreator: true, isYou: true }],
+    invitations: [{ invitationId: "i1", createdAt: "2026-10-05T09:00:00.000Z", expiresAt: "2026-10-12T09:00:00.000Z" }],
+    setup: { divisions: [["Anchor", "Bell"]], rules: { bestOf: 11, win: 3, draw: null } },
+  },
 };
 const DIVISION = {
   season: { seasonId: "s1", name: "Winter", startDate: "2026-10-05", status: "draft" },
@@ -16,9 +44,23 @@ const DIVISION = {
   version: 1,
 };
 
+const RULES = { bestOf: 11, win: 3, draw: null };
+const RESULT = { fixtureId: "f1", score: { home: 6, away: 2 }, oneEighties: [{ teamId: "t1", player: "Ann", count: 2 }], checkouts: [], bestLegs: [] };
+const PUBLIC_DIVISION = {
+  division: 1,
+  teams: DIVISION.teams,
+  fixtures: DIVISION.fixtures,
+  season: { ...DIVISION.season, rules: RULES },
+  results: [RESULT],
+  standings: [
+    { teamId: "t1", position: 1, isShared: false, played: 1, won: 1, drawn: 0, lost: 0, gamesFor: 6, gamesAgainst: 2, gamesDifference: 4, points: 3 },
+  ],
+  stats: { most180s: [{ position: 1, isShared: false, teamId: "t1", player: "Ann", count: 2 }], highestCheckouts: [], bestLegs: [] },
+};
+
 describe("reading responses", () => {
   it("keeps what the screens use, and refuses anything else", () => {
-    expect(readLeague({ ...LEAGUE, creatorName: "Alice" })).toEqual(LEAGUE);
+    expect(readLeague({ ...LEAGUE, somethingNew: 1 })).toEqual(LEAGUE);
     expect(readLeague({ ...LEAGUE, manage: null }).manage).toBeNull();
     expect(readDivision({ ...DIVISION, standings: [] })).toEqual(DIVISION);
     expect(readIsFree({ isFree: true })).toBe(true);
@@ -26,10 +68,34 @@ describe("reading responses", () => {
     expect(() => readDivision({ ...DIVISION, version: undefined })).toThrow();
     expect(() => readIsFree({})).toThrow();
   });
+
+  it("reads a league that anyone can see as one the reader doesn't run", () => {
+    expect(readPublicLeague(PUBLIC_LEAGUE)).toEqual({ ...PUBLIC_LEAGUE, isPublic: true, role: "viewer", manage: null });
+    expect(() => readPublicLeague({ ...PUBLIC_LEAGUE, leagueId: "" })).toThrow();
+  });
+
+  it("reads a division with its results, table and stats", () => {
+    const manage = { changeId: "c1", changedBy: "Alice", changedAt: "2026-10-06T09:00:00.000Z" };
+    const played = { ...PUBLIC_DIVISION, results: [{ ...RESULT, manage }], version: 3 };
+    expect(readPlayedDivision(played)).toEqual(played);
+    expect(() => readPlayedDivision(PUBLIC_DIVISION)).toThrow();
+    expect(readPublicDivision(PUBLIC_DIVISION)).toEqual({ ...PUBLIC_DIVISION, results: [{ ...RESULT, manage: null }], version: 0 });
+  });
+
+  it("reads the lists and invitations", () => {
+    const listed = { leagueId: "l1", address: "eastwick", name: "Eastwick", creatorName: "Alice", season: null, divisionCount: 1, teamCount: 2 };
+    expect(readLeagues({ leagues: [listed] })).toEqual([listed]);
+    expect(readNewInvitation({ code: "abc", league: LEAGUE })).toEqual({ code: "abc", league: LEAGUE });
+    const invitedTo = { name: "Eastwick", address: "eastwick", isAdministrator: false };
+    expect(readInvitedTo(invitedTo)).toEqual(invitedTo);
+  });
 });
 
 describe("paths", () => {
   it("name the league and season", () => {
+    expect(leaguePath("eastwick")).toBe("/leagues/eastwick");
+    expect(administratorsPath("a/b")).toBe("/leagues/a%2Fb/administrators");
+    expect(invitationPath("abc")).toBe("/leagues/join#abc");
     expect(newSeasonPath("a&b")).toBe("/leagues/season/new?id=a%26b");
     expect(fixturesPath("l1", "s1")).toBe("/leagues/season/fixtures?id=l1&season=s1");
   });
