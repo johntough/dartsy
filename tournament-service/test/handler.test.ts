@@ -325,6 +325,20 @@ describe('tournaments', () => {
     expect((await call('GET', `/tournaments/${ID}`)).statusCode).toBe(404);
   });
 
+  it('POST /tournaments/forgetMe leaves the tournaments, run by nobody', async () => {
+    await create();
+
+    expect((await call('POST', '/tournaments/forgetMe')).statusCode).toBe(204);
+
+    expect(bodyOf(await call('GET', `/tournaments/${ID}`))).toMatchObject({ creatorName: 'Deleted player', isCreator: false });
+  });
+
+  it('POST /tournaments/forgetMe answers 202 while there is more to do', async () => {
+    const tournamentService = { forgetCreator: async () => false } as unknown as TournamentService;
+    const forget = createHandler({ tournamentService } as unknown as Parameters<typeof createHandler>[0]);
+    expect((await forget(apiEvent('POST', '/tournaments/forgetMe'))).statusCode).toBe(202);
+  });
+
   it('GET /tournaments lists a tab', async () => {
     await create();
 

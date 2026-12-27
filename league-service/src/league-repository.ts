@@ -1,4 +1,4 @@
-import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
+import { ConditionalCheckFailedException, TransactionCanceledException } from '@aws-sdk/client-dynamodb';
 import {
   BatchGetCommand,
   type BatchGetCommandInput,
@@ -10,6 +10,7 @@ import {
   type QueryCommandInput,
   TransactWriteCommand,
   type TransactWriteCommandInput,
+  UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
 import { CODES_PARTITION, type StoredCode, codeKey, useCode } from '@dartsy/shared/creation-codes';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -301,6 +302,37 @@ export class DynamoDbLeagueRepository implements LeagueRepository {
 
   private async replaceWith(league: StoredLeague, expectedVersion: number, writes: Write[]): Promise<boolean> {
     return (await this.transact([this.putOver(toItem(league), expectedVersion), ...writes])) === undefined;
+  }
+
+  /** Only results have a changedBy. Their changeId stays, so a correction being made meanwhile is still accepted. */
+  async replaceChangedBy(leagueId: string, name: string, replacement: string): Promise<void> {
+    const results = await this.queryAll({
+      KeyConditionExpression: 'leagueId = :leagueId AND begins_with(itemKey, :seasons)',
+      FilterExpression: 'changedBy = :name',
+      ExpressionAttributeValues: { ':leagueId': leagueId, ':seasons': SEASON_PREFIX, ':name': name },
+      ProjectionExpression: 'leagueId, itemKey',
+      ConsistentRead: true,
+    });
+    for (let i = 0; i < results.length; i += WRITE_BATCH) {
+      await Promise.all(results.slice(i, i + WRITE_BATCH).map((key) => this.changeChangedBy(key, name, replacement)));
+    }
+  }
+
+  private async changeChangedBy(Key: Record<string, unknown>, name: string, replacement: string): Promise<void> {
+    try {
+      await this.client.send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key,
+          UpdateExpression: 'SET changedBy = :replacement',
+          ConditionExpression: 'changedBy = :name',
+          ExpressionAttributeValues: { ':name': name, ':replacement': replacement },
+        }),
+      );
+    } catch (error) {
+      // Cleared, or changed by someone else, since it was read.
+      if (!(error instanceof ConditionalCheckFailedException)) throw error;
+    }
   }
 
   /** Seasons, and all that's in them. The administrators' items stay until the league goes, so they can still find it. */

@@ -17,6 +17,7 @@ export default function ProfileScreen() {
           back("/");
         }}
         onCancel={() => back("/")}
+        onDeleteAccount={game.handleDeleteAccount}
       />
     </TaskScreen>
   );

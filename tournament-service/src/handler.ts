@@ -45,6 +45,7 @@ export interface Services {
 /** One function per route key: the Record type makes TypeScript require exactly the keys in routes.ts. */
 const routes: Record<RouteKey, RouteHandler<Services>> = {
   'POST /tournaments': createTournament,
+  'POST /tournaments/forgetMe': forgetMe,
   'POST /tournament-codes/check': checkCode,
   'GET /tournaments': listTournaments,
   'GET /tournaments/{tournamentId}': getTournament,
@@ -72,6 +73,14 @@ const deviceRoutes: Record<DeviceRouteKey, DeviceRouteHandler<Services>> = {
   'PUT /board/matches/{matchIndex}': saveBoardMatch,
   'PUT /board/matches/{matchIndex}/visits': saveBoardVisits,
 };
+
+/**
+ * Before the caller's account is deleted: the tournaments they created become a "Deleted player"'s. 202 if there's more to
+ * do: the same request again carries on.
+ */
+async function forgetMe({ caller }: ApiRequest, { tournamentService }: Services): Promise<HttpResponse> {
+  return empty((await tournamentService.forgetCreator(caller.subject)) ? 204 : 202);
+}
 
 /**
  * Stores a tournament, not drawn yet (spec: tournament-board-scoring, D28). The creator's name is their profile's,

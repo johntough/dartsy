@@ -138,6 +138,10 @@ export class FakeTournamentRepository implements TournamentRepository {
     venue.tournamentCount--;
   }
 
+  async findIdsByCreator(subject: string): Promise<string[]> {
+    return [...this.tournaments.values()].filter((one) => one.creatorSubject === subject).map((one) => one.tournamentId);
+  }
+
   async listByStatus(status: TournamentStatus, range: ListRange): Promise<TournamentSummary[]> {
     return this.range((tournament) => tournament.status === status, range);
   }

@@ -1,3 +1,4 @@
+import { DELETED_PLAYER } from '@dartsy/shared/creator-names';
 import { z } from 'zod';
 import { type LivePublisher, NO_LIVE_PUBLISHER, announce } from './board-live';
 import { logger } from './config';
@@ -322,6 +323,8 @@ export interface TournamentRepository {
   listByStatus(status: TournamentStatus, range: ListRange): Promise<TournamentSummary[]>;
   /** A venue's tournaments, whatever their status, by start. */
   listByVenue(venueKey: string, range: ListRange): Promise<TournamentSummary[]>;
+  /** The IDs of every tournament someone created, in no particular order. Eventually consistent. */
+  findIdsByCreator(subject: string): Promise<string[]>;
   /** A venue, by its key. */
   findVenue(venueKey: string): Promise<Venue | undefined>;
   /** Every venue. */
@@ -356,6 +359,10 @@ export function decodeCursor(cursor: string): TournamentKey {
 }
 
 const TournamentIdSchema = z.uuid();
+/** How long one request goes on taking a name off tournaments: the function has 10 seconds. */
+export const FORGET_BUDGET_MS = 5_000;
+/** How often that's tried on one tournament, when someone else changes it meanwhile. */
+const FORGET_ATTEMPTS = 3;
 const IndexSchema = z.string().regex(/^(0|[1-9]\d{0,3})$/).transform(Number);
 
 export class TournamentService {
@@ -637,6 +644,31 @@ export class TournamentService {
   }
 
   /** Stores a change as the next version, if no other change got there first. */
+  /**
+   * Takes someone's name and account off the tournaments they created, as they're deleting their account: the tournaments
+   * stay, for everyone else. False if there's more than fits in one request: the same request again carries on.
+   */
+  async forgetCreator(subject: string): Promise<boolean> {
+    const started = this.clock().getTime();
+    for (const tournamentId of await this.repository.findIdsByCreator(subject)) {
+      if (this.clock().getTime() - started >= FORGET_BUDGET_MS) return false;
+      await this.forgetCreatorOf(tournamentId, subject);
+    }
+    return true;
+  }
+
+  private async forgetCreatorOf(tournamentId: string, subject: string): Promise<void> {
+    for (let attempt = 0; attempt < FORGET_ATTEMPTS; attempt++) {
+      const tournament = await this.repository.find(tournamentId, true);
+      // Deleted, or already done: the index can be a moment behind.
+      if (tournament?.creatorSubject !== subject) return;
+      const { version } = tournament;
+      const forgotten = { ...tournament, creatorSubject: DELETED_PLAYER.subject, creatorName: DELETED_PLAYER.name, version: version + 1 };
+      if (await this.repository.replace(forgotten, version)) return;
+    }
+    throw conflict(`Tournament ${tournamentId} kept changing`);
+  }
+
   private async save(
     before: StoredTournament,
     changed: StoredTournament,

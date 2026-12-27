@@ -234,6 +234,13 @@ export function tournamentRepositoryContract(
       ]);
     });
 
+    it("finds the tournaments someone created, and only theirs", async () => {
+      await createAll(tournament(1), tournament(2, { creatorSubject: 'bob' }), tournament(3));
+
+      expect((await repository.findIdsByCreator('alice')).toSorted()).toEqual([1, 3].map(tournamentId));
+      expect(await repository.findIdsByCreator('carol')).toEqual([]);
+    });
+
     it("lists a venue's tournaments, of any status, and only that venue's", async () => {
       const plough = { venueKey: 'the-plough', venueName: 'The Plough' };
       await createAll(

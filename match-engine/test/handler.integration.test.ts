@@ -1,4 +1,6 @@
+import { PutCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { AccountDeletionService } from '../src/account-deletion';
 import { createHandler } from '../src/handler';
 import type { HttpResponse } from '@dartsy/shared/http';
 import { MatchHistoryService } from '../src/match-history';
@@ -17,6 +19,7 @@ import { DynamoDbFinish121HistoryRepository } from '../src/finish-121-history-re
 import { RoundTheBoardService } from '../src/round-the-board';
 import { RoundTheBoardHistoryService } from '../src/round-the-board-history';
 import { DynamoDbRoundTheBoardHistoryRepository } from '../src/round-the-board-history-repository';
+import { DynamoDbPlayerHistory } from '../src/player-history-repository';
 import { DynamoDbUserRepository, EMPTY_LIFETIME_STATS } from '../src/user-repository';
 import { UserService } from '../src/user-service';
 import { useDynamoDbLocal } from './dynamodb-local';
@@ -34,32 +37,46 @@ const dynamo = useDynamoDbLocal();
 let publisher: FakePublisher;
 let matches: DynamoDbMatchRepository;
 let handler: ReturnType<typeof createHandler>;
+/** The tables a player's finished games are in, the matches' first. */
+let historyTables: string[];
+let deletedSignIns: string[];
 
 beforeEach(async () => {
   const users = new DynamoDbUserRepository(dynamo.client, await dynamo.createTable('users', 'idpSubject'));
   matches = new DynamoDbMatchRepository(dynamo.client, await dynamo.createTable('matches', 'matchId'));
   publisher = new FakePublisher();
+  deletedSignIns = [];
+  const [matchHistory, roundTheBoard, bobs27, finish121, cricket] = await Promise.all([
+    dynamo.createMatchHistoryTable(),
+    ...Array.from({ length: 4 }, () => dynamo.createRoundTheBoardHistoryTable()),
+  ]) as [string, string, string, string, string];
+  historyTables = [matchHistory, roundTheBoard, bobs27, finish121, cricket];
   handler = createHandler({
     matchService: new MatchService(matches, publisher),
     userService: new UserService(users, new FakeUserInfoClient({ email: 'alice@example.com', name: 'Alice' })),
+    accountDeletionService: new AccountDeletionService(
+      historyTables.map((table, i) => new DynamoDbPlayerHistory(dynamo.client, table, i === 0 ? 'matchId' : 'gameId')),
+      users,
+      { delete: async (username) => void deletedSignIns.push(username) },
+    ),
     matchHistoryService: new MatchHistoryService(
-      new DynamoDbMatchHistoryRepository(dynamo.client, await dynamo.createMatchHistoryTable()),
+      new DynamoDbMatchHistoryRepository(dynamo.client, matchHistory),
     ),
     roundTheBoardService: new RoundTheBoardService(new FakeRoundTheBoardPublisher()),
     roundTheBoardHistoryService: new RoundTheBoardHistoryService(
-      new DynamoDbRoundTheBoardHistoryRepository(dynamo.client, await dynamo.createRoundTheBoardHistoryTable()),
+      new DynamoDbRoundTheBoardHistoryRepository(dynamo.client, roundTheBoard),
     ),
     bobs27Service: new Bobs27Service(new FakeRoundTheBoardPublisher()),
     bobs27HistoryService: new Bobs27HistoryService(
-      new DynamoDbBobs27HistoryRepository(dynamo.client, await dynamo.createRoundTheBoardHistoryTable()),
+      new DynamoDbBobs27HistoryRepository(dynamo.client, bobs27),
     ),
     finish121Service: new Finish121Service(new FakeRoundTheBoardPublisher()),
     finish121HistoryService: new Finish121HistoryService(
-      new DynamoDbFinish121HistoryRepository(dynamo.client, await dynamo.createRoundTheBoardHistoryTable()),
+      new DynamoDbFinish121HistoryRepository(dynamo.client, finish121),
     ),
     cricketService: new CricketService(new FakeRoundTheBoardPublisher()),
     cricketHistoryService: new CricketHistoryService(
-      new DynamoDbCricketHistoryRepository(dynamo.client, await dynamo.createRoundTheBoardHistoryTable()),
+      new DynamoDbCricketHistoryRepository(dynamo.client, cricket),
     ),
   });
 });
@@ -193,5 +210,29 @@ describe('a player playing a match', () => {
 
     expect((await call('GET', `/match/restore/${matchId}`, { subject: 'mallory' })).statusCode).toBe(403);
     expect((await call('GET', '/match/restore/no-such-match')).statusCode).toBe(404);
+  });
+});
+
+describe('a player deleting their account', () => {
+  it("leaves nothing of theirs in any table, and everything of everyone else's", async () => {
+    for (const subject of ['alice', 'bob']) {
+      await call('PUT', '/user/me', { subject });
+      for (const [i, TableName] of historyTables.entries()) {
+        const key = i === 0 ? { matchId: 'm1' } : { gameId: 'g1' };
+        await dynamo.client.send(
+          new PutCommand({ TableName, Item: { idpSubject: subject, ...key, completedAt: '2026-12-10T18:30:00.000Z' } }),
+        );
+      }
+    }
+
+    expect((await call('DELETE', '/user/me', { claims: { username: 'google_1' } })).statusCode).toBe(204);
+
+    expect(deletedSignIns).toEqual(['google_1']);
+    expect((await call('GET', '/user/me')).statusCode).toBe(404);
+    expect((await call('GET', '/user/me', { subject: 'bob' })).statusCode).toBe(200);
+    for (const TableName of historyTables) {
+      const { Items = [] } = await dynamo.client.send(new ScanCommand({ TableName }));
+      expect(Items.map((item) => item.idpSubject)).toEqual(['bob']);
+    }
   });
 });

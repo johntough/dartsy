@@ -141,12 +141,14 @@ else
       AttributeName=status,AttributeType=S \
       AttributeName=venueKey,AttributeType=S \
       AttributeName=startOrder,AttributeType=S \
+      AttributeName=creatorSubject,AttributeType=S \
     --key-schema AttributeName=tournamentId,KeyType=HASH \
     --global-secondary-indexes \
       "IndexName=byStatus,KeySchema=[{AttributeName=status,KeyType=HASH},{AttributeName=startOrder,KeyType=RANGE}],Projection={ProjectionType=INCLUDE,NonKeyAttributes=[$summary,venueKey]}" \
       "IndexName=byVenueStartsAt,KeySchema=[{AttributeName=venueKey,KeyType=HASH},{AttributeName=startOrder,KeyType=RANGE}],Projection={ProjectionType=INCLUDE,NonKeyAttributes=[$summary,status]}" \
+      "IndexName=byCreator,KeySchema=[{AttributeName=creatorSubject,KeyType=HASH},{AttributeName=tournamentId,KeyType=RANGE}],Projection={ProjectionType=KEYS_ONLY}" \
     --billing-mode PAY_PER_REQUEST >/dev/null
-  echo "Created table tournaments (tournamentId; indexes byStatus, byVenueStartsAt)"
+  echo "Created table tournaments (tournamentId; indexes byStatus, byVenueStartsAt, byCreator)"
 fi
 
 if ddb describe-table --table-name venues >/dev/null 2>&1; then

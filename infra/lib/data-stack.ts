@@ -21,6 +21,7 @@ import {
   ROUND_THE_BOARD_HISTORY_INDEX_NAME,
   ROUND_THE_BOARD_HISTORY_TABLE_NAME,
   ROUND_THE_BOARD_QUEUE_NAME,
+  TOURNAMENTS_BY_CREATOR_INDEX_NAME,
   TOURNAMENTS_BY_STATUS_INDEX_NAME,
   TOURNAMENTS_BY_VENUE_STARTS_AT_INDEX_NAME,
   TOURNAMENTS_TABLE_NAME,
@@ -289,7 +290,7 @@ export class DataStack extends Stack {
       partitionKey: { name: 'tournamentId', type: AttributeType.STRING },
       // Unlike the local indexes above, these can be changed or added to later. Their caps are their own: a list page
       // reads about 6 KB, and they're only written when what a list shows changes: a tournament created, edited, drawn,
-      // finished or deleted. Both sort by startOrder, "<startsAt>#<tournamentId>", as an index gives no order to
+      // finished or deleted. The first two sort by startOrder, "<startsAt>#<tournamentId>", as an index gives no order to
       // tournaments that start at the same moment, so a list couldn't be paged (tournament-service's startOrder).
       globalSecondaryIndexes: [
         {
@@ -309,6 +310,15 @@ export class DataStack extends Stack {
           sortKey: { name: 'startOrder', type: AttributeType.STRING },
           projectionType: ProjectionType.INCLUDE,
           nonKeyAttributes: [...TOURNAMENT_SUMMARY_ATTRIBUTES, 'status'],
+          maxReadRequestUnits: MAX_REQUEST_UNITS_PER_SECOND,
+          maxWriteRequestUnits: MAX_REQUEST_UNITS_PER_SECOND,
+        },
+        {
+          // The tournaments someone created, to take their name off when they delete their account.
+          indexName: TOURNAMENTS_BY_CREATOR_INDEX_NAME,
+          partitionKey: { name: 'creatorSubject', type: AttributeType.STRING },
+          sortKey: { name: 'tournamentId', type: AttributeType.STRING },
+          projectionType: ProjectionType.KEYS_ONLY,
           maxReadRequestUnits: MAX_REQUEST_UNITS_PER_SECOND,
           maxWriteRequestUnits: MAX_REQUEST_UNITS_PER_SECOND,
         },

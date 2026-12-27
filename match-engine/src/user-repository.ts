@@ -1,5 +1,5 @@
 import { ConditionalCheckFailedException, DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { ProfileUpdate } from '@dartsy/shared/match-state';
 
 /** A user's lifetime stats, written only by match-completion-service. A missing field reads as 0. */
@@ -68,6 +68,9 @@ export interface UserRepository {
 
   /** Changes only name and location, and only on an existing user. Returns false if there's no such user. */
   updateProfile(idpSubject: string, update: ProfileUpdate): Promise<boolean>;
+
+  /** Deletes the user, with their lifetime stats. Does nothing if there's no such user. */
+  delete(idpSubject: string): Promise<void>;
 }
 
 /**
@@ -170,6 +173,10 @@ export class DynamoDbUserRepository implements UserRepository {
       }
       throw error;
     }
+  }
+
+  async delete(idpSubject: string): Promise<void> {
+    await this.client.send(new DeleteCommand({ TableName: this.tableName, Key: { idpSubject } }));
   }
 }
 

@@ -13,7 +13,7 @@ Everything runs in AWS `eu-west-2` (London).
 | Service | What it's responsible for |
 |---|---|
 | `ui` | The Next.js web app, hosted on Amplify Hosting. It handles sign-in with Cognito, runs the match in the browser (scoring, checkouts, the bot) and keeps the match in local storage, so a refresh doesn't lose it. It saves to match-engine at the end of each leg. Round the Board (doubles 1 to 20, a hit or a miss per dart), Bob's 27 (three darts at each double, for points) 121 Finish (nine darts to check out a target that moves up and down) and Cricket (20 to 15 and the bull against a bot of six levels, entered by tapping the board) also run in the browser and are each sent once, when finished. `/board` is board mode: a device paired by a QR code scores one board of a tournament, with no menu or other screens. `src/proxy.ts` sets a per-request Content-Security-Policy. |
-| `match-engine` | The HTTP API, a TypeScript Lambda behind an API Gateway HTTP API. A Cognito JWT authorizer checks every request first. It registers users on first sign-in (reading their details from Cognito's userInfo endpoint), stores profiles and in-progress matches in DynamoDB, and returns lifetime stats. When a match finishes, it puts the match on the match-completion queue, and a finished practice game, Round the Board, Bob's 27, 121 Finish or Cricket, on the round-the-board-complete queue. It lists a player's match history and each practice game's history, read-only. See `specs/match-engine-to-typescript-lambda-mvp.md`. |
+| `match-engine` | The HTTP API, a TypeScript Lambda behind an API Gateway HTTP API. A Cognito JWT authorizer checks every request first. It registers users on first sign-in (reading their details from Cognito's userInfo endpoint), stores profiles and in-progress matches in DynamoDB, and returns lifetime stats. When a match finishes, it puts the match on the match-completion queue, and a finished practice game, Round the Board, Bob's 27, 121 Finish or Cricket, on the round-the-board-complete queue. It lists a player's match history and each practice game's history. A player can delete their account from their profile (see [Deleting an account](#deleting-an-account)). See `specs/match-engine-to-typescript-lambda-mvp.md`. |
 | `tournament-service` | Tournaments and venues: a second TypeScript Lambda on match-engine's HTTP API, with its own `/tournaments` and `/venues` routes behind the same Cognito checks, and `/board` routes for the devices that score a tournament's boards: each has a token for one board, checked by the function. It keeps tournaments, scheduled for a date and time, makes their draws when their organisers ask, puts their matches onto boards, keeps their results, stats and venues, and lists them for every player: live, upcoming and finished. From the users table it can read only a player's name. See `specs/tournaments.md` and `specs/tournament-board-scoring.md`. |
 | `league-service` | Leagues (`specs/leagues.md`): a third TypeScript Lambda on match-engine's HTTP API, with its own table. It keeps leagues, their short addresses, seasons, divisions and fixtures, and decides who can see and change each. It also keeps each match's result, works out the tables and stats from them, and has two read-only routes that show a public league without signing in. Its creator can invite other administrators, with links that work once. The app's Leagues tab uses it, and a league's own page (`/leagues/<address>`), which anyone can open unless it's private. From the users table it can read only a player's name. |
 | `shared` | Code match-engine, tournament-service and league-service use, bundled into each (a `file:` dependency, never deployed by itself): the match and its plausibility rules, and the HTTP API's requests, routes, callers and responses, how names are read and normalised, and how secrets are made and hashed. `shared/testing` has the event and match fixtures their tests share. |
@@ -56,6 +56,8 @@ Unit tests (`test/*.test.ts`):
   (`test/*-repository-contract.ts`) as the DynamoDB repositories, so they behave alike.
 - **`user-service.test.ts`, `cognito-user-info.test.ts`**: registering a user on first sign-in (from Cognito's
   userInfo endpoint), profile updates and lifetime stats.
+- **`account-deletion.test.ts`, `cognito-sign-ins.test.ts`**: deleting an account: what goes, in which order, over
+  several requests when there's a lot, and carrying on after a failure.
 - **`routes.test.ts`**: match-engine's, tournament-service's and league-service's route lists, which the handlers, the local gateway and
   `infra/` share: no route in two, as the API refuses the same one twice, and no catch-all.
 - **`match-completion-publisher.test.ts`**: the SQS message, plus a **contract test** against
@@ -453,7 +455,7 @@ build against the stack in `docker-compose.yaml` (the gateway's JWT authorizer, 
 DynamoDB Local, ElasticMQ and both match-completion-service Lambdas), with the CSP enforced. They check each service's
 hand-off to the next, which no other test does: a first sign-in registers the player; a finished match is saved and
 reaches the player's lifetime stats through the queue; a refresh after a saved leg is checked against the server's
-copy; a profile change is kept; a finished Round the Board, Bob's 27, 121 Finish or Cricket game is accepted and reaches its history; a tournament is listed as upcoming, edited, drawn, takes
+copy; a profile change is kept; a deleted account is gone, with its history, sign-in and name on a tournament; a finished Round the Board, Bob's 27, 121 Finish or Cricket game is accepted and reaches its history; a tournament is listed as upcoming, edited, drawn, takes
 a result, survives a reload and is found under its venue; a league and its season are made, given a fixture and taken live, then an invited administrator enters its result and a visitor sees it; a device's token opens its board and nothing
 else; a tournament is scored on two paired devices, from its draw to its winner's stats, as someone else follows it;
 a code made by the real script makes one tournament or one league, and no more; and a live-viewing match is watched
@@ -493,6 +495,31 @@ npm run codes -- cancel tournament <ID from the list>
 
 Add `--local` for the local stack's own codes. Codes are stored as hashes, so a lost one is cancelled and replaced. Keep
 real codes and people's details out of this repo, which is public.
+
+## Deleting an account
+
+"Delete Account" on the profile page, once the player has typed "delete", first sends `POST /tournaments/forgetMe` and
+`POST /leagues/forgetMe`. In each tournament the player created, and each league they run, their name becomes "Deleted
+player" and their account's ID is removed; so does their name as the last to change a league's results. If either fails,
+nothing has been deleted.
+
+Then it sends `DELETE /user/me`. match-engine deletes the player's items from the match history and the four practice
+history tables, then their user (profile and lifetime stats), then their Cognito user, which holds their name and email.
+Each request can be repeated: 202 means there's more to do, and the UI asks again. The UI then forgets the player's games
+on that device and signs out. Signing in again makes a new, empty account.
+
+What stays:
+
+- Tournaments and leagues the player created or helps run, without their name. The dialog says so. Nobody can manage a
+  tournament, or do what only a league's creator can, once its creator's account is gone.
+- Names typed in as players, in a tournament, a league's results or someone else's match: they aren't linked to accounts.
+- Their name on results they entered in a league they had already stopped running: nothing links those to them any more.
+- A match being played, until it expires (within a day).
+- Backups (point-in-time recovery), for up to 35 days, and logs, for up to 30.
+- A game finished moments before, if it's still on its queue: match-completion-service then stores it under a user ID that no
+  longer belongs to anyone.
+
+Run locally, the Cognito user is kept: the local stack has no AWS credentials, and shares the live user pool.
 
 ## Running locally
 

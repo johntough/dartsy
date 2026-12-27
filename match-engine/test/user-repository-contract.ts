@@ -34,6 +34,17 @@ export function userRepositoryContract(name: string, setUp: () => Promise<UserCo
       ({ repository, seed } = await setUp());
     });
 
+    it('deletes a user, stats and all, and only that one', async () => {
+      await seed(storedUser());
+      await seed(storedUser({ idpSubject: 'player-2' }));
+
+      await repository.delete('player-1');
+      await repository.delete('player-1');
+
+      expect(await repository.findById('player-1')).toBeUndefined();
+      expect(await repository.findById('player-2')).toEqual(storedUser({ idpSubject: 'player-2' }));
+    });
+
     it('returns undefined for an unknown user', async () => {
       expect(await repository.findById('missing')).toBeUndefined();
     });

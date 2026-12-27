@@ -62,6 +62,8 @@ export class FakeMatchEngine {
   user: PlayerProfile = { ...ALICE };
   /** Whether GET /user/me finds the user (a first sign-in isn't registered until PUT /user/me). */
   registered = true;
+  /** How many requests deleting the account takes: each before the last answers 202. */
+  accountDeletionsLeft = 1;
   matches = new Map<string, MatchData>();
   lifetimeStats: Omit<LifetimeStats, "winPercentage" | "lifetimeAverage" | "firstNineAverage"> = {
     gamesPlayed: 0,
@@ -154,6 +156,7 @@ export class FakeMatchEngine {
       const codes = path.startsWith("/league") ? this.leagueCodes : this.tournamentCodes;
       return codes.includes(code) ? new Response(null, { status: 204 }) : json({ message: "Not Found" }, 404);
     }
+    if (method === "POST" && /^\/(tournaments|leagues)\/forgetMe$/.test(path)) return new Response(null, { status: 204 });
     if (/^\/(tournaments|venues)(\/|\?|$)/.test(path)) return this.answerTournaments(method, path, body);
     if (/^\/(leagues|league-addresses|league-invitations|public)[/?]/.test(`${path}/`)) {
       const { status, body: answered } = answerLeagues(this.leagues, this.leagueCodes, this.user.idpSubject, method, path, body);
@@ -164,6 +167,12 @@ export class FakeMatchEngine {
     if (route === "PUT /user/me") {
       this.registered = true;
       return json(this.user);
+    }
+    if (route === "DELETE /user/me") {
+      this.accountDeletionsLeft--;
+      if (this.accountDeletionsLeft > 0) return new Response(null, { status: 202 });
+      this.registered = false;
+      return new Response(null, { status: 204 });
     }
     if (route === "PUT /user/me/profile") {
       Object.assign(this.user, body);

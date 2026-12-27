@@ -47,6 +47,7 @@ export const CRICKET_HISTORY_INDEX_NAME = 'byCompletedAt';
 export const TOURNAMENTS_TABLE_NAME = 'dartsy-tournaments';
 export const TOURNAMENTS_BY_STATUS_INDEX_NAME = 'byStatus';
 export const TOURNAMENTS_BY_VENUE_STARTS_AT_INDEX_NAME = 'byVenueStartsAt';
+export const TOURNAMENTS_BY_CREATOR_INDEX_NAME = 'byCreator';
 export const VENUES_TABLE_NAME = 'dartsy-venues';
 /** Boards and the matches scored on them (spec: tournament-board-scoring, D3). */
 export const TOURNAMENT_SCORING_TABLE_NAME = 'dartsy-tournament-scoring';

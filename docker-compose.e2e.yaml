@@ -38,6 +38,9 @@ services:
     environment:
       COGNITO_DOMAIN: auth.dartsy.test
       COGNITO_USER_INFO_URL: http://fake-cognito:9000/oauth2/userInfo
+      # Deleting an account deletes its user here. (The dev stack has no user pool set, so keeps the Cognito user.)
+      COGNITO_USER_POOL_ID: eu-west-2_e2eStack
+      AWS_ENDPOINT_URL_COGNITO_IDENTITY_PROVIDER: http://fake-cognito:9000
     depends_on:
       fake-cognito:
         condition: service_healthy

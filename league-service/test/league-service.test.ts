@@ -279,6 +279,64 @@ describe('delete', () => {
   });
 });
 
+describe('forgetAdministrator', () => {
+  const deleted = { subject: 'deleted', name: 'Deleted player' };
+
+  it("takes a creator's name and account off the league and its results, and leaves it to the others", async () => {
+    await withSeason('live');
+    const before = structuredClone(stored());
+    const [byAlice, byBob] = [storedResult(1, { changedBy: 'Alice' }), storedResult(2, { changedBy: 'Bob' })];
+    await repository.saveResult(byAlice, null);
+    await repository.saveResult(byBob, null);
+
+    expect(await service.forgetAdministrator('alice')).toBe(true);
+
+    const [alice, bob] = before.administrators;
+    expect(stored()).toEqual({ ...before, administrators: [{ ...alice, ...deleted }, bob], version: before.version + 1 });
+    expect([...repository.results.values()]).toEqual([{ ...byAlice, changedBy: 'Deleted player' }, byBob]);
+    expect(await service.list('alice', 'mine')).toEqual([]);
+    expect(await service.find(LEAGUE_ID, 'bob')).toMatchObject({ creatorName: 'Deleted player', role: 'administrator' });
+    expect(repository.finds.find(({ what }) => what === 'league')).toEqual({ what: 'league', consistent: true });
+  });
+
+  it('does the same for someone who helps run it', async () => {
+    await withSeason('live');
+    await service.forgetAdministrator('bob');
+    expect(stored().administrators).toMatchObject([{ name: 'Alice', subject: 'alice' }, { ...deleted, isCreator: false }]);
+  });
+
+  it('tries again when the league is changed meanwhile, but not for ever', async () => {
+    await withSeason('live');
+    changeLeagueFirst();
+    expect(await service.forgetAdministrator('alice')).toBe(true);
+    expect(stored().administrators[0]).toMatchObject(deleted);
+
+    repository.removeAdministrator = async () => false;
+    expect(await statusOf(service.forgetAdministrator('bob'))).toBe(409);
+  });
+
+  it("passes over one the index still has, that's deleted or already done", async () => {
+    await withSeason('live');
+    const before = structuredClone(stored());
+    repository.findByAdministrator = async () => [storedLeague(), storedLeague({ leagueId: uuid(9) })];
+    expect(await service.forgetAdministrator('carol')).toBe(true);
+    expect(stored()).toEqual(before);
+  });
+
+  it('stops when its time is up, and carries on when asked again', async () => {
+    for (const n of [1, 2, 3]) repository.store(storedLeague({ leagueId: uuid(n), addresses: [`league-${n}`] }));
+    const replace = repository.replaceChangedBy.bind(repository);
+    repository.replaceChangedBy = async (...args) => {
+      now += DELETE_BUDGET_MS / 2;
+      return replace(...args);
+    };
+    expect(await service.forgetAdministrator('alice')).toBe(false);
+    expect(await repository.findByAdministrator('alice')).toHaveLength(1);
+    expect(await service.forgetAdministrator('alice')).toBe(true);
+    expect(await repository.findByAdministrator('alice')).toEqual([]);
+  });
+});
+
 describe('codes (creation-codes)', () => {
   it('makes one league, and its first season', async () => {
     const create = (code: string) => statusOf(service.create('alice', 'Alice', createLeagueRequest({ code })));

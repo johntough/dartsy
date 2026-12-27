@@ -8,6 +8,7 @@
  *
  *   GET  /.well-known/jwks.json  the public key (the gateway's JWKS_URL)
  *   GET  /oauth2/userInfo        the caller's sub, name and email, for a token it signed (match-engine's userInfo URL)
+ *   POST /                       Cognito's API, of which only AdminDeleteUser: match-engine deleting an account
  *   POST /e2e/users              {name, email}: a new user, signed in. Returns their sub and tokens, which the tests
  *                                store as Amplify's session. Test-only: Cognito has nothing like it.
  *   GET  /health
@@ -24,6 +25,9 @@ const TOKEN_LIFETIME_SECONDS = 3600;
 const KEY_ID = randomUUID();
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const jwks = { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: KEY_ID, alg: 'RS256', use: 'sig' }] };
+
+/** The username of a user signed in with Google. */
+const usernameOf = (sub) => `google_${sub.replaceAll('-', '')}`;
 
 /** sub -> { name, email } */
 const users = new Map();
@@ -49,7 +53,7 @@ function verifiedAccessToken(token) {
 /** Tokens shaped as Cognito's for a user signed in with Google. */
 function tokensFor(sub, { name, email }) {
   const now = Math.floor(Date.now() / 1000);
-  const username = `google_${sub.replaceAll('-', '')}`;
+  const username = usernameOf(sub);
   const common = { sub, iss: ISSUER, iat: now, auth_time: now, exp: now + TOKEN_LIFETIME_SECONDS };
   return {
     sub,
@@ -89,6 +93,13 @@ const server = createServer(async (req, res) => {
       const user = claims && users.get(claims.sub);
       if (!user) return send(res, 401, { error: 'invalid_token' });
       return send(res, 200, { sub: claims.sub, username: claims.username, ...user });
+    }
+    if (route === 'POST /' && req.headers['x-amz-target'] === 'AWSCognitoIdentityProviderService.AdminDeleteUser') {
+      const { Username } = await readJson(req);
+      const sub = [...users.keys()].find((key) => usernameOf(key) === Username);
+      if (sub === undefined) return send(res, 400, { __type: 'UserNotFoundException', message: 'User does not exist.' });
+      users.delete(sub);
+      return send(res, 200, {});
     }
     if (route === 'POST /e2e/users') {
       const { name, email } = await readJson(req);
