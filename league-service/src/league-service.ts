@@ -1,4 +1,5 @@
 import { type StoredCode, hashCode, isUsable } from '@dartsy/shared/creation-codes';
+import { DELETED_PLAYER } from '@dartsy/shared/creator-names';
 import { badRequest, conflict, forbidden, notFound } from '@dartsy/shared/http';
 import { hashSecret, newSecret } from '@dartsy/shared/secrets';
 import { z } from 'zod';
@@ -60,7 +61,7 @@ import { resultError } from './result-rules';
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A season starts within a year of today (D10). The extra two days cover a leap year, and any time zone. */
 const START_RANGE_MS = 367 * DAY_MS;
-/** How long one request goes on deleting: the function has 10 seconds. */
+/** How long one request goes on deleting, or taking a name off leagues: the function has 10 seconds. */
 export const DELETE_BUDGET_MS = 5_000;
 /** How long an invitation can be used for (D42). */
 export const INVITATION_MS = 7 * DAY_MS;
@@ -131,7 +132,10 @@ export interface LeagueRepository {
   removeInvitation(league: StoredLeague, expectedVersion: number, invitation: Invitation): Promise<boolean>;
   /** Replaces a league that has a new administrator, whose own list it's then in. */
   addAdministrator(league: StoredLeague, expectedVersion: number, administrator: Administrator): Promise<boolean>;
+  /** Replaces a league that one no longer runs, which leaves their own list. */
   removeAdministrator(league: StoredLeague, expectedVersion: number, administrator: Administrator): Promise<boolean>;
+  /** Changes who's named as having last changed a league's results, wherever it's `name`. */
+  replaceChangedBy(leagueId: string, name: string, replacement: string): Promise<void>;
   /** Deletes some of what a league holds besides itself. True if there may be more. */
   deleteSomeContents(leagueId: string): Promise<boolean>;
   /** Deletes a league that holds nothing else, freeing its addresses and cancelling its invitations. False if it has changed. */
@@ -577,6 +581,32 @@ export class LeagueService {
       const isSaved = await this.repository.removeAdministrator(updated, league.version, administrator);
       return isSaved ? (viewFor(updated, subject) ?? null) : undefined;
     });
+  }
+
+  /**
+   * Takes someone's name and account off the leagues they run, as they're deleting their account: the leagues stay, for
+   * everyone else. False if there's more than fits in one request: the same request again carries on.
+   */
+  async forgetAdministrator(subject: string): Promise<boolean> {
+    const started = this.clock().getTime();
+    for (const { leagueId } of await this.repository.findByAdministrator(subject)) {
+      if (this.clock().getTime() - started >= DELETE_BUDGET_MS) return false;
+      await this.untilSaved(`League ${leagueId}`, async () => (await this.forgetIn(leagueId, subject)) || undefined);
+    }
+    return true;
+  }
+
+  /** False if someone else's change got in first. */
+  private async forgetIn(leagueId: string, subject: string): Promise<boolean> {
+    const league = await this.repository.find(leagueId, true);
+    const administrator = league && administratorFor(league, subject);
+    // Deleted, or already done: the index can be a moment behind.
+    if (administrator === undefined) return true;
+    // Results have only a name, so another administrator's of the same name are changed too. First, as once the league is
+    // changed it's no longer found.
+    await this.repository.replaceChangedBy(leagueId, administrator.name, DELETED_PLAYER.name);
+    const administrators = league!.administrators.map((other) => (other === administrator ? { ...other, ...DELETED_PLAYER } : other));
+    return this.repository.removeAdministrator(changed(league!, { administrators }), league!.version, administrator);
   }
 
   /**

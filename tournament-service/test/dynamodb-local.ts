@@ -91,11 +91,20 @@ export function useDynamoDbLocal(): DynamoDbLocal {
           { AttributeName: 'status', AttributeType: 'S' },
           { AttributeName: 'venueKey', AttributeType: 'S' },
           { AttributeName: 'startOrder', AttributeType: 'S' },
+          { AttributeName: 'creatorSubject', AttributeType: 'S' },
         ],
         KeySchema: [{ AttributeName: 'tournamentId', KeyType: 'HASH' }],
         GlobalSecondaryIndexes: [
           index('byStatus', 'status', ['venueKey']),
           index('byVenueStartsAt', 'venueKey', ['status']),
+          {
+            IndexName: 'byCreator',
+            KeySchema: [
+              { AttributeName: 'creatorSubject', KeyType: 'HASH' },
+              { AttributeName: 'tournamentId', KeyType: 'RANGE' },
+            ],
+            Projection: { ProjectionType: 'KEYS_ONLY' },
+          },
         ],
         BillingMode: 'PAY_PER_REQUEST',
       }),

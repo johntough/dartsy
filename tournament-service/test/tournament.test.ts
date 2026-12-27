@@ -9,6 +9,7 @@ import {
   DrawRequestSchema,
   EditTournamentRequestSchema,
   MoveMatchRequestSchema,
+  FORGET_BUDGET_MS,
   PAGE_SIZE,
   RecordResultRequestSchema,
   RenamePlayerRequestSchema,
@@ -481,6 +482,64 @@ describe('TournamentService', () => {
       expect((await rejection(service.delete(ID, 'bob'))).statusCode).toBe(403);
       expect(repository.tournaments.has(ID)).toBe(true);
       expect((await rejection(service.delete(tournamentId(9), 'alice'))).statusCode).toBe(404);
+    });
+  });
+
+  describe('forgetCreator', () => {
+    const forgotten = { creatorSubject: 'deleted', creatorName: 'Deleted player' };
+
+    it("takes the creator's name and account off all their tournaments, changing nothing else", async () => {
+      const first = await seed({ version: 4 });
+      const second = await seed({ tournamentId: tournamentId(2) });
+      const bobs = await seed({ tournamentId: tournamentId(3), creatorSubject: 'bob', creatorName: 'Bob' });
+
+      expect(await service.forgetCreator('alice')).toBe(true);
+
+      expect([...repository.tournaments.values()]).toEqual([
+        { ...first, ...forgotten, version: 5 },
+        { ...second, ...forgotten, version: second.version + 1 },
+        bobs,
+      ]);
+      expect(repository.finds.every(({ consistent }) => consistent)).toBe(true);
+      expect((await rejection(service.delete(ID, 'alice'))).statusCode).toBe(403);
+    });
+
+    it('tries again when the tournament is changed meanwhile, but not for ever', async () => {
+      await seed();
+      const replace = repository.replace.bind(repository);
+      let losses = 2;
+      repository.replace = async (...args) => (losses-- > 0 ? false : replace(...args));
+
+      expect(await service.forgetCreator('alice')).toBe(true);
+      expect(repository.tournaments.get(ID)).toMatchObject(forgotten);
+
+      await seed();
+      losses = 3;
+      expect((await rejection(service.forgetCreator('alice'))).statusCode).toBe(409);
+    });
+
+    it("passes over one the index still has, that's deleted or already done", async () => {
+      const done = await seed({ creatorSubject: 'deleted', creatorName: 'Deleted player' });
+      repository.findIdsByCreator = async () => [ID, tournamentId(9)];
+
+      expect(await service.forgetCreator('alice')).toBe(true);
+      expect([...repository.tournaments.values()]).toEqual([done]);
+    });
+
+    it('stops when its time is up, and carries on when asked again', async () => {
+      for (const n of [1, 2, 3]) await seed({ tournamentId: tournamentId(n) });
+      let now = 0;
+      const find = repository.find.bind(repository);
+      repository.find = async (...args) => {
+        now += FORGET_BUDGET_MS / 2;
+        return find(...args);
+      };
+      service = new TournamentService(repository, (max) => max - 1, () => new Date(now));
+
+      expect(await service.forgetCreator('alice')).toBe(false);
+      expect(await repository.findIdsByCreator('alice')).toEqual([tournamentId(3)]);
+      expect(await service.forgetCreator('alice')).toBe(true);
+      expect(await repository.findIdsByCreator('alice')).toEqual([]);
     });
   });
 

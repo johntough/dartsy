@@ -118,6 +118,10 @@ test("Play, setup, game, match stats, lifetime stats and profile screens", async
   // Until it's open, the title checked for is still the last screen's.
   await expect(page.getByRole("heading", { name: "Profile", exact: true })).toBeVisible();
   await expectNoViolations(page, "profile");
+
+  await page.getByRole("button", { name: "Delete Account" }).click();
+  await expect(page.getByRole("alertdialog", { name: "Delete Your Account?" })).toBeVisible();
+  await expectNoViolations(page, "deleting the account");
 });
 
 test("the game history screens", async ({ page, api }) => {

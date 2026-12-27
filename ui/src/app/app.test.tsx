@@ -13,6 +13,7 @@ import {
   roundTheBoardHistoryGame,
   router,
   session,
+  toasts,
 } from "@/test/fakes";
 import { TOURNAMENT_CODE } from "@/test/fake-match-engine";
 
@@ -333,6 +334,45 @@ describe("the app", () => {
 
     expect(api.requests.some((r) => r.path === "/user/me/profile")).toBe(false);
     expect(router.history).toEqual(["/"]);
+  });
+
+  it("deletes the account from the profile, once delete is typed", async () => {
+    await signedInHome();
+    await click(/Edit profile$/);
+    await click("Delete Account");
+    const dialog = within(await screen.findByRole("alertdialog", { name: "Delete Your Account?" }));
+    const confirm = dialog.getByRole("button", { name: "Delete Account" });
+    const typed = dialog.getByRole("textbox", { name: "To go ahead, type delete" });
+
+    expect(confirm).toBeDisabled();
+    await userEvent.type(typed, "delet{Enter}");
+    expect(confirm).toBeDisabled();
+    expect(api.requests.some((r) => r.method === "DELETE")).toBe(false);
+
+    // Failed: it's still open, to try again.
+    api.fail("DELETE", /^\/user\/me$/, 500);
+    await userEvent.type(typed, "e");
+    await userEvent.click(confirm);
+    await waitFor(() => expect(toasts.at(-1)?.title).toBe("Couldn't Delete Your Account"));
+    await waitFor(() => expect(confirm).toBeEnabled());
+
+    await userEvent.click(confirm);
+    expect(await screen.findByRole("heading", { name: "Welcome to Dartsy" })).toBeInTheDocument();
+    expect(api.registered).toBe(false);
+  });
+
+  it("asks for delete to be typed again after Cancel", async () => {
+    await signedInHome();
+    await click(/Edit profile$/);
+    await click("Delete Account");
+    await userEvent.type(await screen.findByRole("textbox", { name: "To go ahead, type delete" }), "delete");
+    await click("Cancel");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+
+    await click("Delete Account");
+
+    expect(await screen.findByRole("textbox", { name: "To go ahead, type delete" })).toHaveValue("");
+    expect(api.registered).toBe(true);
   });
 
   it("turns dark mode on and off from the profile, straight away and without saving the profile", async () => {

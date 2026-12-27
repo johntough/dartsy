@@ -24,6 +24,7 @@
   "coverageAnalysis": "perTest",
   "tsconfigFile": "no-tsconfig-for-stryker.json",
   "mutate": [
+    "src/account-deletion.ts",
     "src/match-access.ts",
     "src/match-history.ts",
     "src/match-service.ts",

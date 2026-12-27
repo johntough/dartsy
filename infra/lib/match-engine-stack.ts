@@ -200,6 +200,30 @@ export class MatchEngineStack extends Stack {
               actions: ['sqs:SendMessage'],
               resources: [roundTheBoardQueueArn],
             }),
+            // DELETE /user/me: every item in the caller's partition of each history table (the code keys the query on
+            // their own idpSubject), then the user. DeleteItem, as BatchWriteItem would also allow writing history.
+            new PolicyStatement({
+              sid: 'DeleteHistory',
+              actions: ['dynamodb:Query', 'dynamodb:DeleteItem'],
+              resources: [
+                MATCH_HISTORY_TABLE_NAME,
+                ROUND_THE_BOARD_HISTORY_TABLE_NAME,
+                BOBS_27_HISTORY_TABLE_NAME,
+                FINISH_121_HISTORY_TABLE_NAME,
+                CRICKET_HISTORY_TABLE_NAME,
+              ].map(tableArn),
+            }),
+            new PolicyStatement({
+              sid: 'DeleteUsers',
+              actions: ['dynamodb:DeleteItem'],
+              resources: [tableArn(USERS_TABLE_NAME)],
+            }),
+            // And their sign-in. IAM can't limit this to one user: the code takes the username from the caller's token.
+            new PolicyStatement({
+              sid: 'DeleteCognitoUsers',
+              actions: ['cognito-idp:AdminDeleteUser'],
+              resources: [this.formatArn({ service: 'cognito-idp', resource: 'userpool', resourceName: props.userPoolId })],
+            }),
             new PolicyStatement({
               sid: 'WriteOwnLogs',
               actions: ['logs:CreateLogStream', 'logs:PutLogEvents'],
@@ -239,6 +263,7 @@ export class MatchEngineStack extends Stack {
         MATCH_COMPLETION_QUEUE_URL: `https://sqs.${this.region}.amazonaws.com/${this.account}/${MATCH_COMPLETION_QUEUE_NAME}`,
         ROUND_THE_BOARD_QUEUE_URL: `https://sqs.${this.region}.amazonaws.com/${this.account}/${ROUND_THE_BOARD_QUEUE_NAME}`,
         COGNITO_DOMAIN: props.cognitoDomain,
+        COGNITO_USER_POOL_ID: props.userPoolId,
         NODE_OPTIONS: '--enable-source-maps',
       },
       role,

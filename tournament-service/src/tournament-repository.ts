@@ -29,7 +29,7 @@ import { VENUE_SCOPE, type Venue, toVenue } from './venue';
 
 /*
  * dartsy-tournaments, keyed by tournamentId, one item per tournament; and dartsy-venues, one item per venue under a
- * single partition key (spec: tournaments, D7, D8, D24, D25; tournament-board-scoring, D31). Both indexes on the
+ * single partition key (spec: tournaments, D7, D8, D24, D25; tournament-board-scoring, D31). The first two indexes on the
  * tournaments table project only what a list shows, so a list never reads a bracket. And dartsy-tournament-scoring, a
  * scored tournament's boards and matches (tournament-scoring-items.ts).
  */
@@ -38,6 +38,9 @@ import { VENUE_SCOPE, type Venue, toVenue } from './venue';
 export const BY_STATUS_INDEX = 'byStatus';
 /** A venue's tournaments by start: partition key venueKey, sort key startOrder. */
 export const BY_VENUE_STARTS_AT_INDEX = 'byVenueStartsAt';
+
+/** The tournaments someone created: partition key creatorSubject, sort key tournamentId. Keys only. */
+export const BY_CREATOR_INDEX = 'byCreator';
 
 /** The most BatchWriteItem takes. */
 const BATCH_SIZE = 25;
@@ -253,6 +256,25 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
 
   async listByVenue(venueKey: string, range: ListRange): Promise<TournamentSummary[]> {
     return this.query(BY_VENUE_STARTS_AT_INDEX, 'venueKey', venueKey, range);
+  }
+
+  async findIdsByCreator(subject: string): Promise<string[]> {
+    const ids: string[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const { Items = [], LastEvaluatedKey } = await this.client.send(
+        new QueryCommand({
+          TableName: this.tables.tournaments,
+          IndexName: BY_CREATOR_INDEX,
+          KeyConditionExpression: 'creatorSubject = :subject',
+          ExpressionAttributeValues: { ':subject': subject },
+          ...(start !== undefined && { ExclusiveStartKey: start }),
+        }),
+      );
+      ids.push(...Items.map((item) => item.tournamentId as string));
+      start = LastEvaluatedKey;
+    } while (start !== undefined);
+    return ids;
   }
 
   async findVenue(venueKey: string): Promise<Venue | undefined> {

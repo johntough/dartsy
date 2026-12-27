@@ -20,10 +20,12 @@ describe('loadConfig', () => {
       matchCompletionQueueUrl: 'https://sqs.example/queue.fifo',
       roundTheBoardQueueUrl: 'https://sqs.example/round-the-board.fifo',
       userInfoUrl: 'https://auth.example.test/oauth2/userInfo',
+      userPoolId: undefined,
     });
     expect(
       loadConfig({
         ...required,
+        COGNITO_USER_POOL_ID: 'eu-west-2_pool',
         DYNAMODB_USERS_TABLE: 'dartsy-users',
         DYNAMODB_MATCHES_TABLE: 'dartsy-matches',
         DYNAMODB_MATCH_HISTORY_TABLE: 'dartsy-match-history',
@@ -33,6 +35,7 @@ describe('loadConfig', () => {
         DYNAMODB_CRICKET_HISTORY_TABLE: 'dartsy-cricket-history',
       }),
     ).toMatchObject({
+      userPoolId: 'eu-west-2_pool',
       usersTableName: 'dartsy-users',
       matchesTableName: 'dartsy-matches',
       matchHistoryTableName: 'dartsy-match-history',

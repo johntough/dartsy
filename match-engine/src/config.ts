@@ -33,6 +33,8 @@ export interface Config {
    * full-stack browser tests (docker-compose.e2e.yaml), whose stand-in for Cognito serves plain HTTP; never set in AWS.
    */
   userInfoUrl: string;
+  /** The user pool whose users are deleted with their accounts. Always set in AWS; undefined locally (cognito-sign-ins.ts). */
+  userPoolId: string | undefined;
 }
 
 /** Read once per execution environment. A missing required value fails the cold start, not a request. */
@@ -48,6 +50,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     matchCompletionQueueUrl: required(env, 'MATCH_COMPLETION_QUEUE_URL'),
     roundTheBoardQueueUrl: required(env, 'ROUND_THE_BOARD_QUEUE_URL'),
     userInfoUrl: env.COGNITO_USER_INFO_URL || userInfoUrl(required(env, 'COGNITO_DOMAIN')),
+    userPoolId: env.COGNITO_USER_POOL_ID || undefined,
   };
 }
 

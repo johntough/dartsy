@@ -12,6 +12,7 @@ import { DEVICE_ROUTE_KEYS, ROUTE_KEYS } from '../../tournament-service/src/rout
 import {
   LIVE_CHANNEL_NAMESPACE,
   LIVE_EVENTS_API_NAME,
+  TOURNAMENTS_BY_CREATOR_INDEX_NAME,
   TOURNAMENTS_BY_STATUS_INDEX_NAME,
   TOURNAMENTS_BY_VENUE_STARTS_AT_INDEX_NAME,
   TOURNAMENTS_TABLE_NAME,
@@ -116,6 +117,7 @@ export class TournamentServiceStack extends Stack {
               resources: [
                 tableArn(`${TOURNAMENTS_TABLE_NAME}/index/${TOURNAMENTS_BY_STATUS_INDEX_NAME}`),
                 tableArn(`${TOURNAMENTS_TABLE_NAME}/index/${TOURNAMENTS_BY_VENUE_STARTS_AT_INDEX_NAME}`),
+                tableArn(`${TOURNAMENTS_TABLE_NAME}/index/${TOURNAMENTS_BY_CREATOR_INDEX_NAME}`),
               ],
             }),
             // GET /venues (Query), the venue's first spelling (GetItem), and its count on create and delete (UpdateItem).

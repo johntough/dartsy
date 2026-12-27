@@ -36,6 +36,7 @@ export interface Services {
 /** One function per route key: the Record type makes TypeScript require exactly the keys in routes.ts. */
 const routes: Record<RouteKey, RouteHandler<Services>> = {
   'POST /leagues': createLeague,
+  'POST /leagues/forgetMe': forgetMe,
   'POST /league-codes/check': checkCode,
   'GET /leagues': listLeagues,
   'GET /league-addresses/{address}': checkAddress,
@@ -62,6 +63,14 @@ const publicRoutes: Record<PublicRouteKey, DeviceRouteHandler<Services>> = {
   'GET /public/leagues/{leagueId}': getPublicLeague,
   'GET /public/leagues/{leagueId}/seasons/{seasonId}/divisions/{division}': getPublicDivision,
 };
+
+/**
+ * Before the caller's account is deleted: they become a "Deleted player" in the leagues they run. 202 if there's more to
+ * do: the same request again carries on.
+ */
+async function forgetMe({ caller }: ApiRequest, { leagueService }: Services): Promise<HttpResponse> {
+  return empty((await leagueService.forgetAdministrator(caller.subject)) ? 204 : 202);
+}
 
 /** The creator's name is their profile's, copied in so that a viewer never reads another player's user item. */
 async function createLeague({ event, caller }: ApiRequest, { leagueService, creatorNames }: Services): Promise<HttpResponse> {

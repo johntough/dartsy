@@ -49,7 +49,7 @@ export async function newPlayer(): Promise<Player & Parameters<typeof storeSessi
   return { ...tokens, name, email, clientId: STACK.clientId };
 }
 
-export const test = checked.extend<{ player: Player }>({
+export const test = checked.extend<{ player: Player & { accessToken: string } }>({
   player: [
     async ({ context, cspViolations }, use) => {
       void cspViolations;

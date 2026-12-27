@@ -102,15 +102,22 @@ export default function PrivacyPage() {
               </a>
               . It may handle data outside the UK.
             </Item>
+            <Item name="ImprovMX">
+              forwards emails sent to <Email /> to our inbox, so it handles your address and what you write. It may do that outside the
+              UK.
+            </Item>
           </List>
           <p>Nobody else, unless the law requires it.</p>
         </Section>
 
         <Section title="How long we keep it">
           <List>
-            <Item name="Your account and history">until you ask us to delete them.</Item>
+            <Item name="Your account and history">until you delete your account.</Item>
             <Item name="A match in progress">deleted automatically, usually within a few days of when it was last saved.</Item>
-            <Item name="Tournaments and leagues">until their creator deletes them, or we do.</Item>
+            <Item name="Tournaments and leagues">
+              until their creator deletes them, or we do. If you delete your account, those you created or help run stay, without your
+              name.
+            </Item>
             <Item name="Logs">up to 30 days.</Item>
             <Item name="Notes about codes">for as long as we need to know who is testing Dartsy.</Item>
             <Item name="Backups">deleted data can stay in our backups for up to 35 days more.</Item>
@@ -138,6 +145,12 @@ export default function PrivacyPage() {
             how we use it. Email <Email />. It&apos;s free, and we&apos;ll reply within a month. We may need to check that it&apos;s you.
           </p>
           <p>You can change your name and country yourself, in your profile.</p>
+          <p>
+            You can also delete your account there. That deletes your sign-in, name, email address, statistics, match history and practice
+            games straight away, and replaces your name with &ldquo;Deleted player&rdquo; on the tournaments and leagues you run. We
+            can&apos;t tell which names typed in as players are yours, or find results you entered for a league you no longer help run, so
+            email us if you&apos;d like your name taken off those.
+          </p>
           <p>
             If you&apos;re unhappy with how we&apos;ve used your data, please email us and we&apos;ll acknowledge your complaint within 30
             days. You can also complain to the{" "}

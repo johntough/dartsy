@@ -44,6 +44,7 @@ describe('MatchEngineStack', () => {
           MATCH_COMPLETION_QUEUE_URL: 'https://sqs.eu-west-2.amazonaws.com/111111111111/dartsy-match-completion.fifo',
           ROUND_THE_BOARD_QUEUE_URL: 'https://sqs.eu-west-2.amazonaws.com/111111111111/dartsy-round-the-board-complete.fifo',
           COGNITO_DOMAIN: 'example.auth.eu-west-2.amazoncognito.com',
+          COGNITO_USER_POOL_ID: 'eu-west-2_pool',
           NODE_OPTIONS: '--enable-source-maps',
         },
       },
@@ -146,7 +147,7 @@ describe('MatchEngineStack', () => {
     expect(role.Properties.ManagedPolicyArns).toBeUndefined();
   });
 
-  it('grants reads and registration on users, edits of name and location only, matches, reads of match history, the queues, and its own logs, with nothing on tournaments or venues', () => {
+  it('grants reads and registration on users, edits of name and location only, matches, reads of match history, deleting an account, the queues, and its own logs, with nothing on tournaments or venues', () => {
     const [policy] = only('AWS::IAM::Role').Properties.Policies;
     const users = 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-users';
     expect(policy.PolicyName).toBe('match-engine');
@@ -238,6 +239,26 @@ describe('MatchEngineStack', () => {
         Effect: 'Allow',
         Action: 'sqs:SendMessage',
         Resource: 'arn:aws:sqs:eu-west-2:111111111111:dartsy-round-the-board-complete.fifo',
+      },
+      // DELETE /user/me: history can be deleted but still not written, and nothing on tournaments or leagues.
+      {
+        Sid: 'DeleteHistory',
+        Effect: 'Allow',
+        Action: ['dynamodb:DeleteItem', 'dynamodb:Query'],
+        Resource: [
+          'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-bobs-27-history',
+          'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-cricket-history',
+          'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-finish-121-history',
+          'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-match-history',
+          'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-round-the-board-history',
+        ],
+      },
+      { Sid: 'DeleteUsers', Effect: 'Allow', Action: 'dynamodb:DeleteItem', Resource: users },
+      {
+        Sid: 'DeleteCognitoUsers',
+        Effect: 'Allow',
+        Action: 'cognito-idp:AdminDeleteUser',
+        Resource: 'arn:aws:cognito-idp:eu-west-2:111111111111:userpool/eu-west-2_pool',
       },
       {
         Sid: 'WriteOwnLogs',

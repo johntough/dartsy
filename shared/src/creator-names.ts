@@ -7,6 +7,12 @@ export interface CreatorNames {
 /** Shown as "Run by ..." for a creator with no name in their profile. */
 export const UNNAMED_CREATOR = 'A Dartsy player';
 
+/**
+ * Who a tournament's creator, or a league's administrator, becomes once they've deleted their account. No account has
+ * this subject (they're UUIDs), so nobody can act as them.
+ */
+export const DELETED_PLAYER = { subject: 'deleted', name: 'Deleted player' } as const;
+
 /** The read below, as GetCommand takes it. */
 export interface NameQuery {
   TableName: string;

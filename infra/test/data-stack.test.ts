@@ -174,13 +174,23 @@ describe('DataStack', () => {
           Projection: { ProjectionType: 'INCLUDE', NonKeyAttributes: [...summary, 'status'] },
           WriteOnDemandThroughputSettings: { MaxWriteRequestUnits: 10 },
         },
+        {
+          IndexName: 'byCreator',
+          KeySchema: [
+            { AttributeName: 'creatorSubject', KeyType: 'HASH' },
+            { AttributeName: 'tournamentId', KeyType: 'RANGE' },
+          ],
+          Projection: { ProjectionType: 'KEYS_ONLY' },
+          WriteOnDemandThroughputSettings: { MaxWriteRequestUnits: 10 },
+        },
       ]);
     });
 
-    it('caps reads of both indexes at 10 request units a second (a list page is about 1)', () => {
+    it('caps reads of each index at 10 request units a second (a list page is about 1)', () => {
       expect(tournaments().Properties.Replicas[0].GlobalSecondaryIndexes).toEqual([
         { IndexName: 'byStatus', ReadOnDemandThroughputSettings: { MaxReadRequestUnits: 10 } },
         { IndexName: 'byVenueStartsAt', ReadOnDemandThroughputSettings: { MaxReadRequestUnits: 10 } },
+        { IndexName: 'byCreator', ReadOnDemandThroughputSettings: { MaxReadRequestUnits: 10 } },
       ]);
     });
 
