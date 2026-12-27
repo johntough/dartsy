@@ -15,9 +15,9 @@ import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import VenueCombobox from "@/components/venue-combobox";
+import { useCreationCode } from "@/hooks/use-creation-code";
 import { useToast } from "@/hooks/use-toast";
 import { hasStatus } from "@/lib/api-request";
-import { checkCode, CODE_REFUSED, wrongKind } from "@/lib/creation-codes";
 import {
   type Format,
   MAX_BOARDS,
@@ -61,19 +61,16 @@ function defaultName(): string {
 
 /**
  * Making a tournament (spec: tournaments, D1-D4, D24; tournament-board-scoring, D1, D27, D28; tournament-live-viewing,
- * D4; creation-codes, D11): the code that lets them, then its name, venue, date, time, format and whether its matches are scored on boards, then its players. The draw comes later, from the tournament's own page. Going back from the players keeps
- * them. The tournament's ID is made when the wizard opens, so if the request fails after it was stored, trying again
+ * D4; creation-codes, D11): the code that lets them, then its name, venue, date, time, format and whether its matches are
+ * scored on boards, then its players. The draw comes later, from the tournament's own page. Going back from the players
+ * keeps them. The tournament's ID is made when the wizard opens, so if the request fails after it was stored, trying again
  * returns the same tournament rather than making a second one.
  */
 export default function TournamentWizard({ onCreated, onCancel }: TournamentWizardProps) {
   const { toast } = useToast();
   const [tournamentId] = useState(() => crypto.randomUUID());
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [code, setCode] = useState("");
-  const [codeProblem, setCodeProblem] = useState<string | null>(null);
-  /** The code that was found to be usable. Not checked again: once it's made the tournament, it would be refused. */
-  const [checkedCode, setCheckedCode] = useState<string | null>(null);
-  const [isChecking, setIsChecking] = useState(false);
+  const creationCode = useCreationCode("tournament");
   const [name, setName] = useState(defaultName);
   const [venueName, setVenueName] = useState("");
   const [venues, setVenues] = useState<Venue[] | null>(null);
@@ -114,21 +111,7 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
   const format: Format = keepFormat ? { kind: "fixed", bestOf } : { kind: "byRound", ...rounds };
 
   const submitCode = async () => {
-    if (code.trim() === "" || isChecking) return;
-    if (code === checkedCode) return setStep(2);
-    const problem = wrongKind(code, "tournament");
-    setCodeProblem(problem);
-    if (problem !== null) return;
-    setIsChecking(true);
-    try {
-      await checkCode("tournament", code);
-      setCheckedCode(code);
-      setStep(2);
-    } catch (error) {
-      console.error("Couldn't check the code", error);
-      setCodeProblem(hasStatus(error, 404) ? CODE_REFUSED : "Couldn't check the code. Please try again.");
-    }
-    setIsChecking(false);
+    if (await creationCode.check()) setStep(2);
   };
 
   const create = async () => {
@@ -144,7 +127,7 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
           startsAt,
           format,
           players,
-          code,
+          code: creationCode.code,
           ...(isScored && {
             scoring: { startingScore, boardCount, ...(scoringChoice === LIVE_VIEWING && { liveViewing: true as const }) },
           }),
@@ -155,8 +138,7 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
       setIsCreating(false);
       if (hasStatus(error, 403)) {
         // Used or expired since it was checked. Everything else is kept (D15).
-        setCheckedCode(null);
-        setCodeProblem(CODE_REFUSED);
+        creationCode.refuse();
         return setStep(1);
       }
       toast({ title: "Couldn't Create the Tournament", description: "Please try again.", variant: "destructive" });
@@ -173,16 +155,7 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
           <StepBar step={step} of={3} name={STEP_NAMES[step]} />
           <CardContent className="px-4 pt-5 sm:px-6">
             {step === 1 ? (
-              <CreationCodeInput
-                kind="tournament"
-                value={code}
-                onChange={(typed) => {
-                  setCode(typed);
-                  setCodeProblem(null);
-                }}
-                onEnter={submitCode}
-                problem={codeProblem}
-              />
+              <CreationCodeInput kind="tournament" {...creationCode.input} onEnter={submitCode} />
             ) : step === 2 ? (
               <div className="space-y-6">
                 <div className="space-y-2">
@@ -293,8 +266,8 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
               {step === 1 ? "Cancel" : "Back"}
             </Button>
             {step === 1 ? (
-              <Button onClick={submitCode} disabled={code.trim() === "" || isChecking} className="h-14 px-8 text-lg">
-                {isChecking ? "Checking…" : "Next"}
+              <Button onClick={submitCode} disabled={!creationCode.canCheck} className="h-14 px-8 text-lg">
+                {creationCode.isChecking ? "Checking…" : "Next"}
               </Button>
             ) : step === 2 ? (
               <Button onClick={() => setStep(3)} disabled={!canGoOn} className="h-14 px-8 text-lg">

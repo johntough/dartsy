@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHandler, handler as lambdaHandler } from '../src/handler';
 import { LeagueService } from '../src/league-service';
 import { type EventOptions, apiEvent } from './events';
-import { FakeCreatorNames, FakeLeagueRepository, LEAGUE_ID, SEASON_ID, createLeagueRequest, createSeasonRequest, fixture, uuid } from './fakes';
+import { FakeCreatorNames, FakeLeagueRepository, LEAGUE_ID, SEASON_ID, createLeagueRequest, codeOf, createSeasonRequest, fixture, hashOf, storedCode, uuid } from './fakes';
 
 /*
  * The handler end to end with the real service over in-memory fakes, driven by payload 2.0 events. What every route
@@ -17,6 +17,7 @@ let handler: ReturnType<typeof createHandler>;
 
 beforeEach(() => {
   repository = new FakeLeagueRepository();
+  repository.codes.set(hashOf(1), storedCode());
   creatorNames = new FakeCreatorNames();
   creatorNames.names.set('alice', 'Alice');
   let ids = 901;
@@ -55,7 +56,7 @@ describe("Lambda's own handler", () => {
     send.mockRestore();
     expect(response.statusCode).toBe(201);
     expect(inputs[0]).toMatchObject({ TableName: 'users', Key: { idpSubject: 'alice' } });
-    expect(inputs[1].TransactItems.map((item: any) => item.Put.TableName)).toEqual(['leagues', 'leagues', 'leagues']);
+    expect(inputs[1].TransactItems.map((item: any) => (item.Put ?? item.Update).TableName)).toEqual(Array(4).fill('leagues'));
   });
 });
 
@@ -89,6 +90,17 @@ describe('leagues', () => {
     expect(edited).toMatchObject({ name: 'New', address: 'new-ewdl', isPublic: false });
     expect(await ok('DELETE', LEAGUE, {}, 204)).toBeUndefined();
     await ok('GET', LEAGUE, {}, 404);
+  });
+
+  it('POST /league-codes/check says whether a code can be used, and making a league needs one', async () => {
+    await ok('POST', '/league-codes/check', { body: { code: codeOf(1) } }, 204);
+    await ok('POST', '/league-codes/check', { body: { code: codeOf(2) } }, 404);
+    await ok('POST', '/league-codes/check', { body: {} }, 400);
+    await ok('POST', '/league-codes/check', { body: { code: '0'.repeat(51) } }, 400);
+    await ok('POST', '/leagues', { body: createLeagueRequest({ code: undefined }) }, 400);
+    await ok('POST', '/leagues', { body: createLeagueRequest({ code: codeOf(2) }) }, 403);
+    await ok('POST', '/leagues', { body: createLeagueRequest() }, 201);
+    await ok('POST', '/league-codes/check', { body: { code: codeOf(1) } }, 404);
   });
 
   it('shows a public league, with its results, to someone not signed in, and nothing else', async () => {

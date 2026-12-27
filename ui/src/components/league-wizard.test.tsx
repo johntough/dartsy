@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import LeagueWizard from "@/components/league-wizard";
+import { LEAGUE_CODE } from "@/test/fake-match-engine";
 import { api, fakeLeague, resetFakes, toasts } from "@/test/fakes";
 
 vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
@@ -9,11 +10,19 @@ vi.mock("@/hooks/use-toast", async () => (await import("@/test/fakes")).toastMod
 
 beforeEach(resetFakes);
 
-function renderWizard() {
+function openWizard() {
   const onCreated = vi.fn();
   const onCancel = vi.fn();
   render(<LeagueWizard onCreated={onCreated} onCancel={onCancel} />);
   return { onCreated, onCancel };
+}
+
+/** Opened, and past the code. */
+async function renderWizard() {
+  const opened = openWizard();
+  await userEvent.type(box("Code"), `${LEAGUE_CODE}{Enter}`);
+  await screen.findByText("Step 2 of 4: Name and divisions");
+  return opened;
 }
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
@@ -23,20 +32,44 @@ const teams = (division: number) =>
   within(screen.getByRole("list", { name: `Division ${division}'s teams` })).getAllByRole("listitem").map((item) => item.textContent);
 const checks = () => api.requests.filter(({ path }) => path.startsWith("/league-addresses/")).map(({ path }) => path.split("/").at(-1));
 
-/** Fills in step 1, and goes on. */
+/** Fills in step 2, and goes on. */
 async function toTeams(name = "Eastwick Darts", divisions = 1) {
   await userEvent.type(box("League name"), name);
   await userEvent.click(screen.getByRole("tab", { name: String(divisions) }));
   await click("Next");
-  await screen.findByText("Step 2 of 3: Teams");
+  await screen.findByText("Step 3 of 4: Teams");
 }
 
 const paste = (...names: string[]) => fireEvent.paste(box("Team name"), { clipboardData: { getData: () => names.join("\n") } });
 
 describe("LeagueWizard", () => {
   describe("step 1", () => {
+    it("is the code, which can't be changed while it's checked, or be a tournament's", async () => {
+      openWizard();
+      expect(screen.getByText("Step 1 of 4: Code")).toBeInTheDocument();
+      expect(
+        screen.getByText("Creating a league needs a code while Dartsy is being tested. It's free, and covers the first season."),
+      ).toBeInTheDocument();
+      expect(button("Next")).toBeDisabled();
+      await userEvent.type(box("Code"), "t-1{Enter}");
+      expect(screen.getByText("That's a tournament code. This needs a league code.")).toBeInTheDocument();
+
+      await userEvent.clear(box("Code"));
+      await userEvent.type(box("Code"), LEAGUE_CODE);
+      const answer = api.hold("POST", /^\/league-codes\/check$/);
+      await click("Next");
+      expect(button("Checking…")).toBeDisabled();
+      await userEvent.type(box("Code"), "9");
+      expect(box("Code")).toHaveValue(LEAGUE_CODE);
+      answer();
+      expect(await screen.findByText("Step 2 of 4: Name and divisions")).toBeInTheDocument();
+      expect(api.leagueCodes).toEqual([LEAGUE_CODE]);
+    });
+  });
+
+  describe("step 2", () => {
     it("suggests an address from the name, and says it's free a moment after typing stops", async () => {
-      renderWizard();
+      await renderWizard();
       expect(button("Next")).toBeDisabled();
       expect(box("Web address")).toBeValid();
 
@@ -50,7 +83,7 @@ describe("LeagueWizard", () => {
     });
 
     it("keeps an address that's typed as the name changes, and says what's wrong with one", async () => {
-      renderWizard();
+      await renderWizard();
       await userEvent.type(box("Web address"), "EW");
       expect(screen.getByText("Use at least 3 letters or digits")).toBeInTheDocument();
       expect(box("Web address")).toBeInvalid();
@@ -64,7 +97,7 @@ describe("LeagueWizard", () => {
 
     it("doesn't go on with an address that's taken", async () => {
       api.leagues = [fakeLeague({ address: "eastwick" })];
-      renderWizard();
+      await renderWizard();
       await userEvent.type(box("League name"), "Eastwick");
 
       // Before it's been checked: Next checks it.
@@ -72,24 +105,24 @@ describe("LeagueWizard", () => {
 
       expect(await screen.findByText("That address is taken")).toBeInTheDocument();
       expect(button("Next")).toBeDisabled();
-      expect(screen.getByText("Step 1 of 3: Name and divisions")).toBeInTheDocument();
+      expect(screen.getByText("Step 2 of 4: Name and divisions")).toBeInTheDocument();
       await userEvent.type(box("Web address"), "-2");
       expect(button("Next")).toBeEnabled();
     });
 
     it("asks to try again if the address can't be checked", async () => {
-      renderWizard();
+      await renderWizard();
       await userEvent.type(box("League name"), "Eastwick");
       api.fail("GET", /league-addresses/, "network");
       await click("Next");
 
       await waitFor(() => expect(toasts).toEqual([expect.objectContaining({ title: "Couldn't Check the Address" })]));
       await click("Next");
-      expect(await screen.findByText("Step 2 of 3: Teams")).toBeInTheDocument();
+      expect(await screen.findByText("Step 3 of 4: Teams")).toBeInTheDocument();
     });
 
     it("says who can see it", async () => {
-      renderWizard();
+      await renderWizard();
       expect(screen.getByRole("switch", { name: "Anyone with the link can view" })).toBeChecked();
       expect(
         screen.getByText("Anyone can see this league, including players' names. Turn this off to show it only to signed-in Dartsy players."),
@@ -100,26 +133,26 @@ describe("LeagueWizard", () => {
     });
 
     it("says nothing if it can't be checked while typing: Next asks again", async () => {
-      renderWizard();
+      await renderWizard();
       api.fail("GET", /league-addresses/, 500);
       await userEvent.type(box("League name"), "Eastwick");
       await waitFor(() => expect(checks()).toHaveLength(1));
 
       expect(toasts).toEqual([]);
       await click("Next");
-      expect(await screen.findByText("Step 2 of 3: Teams")).toBeInTheDocument();
+      expect(await screen.findByText("Step 3 of 4: Teams")).toBeInTheDocument();
     });
 
     it("can be cancelled", async () => {
-      const { onCancel } = renderWizard();
+      const { onCancel } = openWizard();
       await click("Cancel");
       expect(onCancel).toHaveBeenCalledOnce();
     });
   });
 
-  describe("step 2", () => {
+  describe("step 3", () => {
     it("takes each division's teams, one at a time or pasted, and needs two in each", async () => {
-      renderWizard();
+      await renderWizard();
       await toTeams("Eastwick", 2);
       expect(screen.getByText("Division 1 needs at least 2 teams")).toBeInTheDocument();
 
@@ -140,7 +173,7 @@ describe("LeagueWizard", () => {
     });
 
     it("shows four divisions or more by number, to fit a phone", async () => {
-      renderWizard();
+      await renderWizard();
       await toTeams("Eastwick", 4);
 
       const tabs = screen.getAllByRole("tab");
@@ -149,7 +182,7 @@ describe("LeagueWizard", () => {
     });
 
     it("moves a team up or down a division", async () => {
-      renderWizard();
+      await renderWizard();
       await toTeams("Eastwick", 2);
       paste("Anchor", "Bell", "Crown");
       expect(screen.queryByRole("button", { name: /up to/ })).not.toBeInTheDocument();
@@ -165,7 +198,7 @@ describe("LeagueWizard", () => {
     });
 
     it("keeps everything when going back, even with fewer divisions for a while", async () => {
-      renderWizard();
+      await renderWizard();
       await toTeams("Eastwick", 2);
       paste("Anchor", "Bell");
       await userEvent.click(screen.getByRole("tab", { name: /Division\s2/ }));
@@ -185,7 +218,7 @@ describe("LeagueWizard", () => {
     });
   });
 
-  describe("step 3", () => {
+  describe("step 4", () => {
     async function toRules() {
       await toTeams();
       paste("Anchor", "Bell");
@@ -197,7 +230,7 @@ describe("LeagueWizard", () => {
     };
 
     it("creates the league, and hands it over", async () => {
-      const { onCreated } = renderWizard();
+      const { onCreated } = await renderWizard();
       await userEvent.type(box(/^Description/), "Mondays{Enter}8pm ");
       await toRules();
       expect(screen.getByText("First to 7. A 6–6 draw is possible.")).toBeInTheDocument();
@@ -211,7 +244,7 @@ describe("LeagueWizard", () => {
       await click("Create League");
 
       await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
-      const { body } = api.requests.find(({ method }) => method === "POST")!;
+      const { body } = api.requests.find(({ path }) => path === "/leagues")!;
       expect(body).toEqual({
         leagueId: expect.stringMatching(/^[0-9a-f-]{36}$/),
         name: "Eastwick Darts",
@@ -220,12 +253,13 @@ describe("LeagueWizard", () => {
         isPublic: true,
         divisions: [["Anchor", "Bell"]],
         rules: { bestOf: 12, win: 1, draw: 1 },
+        code: LEAGUE_CODE,
       });
       expect(onCreated.mock.calls[0]![0]).toMatchObject({ leagueId: api.leagues[0]!.leagueId, name: "Eastwick Darts" });
     });
 
     it("has no points for a draw with an odd best of", async () => {
-      renderWizard();
+      await renderWizard();
       await toRules();
       await press("{ArrowRight}");
 
@@ -236,7 +270,7 @@ describe("LeagueWizard", () => {
     });
 
     it("can be tried again if the address can't be checked again either", async () => {
-      const { onCreated } = renderWizard();
+      const { onCreated } = await renderWizard();
       await toRules();
       api.fail("POST", /^\/leagues$/, 409);
       api.fail("GET", /league-addresses/, 500);
@@ -247,7 +281,7 @@ describe("LeagueWizard", () => {
     });
 
     it("goes back for another address if it's just been taken, keeping the rest", async () => {
-      const { onCreated } = renderWizard();
+      const { onCreated } = await renderWizard();
       await toRules();
       api.leagues = [fakeLeague({ address: "eastwick-darts" })];
       await click("Create League");
@@ -257,15 +291,35 @@ describe("LeagueWizard", () => {
       await userEvent.clear(box("Web address"));
       await userEvent.type(box("Web address"), "ewdl");
       await click("Next");
-      await screen.findByText("Step 2 of 3: Teams");
+      await screen.findByText("Step 3 of 4: Teams");
       await click("Next");
       await click("Create League");
       await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
       expect(api.leagues[1]).toMatchObject({ address: "ewdl", name: "Eastwick Darts" });
     });
 
+    it("asks for another code if it's been used by now, keeping everything else (creation-codes, D15)", async () => {
+      const { onCreated } = await renderWizard();
+      await toRules();
+      api.leagueCodes = ["L-NEW"];
+      await click("Create League");
+
+      expect(await screen.findByText("This code can't be used. Check it, or ask for a new one.")).toBeInTheDocument();
+      expect(toasts).toEqual([]);
+      await userEvent.clear(box("Code"));
+      await userEvent.type(box("Code"), "L-NEW");
+      await click("Next");
+      await waitFor(() => expect(box("League name")).toHaveValue("Eastwick Darts"));
+      await click("Next");
+      expect(teams(1)).toEqual(["Anchor", "Bell"]);
+      await click("Next");
+      await click("Create League");
+      await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
+      expect(api.leagueCodes).toEqual([]);
+    });
+
     it("can be tried again if it fails, making one league", async () => {
-      const { onCreated } = renderWizard();
+      const { onCreated } = await renderWizard();
       await toRules();
       for (const fault of [500, 409] as const) {
         api.fail("POST", /^\/leagues$/, fault);
@@ -276,7 +330,7 @@ describe("LeagueWizard", () => {
       await click("Create League");
 
       await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
-      const ids = api.requests.filter(({ method }) => method === "POST").map(({ body }) => (body as { leagueId: string }).leagueId);
+      const ids = api.requests.filter(({ path }) => path === "/leagues").map(({ body }) => (body as { leagueId: string }).leagueId);
       expect(new Set(ids).size).toBe(1);
     });
   });

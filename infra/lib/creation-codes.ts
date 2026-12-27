@@ -12,15 +12,19 @@ import {
 } from '../../shared/src/creation-codes.ts';
 
 /*
- * Making, listing and cancelling the codes that let someone create a tournament (spec: creation-codes, D8-D10). Run by
- * hand (scripts/creation-codes.ts): there's no other way to make one.
+ * Making, listing and cancelling the codes that let someone create a tournament or a season of a league (spec:
+ * creation-codes, D8-D10). Run by hand (scripts/creation-codes.ts): there's no other way to make one.
  */
 
 export const USAGE = `npm run codes -- create tournament --note "Who they're for" [--count 5]
 npm run codes -- list tournament
 npm run codes -- cancel tournament <ID from the list>
 
+A league code creates a league and its first season, or a later season of one: the same with "league".
+
 Uses your AWS credentials, or the local stack's DynamoDB with --local.`;
+
+const MAKES: Record<CodeKind, string> = { tournament: 'one tournament', league: 'one league and its first season, or a later season' };
 
 export const MAX_COUNT = 100;
 /** Enough of a code's hash to tell it apart, to cancel it by. In hex, as base64url can start with a dash, like an option. */
@@ -33,7 +37,7 @@ export class CodesError extends Error {}
 export interface CodesOptions {
   client: Pick<DynamoDBDocumentClient, 'send'>;
   /** The table each kind's codes are in, with the name of its partition key. */
-  tables: Partial<Record<CodeKind, { tableName: string; partitionKey: string }>>;
+  tables: Record<CodeKind, { tableName: string; partitionKey: string }>;
   print: (line: string) => void;
   now?: Date;
 }
@@ -82,7 +86,7 @@ export async function runCodes(args: string[], { client, tables, print, now = ne
       createdAt: now.toISOString(),
       validUntil: new Date(now.getTime() + CODE_DAYS * DAY_MS).toISOString(),
     };
-    print(`For ${note}, each for one ${kind}, to be used by ${stored.validUntil.slice(0, 10)}. They can't be shown again:`);
+    print(`For ${note}, each for ${MAKES[stored.kind]}, to be used by ${stored.validUntil.slice(0, 10)}. They can't be shown again:`);
     for (let made = 0; made < count; made++) {
       const code = newCode(stored.kind);
       await client.send(

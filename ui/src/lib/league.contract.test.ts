@@ -44,7 +44,7 @@ const server = await import("../../../league-service/src/league");
 const { MAX_FIXTURES: SERVER_MAX_FIXTURES } = await import("../../../league-service/src/fixture-rules");
 const resultRules = await import("../../../league-service/src/result-rules");
 const { MAX_FIXTURES } = await import("@/lib/fixtures");
-const { FakeCreatorNames, FakeLeagueRepository } = await import("../../../league-service/test/fakes");
+const { FakeCreatorNames, FakeLeagueRepository, codeOf, hashOf, storedCode } = await import("../../../league-service/test/fakes");
 const { apiEvent } = await import("../../../league-service/test/events");
 
 const LEAGUE_ID = "00000000-0000-4000-8000-000000000001";
@@ -54,8 +54,10 @@ let handler: ReturnType<typeof createHandler>;
 
 beforeEach(() => {
   let ids = 900;
+  const repository = new FakeLeagueRepository();
+  for (const n of [1, 2, 3]) repository.codes.set(hashOf(n), storedCode());
   handler = createHandler({
-    leagueService: new LeagueService(new FakeLeagueRepository(), () => `id-${ids++}`),
+    leagueService: new LeagueService(repository, () => `id-${ids++}`),
     creatorNames: new FakeCreatorNames(),
   });
 });
@@ -82,6 +84,7 @@ const league: CreateLeagueRequest = {
   isPublic: true,
   divisions: chosenDivisions(addTeams(setupFrom([["Anchor", "Bell"], ["Crown"]]), 1, "Dolphin\nEagle").setup),
   rules: toRules({ bestOf: 12, win: 3, draw: 1 }),
+  code: codeOf(1),
 };
 const season: CreateSeasonRequest = {
   seasonId: SEASON_ID,
@@ -104,7 +107,7 @@ describe("league-service's responses, read by the UI", () => {
     expect(readLeague(await call("GET", `/leagues/${LEAGUE_ID}`))).toEqual(created);
     expect(readIsFree(await call("GET", `/league-addresses/${league.address}`))).toBe(false);
     // Taken since it was checked: what sends the wizard back to its first step.
-    expect((await send("POST", "/leagues", { ...league, leagueId: SEASON_ID })).status).toBe(409);
+    expect((await send("POST", "/leagues", { ...league, leagueId: SEASON_ID, code: codeOf(2) })).status).toBe(409);
   });
 
   it("a season, its fixtures saved, then live with a date changed, for its administrators and a viewer", async () => {
@@ -135,6 +138,37 @@ describe("league-service's responses, read by the UI", () => {
     expect(readDivision((await save([{ ...first!, date: startLimits(new Date()).max }])).body).version).toBe(3);
 
     expect(readLeague(await call("GET", `/leagues/${LEAGUE_ID}`, undefined, "bob")).manage).toBeNull();
+  });
+});
+
+describe("codes (creation-codes)", () => {
+  const status = async (...request: Parameters<typeof send>) => (await send(...request)).status;
+  const check = (code: string) => status("POST", "/league-codes/check", { code });
+
+  it("are checked, then make one league and its first season", async () => {
+    expect([await check(codeOf(1)), await check(codeOf(9)), await check("T-0000-0000-0001")]).toEqual([204, 404, 404]);
+    const created = readLeague(await call("POST", "/leagues", league));
+    expect(created.manage!.seasonsAllowed).toBe(1);
+    expect(await check(codeOf(1))).toBe(404);
+    // What sends the wizard back to its code step.
+    expect(await status("POST", "/leagues", { ...league, leagueId: SEASON_ID, address: "another" })).toBe(403);
+    expect(readLeague(await call("POST", `/leagues/${LEAGUE_ID}/seasons`, season)).manage!.seasonsAllowed).toBe(0);
+  });
+
+  it("are needed again once the league has no season left, which deleting a draft gives back", async () => {
+    await call("POST", "/leagues", league);
+    await call("POST", `/leagues/${LEAGUE_ID}/seasons`, season);
+    expect(readLeague(await call("DELETE", seasonUrl)).manage!.seasonsAllowed).toBe(1);
+
+    await call("POST", `/leagues/${LEAGUE_ID}/seasons`, { ...season, expectedVersion: 3 });
+    for (const division of [1, 2]) {
+      await call("PUT", `${seasonUrl}/divisions/${division}/fixtures`, { fixtures: [fixture("t1", "t2")], expectedVersion: 1 });
+    }
+    await call("PUT", `${seasonUrl}/status`, { status: "live", expectedVersion: 4 });
+    const next: CreateSeasonRequest = { ...season, seasonId: LEAGUE_ID, name: "Summer", expectedVersion: 5 };
+    expect(await status("POST", `/leagues/${LEAGUE_ID}/seasons`, next)).toBe(403);
+    expect(await status("POST", `/leagues/${LEAGUE_ID}/seasons`, { ...next, code: codeOf(1) })).toBe(403);
+    expect(await status("POST", `/leagues/${LEAGUE_ID}/seasons`, { ...next, code: codeOf(2) })).toBe(201);
   });
 });
 

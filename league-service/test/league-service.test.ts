@@ -10,10 +10,13 @@ import {
   LEAGUE_ID,
   RULES,
   SEASON_ID,
+  codeOf,
   createLeagueRequest,
   createSeasonRequest,
   fixture,
+  hashOf,
   listedSeason,
+  storedCode,
   storedDivision,
   storedLeague,
   storedResult,
@@ -30,6 +33,7 @@ let now: number;
 
 beforeEach(() => {
   repository = new FakeLeagueRepository();
+  for (const n of [1, 2]) repository.codes.set(hashOf(n), storedCode());
   now = Date.parse(NOW);
   service = new LeagueService(repository, () => uuid(901), () => new Date(now));
 });
@@ -48,9 +52,9 @@ async function statusOf(promise: Promise<unknown>): Promise<number> {
 async function withSeason(status: SeasonStatus, change: { resultCount?: number; fixtureCounts?: number[]; more?: StoredLeague['seasons'] } = {}) {
   const { more = [], resultCount = 0, fixtureCounts = [1, 1] } = change;
   const administrators = [...storedLeague().administrators, BOB];
-  await repository.create(storedLeague({ administrators }));
+  repository.store(storedLeague({ administrators }));
   const divisions = [1, 2].map((n) => storedDivision(n, { fixtures: [fixture(1)] }));
-  const league = storedLeague({ administrators, seasons: [listedSeason(status), ...more], version: 2 });
+  const league = storedLeague({ administrators, seasons: [listedSeason(status), ...more], seasonsAllowed: 0, version: 2 });
   await repository.createSeason(league, 1, storedSeason({ status, resultCount, fixtureCounts }), divisions);
 }
 
@@ -94,7 +98,8 @@ describe('create', () => {
 
   it('refuses a taken address', async () => {
     await service.create('alice', 'Alice', createLeagueRequest());
-    expect(await statusOf(service.create('alice', 'Alice', createLeagueRequest({ leagueId: uuid(2) })))).toBe(409);
+    expect(await statusOf(service.create('alice', 'Alice', createLeagueRequest({ leagueId: uuid(2), code: codeOf(2) })))).toBe(409)
+    expect(repository.codes.get(hashOf(2))).toEqual(storedCode());
   });
 });
 
@@ -103,7 +108,7 @@ describe('list', () => {
 
   beforeEach(async () => {
     const add = (n: number, name: string, change: Partial<StoredLeague>) =>
-      repository.create(storedLeague({ leagueId: uuid(n), addresses: [`league-${n}`], name, ...change }));
+      repository.store(storedLeague({ leagueId: uuid(n), addresses: [`league-${n}`], name, ...change }));
     await add(1, 'Yorkshire', { seasons: [listedSeason('live')] });
     await add(2, 'Bradford', { seasons: [listedSeason('complete')] });
     await add(3, 'aire', { seasons: [listedSeason('draft')] });
@@ -128,7 +133,7 @@ describe('list', () => {
 
 describe('isAddressFree', () => {
   it('is so only for an address that nobody has, and that could be one', async () => {
-    await repository.create(storedLeague());
+    repository.store(storedLeague());
     expect(await service.isAddressFree('ewdl-2')).toBe(true);
     expect(await service.isAddressFree('EWDL')).toBe(false);
     expect(await service.isAddressFree('join')).toBe(false);
@@ -161,7 +166,7 @@ describe('who can change a league', () => {
   const FIXTURES = { fixtures: [fixture(1)], expectedVersion: 1 };
   const changes: [string, (subject: string, leagueId: string) => Promise<unknown>][] = [
     ['edit', (subject, id) => service.edit(id, subject, { name: 'X', description: '', address: 'ewdl', isPublic: false, expectedVersion: 2 })],
-    ['createSeason', (subject, id) => service.createSeason(id, subject, createSeasonRequest({ seasonId: uuid(102), name: 'X', expectedVersion: 2 }))],
+    ['createSeason', (subject, id) => service.createSeason(id, subject, createSeasonRequest({ code: codeOf(1), seasonId: uuid(102), name: 'X', expectedVersion: 2 }))],
     ['editSeason', (subject, id) => service.editSeason(id, SEASON_ID, subject, { name: 'X', startDate: '2027-01-04', expectedVersion: 2 })],
     ['setStatus', (subject, id) => service.setStatus(id, SEASON_ID, subject, { status: 'complete', expectedVersion: 2 })],
     ['saveFixtures', (subject, id) => service.saveFixtures(id, SEASON_ID, '1', subject, FIXTURES)],
@@ -203,14 +208,14 @@ describe('edit', () => {
   const request = (change = {}) => ({ name: 'New', description: 'Tuesdays', address: 'ewdl', isPublic: false, expectedVersion: 1, ...change });
 
   it('changes its name, description and who can view, keeping its address', async () => {
-    await repository.create(storedLeague());
+    repository.store(storedLeague());
     const view = await service.edit(LEAGUE_ID, 'alice', request());
     expect(stored()).toEqual(storedLeague({ name: 'New', description: 'Tuesdays', isPublic: false, version: 2 }));
     expect(view).toMatchObject({ name: 'New', manage: { version: 2 } });
   });
 
   it('puts a new address first, keeps the old one working, and can go back to it', async () => {
-    await repository.create(storedLeague());
+    repository.store(storedLeague());
     await service.edit(LEAGUE_ID, 'alice', request({ address: 'other' }));
     expect(stored().addresses).toEqual(['other', 'ewdl']);
     expect((await service.find('ewdl', 'alice')).address).toBe('other');
@@ -219,7 +224,7 @@ describe('edit', () => {
   });
 
   it('refuses a sixth old address, but not a return to one of the five', async () => {
-    await repository.create(storedLeague({ addresses: ['a-1', 'a-2', 'a-3', 'a-4', 'a-5'] }));
+    repository.store(storedLeague({ addresses: ['a-1', 'a-2', 'a-3', 'a-4', 'a-5'] }));
     await service.edit(LEAGUE_ID, 'alice', request({ address: 'a-6' }));
     expect(stored().addresses).toHaveLength(6);
     expect(await statusOf(service.edit(LEAGUE_ID, 'alice', request({ address: 'a-7', expectedVersion: 2 })))).toBe(400);
@@ -227,8 +232,8 @@ describe('edit', () => {
   });
 
   it("refuses another league's address, and a change from an out-of-date copy, seen before or as it's saved", async () => {
-    await repository.create(storedLeague());
-    await repository.create(storedLeague({ leagueId: uuid(2), addresses: ['theirs'] }));
+    repository.store(storedLeague());
+    repository.store(storedLeague({ leagueId: uuid(2), addresses: ['theirs'] }));
     expect(await statusOf(service.edit(LEAGUE_ID, 'alice', request({ address: 'theirs' })))).toBe(409);
     expect(await statusOf(service.edit(LEAGUE_ID, 'alice', request({ expectedVersion: 2 })))).toBe(409);
     changeLeagueFirst();
@@ -254,7 +259,7 @@ describe('delete', () => {
   }
 
   it('stops in time to answer, leaving the league to be deleted again', async () => {
-    await repository.create(storedLeague());
+    repository.store(storedLeague());
     slowly(3, DELETE_BUDGET_MS / 2);
     expect(await service.delete(LEAGUE_ID, 'alice')).toBe(false);
     expect(repository.leagues.size).toBe(1);
@@ -262,20 +267,79 @@ describe('delete', () => {
   });
 
   it('carries on while there is time', async () => {
-    await repository.create(storedLeague());
+    repository.store(storedLeague());
     slowly(3, DELETE_BUDGET_MS / 2 - 1);
     expect(await service.delete(LEAGUE_ID, 'alice')).toBe(true);
   });
 
   it('refuses if the league changes meanwhile', async () => {
-    await repository.create(storedLeague());
+    repository.store(storedLeague());
     changeLeagueFirst();
     expect(await statusOf(service.delete(LEAGUE_ID, 'alice'))).toBe(409);
   });
 });
 
+describe('codes (creation-codes)', () => {
+  it('makes one league, and its first season', async () => {
+    const create = (code: string) => statusOf(service.create('alice', 'Alice', createLeagueRequest({ code })));
+    expect(await create(codeOf(3))).toBe(403);
+    expect(repository.leagues.size).toBe(0);
+    // What can't be a league's code isn't looked for.
+    const spy = vi.spyOn(repository, 'create');
+    for (const code of ['T-0000-0000-0001', 'please']) expect(await create(code), code).toBe(403);
+    expect(spy).not.toHaveBeenCalled();
+    const view = await service.create('alice', 'Alice', createLeagueRequest());
+    expect(view.manage?.seasonsAllowed).toBe(1);
+    expect(repository.codes.get(hashOf(1))).toMatchObject({ usedAt: NOW, usedFor: LEAGUE_ID });
+    const another = createLeagueRequest({ leagueId: uuid(2), address: 'other' });
+    expect(await statusOf(service.create('alice', 'Alice', another))).toBe(403);
+  });
+
+  it('can be checked without being used', async () => {
+    const check = (code: string) => statusOf(service.checkCode({ code }));
+    expect(await check(codeOf(1).toLowerCase())).toBe(200);
+    expect(await check(codeOf(1))).toBe(200);
+    repository.codes.set(hashOf(1), storedCode({ validUntil: NOW }));
+    expect(await Promise.all([codeOf(1), codeOf(3)].map(check))).toEqual([404, 404]);
+    repository.findCode = () => {
+      throw new Error('should not ask');
+    };
+    expect(await Promise.all(['T-0000-0000-0001', ''].map(check))).toEqual([404, 404]);
+  });
+
+  const next = (change = {}) => createSeasonRequest({ seasonId: uuid(102), name: '2028', expectedVersion: 2, ...change });
+
+  it('are needed for a season only when the league has none left', async () => {
+    await withSeason('complete');
+    const create = (change = {}) => service.createSeason(LEAGUE_ID, 'bob', next(change));
+    for (const code of [undefined, 'T-0000-0000-0001', codeOf(3)]) expect(await statusOf(create({ code })), code).toBe(403);
+    expect(stored().seasons).toHaveLength(1);
+
+    const view = await create({ code: codeOf(1) });
+    expect(view.manage?.seasonsAllowed).toBe(0);
+    expect(repository.codes.get(hashOf(1))).toMatchObject({ usedFor: `${LEAGUE_ID}/${uuid(102)}` });
+    // A resend, whose code is now used.
+    expect(await statusOf(create({ code: codeOf(1) }))).toBe(200);
+  });
+
+  it("aren't used up while the league has a season left, which deleting a draft gives back", async () => {
+    await withSeason('complete');
+    stored().seasonsAllowed = 2;
+    expect((await service.createSeason(LEAGUE_ID, 'alice', next({ code: codeOf(1) }))).manage?.seasonsAllowed).toBe(1);
+    expect(repository.codes.get(hashOf(1))).toEqual(storedCode());
+
+    expect((await service.deleteSeason(LEAGUE_ID, uuid(102), 'alice')).manage?.seasonsAllowed).toBe(2);
+  });
+
+  it("don't matter to a season that's refused for something else", async () => {
+    await withSeason('draft');
+    expect(await statusOf(service.createSeason(LEAGUE_ID, 'alice', next({ code: codeOf(1) })))).toBe(409);
+    expect(repository.codes.get(hashOf(1))).toEqual(storedCode());
+  });
+});
+
 describe('createSeason', () => {
-  beforeEach(() => repository.create(storedLeague()));
+  beforeEach(() => repository.store(storedLeague()));
 
   it('stores a draft with its teams and rules, and starts the next one from them', async () => {
     const divisions = [['Swan', 'Crown'], ['Red Lion', 'Plough', 'Bell']];
@@ -285,7 +349,7 @@ describe('createSeason', () => {
     expect(season()).toEqual(storedSeason({ rules }));
     expect(division(1)).toEqual(storedDivision(1, { teams: [{ teamId: 't1', name: 'Swan' }, { teamId: 't2', name: 'Crown' }] }));
     expect(division(2).teams.map((team) => team.name)).toEqual(['Red Lion', 'Plough', 'Bell']);
-    expect(stored()).toEqual(storedLeague({ setup: { divisions, rules }, seasons: [listedSeason('draft')], version: 2 }));
+    expect(stored()).toEqual(storedLeague({ setup: { divisions, rules }, seasons: [listedSeason('draft')], seasonsAllowed: 0, version: 2 }));
     expect(view.currentSeasonId).toBe(SEASON_ID);
   });
 
@@ -297,7 +361,7 @@ describe('createSeason', () => {
   });
 
   it('refuses a second draft, but not a draft beside a live season', async () => {
-    const next = createSeasonRequest({ seasonId: uuid(102), name: '2028', expectedVersion: 2 });
+    const next = createSeasonRequest({ seasonId: uuid(102), name: '2028', expectedVersion: 2, code: codeOf(1) });
     await service.createSeason(LEAGUE_ID, 'alice', createSeasonRequest());
     expect(await statusOf(service.createSeason(LEAGUE_ID, 'alice', next))).toBe(409);
     stored().seasons[0]!.status = 'live';

@@ -1,19 +1,33 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { StoredCode } from '@dartsy/shared/creation-codes';
 import type { StoredLeague } from '../src/league';
 import type { LeagueRepository } from '../src/league-service';
-import { LEAGUE_ID, SEASON_ID, fixture, listedSeason, storedDivision, storedLeague, storedResult, storedSeason, uuid } from './fakes';
+import { LEAGUE_ID, SEASON_ID, fixture, listedSeason, storedCode, storedDivision, storedLeague, storedResult, storedSeason, uuid } from './fakes';
+
+const AT = '2026-12-27T12:00:00.000Z';
+
+type AddCode = (codeHash: string, code: StoredCode) => Promise<unknown>;
+type SetUp = () => Promise<{ repository: LeagueRepository; addCode: AddCode }>;
 
 /**
  * The behaviour LeagueService relies on from a LeagueRepository. Run against the in-memory fake (unit, fakes.test.ts) and
  * DynamoDbLeagueRepository (integration), so they behave alike.
  */
-export function leagueRepositoryContract(name: string, setUp: () => Promise<LeagueRepository>): void {
+export function leagueRepositoryContract(name: string, setUp: SetUp): void {
   describe(`LeagueRepository contract: ${name}`, () => {
     let repository: LeagueRepository;
+    let addCode: AddCode;
 
     beforeEach(async () => {
-      repository = await setUp();
+      ({ repository, addCode } = await setUp());
     });
+
+    /** With a new code. */
+    async function create(stored: StoredLeague) {
+      const codeHash = crypto.randomUUID();
+      await addCode(codeHash, storedCode());
+      return repository.create(stored, { codeHash, usedAt: AT });
+    }
 
     const league = (n: number, change: Partial<StoredLeague> = {}) =>
       storedLeague({ leagueId: uuid(n), addresses: [`league-${n}`], ...change });
@@ -21,15 +35,71 @@ export function leagueRepositoryContract(name: string, setUp: () => Promise<Leag
 
     /** Alice's league at version 2, with a draft season. */
     async function withSeason(change: Partial<StoredLeague> = {}): Promise<StoredLeague> {
-      await repository.create(storedLeague(change));
+      await create(storedLeague(change));
       const listing = storedLeague({ ...change, seasons: [listedSeason('draft')], version: 2 });
-      expect(await repository.createSeason(listing, 1, storedSeason(), [storedDivision(1), storedDivision(2)])).toBe(true);
+      expect(await repository.createSeason(listing, 1, storedSeason(), [storedDivision(1), storedDivision(2)])).toBe('created');
       return listing;
     }
 
+    describe('codes', () => {
+      const used = { codeHash: 'one', usedAt: AT };
+
+      it('uses one up with the league it makes, after a taken ID and before a taken address', async () => {
+        await addCode('one', storedCode());
+        expect(await repository.findCode('one')).toMatchObject({ kind: 'league', note: 'EWDL' });
+
+        expect(await repository.create(storedLeague(), used)).toBe('created');
+        expect(await repository.findCode('one')).toMatchObject({ usedAt: AT, usedFor: LEAGUE_ID });
+        expect(await repository.create(storedLeague(), used)).toBe('idTaken');
+        expect(await repository.create(league(2, { addresses: ['ewdl'] }), used)).toBe('codeRefused');
+        expect(await repository.create(league(2), used)).toBe('codeRefused');
+        expect(await repository.find(uuid(2))).toBeUndefined();
+        expect(await repository.findIdByAddress('league-2')).toBeUndefined();
+      });
+
+      it("isn't used up by a league that can't be made", async () => {
+        await create(storedLeague());
+        await addCode('one', storedCode());
+        expect(await repository.create(league(2, { addresses: ['ewdl'] }), used)).toBe('addressTaken');
+        expect(await repository.create(league(2), used)).toBe('created');
+      });
+
+      it('makes only one of two leagues at the same moment', async () => {
+        await addCode('one', storedCode());
+        const outcomes = await Promise.all([1, 2].map((n) => repository.create(league(n), used)));
+        expect(outcomes.toSorted()).toEqual(['codeRefused', 'created']);
+      });
+
+      it('makes nothing once it has expired or been cancelled, or if it was never made', async () => {
+        await addCode('expired', storedCode({ validUntil: AT }));
+        await addCode('cancelled', storedCode({ cancelledAt: AT }));
+        for (const codeHash of ['expired', 'cancelled', 'unknown']) {
+          expect(await repository.create(storedLeague(), { codeHash, usedAt: AT }), codeHash).toBe('codeRefused');
+        }
+        expect(await repository.findCode('unknown')).toBeUndefined();
+        expect(await repository.find(LEAGUE_ID)).toBeUndefined();
+      });
+
+      it('makes a season, once, unless the league has changed', async () => {
+        await create(storedLeague());
+        await addCode('one', storedCode());
+        const next = storedLeague({ version: 2 });
+        const make = (from: number) => repository.createSeason({ ...next, version: from + 1 }, from, storedSeason(), [storedDivision(1)], used);
+
+        expect(await make(9)).toBe('stale');
+        expect((await repository.findCode('one'))?.usedAt).toBeUndefined();
+        expect(await make(1)).toBe('created');
+        expect(await repository.findCode('one')).toMatchObject({ usedAt: AT, usedFor: `${LEAGUE_ID}/${SEASON_ID}` });
+        const another = storedSeason({ seasonId: uuid(102) });
+        expect(await repository.createSeason(storedLeague({ version: 3 }), 2, another, [], used)).toBe('codeRefused');
+        expect(await repository.findSeason(LEAGUE_ID, uuid(102))).toBeUndefined();
+        expect((await repository.find(LEAGUE_ID))?.version).toBe(2);
+      });
+    });
+
     describe('leagues', () => {
       it('stores a new league, and reads it back whole, by ID or through its address', async () => {
-        expect(await repository.create(storedLeague())).toBe('created');
+        expect(await create(storedLeague())).toBe('created');
         expect(await repository.find(LEAGUE_ID)).toEqual(storedLeague());
         expect(await repository.findIdByAddress('ewdl')).toBe(LEAGUE_ID);
       });
@@ -40,21 +110,21 @@ export function leagueRepositoryContract(name: string, setUp: () => Promise<Leag
       });
 
       it('refuses a taken ID before a taken address, and stores nothing', async () => {
-        await repository.create(storedLeague());
-        expect(await repository.create(storedLeague({ name: 'Other' }))).toBe('idTaken');
-        expect(await repository.create(storedLeague({ leagueId: uuid(2) }))).toBe('addressTaken');
+        await create(storedLeague());
+        expect(await create(storedLeague({ name: 'Other' }))).toBe('idTaken');
+        expect(await create(storedLeague({ leagueId: uuid(2) }))).toBe('addressTaken');
         expect((await repository.find(LEAGUE_ID))?.name).toBe('East Leeds Darts');
         expect(await repository.find(uuid(2))).toBeUndefined();
         expect(await repository.findByAdministrator('alice')).toHaveLength(1);
       });
 
       it('lets only one of two leagues claim an address at the same moment', async () => {
-        const outcomes = await Promise.all([1, 2].map((n) => repository.create(league(n, { addresses: ['ewdl'] }))));
+        const outcomes = await Promise.all([1, 2].map((n) => create(league(n, { addresses: ['ewdl'] }))));
         expect(outcomes.toSorted()).toEqual(['addressTaken', 'created']);
       });
 
       it('replaces a league only from the version stored', async () => {
-        await repository.create(storedLeague());
+        await create(storedLeague());
         const renamed = storedLeague({ name: 'Renamed', version: 2 });
         expect(await repository.replace(renamed, 2)).toBe('stale');
         expect(await repository.replace(renamed, 1)).toBe('replaced');
@@ -63,8 +133,8 @@ export function leagueRepositoryContract(name: string, setUp: () => Promise<Leag
       });
 
       it('claims a new address, keeping the old one, but never one that is taken', async () => {
-        await repository.create(storedLeague());
-        await repository.create(league(2));
+        await create(storedLeague());
+        await create(league(2));
         const moved = storedLeague({ addresses: ['new-ewdl', 'ewdl'], version: 2 });
         expect(await repository.replace({ ...moved, addresses: ['league-2', 'ewdl'] }, 1, 'league-2')).toBe('addressTaken');
         expect(await repository.replace(moved, 1, 'new-ewdl')).toBe('replaced');
@@ -74,16 +144,16 @@ export function leagueRepositoryContract(name: string, setUp: () => Promise<Leag
       });
 
       it('claims no address for a stale change', async () => {
-        await repository.create(storedLeague());
+        await create(storedLeague());
         expect(await repository.replace(storedLeague({ version: 9 }), 8, 'new-ewdl')).toBe('stale');
         expect(await repository.findIdByAddress('new-ewdl')).toBeUndefined();
       });
 
       it('lists the leagues with a live season, and those only finished, by name; one never live is in neither', async () => {
-        await repository.create(league(1, { name: 'Yorkshire', seasons: [listedSeason('live')] }));
-        await repository.create(league(2, { name: 'aire Valley', seasons: [listedSeason('complete'), listedSeason('live')] }));
-        await repository.create(league(3, { name: 'Old', seasons: [listedSeason('complete')] }));
-        await repository.create(league(4, { name: 'Draft', seasons: [listedSeason('draft')] }));
+        await create(league(1, { name: 'Yorkshire', seasons: [listedSeason('live')] }));
+        await create(league(2, { name: 'aire Valley', seasons: [listedSeason('complete'), listedSeason('live')] }));
+        await create(league(3, { name: 'Old', seasons: [listedSeason('complete')] }));
+        await create(league(4, { name: 'Draft', seasons: [listedSeason('draft')] }));
 
         expect(names(await repository.list('active'))).toEqual(['aire Valley', 'Yorkshire']);
         expect(await repository.list('finished')).toEqual([
@@ -100,7 +170,7 @@ export function leagueRepositoryContract(name: string, setUp: () => Promise<Leag
       });
 
       it('takes a league off the lists when it goes back to a draft', async () => {
-        await repository.create(storedLeague({ seasons: [listedSeason('live')] }));
+        await create(storedLeague({ seasons: [listedSeason('live')] }));
         await repository.replace(storedLeague({ seasons: [listedSeason('draft')], version: 2 }), 1);
         expect(await repository.list('active')).toEqual([]);
       });
@@ -108,8 +178,8 @@ export function leagueRepositoryContract(name: string, setUp: () => Promise<Leag
       it('finds every league someone runs, whether they made it or not', async () => {
         const alice = storedLeague().administrators[0]!;
         const bob = { adminId: uuid(902), subject: 'bob', name: 'Bob', isCreator: false };
-        await repository.create(league(1, { name: 'Hers' }));
-        await repository.create(league(2, { name: 'Both', administrators: [alice, bob] }));
+        await create(league(1, { name: 'Hers' }));
+        await create(league(2, { name: 'Both', administrators: [alice, bob] }));
         expect(names(await repository.findByAdministrator('alice')).toSorted()).toEqual(['Both', 'Hers']);
         expect(names(await repository.findByAdministrator('bob'))).toEqual(['Both']);
         expect(await repository.findByAdministrator('carol')).toEqual([]);
@@ -129,8 +199,8 @@ export function leagueRepositoryContract(name: string, setUp: () => Promise<Leag
       it('stores no season if the league has changed, or the season is there already', async () => {
         await withSeason();
         const other = storedSeason({ seasonId: uuid(102) });
-        expect(await repository.createSeason(storedLeague({ version: 2 }), 1, other, [])).toBe(false);
-        expect(await repository.createSeason(storedLeague({ version: 3 }), 2, storedSeason(), [])).toBe(false);
+        expect(await repository.createSeason(storedLeague({ version: 2 }), 1, other, [])).toBe('stale');
+        expect(await repository.createSeason(storedLeague({ version: 3 }), 2, storedSeason(), [])).toBe('stale');
         expect(await repository.findSeason(LEAGUE_ID, uuid(102))).toBeUndefined();
         expect((await repository.find(LEAGUE_ID))?.version).toBe(2);
       });
@@ -285,7 +355,7 @@ export function leagueRepositoryContract(name: string, setUp: () => Promise<Leag
       const invited = storedLeague({ invitations: [invitation], version: 2 });
 
       it('stores an invitation, found by its hash, only if the league has not changed', async () => {
-        await repository.create(storedLeague());
+        await create(storedLeague());
         expect(await repository.addInvitation(invited, 2, invitation)).toBe(false);
         expect(await repository.findIdByInvitation('hash-1')).toBeUndefined();
         expect(await repository.addInvitation(invited, 1, invitation)).toBe(true);
@@ -294,7 +364,7 @@ export function leagueRepositoryContract(name: string, setUp: () => Promise<Leag
       });
 
       it('cancels one on the same terms', async () => {
-        await repository.create(storedLeague());
+        await create(storedLeague());
         await repository.addInvitation(invited, 1, invitation);
         const without = storedLeague({ version: 3 });
         expect(await repository.removeInvitation(without, 1, invitation)).toBe(false);
@@ -305,7 +375,7 @@ export function leagueRepositoryContract(name: string, setUp: () => Promise<Leag
       });
 
       it('adds and removes an administrator, whose list the league is then in or not', async () => {
-        await repository.create(storedLeague());
+        await create(storedLeague());
         const joined = storedLeague({ administrators: [alice, bob], version: 2 });
         expect(await repository.addAdministrator(joined, 2, bob)).toBe(false);
         expect(await repository.findByAdministrator('bob')).toEqual([]);
@@ -321,7 +391,7 @@ export function leagueRepositoryContract(name: string, setUp: () => Promise<Leag
       });
 
       it('adds only one of two at the same moment', async () => {
-        await repository.create(storedLeague());
+        await create(storedLeague());
         const people = [bob, { ...bob, adminId: uuid(903), subject: 'carol' }];
         const outcomes = await Promise.all(
           people.map((person) => repository.addAdministrator(storedLeague({ administrators: [alice, person], version: 2 }), 1, person)),
@@ -331,7 +401,7 @@ export function leagueRepositoryContract(name: string, setUp: () => Promise<Leag
       });
 
       it('deletes the invitations with the league', async () => {
-        await repository.create(storedLeague());
+        await create(storedLeague());
         await repository.addInvitation(invited, 1, invitation);
         expect(await repository.delete(invited)).toBe(true);
         expect(await repository.findIdByInvitation('hash-1')).toBeUndefined();
@@ -340,11 +410,11 @@ export function leagueRepositoryContract(name: string, setUp: () => Promise<Leag
 
     describe('deleting a league', () => {
       it("deletes what it holds, in batches, then the league, freeing its addresses and leaving others' alone", async () => {
-        await repository.create(league(2));
+        await create(league(2));
         const divisions = Array.from({ length: 30 }, (_, index) => storedDivision(1, { division: index + 1 }));
-        await repository.create(storedLeague());
+        await create(storedLeague());
         const listing = storedLeague({ addresses: ['ewdl'], version: 2 });
-        expect(await repository.createSeason(listing, 1, storedSeason(), divisions)).toBe(true);
+        expect(await repository.createSeason(listing, 1, storedSeason(), divisions)).toBe('created');
         const moved = storedLeague({ addresses: ['new-ewdl', 'ewdl'], version: 3 });
         await repository.replace(moved, 2, 'new-ewdl');
 
@@ -364,7 +434,7 @@ export function leagueRepositoryContract(name: string, setUp: () => Promise<Leag
       });
 
       it('has nothing to delete in a league with no seasons', async () => {
-        await repository.create(storedLeague());
+        await create(storedLeague());
         expect(await repository.deleteSomeContents(LEAGUE_ID)).toBe(false);
       });
     });

@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { bobs27HistoryGame, cricketHistoryGame, finish121HistoryGame, historyMatch, roundTheBoardHistoryGame, TOURNAMENT_CODE } from "../src/test/fake-match-engine";
+import { bobs27HistoryGame, cricketHistoryGame, finish121HistoryGame, historyMatch, LEAGUE_CODE, roundTheBoardHistoryGame, TOURNAMENT_CODE } from "../src/test/fake-match-engine";
 import { dateLimits } from "../src/lib/tournament-time";
 import { draftSeason, fakeLeague, fakeResult, INVITATION_CODE, LEAGUE_ID, SEASON_ID } from "../src/test/fake-leagues";
 import { fakeTournament, saveVisits, startOnBoard, undrawnTournament } from "../src/test/fake-tournaments";
@@ -472,6 +472,11 @@ test("the screens of a tournament scored on boards", async ({ page, api }) => {
 
 test("the screens for setting up a league", async ({ page, api }) => {
   await page.goto("/leagues/new");
+  await page.getByRole("textbox", { name: "Code" }).fill("T-0000-0000-0000");
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("That's a tournament code. This needs a league code.")).toBeVisible();
+  await expectNoViolations(page, "new league: a tournament's code");
+  await enterCode(page, LEAGUE_CODE);
   await page.getByRole("textbox", { name: "League name" }).fill("Eastwick Darts");
   await expect(page.getByText("That address is free")).toBeAttached();
   await expectNoViolations(page, "new league: details");
@@ -526,6 +531,11 @@ test("the screens for setting up a league", async ({ page, api }) => {
   await page.goto(`/leagues/season/fixtures?id=${LEAGUE_ID}&season=${SEASON_ID}`);
   await expect(page.getByText("This season is live, so only its dates can change.")).toBeVisible();
   await expectNoViolations(page, "a live season's fixtures");
+
+  // The next season needs a code of its own.
+  await page.goto(`/leagues/season/new?id=${LEAGUE_ID}`);
+  await expect(page.getByText(/^Creating a season needs a code/)).toBeVisible();
+  await expectNoViolations(page, "new season: code");
 
   await page.goto("/leagues/season/new?id=nobody");
   await expect(page.getByText(/^This league doesn't exist/)).toBeVisible();

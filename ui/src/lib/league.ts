@@ -84,6 +84,8 @@ const LeagueSchema = z.object({
       invitations: z.array(InvitationSchema).nullable(),
       /** What the next season starts from: the last one's divisions and rules, or the league's own (D9). */
       setup: z.object({ divisions: z.array(z.array(z.string())), rules: RulesSchema }),
+      /** How many seasons can be created without another code (creation-codes, D22). */
+      seasonsAllowed: z.number(),
     })
     .nullable(),
 });

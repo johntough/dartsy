@@ -34,6 +34,7 @@ const LEAGUE = {
     administrators: [{ adminId: "a1", name: "Alice", isCreator: true, isYou: true }],
     invitations: [{ invitationId: "i1", createdAt: "2026-10-05T09:00:00.000Z", expiresAt: "2026-10-12T09:00:00.000Z" }],
     setup: { divisions: [["Anchor", "Bell"]], rules: { bestOf: 11, win: 3, draw: null } },
+    seasonsAllowed: 1,
   },
 };
 const DIVISION = {

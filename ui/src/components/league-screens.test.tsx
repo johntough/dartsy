@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fixturesPath, newSeasonPath } from "@/lib/league";
 import { startLimits } from "@/lib/league-setup";
 import { App } from "@/test/app";
+import { LEAGUE_CODE } from "@/test/fake-match-engine";
 import { amplifyAuthModule, api, draftSeason, fakeLeague, LEAGUE_ID, resetFakes, router, SEASON_ID, session, toasts } from "@/test/fakes";
 
 vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
@@ -20,6 +21,7 @@ beforeEach(() => {
 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const click = (name: string | RegExp) => userEvent.click(button(name));
+const enterCode = async (code = LEAGUE_CODE) => userEvent.type(await screen.findByRole("textbox", { name: "Code" }), `${code}{Enter}`);
 const MONDAY = "2026-10-05";
 const NEXT_MONDAY = "2026-10-12";
 
@@ -31,6 +33,7 @@ function openAt(path: string) {
 describe("NewLeagueScreen", () => {
   it("leads to the new league's page, whose first season is next, and cancels to where it was opened", async () => {
     openAt("/leagues/new");
+    await enterCode();
     await userEvent.type(await screen.findByRole("textbox", { name: "League name" }), "Northside");
     await click("Next");
     fireEvent.paste(await screen.findByRole("textbox", { name: "Team name" }), { clipboardData: { getData: () => "Anchor\nBell" } });
@@ -62,6 +65,10 @@ describe("NewSeasonScreen", () => {
     api.leagues = [fakeLeague({ seasons: [draftSeason([], { status: "complete", name: "Summer" })], setup: { divisions: [["Anchor", "Bell"], ["Crown", "Dolphin", "Eagle"]], rules: { bestOf: 11, win: 2, draw: null } } })];
     openAt(newSeasonPath(LEAGUE_ID));
 
+    // Its first season came with the league: this one needs a code of its own.
+    expect(await screen.findByText("Creating a season needs a code while Dartsy is being tested. It's free.")).toBeInTheDocument();
+    expect(screen.getByText("Step 1 of 4: Code")).toBeInTheDocument();
+    await enterCode();
     await userEvent.type(await nameBox(), "summer");
     expect(screen.getByText("This league already has a season called summer")).toBeInTheDocument();
     expect(button("Next")).toBeDisabled();
@@ -88,6 +95,7 @@ describe("NewSeasonScreen", () => {
     const created = api.leagues[0]!.seasons[1]!;
     expect(router.location).toBe(fixturesPath(LEAGUE_ID, created.seasonId));
     expect(created).toMatchObject({ name: "Winter", startDate: max });
+    expect(api.leagueCodes).toEqual([]);
     expect(created.divisions.map(({ teams }) => teams)).toEqual([["Anchor", "Bell", "Eagle"], ["Crown", "Dolphin"]]);
     expect(api.leagues[0]!.setup.rules).toEqual({ bestOf: 11, win: 2, draw: null });
   });
@@ -127,9 +135,11 @@ describe("NewSeasonScreen", () => {
 
   it("loads a league changed elsewhere again, keeping what's been entered", async () => {
     openAt(newSeasonPath(LEAGUE_ID));
+    expect(await screen.findByText("Step 1 of 3: Name")).toBeInTheDocument();
     await toCreate();
     api.leagues[0]!.version = 5;
     await click("Create Season");
+    expect(api.requests.find(({ path }) => path.endsWith("/seasons"))!.body).not.toHaveProperty("code");
 
     expect(await nameBox()).toHaveValue("Winter");
     expect(toasts).toEqual([expect.objectContaining({ title: "This League Was Updated Elsewhere" })]);
@@ -137,6 +147,43 @@ describe("NewSeasonScreen", () => {
     await click("Next");
     await click("Create Season");
     expect(await screen.findByRole("heading", { name: "Winter Fixtures" })).toBeInTheDocument();
+  });
+
+  it("asks for another code if it's been used by now, or for one if the league's season has gone, keeping what's been entered", async () => {
+    api.leagues = [fakeLeague({ seasons: [draftSeason([], { status: "complete", name: "Summer" })], seasonsAllowed: 1 })];
+    openAt(newSeasonPath(LEAGUE_ID));
+    await userEvent.type(await nameBox(), "Winter");
+    await click("Next");
+    await click("Next");
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: min } });
+    // Someone else has created a season, and finished it.
+    Object.assign(api.leagues[0]!, { seasonsAllowed: 0, version: 5 });
+    await click("Create Season");
+    expect(await screen.findByText("Step 1 of 4: Code")).toBeInTheDocument();
+
+    const toTheEnd = async (code: string) => {
+      await enterCode(code);
+      expect(await nameBox()).toHaveValue("Winter");
+      for (let i = 0; i < 2; i++) await click("Next");
+    };
+    await toTheEnd(LEAGUE_CODE);
+    api.leagueCodes = ["L-NEW"];
+    await click("Create Season");
+    expect(await screen.findByText("This code can't be used. Check it, or ask for a new one.")).toBeInTheDocument();
+    expect(toasts).toHaveLength(1);
+    await userEvent.clear(screen.getByRole("textbox", { name: "Code" }));
+    await toTheEnd("L-NEW");
+    await click("Create Season");
+    expect(await screen.findByRole("heading", { name: "Winter Fixtures" })).toBeInTheDocument();
+  });
+
+  it("says it couldn't be created if it's refused with no code asked for", async () => {
+    openAt(newSeasonPath(LEAGUE_ID));
+    await toCreate();
+    api.fail("POST", /seasons$/, 403);
+    await click("Create Season");
+    await waitFor(() => expect(toasts).toEqual([expect.objectContaining({ title: "Couldn't Create the Season" })]));
+    expect(button("Create Season")).toBeEnabled();
   });
 
   it("can be tried again if it fails", async () => {

@@ -1,3 +1,4 @@
+import { type StoredCode, hashCode, isUsable } from '@dartsy/shared/creation-codes';
 import type { CreatorNames } from '@dartsy/shared/creator-names';
 import {
   type Administrator,
@@ -16,7 +17,7 @@ import {
   nameOrder,
   toSummary,
 } from '../src/league';
-import type { LeagueRepository } from '../src/league-service';
+import type { CodeUse, LeagueRepository } from '../src/league-service';
 
 /** Players' names by subject. */
 export class FakeCreatorNames implements CreatorNames {
@@ -34,6 +35,15 @@ export function uuid(n: number): string {
 
 export const LEAGUE_ID = uuid(1);
 export const SEASON_ID = uuid(101);
+/** Test code `n`, from 1 to 9. A league is asked for with the first. */
+export const codeOf = (n: number) => `L-0000-0000-000${n}`;
+export const hashOf = (n: number) => hashCode(codeOf(n), 'league')!;
+
+/** A code as made: usable at any time a test runs or pretends to. */
+export function storedCode(change: Partial<StoredCode> = {}): StoredCode {
+  return { kind: 'league', note: 'EWDL', createdAt: '2026-01-01T00:00:00.000Z', validUntil: '2999-01-01T00:00:00.000Z', ...change };
+}
+
 export const RULES = { bestOf: 12, win: 3, draw: 1 };
 export const DIVISIONS = [
   ['Red Lion', 'Crown', 'Plough'],
@@ -49,6 +59,7 @@ export function createLeagueRequest(change: Partial<CreateLeagueRequest> = {}): 
     isPublic: true,
     divisions: DIVISIONS,
     rules: RULES,
+    code: codeOf(1),
     ...change,
   };
 }
@@ -77,6 +88,7 @@ export function storedLeague(change: Partial<StoredLeague> = {}): StoredLeague {
     invitations: [],
     setup: { divisions: DIVISIONS, rules: RULES },
     seasons: [],
+    seasonsAllowed: 1,
     createdAt: '2026-12-26T12:00:00.000Z',
     version: 1,
     ...change,
@@ -153,6 +165,8 @@ export class FakeLeagueRepository implements LeagueRepository {
   readonly seasons = new Map<string, StoredSeason>();
   readonly divisions = new Map<string, StoredDivision>();
   readonly results = new Map<string, StoredResult>();
+  /** By their hashes. */
+  readonly codes = new Map<string, StoredCode>();
   /** Which finds asked for a strongly consistent read: the fake is always consistent. */
   readonly finds: { what: 'league' | 'season' | 'division'; consistent: boolean }[] = [];
   /** Run once, before the next write: another change getting in first. */
@@ -164,13 +178,32 @@ export class FakeLeagueRepository implements LeagueRepository {
     run?.();
   }
 
-  async create(league: StoredLeague): Promise<'created' | 'idTaken' | 'addressTaken'> {
+  async create(league: StoredLeague, code: CodeUse): Promise<'created' | 'idTaken' | 'codeRefused' | 'addressTaken'> {
     this.interrupt();
     if (this.leagues.has(league.leagueId)) return 'idTaken';
+    if (!this.canUse(code)) return 'codeRefused';
     if (this.addresses.has(league.addresses[0]!)) return 'addressTaken';
+    this.useCode(code, league.leagueId);
+    this.store(league);
+    return 'created';
+  }
+
+  /** Puts a league there, as if it had been created. */
+  store(league: StoredLeague): void {
     this.addresses.set(league.addresses[0]!, league.leagueId);
     this.put(league);
-    return 'created';
+  }
+
+  async findCode(codeHash: string): Promise<StoredCode | undefined> {
+    return this.codes.get(codeHash);
+  }
+
+  private canUse({ codeHash, usedAt }: CodeUse): boolean {
+    return isUsable(this.codes.get(codeHash), usedAt);
+  }
+
+  private useCode({ codeHash, usedAt }: CodeUse, usedFor: string): void {
+    this.codes.set(codeHash, { ...this.codes.get(codeHash)!, usedAt, usedFor });
   }
 
   async findIdByAddress(address: string): Promise<string | undefined> {
@@ -223,13 +256,23 @@ export class FakeLeagueRepository implements LeagueRepository {
     return { division: stored, results };
   }
 
-  async createSeason(league: StoredLeague, expectedVersion: number, season: StoredSeason, divisions: StoredDivision[]): Promise<boolean> {
+  async createSeason(
+    league: StoredLeague,
+    expectedVersion: number,
+    season: StoredSeason,
+    divisions: StoredDivision[],
+    code?: CodeUse,
+  ): Promise<'created' | 'stale' | 'codeRefused'> {
     this.interrupt();
-    if (!this.isAt(league, expectedVersion) || this.storedSeason(season) !== undefined) return false;
+    if (!this.isAt(league, expectedVersion) || this.storedSeason(season) !== undefined) return 'stale';
+    if (code !== undefined) {
+      if (!this.canUse(code)) return 'codeRefused';
+      this.useCode(code, `${season.leagueId}/${season.seasonId}`);
+    }
     this.put(league);
     this.putSeason(season);
     divisions.forEach((division) => this.putDivision(division));
-    return true;
+    return 'created';
   }
 
   async replaceSeason(league: StoredLeague, expectedVersion: number, season: StoredSeason, expectedSeasonVersion: number): Promise<boolean> {

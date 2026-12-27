@@ -147,12 +147,12 @@ repository is mutated).
   head to head repeated among teams still level, shared positions, and each player's 180s.
 - **`league-service.test.ts`**: who can change what; entering, editing and clearing results; exactly which fields
   someone who isn't signed in is shown, and the same 404 for a private, draft or unknown league; invitations, which work
-  once, for one person, and whose code is never stored or logged; creating (retried safely), addresses that change and still work, and
-  every move between draft, live and finished; renaming teams; deleting in parts; and a 409 for a change from an
+  once, for one person, and whose code is never stored or logged; creating (retried safely), the
+  codes a league and each later season need, addresses that change and still work, and every move between draft, live and finished; renaming teams; deleting in parts; and a 409 for a change from an
   out-of-date copy, including one overtaken as it's saved.
 - **`handler.test.ts`**: every route, from creating a league to deleting it, driven by API Gateway events.
 - **Integration tests**: the repository's contract (`league-repository-contract.ts`), which the unit tests' fake also
-  passes, including two leagues claiming one address at once, and results saved at the same moment; what happens when DynamoDB is short of throughput; and a
+  passes, including two leagues claiming one address or one code at once, and results saved at the same moment; what happens when DynamoDB is short of throughput; and a
   league from start to finish through the handler.
 
 ### shared
@@ -242,7 +242,7 @@ code with that service's own esbuild, so run `npm ci` in `match-engine`, `tourna
   authorizer (on all but the devices' five routes), and permissions on tournaments, venues, scores and users' names only,
   and publishing to live viewing's Event API, which viewers subscribe to signed in.
 - **`league-service-stack.test.ts`**: the same for league-service: its routes, its own authorizer on all but the public
-  ones, and permissions on leagues and users' names only.
+  ones, and permissions on leagues and users' names only, with no way to make creation codes.
 - **`creation-codes.test.ts`**: the script that makes, lists and cancels creation codes.
 - **`live-channel-handler.test.ts`**: the Event API's subscribe handler, which allows one match's channel and nothing
   else (no wildcards), run in Node, and using only what AppSync's JavaScript runtime supports.
@@ -343,7 +343,7 @@ Unit tests (`src/**/*.test.ts`):
   (`match-responses.ts`): the profile, lifetime stats, and a restored match, which must come back exactly as saved;
   and tournaments, their edits, draw, results and renames, the lists and venues; and a match scored on a board to its end.
 - **`league.contract.test.ts`**: both directions for leagues: league-service's real handler takes the wizards' and the
-  fixture editor's requests, from a new league to a live season with results and invited administrators, and the UI's readers read its
+  fixture editor's requests, from a code and a new league to a live season with results and invited administrators, and the UI's readers read its
   answers, signed in and not; and what the UI accepts as an address, name, description, score or stat is what league-service does.
 - **`match-requests.test.ts`, `match-responses.test.ts`**: the same code without match-engine, for the mutation tests.
 
@@ -367,8 +367,8 @@ Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, 
   draw, results, walkovers, renames, deleting, sharing, refreshing every minute, and a change from an out-of-date copy.
   Scored on boards (`tournament-boards.test.tsx`): refreshing every 30 seconds, a match's sheet and stats, holding,
   moving and abandoning matches, the boards and pairing them, and the winner's stats.
-- **`components/league-wizard.test.tsx`, `components/league-screens.test.tsx`**: making a league and a season, with an address
-  taken at any point, and a league changed elsewhere; and the fixture editor: adding, changing, swapping, moving, deleting
+- **`components/league-wizard.test.tsx`, `components/league-screens.test.tsx`**: making a league and a season, with the codes
+  they need, an address taken at any point, and a league changed elsewhere; and the fixture editor: adding, changing, swapping, moving, deleting
   and undoing, saving several divisions, going live, and changes kept when it's closed.
 - **`components/league-home.test.tsx`, `components/league-pages.test.tsx`**: a league's page, signed in and not: its table,
   fixtures, results and stats, entering and correcting results, and everything under Manage; the lists; and inviting,
@@ -426,7 +426,7 @@ cover what the tests above can't, and leave the rules to them:
 - **`tournament.spec.ts`**: a tournament made on the device's keyboard at a saved venue, edited and drawn, with byes,
   results, a walkover and a rename through to its champion, then found in the list and through venue search; one scored on boards, with a board paired, a match held and another's stats; someone
   else's, read-only, before its draw and after it, scrolled sideways to its final; and a shared link opened signed out, through sign-in and back to it; and someone else's match watched from the bracket as its board scores it.
-- **`league.spec.ts`**: a league of two divisions and its first season, fixtures added on two dates, a refresh, a match day
+- **`league.spec.ts`**: a league of two divisions made with a code, and its first season, fixtures added on two dates, a refresh, a match day
   moved, and going live; a result with a 180, through to the table and stats; another player's view, and a visitor's, whose
   sign-in leads to Practice or to a private league; finishing a season, and an invitation made and accepted; and each on a
   320 px phone with long names and five divisions.
@@ -456,7 +456,7 @@ reaches the player's lifetime stats through the queue; a refresh after a saved l
 copy; a profile change is kept; a finished Round the Board, Bob's 27, 121 Finish or Cricket game is accepted and reaches its history; a tournament is listed as upcoming, edited, drawn, takes
 a result, survives a reload and is found under its venue; a league and its season are made, given a fixture and taken live, then an invited administrator enters its result and a visitor sees it; a device's token opens its board and nothing
 else; a tournament is scored on two paired devices, from its draw to its winner's stats, as someone else follows it;
-a code made by the real script makes one tournament and no more; and a live-viewing match is watched
+a code made by the real script makes one tournament or one league, and no more; and a live-viewing match is watched
 visit by visit as a second device takes over its board mid-leg. CI runs them on every push to `main`, before deploying anything.
 
 `docker-compose.e2e.yaml` signs in through a stand-in for Cognito (`fake-cognito/server.mjs`) instead of the dev user
@@ -480,11 +480,13 @@ On a failure, CI keeps Playwright's report and every container's log as the `ful
 
 ## Creation codes
 
-Creating a tournament needs a one-time code while Dartsy is being tested (`specs/creation-codes.md`). Only someone with
-AWS access can make one: there's no route or page for it. In `infra`, after `npm ci` and signing in to AWS:
+Creating a tournament or a league needs a one-time code while Dartsy is being tested (`specs/creation-codes.md`). A league's
+code covers its first season, and each later season needs another. Only someone with AWS access can make one: there's no
+route or page for it. In `infra`, after `npm ci` and signing in to AWS:
 
 ```sh
 npm run codes -- create tournament --note "The Crown" --count 3   # shows each code once; valid for 31 days
+npm run codes -- create league --note "EWDL"                      # for a league, or a later season of one
 npm run codes -- list tournament                                  # who each was for, and whether it's been used
 npm run codes -- cancel tournament <ID from the list>
 ```
