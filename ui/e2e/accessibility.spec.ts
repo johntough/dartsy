@@ -79,7 +79,6 @@ test.describe("signed out", () => {
         await picture.scrollIntoViewIfNeeded();
         await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(780);
       }
-      await page.screenshot({ path: test.info().outputPath(`${title}.png`), fullPage: true });
       const size = page.viewportSize()!;
       await page.setViewportSize({ width: 320, height: 568 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
