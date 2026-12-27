@@ -15,9 +15,6 @@ const config = [
     rules: {
       // Off until the dart images move to next/image, which changes how they load: a change to test on its own.
       "@next/next/no-img-element": "off",
-      // Off until Inter moves from the Google Fonts <link> in src/app/layout.tsx to next/font, which serves it from
-      // this site (faster, and no request to Google): a visual change for its own PR.
-      "@next/next/no-page-custom-font": "off",
     },
   },
   {

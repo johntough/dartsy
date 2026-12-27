@@ -304,6 +304,7 @@ describe("the app", () => {
     await signedInHome();
 
     await click(/Edit profile$/);
+    expect(screen.getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "/privacy");
     const name = screen.getByLabelText("Player Name");
     expect(name).not.toHaveAttribute("inputmode");
     await userEvent.type(name, "{Backspace}{Backspace}x ");

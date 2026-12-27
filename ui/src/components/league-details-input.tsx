@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { Check } from "lucide-react";
 import Choice from "@/components/choice";
+import PlayerNamesNote from "@/components/player-names-note";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -108,6 +109,7 @@ export default function LeagueDetailsInput({ value, onChange, isFree, children }
             : "Only signed-in Dartsy players can see this league."}
         </p>
       </div>
+      <PlayerNamesNote />
     </div>
   );
 }

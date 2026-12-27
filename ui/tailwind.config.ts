@@ -10,9 +10,9 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['Inter', 'sans-serif'],
-        body: ['Inter', 'sans-serif'],
-        headline: ['Inter', 'sans-serif'],
+        sans: ['"Inter Variable"', 'sans-serif'],
+        body: ['"Inter Variable"', 'sans-serif'],
+        headline: ['"Inter Variable"', 'sans-serif'],
       },
       colors: {
         background: 'hsl(var(--background))',

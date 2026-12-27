@@ -65,11 +65,12 @@ export default function LeagueTable({ division, showsDetail, onShowDetail }: Lea
           </thead>
           <tbody>
             {standings.map((row) => (
+              // A long word in a team's name breaks (wrap-anywhere), rather than widen the table past a small phone.
               <tr key={row.teamId} className="border-b last:border-0">
                 <td className={cn(stuck, "left-0 py-3 text-center text-muted-foreground")}>{placeText(row)}</td>
                 <th
                   scope="row"
-                  className={cn(stuck, "left-8 py-3 pr-1 text-left font-semibold wrap-break-word sm:left-12", showsDetail && "min-w-28 max-w-36 sm:max-w-none")}
+                  className={cn(stuck, "left-8 py-3 pr-1 text-left font-semibold wrap-anywhere sm:left-12", showsDetail && "min-w-26 max-w-36 sm:max-w-none")}
                 >
                   {names.get(row.teamId)}
                 </th>

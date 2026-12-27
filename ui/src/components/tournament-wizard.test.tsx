@@ -55,6 +55,12 @@ async function addPlayers(...names: string[]) {
 }
 
 describe("TournamentWizard", () => {
+  it("asks for care with players' names, where they're typed", async () => {
+    await renderWizard();
+    await toPlayers();
+    expect(screen.getByText("Check players are happy to be listed. For under-18s, ask a parent or guardian.")).toBeInTheDocument();
+  });
+
   describe("the code (creation-codes, D11)", () => {
     const problem = "This code can't be used. Check it, or ask for a new one.";
 

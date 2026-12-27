@@ -5,6 +5,7 @@ import { useRef } from 'react';
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import DarkModeSwitch from "@/components/dark-mode-switch";
+import PrivacyLink from "@/components/privacy-link";
 import DeleteAccount from "@/components/delete-account";
 import ScreenHeading from "@/components/screen-heading";
 import { Input } from "@/components/ui/input";
@@ -109,6 +110,9 @@ export default function ProfilePage({ profile, setProfile, onSave, onCancel, onD
             {/* Outside the form: it changes straight away, and isn't saved with the profile but on this device. */}
             <DarkModeSwitch id="darkMode" className="mt-6 rounded-md border p-4 sm:mt-8" />
             <DeleteAccount onDelete={onDeleteAccount} />
+            <div className="mt-4 text-center">
+              <PrivacyLink />
+            </div>
           </CardContent>
         </div>
 

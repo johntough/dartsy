@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
+import PlayerNamesNote from "@/components/player-names-note";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -74,6 +75,7 @@ export default function TournamentPlayersInput({ players, onChange }: Tournament
         {players.length} {players.length === 1 ? "player" : "players"} ({MIN_PLAYERS}–{MAX_PLAYERS}). Paste a list to add
         several at once.
       </p>
+      <PlayerNamesNote />
       <ul className="divide-y rounded-md border" aria-label="Players">
         {[...players].reverse().map((player) => (
           <li key={player} className="flex items-center justify-between gap-2 px-3 py-1">

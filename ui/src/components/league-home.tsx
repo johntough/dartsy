@@ -13,6 +13,7 @@ import LeagueResultDialog from "@/components/league-result-dialog";
 import LeagueStats from "@/components/league-stats";
 import LeagueTable from "@/components/league-table";
 import { Loading, LoadFailed } from "@/components/load-state";
+import PrivacyLink from "@/components/privacy-link";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useDivision, useLeague, useLeagueChange } from "@/hooks/use-league";
@@ -49,7 +50,12 @@ export default function LeagueHome({ address, isSignedIn, onLogIn }: LeagueHomeP
   const reloadAll = useCallback(() => Promise.all([reload(), reloadDivision()]), [reload, reloadDivision]);
   useReloadOnReturn(reloadAll);
 
-  const toList = isSignedIn && (
+  /** The way back, or, for a visitor, the privacy policy: players' names are on here. */
+  const footer = !isSignedIn ? (
+    <div className="mt-4 text-center">
+      <PrivacyLink />
+    </div>
+  ) : (
     <div className="mt-6 flex justify-center">
       <Button variant="outline" className="h-12 px-6 text-base" onClick={() => back("/leagues")}>
         Back to Leagues
@@ -63,7 +69,7 @@ export default function LeagueHome({ address, isSignedIn, onLogIn }: LeagueHomeP
         {state.kind === "loading" && <Loading what="the league" />}
         {state.kind === "error" && <LoadFailed text="The league couldn't be loaded." onRetry={retry} />}
         {state.kind === "notFound" && <NotFound isSignedIn={isSignedIn} onLogIn={() => onLogIn(leaguePath(address))} />}
-        {toList}
+        {footer}
       </CardScreen>
     );
   }
@@ -79,7 +85,7 @@ export default function LeagueHome({ address, isSignedIn, onLogIn }: LeagueHomeP
       onReload={reloadAll}
     >
       {!isSignedIn && <JoinIn onSignIn={() => onLogIn("/practice")} />}
-      {toList}
+      {footer}
     </Home>
   );
 }

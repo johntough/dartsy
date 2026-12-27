@@ -4,6 +4,7 @@ import { LogIn } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import BottomNav, { BOTTOM_NAV_HEIGHT } from "@/components/bottom-nav";
 import Header from "@/components/header";
+import PrivacyLink from "@/components/privacy-link";
 import { Button } from "@/components/ui/button";
 
 /** A tab's screen: the header, the screen, and the bottom bar, with room left for it. Signed out, the welcome. */
@@ -56,6 +57,9 @@ export function Welcome() {
             <LogIn className="mr-2 h-5 w-5" />
             Login
           </Button>
+          <div>
+            <PrivacyLink />
+          </div>
         </div>
       </main>
     </div>

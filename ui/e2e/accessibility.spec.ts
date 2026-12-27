@@ -56,6 +56,18 @@ test.describe("signed out", () => {
     await expectNoViolations(page, "the welcome screen");
   });
 
+  test("the privacy policy, from the welcome screen, on a small phone too", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: "Privacy policy" }).click();
+    await expect(page.getByRole("heading", { name: "Privacy policy" })).toBeVisible();
+    await expectNoViolations(page, "the privacy policy", "Dartsy privacy policy");
+    await page.setViewportSize({ width: 320, height: 568 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.screenshot({ path: test.info().outputPath("privacy.png"), fullPage: true });
+    await page.getByRole("link", { name: "Go to Dartsy" }).click();
+    await expect(page.getByText("Please log in to start playing.")).toBeVisible();
+  });
+
   test("a shared tournament's login", async ({ page }) => {
     await page.goto("/tournament?id=00000000-0000-4000-8000-000000000001");
     await expect(page.getByRole("button", { name: "Login" })).toBeVisible();

@@ -114,4 +114,10 @@ describe("proxy", () => {
     expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(response.headers.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
   });
+
+  it("allows no other site's fonts or styles", async () => {
+    const policy = directives((await respond()).headers.get("Content-Security-Policy"));
+    expect(policy["font-src"]).toEqual(["'self'"]);
+    expect(policy["style-src"]).toEqual(["'self'", "'unsafe-inline'"]);
+  });
 });

@@ -1,5 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
+// Inter, served from this site: asking Google for it would tell Google each visitor's IP address (see /privacy).
+import '@fontsource-variable/inter';
 import './globals.css';
 import { Toaster } from "@/components/ui/toaster"
 import { THEME_SCRIPT } from '@/lib/theme-script';
@@ -52,9 +54,6 @@ export default async function RootLayout({
       <head>
         {/* First, so the page is drawn in the player's theme from the start. */}
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
       </head>
       <body className="font-sans antialiased">
         {children}
