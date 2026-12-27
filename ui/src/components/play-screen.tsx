@@ -5,6 +5,7 @@ import { ChevronRight, CircleDot, Crosshair, Flag, Plus, Target } from "lucide-r
 import { useApp } from "@/components/app-provider";
 import TabScreen from "@/components/tab-screen";
 import { Button } from "@/components/ui/button";
+import WelcomePage from "@/components/welcome-page";
 import * as bobs27Rules from "@/lib/bobs-27";
 import { cricketBotLevel } from "@/lib/bot/cricket-levels";
 import * as cricketRules from "@/lib/cricket";
@@ -14,15 +15,18 @@ import { isFinished, targetDouble } from "@/lib/round-the-board";
 
 /**
  * Play, the first tab: the logo, title and tagline, as the home screen had them, then what to pick up (a match or a practice game in progress), a new match, and three of the
- * player's lifetime stats, loaded afresh each time it's shown.
+ * player's lifetime stats, loaded afresh each time it's shown. Signed out, it's the welcome page: only once that's known,
+ * so a player opening the app doesn't see it first.
  */
 export default function PlayScreen() {
-  const { game, roundTheBoard, bobs27, finish121, cricket, open } = useApp();
-  const { isLoggedIn, loadLifetimeStats } = game;
+  const { game, isUserKnown, roundTheBoard, bobs27, finish121, cricket, open } = useApp();
+  const { isLoggedIn, handleLogin, loadLifetimeStats } = game;
 
   useEffect(() => {
     if (isLoggedIn) void loadLifetimeStats();
   }, [isLoggedIn, loadLifetimeStats]);
+
+  if (!isLoggedIn) return isUserKnown ? <WelcomePage onLogin={handleLogin} /> : <Opening />;
 
   return (
     <TabScreen>
@@ -193,5 +197,14 @@ function StatTiles() {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** While it's found out who's signed in: the logo alone. */
+function Opening() {
+  return (
+    <div className="flex min-h-[100dvh] items-center justify-center bg-secondary" role="status" aria-label="Opening Dartsy">
+      <img src="/images/dart.png" alt="" className="h-24 w-24" />
+    </div>
   );
 }

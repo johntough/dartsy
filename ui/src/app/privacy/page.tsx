@@ -100,7 +100,7 @@ export default function PrivacyPage() {
               . It may handle data outside the UK.
             </Item>
             <Item name="ImprovMX">
-              forwards emails sent to <Email /> to our inbox, so it handles your address and what you write. It may do that outside the
+              forwards the emails you send us to our inbox, so it handles your address and what you write. It may do that outside the
               UK.
             </Item>
           </List>

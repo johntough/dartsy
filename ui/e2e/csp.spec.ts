@@ -71,8 +71,7 @@ test.describe("signed out", () => {
     });
 
     await page.goto("/");
-    await expect(page.getByText("Please log in to start playing.")).toBeVisible();
-    await page.getByRole("main").getByRole("button", { name: "Login" }).click();
+    await page.getByRole("button", { name: "Log in with Google" }).click();
 
     await expect(page.getByRole("button", { name: "New Match" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Edit profile" })).toHaveText(ALICE.name);
