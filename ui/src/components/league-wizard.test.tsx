@@ -72,6 +72,7 @@ describe("LeagueWizard", () => {
       await renderWizard();
       expect(button("Next")).toBeDisabled();
       expect(box("Web address")).toBeValid();
+      expect(screen.getByText("Check players are happy to be listed. For under-18s, ask a parent or guardian.")).toBeInTheDocument();
 
       await userEvent.type(box("League name"), "Café Darts");
 

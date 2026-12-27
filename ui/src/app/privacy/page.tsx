@@ -85,10 +85,6 @@ export default function PrivacyPage() {
             Organisers type in players&apos; names, so yours may be there without you having an account. If something&apos;s wrong or
             you&apos;d rather not be listed, ask the organiser first. If that doesn&apos;t help, email <Email /> with a link to the page.
           </p>
-          <p>
-            Organisers: please use a first name and initial, check that players are happy to be listed, and ask a parent or guardian
-            first for anyone under 18.
-          </p>
         </Section>
 
         <Section title="Who we share it with">
