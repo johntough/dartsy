@@ -188,7 +188,6 @@ const LeagueSummarySchema = z.object({
   leagueId: z.string(),
   address: z.string(),
   name: z.string(),
-  creatorName: z.string(),
   /** Null only in the caller's own list, for a league with none yet. */
   season: z.object({ name: z.string(), status: StatusSchema }).nullable(),
   divisionCount: z.number(),

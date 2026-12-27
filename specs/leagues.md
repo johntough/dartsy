@@ -105,7 +105,7 @@ There's no `Scan`. The table and both indexes get the 100 units/s ceiling the to
 | D1 | **A fifth tab, "Leagues"** (`/leagues`), between Tournaments and Stats, with lucide's `ListOrdered` icon. | It reads as a league table, and is distinct from Stats' bar chart. **"Tournaments" doesn't fit on small phones.** Measured in a mock-up, it's 76 px wide at today's size, and five tabs leave 78 px each on a 390 px phone, 72 at 360 and 64 at 320. Use smaller labels below 390 px, still readable and not cut off at 320. |
 | D2 | **Three lists: Active, Finished and Mine.** Active is the default: leagues with a live season. Finished: none live, but at least one completed. Mine: every league the caller created or helps run. | The request asks for active leagues. Finished keeps old ones findable **(added)**. Mine is where administrators find a league that isn't live yet **(added)**. |
 | D3 | **Search matches league names in the open list, in the browser**, using the same "contains" match as venues. | Typing reads nothing from the server. Each list is loaded whole; add paging if there are ever about 1,000 leagues. |
-| D4 | **A row shows** the league's name, current or latest season, number of divisions and teams, and who runs it. | League names needn't be unique, so the creator's name tells two apart. |
+| D4 | **A row shows** the league's name, current or latest season, and number of divisions and teams. | Not who runs it: dropped by the user on 2026-12-27, to keep the list simple. League names needn't be unique, so two alike are told apart by their season and size, or by opening them. |
 
 ### Creating a league
 
@@ -154,7 +154,7 @@ D15–D17 and D21 were the generator's: see [Later](#later-generating-fixtures).
 | D27 | **Entered with a result, all optional.** 180s: player, team, how many. High checkouts: player, team, score. Best legs: player, team, darts. Up to 40 entries per match. | The team is one of the two playing. |
 | D28 | **Checks.** 180s: 1–50 per entry. A checkout must be possible: 2–170, except 159, 162, 163, 165, 166, 168 and 169. A leg: 6–99 darts. | What counts as "notable" is left to whoever enters it. The form hints at 100+ checkouts and legs of 18 darts or fewer. |
 | D29 | **Player names are free text**, 1–24 characters. In a public league the form suggests a first name and initial. While typing, names already used for that team this season are suggested. The same name in the same team, ignoring case, is the same player. | Suggestions stop "Dave S" and "Dave Smith" splitting one player's 180s. They come from the division already loaded, so there's no extra request. |
-| D30 | **The Stats tab has three lists per division, per season:** **Most 180s** (each player's total), **Highest finishes** and **Best legs** (each one listed, so a player can appear twice). Ties share a position. Each shows the top 10, with Show all. | |
+| D30 | **The Stats tab has three lists per division, per season:** **Most 180s** (each player's total), **Highest finishes** and **Best legs** (each player's best only, so nobody appears twice). Ties share a position. Each shows the top 10, with Show all. | |
 
 ### Home page, sharing and access
 

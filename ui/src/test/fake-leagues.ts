@@ -166,7 +166,6 @@ function summary(league: FakeLeague): LeagueSummary {
     leagueId: league.leagueId,
     address: league.address,
     name: league.name,
-    creatorName: "Alice",
     season: season === undefined ? null : { name: season.name, status: season.status },
     divisionCount: divisions.length,
     teamCount: divisions.flat().length,

@@ -94,8 +94,7 @@ function Leagues({ list, query, onOpen }: { list: List; query: string; onOpen: (
           >
             <span className="min-w-0 flex-1">
               <span className="block text-lg font-semibold wrap-break-word">{league.name}</span>{" "}
-              <span className="block text-sm text-muted-foreground">{summaryText(league)}</span>{" "}
-              <span className="block text-sm text-muted-foreground">Run by {league.creatorName}</span>
+              <span className="block text-sm text-muted-foreground">{summaryText(league)}</span>
             </span>
             <ChevronRight aria-hidden className="h-5 w-5 shrink-0 text-muted-foreground" />
           </button>

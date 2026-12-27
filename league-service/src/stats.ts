@@ -14,28 +14,37 @@ interface PlayerEntry extends Place {
 export interface DivisionStats {
   /** Each player's total. */
   most180s: (PlayerEntry & { count: number })[];
-  /** Every one entered, so a player can be here twice, as in `bestLegs`. */
+  /** Each player's highest. */
   highestCheckouts: (PlayerEntry & { score: number })[];
-  /** Fewest darts first. */
+  /** Each player's fewest darts, fewest first. */
   bestLegs: (PlayerEntry & { darts: number })[];
 }
 
 /** `results` in the order they were played: a player's name is shown as it was first typed. */
 export function divisionStats(results: readonly MatchResult[]): DivisionStats {
   return {
-    most180s: rank(totals(results.flatMap((result) => result.oneEighties)), (a, b) => b.count - a.count),
-    highestCheckouts: rank(results.flatMap((result) => result.checkouts), (a, b) => b.score - a.score),
-    bestLegs: rank(results.flatMap((result) => result.bestLegs), (a, b) => a.darts - b.darts),
+    most180s: rank(
+      onePerPlayer(results.flatMap((result) => result.oneEighties), (a, b) => ({ ...a, count: a.count + b.count })),
+      (a, b) => b.count - a.count,
+    ),
+    highestCheckouts: rank(
+      onePerPlayer(results.flatMap((result) => result.checkouts), (a, b) => ({ ...a, score: Math.max(a.score, b.score) })),
+      (a, b) => b.score - a.score,
+    ),
+    bestLegs: rank(
+      onePerPlayer(results.flatMap((result) => result.bestLegs), (a, b) => ({ ...a, darts: Math.min(a.darts, b.darts) })),
+      (a, b) => a.darts - b.darts,
+    ),
   };
 }
 
-/** The same name in the same team is the same player, ignoring case (D29). */
-function totals(entries: MatchResult['oneEighties']): MatchResult['oneEighties'] {
-  const players = new Map<string, MatchResult['oneEighties'][number]>();
-  for (const { teamId, player, count } of entries) {
-    const key = JSON.stringify([teamId, player.toLowerCase()]);
-    const soFar = players.get(key) ?? { teamId, player, count: 0 };
-    players.set(key, { ...soFar, count: soFar.count + count });
+/** Combines each player's entries. The same name in the same team is the same player, ignoring case (D29). */
+function onePerPlayer<T extends { teamId: string; player: string }>(entries: readonly T[], combine: (soFar: T, next: T) => T): T[] {
+  const players = new Map<string, T>();
+  for (const entry of entries) {
+    const key = JSON.stringify([entry.teamId, entry.player.toLowerCase()]);
+    const soFar = players.get(key);
+    players.set(key, soFar === undefined ? entry : combine(soFar, entry));
   }
   return [...players.values()];
 }
