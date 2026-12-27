@@ -5,7 +5,7 @@ export const GUIDES = {
   tournament: {
     path: `${GUIDES_PATH}/run-a-tournament`,
     title: "Run a tournament",
-    description: "Set up a darts knockout, make the draw, score it on your boards and put mistakes right.",
+    description: "Set up a darts knockout, make the draw, score it on a tablet or mobile device, and share so people can watch along live.",
   },
   league: {
     path: `${GUIDES_PATH}/run-a-league`,
