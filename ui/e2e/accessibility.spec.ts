@@ -67,26 +67,26 @@ test.describe("signed out", () => {
     await page.screenshot({ path: test.info().outputPath("welcome-small.png"), fullPage: true });
   });
 
-  test("the guides, from the welcome page, on a small phone too", async ({ page }) => {
+  test("the guides, from the welcome page", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("banner").getByRole("link", { name: "Guides" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Guides" })).toBeVisible();
     await expectNoViolations(page, "the list of guides", "Guides | Dartsy");
-    for (const { title } of Object.values(GUIDES)) {
-      await page.getByRole("link", { name: title }).click();
+    await page.getByRole("link", { name: GUIDES.league.title }).click();
+    await expect(page.getByRole("heading", { level: 1, name: GUIDES.league.title })).toBeVisible();
+  });
+
+  // Each in a test of its own, and without scrolling through the pictures (src/app/guides/guides.test.tsx checks they're
+  // there): CI's WebKit draws these long pages so slowly that it held up the test running beside this one.
+  for (const { path, title } of Object.values(GUIDES)) {
+    test(`the guide "${title}", on a small phone too`, async ({ page }) => {
+      await page.goto(path);
       await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
       await expectNoViolations(page, title, `${title} | Dartsy`);
-      for (const picture of await page.locator("main img:visible").all()) {
-        await picture.scrollIntoViewIfNeeded();
-        await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(780);
-      }
-      const size = page.viewportSize()!;
       await page.setViewportSize({ width: 320, height: 568 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-      await page.setViewportSize(size);
-      await page.getByRole("link", { name: "All guides" }).click();
-    }
-  });
+    });
+  }
 
   test("the login on any other screen", async ({ page }) => {
     await page.goto("/practice");
