@@ -3,7 +3,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { OPERATOR, PRIVACY_EMAIL, PRIVACY_UPDATED } from "@/lib/privacy";
 
-export const metadata: Metadata = { title: "Dartsy privacy policy" };
+// Anyone can read it here, but it needn't come up in a search for a name.
+export const metadata: Metadata = { title: "Dartsy privacy policy", robots: { index: false } };
 
 /*
  * The privacy policy (/privacy), for anyone, signed in or not. It says what the code does, so a change to what's stored,

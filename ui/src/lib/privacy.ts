@@ -1,5 +1,5 @@
-/** Who runs Dartsy, as the privacy policy has to say. TODO before merging: the name. */
-export const OPERATOR = "[NAME TO BE CONFIRMED]";
+/** Who runs Dartsy, as the privacy policy has to say. */
+export const OPERATOR = "John Tough";
 
 /** Where people ask about their data. */
 export const PRIVACY_EMAIL = "privacy@dartsy.co.uk";
