@@ -83,7 +83,7 @@ describe("reading responses", () => {
   });
 
   it("reads the lists and invitations", () => {
-    const listed = { leagueId: "l1", address: "eastwick", name: "Eastwick", creatorName: "Alice", season: null, divisionCount: 1, teamCount: 2 };
+    const listed = { leagueId: "l1", address: "eastwick", name: "Eastwick", season: null, divisionCount: 1, teamCount: 2 };
     expect(readLeagues({ leagues: [listed] })).toEqual([listed]);
     expect(readNewInvitation({ code: "abc", league: LEAGUE })).toEqual({ code: "abc", league: LEAGUE });
     const invitedTo = { name: "Eastwick", address: "eastwick", isAdministrator: false };

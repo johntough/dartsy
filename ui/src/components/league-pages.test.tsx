@@ -46,7 +46,7 @@ describe("the Leagues tab", () => {
       fakeLeague({ leagueId: "l3", name: "New One", address: "new-one" }),
     );
     openAt("/leagues");
-    await waitFor(() => expect(names()).toEqual(["Eastwick Darts Winter · 2 divisions · 6 teams Run by Alice"]));
+    await waitFor(() => expect(names()).toEqual(["Eastwick Darts Winter · 2 divisions · 6 teams"]));
     expect(screen.getByRole("link", { name: "Leagues" })).toHaveAttribute("aria-current", "page");
     await userEvent.click(screen.getByRole("tab", { name: "Finished" }));
     await waitFor(() => expect(names()).toEqual([expect.stringMatching(/^Harbour 2025/)]));

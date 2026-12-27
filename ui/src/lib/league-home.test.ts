@@ -101,7 +101,6 @@ describe("the list", () => {
     leagueId: name,
     address: "a",
     name,
-    creatorName: "Alice",
     season: { name: "Winter", status: "live" },
     divisionCount: 2,
     teamCount: 14,

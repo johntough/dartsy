@@ -32,18 +32,27 @@ describe('divisionStats', () => {
     expect(divisionStats([result({ oneEighties })]).most180s).toHaveLength(2);
   });
 
-  it('lists every checkout, highest first, and every leg, fewest darts first', () => {
-    const by = (player: string) => ({ teamId: 't1', player });
+  it("lists each player's highest checkout, highest first, and best leg, fewest darts first", () => {
+    const by = (player: string, teamId = 't1') => ({ teamId, player });
     const stats = divisionStats([
-      result({ checkouts: [{ ...by('Dave'), score: 101 }, { ...by('Zoe'), score: 170 }], bestLegs: [{ ...by('Dave'), darts: 18 }] }),
-      result({ checkouts: [{ ...by('Bob'), score: 170 }, { ...by('Dave'), score: 120 }], bestLegs: [{ ...by('Dave'), darts: 12 }] }),
+      result({
+        checkouts: [{ ...by('Dave'), score: 101 }, { ...by('Zoe'), score: 170 }],
+        bestLegs: [{ ...by('Zoe'), darts: 15 }, { ...by('Dave'), darts: 18 }],
+      }),
+      result({
+        checkouts: [{ ...by('Bob'), score: 170 }, { ...by('DAVE'), score: 120 }, { ...by('Zoe'), score: 100 }, { ...by('Dave', 't2'), score: 101 }],
+        bestLegs: [{ ...by('dave'), darts: 12 }, { ...by('Zoe'), darts: 17 }],
+      }),
     ]);
     expect(stats.highestCheckouts).toEqual([
       { ...by('Bob'), score: 170, position: 1, isShared: true },
       { ...by('Zoe'), score: 170, position: 1, isShared: true },
       { ...by('Dave'), score: 120, position: 3, isShared: false },
-      { ...by('Dave'), score: 101, position: 4, isShared: false },
+      { ...by('Dave', 't2'), score: 101, position: 4, isShared: false },
     ]);
-    expect(stats.bestLegs.map(({ darts, position }) => [darts, position])).toEqual([[12, 1], [18, 2]]);
+    expect(stats.bestLegs).toEqual([
+      { ...by('Dave'), darts: 12, position: 1, isShared: false },
+      { ...by('Zoe'), darts: 15, position: 2, isShared: false },
+    ]);
   });
 });
