@@ -332,7 +332,7 @@ Differences from, and additions to, the spec above, found while implementing it.
 
 - **`src/lib/config.ts`** holds the match-engine URL and the Cognito settings. It's shared by `auth.ts` and `middleware.ts`, so the middleware doesn't import Amplify.
 - **The root layout calls `headers()`**, which makes every page render per request. Next adds the CSP nonce to its inline scripts only when it renders the page.
-- **CSP additions:** `style-src` allows `https://fonts.googleapis.com` and `font-src` allows `https://fonts.gstatic.com`, for the Inter font the layout loads. The Cognito API host in `connect-src` uses the pool's region, taken from the pool ID.
+- **CSP additions:** `style-src` allows `https://fonts.googleapis.com` and `font-src` allows `https://fonts.gstatic.com`, for the Inter font the layout loads (since 2026-12-27 it's served from this site, and neither is allowed). The Cognito API host in `connect-src` uses the pool's region, taken from the pool ID.
 - **The profile save now reports failures.** `saveProfileToBackend` didn't await its request, so the "Save Failed" toast could never show.
 - **SockJS gets a new socket on every reconnect.** The `webSocketFactory` returned the same socket each time, so automatic reconnects couldn't work.
 - **Fixed `localStorage.remoteItem`** (a typo for `removeItem`) in the `match-request-rejected` SSE handler. It threw every time the event arrived.

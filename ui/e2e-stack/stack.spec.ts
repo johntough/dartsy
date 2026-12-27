@@ -305,7 +305,6 @@ test("a league and its first season are stored by league-service, scheduled, tak
   const link = await page.getByText(/\/leagues\/join#[\w-]{43}$/).textContent();
   const openAs = async (who?: Awaited<ReturnType<typeof newPlayer>>) => {
     const context = await browser.newContext();
-    await context.route(/^https:\/\/fonts\./, (route) => route.abort());
     if (who !== undefined) await storeSession(context, who);
     return context.newPage();
   };
@@ -457,7 +456,6 @@ test("a tournament scored on two boards, from its draw to its winner's stats", a
   test.slow();
   const open = async () => {
     const context = await browser.newContext();
-    await context.route(/^https:\/\/fonts\./, (route) => route.abort());
     return context;
   };
   const signedIn = page.waitForRequest((sent) => sent.headers().authorization?.startsWith("Bearer ") ?? false);
@@ -567,7 +565,6 @@ test("a live-viewing match watched visit by visit, through a device that takes o
   test.slow();
   const open = async () => {
     const context = await browser.newContext();
-    await context.route(/^https:\/\/fonts\./, (route) => route.abort());
     return context;
   };
   const running = await open();

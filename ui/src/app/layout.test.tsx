@@ -21,9 +21,10 @@ describe("RootLayout", () => {
     nextHeaders.headers.mockResolvedValueOnce(new Headers({ "x-nonce": "abc123" }));
     const html = renderToStaticMarkup(await RootLayout({ children: null }));
 
-    // In the head: React puts the font links before it, which don't change how the page is drawn.
+    // In the head, and nothing in it is from another site.
     const head = html.slice(html.indexOf("<head>"), html.indexOf("</head>"));
     expect(head).toContain(`<script nonce="abc123">${THEME_SCRIPT}</script>`);
+    expect(head).not.toContain("https://");
   });
 
   it("gives link previews an absolute image URL", () => {

@@ -202,6 +202,7 @@ describe("a league's page without signing in", () => {
   it("invites them to play, which leads to Practice", async () => {
     await openHome();
     expect(screen.getByRole("heading", { name: "Practise for your next match" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "/privacy");
     await click("Sign in to play");
     expect(sessionStorage.getItem(RETURN_TO_KEY)).toBe("/practice");
   });

@@ -415,7 +415,7 @@ cover what the tests above can't, and leave the rules to them:
 
 - **`match.spec.ts`**: a match played to the end, with the keypad in view throughout; a refresh mid-leg; a leg
   finished offline, saved once the browser is back online.
-- **`csp.spec.ts`**: the CSP is enforced (an injected script is blocked), and a sign-in and a token refresh, through
+- **`csp.spec.ts`**: the CSP is enforced (an injected script is blocked), the font comes from this site and not Google, and a sign-in and a token refresh, through
   Amplify's real code, get past it.
 - **`bobs-27.spec.ts`**: Bob's 27 from double 1 to the bullseye, with a refresh part way, to its grade and history.
 - **`121-finish.spec.ts`**: 121 Finish with a refresh part way, finished early, to its result and history.
@@ -437,7 +437,7 @@ cover what the tests above can't, and leave the rules to them:
 - **`fades.spec.ts`**: scores and dialogs fade in once, even if something changes meanwhile (Safari repeated the fade).
 
 The CSP is enforced, as in production, and every test fails on a CSP violation or on a request nothing answered.
-match-engine is the fake the hook tests use (`src/test/fake-match-engine.ts`); Cognito, Google Fonts and a signed-in
+match-engine is the fake the hook tests use (`src/test/fake-match-engine.ts`); Cognito and a signed-in
 session are stood in for by `e2e/fixtures.ts`, so nothing leaves the machine. The build goes to `.next` with test
 settings: run `npm run build` again before `npm start`. The first time, install the browsers with
 `npx playwright install chromium webkit`. On a failure, CI keeps Playwright's report and a trace of each failed test
@@ -477,6 +477,13 @@ COMPOSE_FILE=docker-compose.yaml:docker-compose.e2e.yaml COGNITO_USER_POOL_ID=x 
 ```
 
 On a failure, CI keeps Playwright's report and every container's log as the `full-stack-report` artifact.
+
+## Privacy
+
+The privacy policy is at `/privacy` (`ui/src/app/privacy/page.tsx`; who runs Dartsy and the contact address are in
+`ui/src/lib/privacy.ts`). It says what the code does, so **change it, and its date, with anything that changes** what's
+stored about people or on their device, for how long, or who it's sent to. There's no cookie banner because nothing is
+stored but what the player asked for: adding analytics or advertising would need one.
 
 ## Creation codes
 

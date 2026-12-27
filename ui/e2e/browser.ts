@@ -2,8 +2,7 @@ import { test as base, expect, type BrowserContext, type Page, type Route } from
 
 /*
  * What both browser test suites share: the mocked one (e2e/, playwright.config.ts) and the full-stack one
- * (e2e-stack/, playwright.stack.config.ts). Every test gets Google Fonts answered by a stand-in stylesheet, so the
- * tests need no network, and two checks after it:
+ * (e2e-stack/, playwright.stack.config.ts), with two checks after every test:
  * - no CSP violations: the CSP is enforced (src/proxy.ts), so a violation is something the browser blocked. The
  *   browser checks the CSP before interception, so a blocked request never reaches a route here.
  * - no request nothing answered: a request outside the app (and passThroughOrigins) goes to a route, or is refused and
@@ -95,9 +94,8 @@ export const test = base.extend<BrowserFixtures>({
   ],
 
   cspViolations: [
-    async ({ context, baseURL, unansweredRequests }, use) => {
+    async ({ context, unansweredRequests }, use) => {
       void unansweredRequests;
-      const appOrigin = new URL(baseURL!).origin;
       const violations: CspViolation[] = [];
       await context.exposeFunction("__reportCspViolation", (violation: CspViolation) => violations.push(violation));
       await context.addInitScript(() => {
@@ -116,16 +114,6 @@ export const test = base.extend<BrowserFixtures>({
           violations.push({ directive: "(console)", blocked: message.text(), source: message.location().url });
         }
       });
-      // Google Fonts: a stand-in stylesheet whose font is from fonts.gstatic.com, as the real one's is.
-      await answer(context, "https://fonts.googleapis.com", appOrigin, (route) =>
-        route.fulfill({
-          contentType: "text/css",
-          body: "@font-face { font-family: 'Inter'; src: url(https://fonts.gstatic.com/s/inter/e2e.woff2) format('woff2'); }",
-        }),
-      );
-      await answer(context, "https://fonts.gstatic.com", appOrigin, (route) =>
-        route.fulfill({ status: 404, headers: corsHeaders(appOrigin) }),
-      );
       await use(violations);
       expect(violations, "CSP violations").toEqual([]);
     },

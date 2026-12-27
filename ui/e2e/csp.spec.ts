@@ -29,6 +29,17 @@ test("is enforced, and blocks a script the page didn't put there", async ({ page
   cspViolations.length = 0;
 });
 
+// A request to Google for the font would fail the test, as one nothing answered.
+test("the font is loaded from this site", async ({ page }) => {
+  const font = page.waitForResponse((response) => response.url().endsWith(".woff2"));
+  await page.goto("/privacy");
+  expect(new URL((await font).url()).origin).toBe(new URL(APP_URL).origin);
+  await page.evaluate(() => document.fonts.ready);
+  const loaded = await page.evaluate(() => [...document.fonts].filter((face) => face.status === "loaded").map((face) => face.family.replaceAll('"', "")));
+  expect(loaded).toContain("Inter Variable");
+  expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toContain("Inter Variable");
+});
+
 test.describe("signed out", () => {
   test.use({ signedIn: false });
 

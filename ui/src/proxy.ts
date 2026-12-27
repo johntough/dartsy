@@ -20,8 +20,8 @@ export function proxy(request: NextRequest) {
     // 'unsafe-eval' only for `next dev` (React refresh).
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? ` 'unsafe-eval'` : ''}`,
     // Inline styles are set by component libraries; a much smaller risk than inline scripts.
-    `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`,
-    `font-src 'self' https://fonts.gstatic.com`,
+    `style-src 'self' 'unsafe-inline'`,
+    `font-src 'self'`,
     `img-src 'self' data:`,
     // match-engine's HTTP API, Cognito's OAuth endpoints and its API (token refresh), and live viewing's WebSocket
     // (spec: tournament-live-viewing, D16): only its realtime host is connected to; the HTTP host is only named in it.
