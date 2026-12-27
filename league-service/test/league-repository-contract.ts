@@ -408,6 +408,22 @@ export function leagueRepositoryContract(name: string, setUp: SetUp): void {
       });
     });
 
+    it("changes who last changed a league's results, where it's them, and nothing else", async () => {
+      await create(storedLeague());
+      const live = storedLeague({ seasons: [listedSeason('live')], version: 2 });
+      await repository.createSeason(live, 1, storedSeason({ status: 'live' }), [storedDivision(1), storedDivision(2)]);
+      const results = Array.from({ length: 27 }, (_, i) => storedResult(i + 1, { changedBy: i === 0 ? 'Bob' : 'Alice' }));
+      for (const result of results) expect(await repository.saveResult(result, null)).toBe(true);
+
+      await repository.replaceChangedBy(LEAGUE_ID, 'Alice', 'Deleted player');
+
+      const after = (await repository.findPlayedDivision(LEAGUE_ID, SEASON_ID, results[0]!.division, true))!.results;
+      const byId = (a: { fixtureId: string }, b: { fixtureId: string }) => a.fixtureId.localeCompare(b.fixtureId);
+      expect(after.toSorted(byId)).toEqual(
+        results.map((result) => (result.changedBy === 'Alice' ? { ...result, changedBy: 'Deleted player' } : result)).toSorted(byId),
+      );
+    });
+
     describe('deleting a league', () => {
       it("deletes what it holds, in batches, then the league, freeing its addresses and leaving others' alone", async () => {
         await create(league(2));

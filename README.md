@@ -455,7 +455,7 @@ build against the stack in `docker-compose.yaml` (the gateway's JWT authorizer, 
 DynamoDB Local, ElasticMQ and both match-completion-service Lambdas), with the CSP enforced. They check each service's
 hand-off to the next, which no other test does: a first sign-in registers the player; a finished match is saved and
 reaches the player's lifetime stats through the queue; a refresh after a saved leg is checked against the server's
-copy; a profile change is kept; a deleted account is gone, with its history and sign-in; a finished Round the Board, Bob's 27, 121 Finish or Cricket game is accepted and reaches its history; a tournament is listed as upcoming, edited, drawn, takes
+copy; a profile change is kept; a deleted account is gone, with its history, sign-in and name on a tournament; a finished Round the Board, Bob's 27, 121 Finish or Cricket game is accepted and reaches its history; a tournament is listed as upcoming, edited, drawn, takes
 a result, survives a reload and is found under its venue; a league and its season are made, given a fixture and taken live, then an invited administrator enters its result and a visitor sees it; a device's token opens its board and nothing
 else; a tournament is scored on two paired devices, from its draw to its winner's stats, as someone else follows it;
 a code made by the real script makes one tournament or one league, and no more; and a live-viewing match is watched
@@ -498,16 +498,22 @@ real codes and people's details out of this repo, which is public.
 
 ## Deleting an account
 
-"Delete Account" on the profile page, once the player has typed "delete", sends `DELETE /user/me`. match-engine deletes
-the player's items from the match history and the four practice history tables, then their user (profile and lifetime
-stats), then their Cognito user, which holds their name and email. It can be repeated: 202 means there's more to delete,
-and the UI asks again. The UI then forgets the player's games on that device and signs out. Signing in again makes a new,
-empty account.
+"Delete Account" on the profile page, once the player has typed "delete", first sends `POST /tournaments/forgetMe` and
+`POST /leagues/forgetMe`. In each tournament the player created, and each league they run, their name becomes "Deleted
+player" and their account's ID is removed; so does their name as the last to change a league's results. If either fails,
+nothing has been deleted.
+
+Then it sends `DELETE /user/me`. match-engine deletes the player's items from the match history and the four practice
+history tables, then their user (profile and lifetime stats), then their Cognito user, which holds their name and email.
+Each request can be repeated: 202 means there's more to do, and the UI asks again. The UI then forgets the player's games
+on that device and signs out. Signing in again makes a new, empty account.
 
 What stays:
 
-- Tournaments and leagues the player created or helps run, with their name. The dialog says so. Nobody can manage a
+- Tournaments and leagues the player created or helps run, without their name. The dialog says so. Nobody can manage a
   tournament, or do what only a league's creator can, once its creator's account is gone.
+- Names typed in as players, in a tournament, a league's results or someone else's match: they aren't linked to accounts.
+- Their name on results they entered in a league they had already stopped running: nothing links those to them any more.
 - A match being played, until it expires (within a day).
 - Backups (point-in-time recovery), for up to 35 days, and logs, for up to 30.
 - A game finished moments before, if it's still on its queue: match-completion-service then stores it under a user ID that no

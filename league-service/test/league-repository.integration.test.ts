@@ -1,11 +1,11 @@
-import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
-import { BatchGetCommand, BatchWriteCommand, GetCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { ConditionalCheckFailedException, TransactionCanceledException } from '@aws-sdk/client-dynamodb';
+import { BatchGetCommand, BatchWriteCommand, GetCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DynamoDbLeagueRepository } from '../src/league-repository';
 import type { StoredCode } from '@dartsy/shared/creation-codes';
 import type { StoredLeague } from '../src/league';
 import { putCode, useDynamoDbLocal } from './dynamodb-local';
-import { LEAGUE_ID, SEASON_ID, listedSeason, storedCode, storedDivision, storedLeague, storedSeason, uuid } from './fakes';
+import { LEAGUE_ID, SEASON_ID, listedSeason, storedCode, storedDivision, storedLeague, storedResult, storedSeason, uuid } from './fakes';
 import { leagueRepositoryContract } from './league-repository-contract';
 
 const dynamo = useDynamoDbLocal();
@@ -146,5 +146,27 @@ describe('DynamoDbLeagueRepository', () => {
     expect(await repository.deleteSomeContents(LEAGUE_ID)).toBe(true);
     expect(await repository.deleteSomeContents(LEAGUE_ID)).toBe(false);
     expect(await repository.findSeason(LEAGUE_ID, SEASON_ID)).toBeUndefined();
+  });
+});
+
+describe('replaceChangedBy', () => {
+  async function withResult() {
+    const { repository, create } = await setUp();
+    await create(storedLeague());
+    const live = storedLeague({ seasons: [listedSeason('live')], version: 2 });
+    await repository.createSeason(live, 1, storedSeason({ status: 'live' }), [storedDivision(1)]);
+    await repository.saveResult(storedResult(1, { changedBy: 'Alice' }), null);
+    return repository;
+  }
+
+  it('passes over a result changed since it was read, and passes on any other error', async () => {
+    const repository = await withResult();
+    const failWith = (error: Error) => intercept(UpdateCommand, () => Promise.reject(error));
+
+    failWith(new ConditionalCheckFailedException({ message: 'changed', $metadata: {} }));
+    await expect(repository.replaceChangedBy(LEAGUE_ID, 'Alice', 'Deleted player')).resolves.toBeUndefined();
+    vi.restoreAllMocks();
+    failWith(new Error('unavailable'));
+    await expect(repository.replaceChangedBy(LEAGUE_ID, 'Alice', 'Deleted player')).rejects.toThrow('unavailable');
   });
 });

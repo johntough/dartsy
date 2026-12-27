@@ -193,6 +193,7 @@ describe('TournamentServiceStack', () => {
         Effect: 'Allow',
         Action: 'dynamodb:Query',
         Resource: [
+          'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-tournaments/index/byCreator',
           'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-tournaments/index/byStatus',
           'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-tournaments/index/byVenueStartsAt',
         ],

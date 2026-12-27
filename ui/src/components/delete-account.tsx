@@ -38,7 +38,7 @@ export default function DeleteAccount({ onDelete }: { onDelete: () => Promise<bo
       {isAsking && (
         <ActionDialog
           title="Delete Your Account?"
-          description="Your profile, stats, match history and practice games go for good. This can't be undone. Tournaments and leagues you've created stay, with your name on them, but you won't be able to manage them. If you don't want that, delete them first."
+          description="Your profile, stats, match history and practice games go for good. This can't be undone. Tournaments and leagues you've created stay for everyone else, without your name, and you won't be able to manage them. If you don't want that, delete them first."
           action={isBusy ? "Deleting…" : "Delete Account"}
           isDangerous
           isBusy={isBusy}

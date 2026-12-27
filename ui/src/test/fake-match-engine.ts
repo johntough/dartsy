@@ -156,6 +156,7 @@ export class FakeMatchEngine {
       const codes = path.startsWith("/league") ? this.leagueCodes : this.tournamentCodes;
       return codes.includes(code) ? new Response(null, { status: 204 }) : json({ message: "Not Found" }, 404);
     }
+    if (method === "POST" && /^\/(tournaments|leagues)\/forgetMe$/.test(path)) return new Response(null, { status: 204 });
     if (/^\/(tournaments|venues)(\/|\?|$)/.test(path)) return this.answerTournaments(method, path, body);
     if (/^\/(leagues|league-addresses|league-invitations|public)[/?]/.test(`${path}/`)) {
       const { status, body: answered } = answerLeagues(this.leagues, this.leagueCodes, this.user.idpSubject, method, path, body);

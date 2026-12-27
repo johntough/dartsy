@@ -177,6 +177,16 @@ describe('leagues', () => {
     expect(response.statusCode).toBe(202);
   });
 
+  it('forgets who runs a league, which stays', async () => {
+    await ok('POST', '/leagues', { body: createLeagueRequest() }, 201);
+    expect(await ok('POST', '/leagues/forgetMe', {}, 204)).toBeUndefined();
+    expect(await ok('GET', '/leagues', { query: { list: 'mine' } })).toEqual({ leagues: [] });
+
+    const leagueService = { forgetAdministrator: async () => false } as unknown as LeagueService;
+    const response = await createHandler({ leagueService, creatorNames })(apiEvent('POST', '/leagues/forgetMe'));
+    expect(response.statusCode).toBe(202);
+  });
+
   it('names a creator who has no name', async () => {
     expect((await ok('POST', '/leagues', { subject: 'bob', body: createLeagueRequest() }, 201)).creatorName).toBe('A Dartsy player');
   });

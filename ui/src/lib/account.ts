@@ -1,10 +1,20 @@
 import { send } from "@/lib/api-request";
 
-/** Deletes the signed-in player's account. A long history takes several requests. Throws if it couldn't all be deleted. */
+/**
+ * Deletes the signed-in player's account. First their name comes off the tournaments and leagues they run, which stay:
+ * once the account is gone, they couldn't ask for that. Throws if it couldn't all be done: doing it again carries on.
+ */
 export async function deleteAccount(): Promise<void> {
+  await untilDone("POST", "/tournaments/forgetMe", "take the player's name off their tournaments");
+  await untilDone("POST", "/leagues/forgetMe", "take the player's name off their leagues");
+  await untilDone("DELETE", "/user/me", "delete the account");
+}
+
+/** Sends a request until there's no more for it to do. */
+async function untilDone(method: string, path: string, what: string): Promise<void> {
   let status: number;
   do {
-    ({ status } = await send("/user/me", { method: "DELETE" }, "delete the account"));
+    ({ status } = await send(path, { method }, what));
   } while (status === 202);
 }
 

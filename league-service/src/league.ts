@@ -296,7 +296,7 @@ export const StoredResultSchema = MatchResultSchema.extend({
    * replace whatever was entered since.
    */
   changeId: z.string(),
-  /** The administrator's name, kept here as they may have left. */
+  /** The administrator's name, kept here as they may have left. Replaced if they delete their account (forgetAdministrator). */
   changedBy: z.string(),
   changedAt: z.string(),
 });

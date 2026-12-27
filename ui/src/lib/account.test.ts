@@ -20,14 +20,26 @@ beforeEach(() => {
   vi.stubGlobal("localStorage", storage);
 });
 
+const FORGET = ["POST /tournaments/forgetMe", "POST /leagues/forgetMe"];
+const sent = () => api.requests.map(({ method, path }) => `${method} ${path}`);
+
 describe("deleteAccount", () => {
   it("asks again until everything is deleted", async () => {
     api.accountDeletionsLeft = 3;
 
     await deleteAccount();
 
-    expect(api.requests.map(({ method, path }) => `${method} ${path}`)).toEqual(Array(3).fill("DELETE /user/me"));
+    expect(sent()).toEqual([...FORGET, ...Array(3).fill("DELETE /user/me")]);
     expect(api.registered).toBe(false);
+  });
+
+  it.each(["tournaments", "leagues"])("keeps the account when the player's name can't be taken off their %s", async (what) => {
+    api.fail("POST", new RegExp(`^/${what}/forgetMe$`), 500);
+
+    await expect(deleteAccount()).rejects.toMatchObject({ status: 500 });
+
+    expect(sent()).not.toContain("DELETE /user/me");
+    expect(api.registered).toBe(true);
   });
 
   it("throws when it fails", async () => {

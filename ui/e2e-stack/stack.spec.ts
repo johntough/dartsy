@@ -86,7 +86,7 @@ test("a profile change is saved, and is there after a refresh", async ({ page })
   await expect(page.getByRole("combobox", { name: "Location" })).toHaveText(/Ireland/);
 });
 
-test("a deleted account is gone, with its history and sign-in, and the player is signed out", async ({ page, player }) => {
+test("a deleted account is gone, with its history and sign-in, and the player's name off their tournament", async ({ page, player }) => {
   await openHome(page);
   await openTab(page, "Practice");
   await page.getByRole("button", { name: "Start Bob's 27" }).click();
@@ -95,6 +95,22 @@ test("a deleted account is gone, with its history and sign-in, and the player is
   await expect(page.getByRole("button", { name: "Play Again" })).toBeEnabled();
   const asPlayer = (method: string, path: string) =>
     fetch(`${STACK.matchEngine}${path}`, { method, headers: { authorization: `Bearer ${player.accessToken}` } });
+  // And a tournament they've created, which others can still see afterwards.
+  const tournamentId = crypto.randomUUID();
+  const created = await fetch(`${STACK.matchEngine}/tournaments`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${player.accessToken}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      tournamentId,
+      name: "Friday Knockout",
+      venueName: "The Crown",
+      startsAt: new Date(Date.now() + 86_400_000).toISOString(),
+      format: { kind: "fixed", bestOf: 5 },
+      players: ["Ann", "Bob", "Cat", "Dan"],
+      code: await newCode("tournament"),
+    }),
+  });
+  expect(created.status).toBe(201);
   const games = async () => ((await (await asPlayer("GET", "/practice/bobs27/history")).json()) as { games: unknown[] }).games;
   await expect.poll(async () => (await games()).length, { timeout: 30_000 }).toBe(1);
 
@@ -112,6 +128,9 @@ test("a deleted account is gone, with its history and sign-in, and the player is
   expect((await asPlayer("GET", "/user/me")).status).toBe(404);
   expect(await games()).toEqual([]);
   expect((await asPlayer("PUT", "/user/me")).status).toBe(500);
+  const other = await newPlayer();
+  const seen = await fetch(`${STACK.matchEngine}/tournaments/${tournamentId}`, { headers: { authorization: `Bearer ${other.accessToken}` } });
+  expect(await seen.json()).toMatchObject({ name: "Friday Knockout", creatorName: "Deleted player" });
 });
 
 test("a finished Round the Board game is saved, and shown in the player's history as their personal best", async ({ page }) => {

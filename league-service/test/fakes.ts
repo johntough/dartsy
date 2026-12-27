@@ -356,6 +356,12 @@ export class FakeLeagueRepository implements LeagueRepository {
     return this.replaceLeague(league, expectedVersion);
   }
 
+  async replaceChangedBy(leagueId: string, name: string, replacement: string): Promise<void> {
+    for (const result of this.results.values()) {
+      if (result.leagueId === leagueId && result.changedBy === name) result.changedBy = replacement;
+    }
+  }
+
   private replaceLeague(league: StoredLeague, expectedVersion: number): boolean {
     this.interrupt();
     if (!this.isAt(league, expectedVersion)) return false;
