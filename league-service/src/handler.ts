@@ -6,6 +6,7 @@ import { type CreatorNames, DynamoDbCreatorNames, UNNAMED_CREATOR } from '@darts
 import { type HttpResponse, empty, json } from '@dartsy/shared/http';
 import { loadConfig, logger } from './config';
 import {
+  CheckCodeRequestSchema,
   CreateLeagueRequestSchema,
   CreateSeasonRequestSchema,
   EditLeagueRequestSchema,
@@ -35,6 +36,7 @@ export interface Services {
 /** One function per route key: the Record type makes TypeScript require exactly the keys in routes.ts. */
 const routes: Record<RouteKey, RouteHandler<Services>> = {
   'POST /leagues': createLeague,
+  'POST /league-codes/check': checkCode,
   'GET /leagues': listLeagues,
   'GET /league-addresses/{address}': checkAddress,
   'GET /leagues/{leagueId}': getLeague,
@@ -66,6 +68,12 @@ async function createLeague({ event, caller }: ApiRequest, { leagueService, crea
   const request = parseBody(event, CreateLeagueRequestSchema);
   const creatorName = await creatorNames.findName(caller.subject);
   return json(201, await leagueService.create(caller.subject, creatorName ?? UNNAMED_CREATOR, request));
+}
+
+/** Whether a code would let the caller create a league or season, before they fill anything in (spec: creation-codes, D11). */
+async function checkCode({ event }: ApiRequest, { leagueService }: Services): Promise<HttpResponse> {
+  await leagueService.checkCode(parseBody(event, CheckCodeRequestSchema));
+  return empty(204);
 }
 
 /** ?list=active, finished or mine. */

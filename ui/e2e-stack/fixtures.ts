@@ -15,9 +15,9 @@ export { enter, enterCode, expect, openHome, openTab, startMatch, winLegAsPlayer
 
 const INFRA = path.resolve(__dirname, "../../infra");
 
-/** A new code to create a tournament with, made as the user makes them (infra/scripts/creation-codes.ts). */
-export async function tournamentCode(): Promise<string> {
-  const args = ["scripts/creation-codes.ts", "create", "tournament", "--note", "Full-stack test", "--local"];
+/** A new code to create a tournament or a league with, made as the user makes them (infra/scripts/creation-codes.ts). */
+export async function newCode(kind: "tournament" | "league"): Promise<string> {
+  const args = ["scripts/creation-codes.ts", "create", kind, "--note", "Full-stack test", "--local"];
   const { stdout } = await promisify(execFile)(path.join(INFRA, "node_modules/.bin/tsx"), args, { cwd: INFRA });
   return stdout.trim().split("\n").at(-1)!;
 }

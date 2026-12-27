@@ -55,6 +55,8 @@ const json = (body: unknown, status = 200) =>
 
 /** A code that creates a tournament. */
 export const TOURNAMENT_CODE = "T-7K4M-Q2XP-9RWD";
+/** A code that creates a league, or a later season of one. */
+export const LEAGUE_CODE = "L-3H8N-V5ZT-6JBC";
 
 export class FakeMatchEngine {
   user: PlayerProfile = { ...ALICE };
@@ -98,6 +100,8 @@ export class FakeMatchEngine {
   tournaments: FakeTournament[] = [];
   /** The codes that can still be used to create a tournament, as the browser sends them. */
   tournamentCodes = [TOURNAMENT_CODE];
+  /** The same, for a league or season. */
+  leagueCodes = [LEAGUE_CODE];
   /** Tournaments in a page of a list; the real one has 30. */
   tournamentPageSize = 30;
   /** Every league, by anyone. */
@@ -145,13 +149,14 @@ export class FakeMatchEngine {
   }
 
   private answer(method: string, path: string, body: unknown): Response {
-    if (path === "/tournament-codes/check") {
+    if (/^\/(tournament|league)-codes\/check$/.test(path)) {
       const { code } = body as { code: string };
-      return this.tournamentCodes.includes(code) ? new Response(null, { status: 204 }) : json({ message: "Not Found" }, 404);
+      const codes = path.startsWith("/league") ? this.leagueCodes : this.tournamentCodes;
+      return codes.includes(code) ? new Response(null, { status: 204 }) : json({ message: "Not Found" }, 404);
     }
     if (/^\/(tournaments|venues)(\/|\?|$)/.test(path)) return this.answerTournaments(method, path, body);
     if (/^\/(leagues|league-addresses|league-invitations|public)[/?]/.test(`${path}/`)) {
-      const { status, body: answered } = answerLeagues(this.leagues, this.user.idpSubject, method, path, body);
+      const { status, body: answered } = answerLeagues(this.leagues, this.leagueCodes, this.user.idpSubject, method, path, body);
       return json(answered, status);
     }
     const route = `${method} ${path}`;

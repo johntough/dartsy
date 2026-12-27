@@ -40,5 +40,5 @@
     }
   },
   "isBase64Encoded": false,
-  "body": "{\"leagueId\":\"7c9e6679-7425-40de-944b-e07fc1f90ae8\",\"name\":\"East Leeds Darts\",\"description\":\"Mondays at 8\",\"address\":\"ewdl\",\"isPublic\":true,\"divisions\":[[\"Red Lion\",\"Crown\",\"Plough\"],[\"Railway\",\"Swan\"]],\"rules\":{\"bestOf\":12,\"win\":3,\"draw\":1}}"
+  "body": "{\"leagueId\":\"7c9e6679-7425-40de-944b-e07fc1f90ae8\",\"name\":\"East Leeds Darts\",\"description\":\"Mondays at 8\",\"address\":\"ewdl\",\"isPublic\":true,\"divisions\":[[\"Red Lion\",\"Crown\",\"Plough\"],[\"Railway\",\"Swan\"]],\"rules\":{\"bestOf\":12,\"win\":3,\"draw\":1},\"code\":\"replace-with-a-code\"}"
 }

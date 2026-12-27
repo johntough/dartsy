@@ -21,7 +21,7 @@ describe("the API's routes", () => {
 
   it("are tournament-service's under /tournaments, /tournament-codes and /venues, league-service's under the leagues' paths and /public, and match-engine's everywhere else", () => {
     const isTournaments = (key: string) => /^[A-Z]+ \/(tournaments|tournament-codes|venues)(\/|$)/.test(key);
-    const isLeagues = (key: string) => /^[A-Z]+ \/(leagues|league-addresses|league-invitations)(\/|$)/.test(key);
+    const isLeagues = (key: string) => /^[A-Z]+ \/(leagues|league-addresses|league-codes|league-invitations)(\/|$)/.test(key);
     expect(TOURNAMENT_ROUTE_KEYS.every(isTournaments)).toBe(true);
     expect(LEAGUE_ROUTE_KEYS.every(isLeagues)).toBe(true);
     expect(ROUTE_KEYS.some((key) => isTournaments(key) || isLeagues(key))).toBe(false);

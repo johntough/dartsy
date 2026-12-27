@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { CalendarDays } from "lucide-react";
+import CreationCodeInput from "@/components/creation-code-input";
 import { DivisionCount } from "@/components/league-details-input";
 import LeagueRulesInput from "@/components/league-rules-input";
 import LeagueTeamsInput from "@/components/league-teams-input";
@@ -11,6 +12,7 @@ import TaskCard, { TASK_BUTTON, TaskNote } from "@/components/task-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useCreationCode } from "@/hooks/use-creation-code";
 import { useToast } from "@/hooks/use-toast";
 import { hasStatus } from "@/lib/api-request";
 import { type League, SEASON_NAME_MAX_LENGTH } from "@/lib/league";
@@ -35,17 +37,19 @@ interface SeasonWizardProps {
   onCancel: () => void;
 }
 
-const STEPS = ["Name", "Teams and match format", "Start date"];
+type Step = "Code" | "Name" | "Teams and match format" | "Start date";
+const STEPS: Step[] = ["Name", "Teams and match format", "Start date"];
 
 /**
- * Making a season (spec: leagues, D9, D10): its name, then its divisions, teams and rules, filled in from the last season,
+ * Making a season (spec: leagues, D9, D10; creation-codes, D21): a code, if the league has no season left, its name, then its divisions, teams and rules, filled in from the last season,
  * then when it starts. As the league wizard, its ID is made when it opens.
  */
 export default function SeasonWizard({ league, onCreated, onStale, onCancel }: SeasonWizardProps) {
   const { toast } = useToast();
-  const { setup, version } = league.manage;
+  const { setup, version, seasonsAllowed } = league.manage;
   const [seasonId] = useState(() => crypto.randomUUID());
   const [step, setStep] = useState(1);
+  const creationCode = useCreationCode("league");
   const [name, setName] = useState("");
   const [divisions, setDivisions] = useState(() => setupFrom(setup.divisions));
   const [rules, setRules] = useState(() => rulesFrom(setup.rules));
@@ -55,8 +59,20 @@ export default function SeasonWizard({ league, onCreated, onStale, onCancel }: S
   const nameProblem = seasonNameProblem(name, league.seasons.map((season) => season.name));
   const teamsProblem = divisionsProblem(divisions);
   const dateProblem = startProblem(startDate, new Date());
-  const canGoOn = [nameProblem === null, teamsProblem === null, startDate !== "" && dateProblem === null][step - 1]!;
+  const needsCode = seasonsAllowed === 0;
+  const steps: Step[] = needsCode ? ["Code", ...STEPS] : STEPS;
+  const stepName = steps[step - 1]!;
+  const canGoOn = {
+    Code: creationCode.canCheck,
+    Name: nameProblem === null,
+    "Teams and match format": teamsProblem === null,
+    "Start date": startDate !== "" && dateProblem === null,
+  }[stepName];
   const { min, max } = startLimits(new Date());
+
+  const next = async () => {
+    if (stepName !== "Code" || (await creationCode.check())) setStep(step + 1);
+  };
 
   const create = async () => {
     setIsBusy(true);
@@ -68,6 +84,7 @@ export default function SeasonWizard({ league, onCreated, onStale, onCancel }: S
         divisions: chosenDivisions(divisions),
         rules: toRules(rules),
         expectedVersion: version,
+        ...(needsCode && { code: creationCode.code }),
       });
       onCreated(seasonId);
       return;
@@ -75,7 +92,12 @@ export default function SeasonWizard({ league, onCreated, onStale, onCancel }: S
       console.error("Couldn't create the season", error);
       if (hasStatus(error, 409)) {
         toast({ title: "This League Was Updated Elsewhere", description: "What you entered is kept: check it and try again." });
+        // First, as whether it needs a code may change.
+        setStep(1);
         await onStale();
+      } else if (hasStatus(error, 403) && needsCode) {
+        // Used or expired since it was checked. Everything else is kept (creation-codes, D15).
+        creationCode.refuse();
         setStep(1);
       } else {
         toast({ title: "Couldn't Create the Season", description: "Please try again.", variant: "destructive" });
@@ -91,18 +113,18 @@ export default function SeasonWizard({ league, onCreated, onStale, onCancel }: S
       heading={
         <>
           <ScreenHeading icon={CalendarDays} title="New Season" />
-          <StepBar step={step} of={STEPS.length} name={STEPS[step - 1]!} />
+          <StepBar step={step} of={steps.length} name={stepName} />
         </>
       }
-      note={step === 2 && teamsProblem !== null && <TaskNote>{teamsProblem}</TaskNote>}
+      note={stepName === "Teams and match format" && teamsProblem !== null && <TaskNote>{teamsProblem}</TaskNote>}
       footer={
         <>
           <Button variant="outline" onClick={step === 1 ? onCancel : () => setStep(step - 1)} disabled={isBusy} className={TASK_BUTTON}>
             {step === 1 ? "Cancel" : "Back"}
           </Button>
-          {step < STEPS.length ? (
-            <Button onClick={() => setStep(step + 1)} disabled={!canGoOn} className={TASK_BUTTON}>
-              Next
+          {step < steps.length ? (
+            <Button onClick={next} disabled={!canGoOn} className={TASK_BUTTON}>
+              {creationCode.isChecking ? "Checking…" : "Next"}
             </Button>
           ) : (
             <Button onClick={create} disabled={!canGoOn || isBusy} className={TASK_BUTTON}>
@@ -112,7 +134,8 @@ export default function SeasonWizard({ league, onCreated, onStale, onCancel }: S
         </>
       }
     >
-      {step === 1 && (
+      {stepName === "Code" && <CreationCodeInput kind="league" what="season" {...creationCode.input} onEnter={next} />}
+      {stepName === "Name" && (
         <div className="space-y-2">
           <p className="pb-2 text-muted-foreground">
             A season of <span className="font-medium text-foreground">{league.name}</span>.
@@ -139,7 +162,7 @@ export default function SeasonWizard({ league, onCreated, onStale, onCancel }: S
           </p>
         </div>
       )}
-      {step === 2 && (
+      {stepName === "Teams and match format" && (
         <div className="space-y-8">
           <p className="text-muted-foreground">
             {league.seasons.length === 0 ? "As you set up the league" : "Filled in from the last season"}: change anything that&apos;s
@@ -150,7 +173,7 @@ export default function SeasonWizard({ league, onCreated, onStale, onCancel }: S
           <LeagueRulesInput value={rules} onChange={setRules} />
         </div>
       )}
-      {step === 3 && (
+      {stepName === "Start date" && (
         <div className="space-y-2">
           <Label htmlFor="startDate" className="text-lg">
             Start date

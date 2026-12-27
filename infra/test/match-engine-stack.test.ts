@@ -123,6 +123,7 @@ describe('MatchEngineStack', () => {
       'GET /public/leagues/{leagueId}/seasons/{seasonId}/divisions/{division}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
       'POST /boards/pair': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 5 },
       'POST /tournament-codes/check': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 5 },
+      'POST /league-codes/check': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 5 },
     });
   });
 

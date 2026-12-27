@@ -1,11 +1,11 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { CodesError, runCodes } from '../lib/creation-codes.ts';
-import { TOURNAMENT_SCORING_TABLE_NAME } from '../lib/names.ts';
+import { LEAGUES_TABLE_NAME, TOURNAMENT_SCORING_TABLE_NAME } from '../lib/names.ts';
 
 /*
- * npm run codes: makes, lists and cancels the codes that let someone create a tournament (lib/creation-codes.ts).
- * --local is the stack in docker-compose.yaml, which dynamodb/init.sh names the tables of.
+ * npm run codes: makes, lists and cancels the codes that let someone create a tournament or a season of a league
+ * (lib/creation-codes.ts). --local is the stack in docker-compose.yaml, which dynamodb/init.sh names the tables of.
  */
 
 const args = process.argv.slice(2);
@@ -21,7 +21,10 @@ try {
     args.filter((arg) => arg !== '--local'),
     {
       client: DynamoDBDocumentClient.from(client),
-      tables: { tournament: { tableName: isLocal ? 'tournament-scoring' : TOURNAMENT_SCORING_TABLE_NAME, partitionKey: 'tournamentId' } },
+      tables: {
+        tournament: { tableName: isLocal ? 'tournament-scoring' : TOURNAMENT_SCORING_TABLE_NAME, partitionKey: 'tournamentId' },
+        league: { tableName: isLocal ? 'leagues' : LEAGUES_TABLE_NAME, partitionKey: 'leagueId' },
+      },
       print: console.log,
     },
   );

@@ -1,6 +1,6 @@
 # Spec: Creation codes (a code to create a tournament or a league season)
 
-**Status:** Agreed 2026-12-27, being built. Complexity: **40 / 100**. Agreed with the user in conversation: one code makes **one tournament** or **one season of a league**; the two kinds are separate; a code must be used **within a month**; what it made never ends; and the live viewing Cognito group goes.
+**Status:** Agreed 2026-12-27. Built: tournaments (PR 1) and leagues (PR 2). Still to do by hand: rollout step 3. Complexity: **40 / 100**. Agreed with the user in conversation: one code makes **one tournament** or **one season of a league**; the two kinds are separate; a code must be used **within a month**; what it made never ends; and the live viewing Cognito group goes.
 
 ## Goal
 

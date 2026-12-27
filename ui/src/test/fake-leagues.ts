@@ -38,6 +38,8 @@ export interface FakeLeague {
   isPublic: boolean;
   setup: { divisions: string[][]; rules: Rules };
   seasons: FakeSeason[];
+  /** How many can be created without another code. */
+  seasonsAllowed: number;
   version: number;
 }
 
@@ -60,7 +62,7 @@ export function fakeResult(home: number, away: number, stats: Partial<FakeResult
   };
 }
 
-/** Alice's league of two divisions, with no season yet. */
+/** Alice's league of two divisions, with no season yet: once it has one, the next needs a code. */
 export function fakeLeague(change: Partial<FakeLeague> = {}): FakeLeague {
   return {
     leagueId: LEAGUE_ID,
@@ -77,6 +79,7 @@ export function fakeLeague(change: Partial<FakeLeague> = {}): FakeLeague {
       rules: { bestOf: 12, win: 3, draw: 1 },
     },
     seasons: [],
+    seasonsAllowed: change.seasons === undefined ? 1 : 0,
     version: 1,
     ...change,
   };
@@ -137,7 +140,7 @@ function publicView(league: FakeLeague, isAdministrator: boolean) {
 }
 
 function leagueView(league: FakeLeague, caller: string): League {
-  const { setup, version, isPublic, oldAddresses = [], invitations = [] } = league;
+  const { setup, version, seasonsAllowed, isPublic, oldAddresses = [], invitations = [] } = league;
   const administrators = administratorsOf(league, caller);
   const you = administrators.find((administrator) => administrator.isYou);
   return {
@@ -150,6 +153,7 @@ function leagueView(league: FakeLeague, caller: string): League {
         : {
             version,
             setup,
+            seasonsAllowed,
             oldAddresses,
             administrators: administrators.map(({ adminId, name, isCreator, isYou }) => ({ adminId, name, isCreator, isYou })),
             invitations: you.isCreator
@@ -235,8 +239,8 @@ function answerInvitations(leagues: FakeLeague[], caller: string, action: string
 const DAY_MS = 24 * 60 * 60 * 1000;
 let changes = 0;
 
-/** league-service's routes. A new league is added to `leagues`, and a deleted one taken off. */
-export function answerLeagues(leagues: FakeLeague[], caller: string, method: string, path: string, body: unknown): Answer {
+/** league-service's routes. A new league is added to `leagues`, and a deleted one taken off. A code that's used is taken off `codes`. */
+export function answerLeagues(leagues: FakeLeague[], codes: string[], caller: string, method: string, path: string, body: unknown): Answer {
   const [pathname, query] = path.split("?") as [string, string?];
   const segments = pathname.split("/").slice(1).map(decodeURIComponent);
   if (segments[0] === "public") return answerPublic(leagues, segments.slice(1));
@@ -254,11 +258,13 @@ export function answerLeagues(leagues: FakeLeague[], caller: string, method: str
     return { status: 200, body: { leagues: leagues.filter(isListed).map(summary) } };
   }
   if (method === "POST" && segments.length === 1) {
-    const { divisions, rules, ...request } = body as CreateLeagueRequest;
+    const { divisions, rules, code, ...request } = body as CreateLeagueRequest;
     const existing = leagues.find((league) => league.leagueId === request.leagueId);
     if (existing) return { status: 201, body: leagueView(existing, caller) };
+    if (!codes.includes(code)) return failed(403);
     if (!isFree(request.address)) return failed(409);
-    const league: FakeLeague = { ...request, creatorSubject: caller, setup: { divisions, rules }, seasons: [], version: 1 };
+    codes.splice(codes.indexOf(code), 1);
+    const league: FakeLeague = { ...request, creatorSubject: caller, setup: { divisions, rules }, seasons: [], seasonsAllowed: 1, version: 1 };
     leagues.push(league);
     return { status: 201, body: leagueView(league, caller) };
   }
@@ -313,9 +319,12 @@ export function answerLeagues(leagues: FakeLeague[], caller: string, method: str
     return removed.subject === caller && !hasStarted(league) ? { status: 204, body: null } : changed();
   }
   if (method === "POST" && segments.length === 3) {
-    const { divisions, rules, expectedVersion, ...request } = body as CreateSeasonRequest;
+    const { divisions, rules, expectedVersion, code = "", ...request } = body as CreateSeasonRequest;
     if (league.seasons.some((stored) => stored.seasonId === request.seasonId)) return { status: 201, body: leagueView(league, caller) };
     if (expectedVersion !== league.version || league.seasons.some((stored) => stored.status === "draft")) return failed(409);
+    if (league.seasonsAllowed > 0) league.seasonsAllowed--;
+    else if (codes.includes(code)) codes.splice(codes.indexOf(code), 1);
+    else return failed(403);
     league.seasons.push({ ...request, status: "draft", divisions: divisions.map((teams) => ({ teams, fixtures: [], version: 1 })) });
     league.setup = { divisions, rules };
     return changed(201);
@@ -325,6 +334,7 @@ export function answerLeagues(leagues: FakeLeague[], caller: string, method: str
   if (method === "DELETE") {
     if (season.status !== "draft") return failed(409);
     league.seasons = league.seasons.filter((other) => other !== season);
+    league.seasonsAllowed++;
     return changed();
   }
   if (segments.length === 4) {

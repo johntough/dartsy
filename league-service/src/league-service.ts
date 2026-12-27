@@ -1,3 +1,4 @@
+import { type StoredCode, hashCode, isUsable } from '@dartsy/shared/creation-codes';
 import { badRequest, conflict, forbidden, notFound } from '@dartsy/shared/http';
 import { hashSecret, newSecret } from '@dartsy/shared/secrets';
 import { z } from 'zod';
@@ -6,6 +7,7 @@ import { byDate, fixtureError, onlyDatesDiffer } from './fixture-rules';
 import {
   type Administrator,
   AddressSchema,
+  type CheckCodeRequest,
   type CreateLeagueRequest,
   type CreateSeasonRequest,
   type DivisionView,
@@ -68,9 +70,20 @@ const CODE = /^[\w-]{43}$/;
 /** How often a change that asks for no version is tried, when the league is changed by someone else meanwhile. */
 const SAVE_ATTEMPTS = 3;
 
+/** A code to use up, by its hash, and when it's used. */
+export interface CodeUse {
+  codeHash: string;
+  usedAt: string;
+}
+
 export interface LeagueRepository {
-  /** Stores a new league, with its address and creator. The first of what's taken, if either is. */
-  create(league: StoredLeague): Promise<'created' | 'idTaken' | 'addressTaken'>;
+  /**
+   * Stores a new league, with its address and creator, and uses up the code it's made with: all of it or none. A taken
+   * ID is said first, so that a resend can find what it made.
+   */
+  create(league: StoredLeague, code: CodeUse): Promise<'created' | 'idTaken' | 'codeRefused' | 'addressTaken'>;
+  /** Strongly consistent: a code can be checked the moment it's made. */
+  findCode(codeHash: string): Promise<StoredCode | undefined>;
   /** The ID of the league with an address, or that had it before. */
   findIdByAddress(address: string): Promise<string | undefined>;
   /** Eventually consistent unless `consistent`, as each find is: a change must see what's there now. */
@@ -85,8 +98,17 @@ export interface LeagueRepository {
   findDivision(leagueId: string, seasonId: string, division: number, consistent?: boolean): Promise<StoredDivision | undefined>;
   /** A division with its results. */
   findPlayedDivision(leagueId: string, seasonId: string, division: number, consistent?: boolean): Promise<PlayedDivision | undefined>;
-  /** Stores a season and its divisions, with the league that now lists it. False if the league has changed. */
-  createSeason(league: StoredLeague, expectedVersion: number, season: StoredSeason, divisions: StoredDivision[]): Promise<boolean>;
+  /**
+   * Stores a season and its divisions, with the league that now lists it, and uses up a code if it's made with one. Stale
+   * if the league has changed.
+   */
+  createSeason(
+    league: StoredLeague,
+    expectedVersion: number,
+    season: StoredSeason,
+    divisions: StoredDivision[],
+    code?: CodeUse,
+  ): Promise<'created' | 'stale' | 'codeRefused'>;
   /** Replaces a season and its league. False if either has changed, or a division's fixtures or results have. */
   replaceSeason(league: StoredLeague, expectedVersion: number, season: StoredSeason, expectedSeasonVersion: number): Promise<boolean>;
   /** Deletes a season and its divisions, with the league that no longer lists it. False as replaceSeason. */
@@ -116,6 +138,7 @@ export interface LeagueRepository {
   delete(league: StoredLeague): Promise<boolean>;
 }
 
+const CODE_REFUSED = "The code can't be used";
 const IdSchema = z.uuid();
 const ListSchema = z.enum(['active', 'finished', 'mine']);
 
@@ -134,9 +157,24 @@ export class LeagueService {
     private readonly newCode: () => string = () => newSecret(CODE_BYTES),
   ) {}
 
+  /** Whether a code can be used, which doesn't use it. A 404 whatever the reason it can't be (spec: creation-codes, D16). */
+  async checkCode({ code }: CheckCodeRequest): Promise<void> {
+    const codeHash = hashCode(code, 'league');
+    const stored = codeHash === undefined ? undefined : await this.repository.findCode(codeHash);
+    if (!isUsable(stored, this.clock().toISOString())) throw notFound('No such code can be used');
+  }
+
+  /** The code a request came with, to be used now. A 403 if it isn't one. */
+  private codeUse(code: string): CodeUse {
+    const codeHash = hashCode(code, 'league');
+    if (codeHash === undefined) throw forbidden('Not a league code');
+    return { codeHash, usedAt: this.clock().toISOString() };
+  }
+
   /** A resend of the same create returns the league it made. A 409 otherwise means the address has just been taken. */
   async create(subject: string, creatorName: string, request: CreateLeagueRequest): Promise<LeagueView> {
     const { leagueId, name, description, address, isPublic, divisions, rules } = request;
+    const code = this.codeUse(request.code);
     const league: StoredLeague = {
       leagueId,
       name,
@@ -147,14 +185,16 @@ export class LeagueService {
       invitations: [],
       setup: { divisions, rules },
       seasons: [],
-      createdAt: this.clock().toISOString(),
+      seasonsAllowed: 1,
+      createdAt: code.usedAt,
       version: 1,
     };
-    const outcome = await this.repository.create(league);
+    const outcome = await this.repository.create(league, code);
     if (outcome === 'created') {
       logger.info(`League ${leagueId} created`, { event: 'league_created', leagueId });
       return viewFor(league, subject)!;
     }
+    if (outcome === 'codeRefused') throw forbidden(CODE_REFUSED);
     // Just written, perhaps by this request's first attempt: read it as it is now. If it's the address that's taken,
     // there's none to find.
     const stored = await this.repository.find(leagueId, true);
@@ -235,7 +275,10 @@ export class LeagueService {
     return true;
   }
 
-  /** A draft season with no fixtures (D9). Its divisions and rules are what the next one will start from. */
+  /**
+   * A draft season with no fixtures (D9). Its divisions and rules are what the next one will start from. It needs a code
+   * if the league has no season left to create (spec: creation-codes, D21, D22).
+   */
   async createSeason(leagueId: string, subject: string, request: CreateSeasonRequest): Promise<LeagueView> {
     const { seasonId, name, startDate, divisions, rules, expectedVersion } = request;
     const league = await this.loadAsAdministrator(leagueId, subject);
@@ -246,6 +289,7 @@ export class LeagueService {
     requireNoOther(league, 'draft');
     requireNameFree(league.seasons, name);
     if (league.seasons.length >= MAX_SEASONS) throw badRequest(`A league can have ${MAX_SEASONS} seasons`);
+    const code = league.seasonsAllowed > 0 ? undefined : this.codeUse(request.code ?? '');
 
     const season: StoredSeason = {
       leagueId,
@@ -276,8 +320,14 @@ export class LeagueService {
       divisionCount: divisions.length,
       teamCount: divisions.flat().length,
     };
-    const updated = changed(league, { setup: { divisions, rules }, seasons: [...league.seasons, listed] });
-    if (!(await this.repository.createSeason(updated, league.version, season, stored))) throw stale(`League ${leagueId}`);
+    const updated = changed(league, {
+      setup: { divisions, rules },
+      seasons: [...league.seasons, listed],
+      seasonsAllowed: code === undefined ? league.seasonsAllowed - 1 : 0,
+    });
+    const outcome = await this.repository.createSeason(updated, league.version, season, stored, code);
+    if (outcome === 'stale') throw stale(`League ${leagueId}`);
+    if (outcome === 'codeRefused') throw forbidden(CODE_REFUSED);
     return viewFor(updated, subject)!;
   }
 
@@ -311,11 +361,14 @@ export class LeagueService {
     return view;
   }
 
-  /** Deletes a draft (D37). */
+  /** Deletes a draft (D37). Another can be created in its place without a code (spec: creation-codes, D22). */
   async deleteSeason(leagueId: string, seasonId: string, subject: string): Promise<LeagueView> {
     const { league, season } = await this.loadSeason(await this.loadAsAdministrator(leagueId, subject), seasonId);
     if (season.status !== 'draft') throw conflict(`Season ${seasonId} has started`);
-    const updated = changed(league, { seasons: league.seasons.filter((other) => other.seasonId !== seasonId) });
+    const updated = changed(league, {
+      seasons: league.seasons.filter((other) => other.seasonId !== seasonId),
+      seasonsAllowed: league.seasonsAllowed + 1,
+    });
     if (!(await this.repository.deleteSeason(updated, league.version, season))) throw stale(`Season ${seasonId}`);
     return viewFor(updated, subject)!;
   }

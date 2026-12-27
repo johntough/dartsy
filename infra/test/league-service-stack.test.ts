@@ -130,6 +130,13 @@ describe('LeagueServiceStack', () => {
         Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-leagues',
       },
       {
+        Sid: 'NeverMakeCodes',
+        Effect: 'Deny',
+        Action: ['dynamodb:BatchWriteItem', 'dynamodb:DeleteItem', 'dynamodb:PutItem'],
+        Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-leagues',
+        Condition: { 'ForAnyValue:StringEquals': { 'dynamodb:LeadingKeys': ['CODES'] } },
+      },
+      {
         Sid: 'ListLeagues',
         Effect: 'Allow',
         Action: 'dynamodb:Query',

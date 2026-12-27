@@ -11,6 +11,7 @@ import {
   TransactWriteCommand,
   type TransactWriteCommandInput,
 } from '@aws-sdk/lib-dynamodb';
+import { CODES_PARTITION, type StoredCode, codeKey, useCode } from '@dartsy/shared/creation-codes';
 import { setTimeout as wait } from 'node:timers/promises';
 import {
   type Administrator,
@@ -32,12 +33,13 @@ import {
   nameOrder,
   toSummary,
 } from './league';
-import type { LeagueRepository } from './league-service';
+import type { CodeUse, LeagueRepository } from './league-service';
 
 /*
  * dartsy-leagues (spec: leagues, Data model): partition key leagueId, sort key itemKey. A league's own item, its
  * administrators, seasons, divisions and results are together under its ID. An address is under a partition key of its own, so that
- * storing it only if it isn't there makes it unique. So is what finds an invitation's league, under its code's hash.
+ * storing it only if it isn't there makes it unique. So is what finds an invitation's league, under its code's hash. The
+ * codes to create a league or season with are all under one partition key (spec: creation-codes, D6).
  *
  * Anything that changes two items is one transaction, whose conditions are the versions the change was made from.
  */
@@ -78,15 +80,21 @@ export class DynamoDbLeagueRepository implements LeagueRepository {
     private readonly tableName: string,
   ) {}
 
-  async create(league: StoredLeague): Promise<'created' | 'idTaken' | 'addressTaken'> {
+  async create(league: StoredLeague, code: CodeUse): Promise<'created' | 'idTaken' | 'codeRefused' | 'addressTaken'> {
     const { leagueId, administrators, addresses } = league;
     const lost = await this.transact([
       this.putNew(toItem(league)),
+      this.useCode(code, leagueId),
       this.claimAddress(addresses[0]!, leagueId),
       ...administrators.map((administrator) => this.putNew(toAdminItem(leagueId, administrator))),
     ]);
     if (lost === undefined) return 'created';
-    return lost.includes(0) ? 'idTaken' : 'addressTaken';
+    if (lost.includes(0)) return 'idTaken';
+    return lost.includes(1) ? 'codeRefused' : 'addressTaken';
+  }
+
+  async findCode(codeHash: string): Promise<StoredCode | undefined> {
+    return (await this.get(CODES_PARTITION, codeKey(codeHash), true)) as StoredCode | undefined;
   }
 
   async findIdByAddress(address: string): Promise<string | undefined> {
@@ -157,13 +165,21 @@ export class DynamoDbLeagueRepository implements LeagueRepository {
     };
   }
 
-  async createSeason(league: StoredLeague, expectedVersion: number, season: StoredSeason, divisions: StoredDivision[]): Promise<boolean> {
+  async createSeason(
+    league: StoredLeague,
+    expectedVersion: number,
+    season: StoredSeason,
+    divisions: StoredDivision[],
+    code?: CodeUse,
+  ): Promise<'created' | 'stale' | 'codeRefused'> {
     const lost = await this.transact([
       this.putOver(toItem(league), expectedVersion),
+      ...(code === undefined ? [] : [this.useCode(code, `${season.leagueId}/${season.seasonId}`)]),
       this.putNew(toSeasonItem(season)),
       ...divisions.map((division) => this.putNew(toDivisionItem(division))),
     ]);
-    return lost === undefined;
+    if (lost === undefined) return 'created';
+    return code !== undefined && lost.includes(1) && !lost.includes(0) ? 'codeRefused' : 'stale';
   }
 
   async replaceSeason(league: StoredLeague, expectedVersion: number, season: StoredSeason, expectedSeasonVersion: number): Promise<boolean> {
@@ -389,6 +405,11 @@ export class DynamoDbLeagueRepository implements LeagueRepository {
 
   private putNew(item: Record<string, unknown>): Write {
     return { Put: { TableName: this.tableName, Item: item, ConditionExpression: 'attribute_not_exists(itemKey)' } };
+  }
+
+  private useCode({ codeHash, usedAt }: CodeUse, usedFor: string): Write {
+    const Key = { leagueId: CODES_PARTITION, itemKey: codeKey(codeHash) };
+    return { Update: { TableName: this.tableName, Key, ...useCode(usedFor, usedAt) } };
   }
 
   private claimAddress(address: string, leagueId: string): Write {

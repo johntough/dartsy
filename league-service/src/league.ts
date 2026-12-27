@@ -76,6 +76,14 @@ export type Rules = z.infer<typeof RulesSchema>;
 const DateSchema = z.iso.date();
 const VersionSchema = z.number().int().min(1);
 
+/** More than any code: what can't be one is refused by creation-codes.ts, as an unknown one is. */
+const CodeSchema = z.string().max(50);
+
+/** POST /league-codes/check. */
+export const CheckCodeRequestSchema = z.object({ code: CodeSchema });
+
+export type CheckCodeRequest = z.infer<typeof CheckCodeRequestSchema>;
+
 /** POST /leagues. The creator is always the caller, never the body. */
 export const CreateLeagueRequestSchema = z.object({
   /** Made by the browser, so a resent create makes one league (D5). */
@@ -86,6 +94,8 @@ export const CreateLeagueRequestSchema = z.object({
   isPublic: z.boolean(),
   divisions: DivisionsSchema,
   rules: RulesSchema,
+  /** Lets the caller create it, and its first season (spec: creation-codes, D20). Used up by it. */
+  code: CodeSchema,
 });
 
 export type CreateLeagueRequest = z.infer<typeof CreateLeagueRequestSchema>;
@@ -112,6 +122,8 @@ export const CreateSeasonRequestSchema = z.object({
   divisions: DivisionsSchema,
   rules: RulesSchema,
   expectedVersion: VersionSchema,
+  /** Needed only if the league has no season left to create, and used up only then (creation-codes, D21, D22). */
+  code: CodeSchema.optional(),
 });
 
 export type CreateSeasonRequest = z.infer<typeof CreateSeasonRequestSchema>;
@@ -231,6 +243,11 @@ export const StoredLeagueSchema = z.object({
   setup: z.object({ divisions: z.array(z.array(z.string())), rules: RulesSchema }),
   /** In the order they were made. */
   seasons: z.array(LeagueSeasonSchema),
+  /**
+   * How many more can be created without another code (spec: creation-codes, D22): 1 for a new league, and back to 1 when
+   * a draft is deleted. Leagues made before there were codes have none.
+   */
+  seasonsAllowed: z.number().int().default(0),
   createdAt: z.string(),
   version: z.number().int(),
 });
@@ -372,6 +389,8 @@ export interface LeagueView {
     /** Unused ones, for the creator only: null for other administrators. The code can't be shown again. */
     invitations: { invitationId: string; createdAt: string; expiresAt: string }[] | null;
     setup: StoredLeague['setup'];
+    /** How many seasons can be created without another code. */
+    seasonsAllowed: number;
   } | null;
 }
 
@@ -414,6 +433,7 @@ export function viewFor(league: StoredLeague, subject: string | undefined): Leag
               ? league.invitations.map(({ invitationId, createdAt, expiresAt }) => ({ invitationId, createdAt, expiresAt }))
               : null,
             setup: league.setup,
+            seasonsAllowed: league.seasonsAllowed,
           },
   };
 }

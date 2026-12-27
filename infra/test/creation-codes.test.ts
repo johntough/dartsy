@@ -6,6 +6,7 @@ import { CodesError, runCodes } from '../lib/creation-codes.ts';
 /** One table, answering one item a page. */
 let items: Record<string, unknown>[];
 let printed: string[];
+let expectedTable: object;
 const NOW = new Date('2026-12-27T12:00:00.000Z');
 
 const client = {
@@ -13,7 +14,7 @@ const client = {
     if (command instanceof PutCommand) {
       items.push(command.input.Item!);
     } else if (command instanceof QueryCommand) {
-      expect(command.input).toMatchObject({ TableName: 'scoring', ExpressionAttributeNames: { '#partition': 'tournamentId' } });
+      expect(command.input).toMatchObject(expectedTable);
       const at = (command.input.ExclusiveStartKey?.at as number | undefined) ?? 0;
       return { Items: items.slice(at, at + 1), LastEvaluatedKey: at + 1 < items.length ? { at: at + 1 } : undefined };
     } else if (command instanceof UpdateCommand) {
@@ -24,12 +25,17 @@ const client = {
   },
 } as unknown as Parameters<typeof runCodes>[1]['client'];
 
+const tables = {
+  tournament: { tableName: 'scoring', partitionKey: 'tournamentId' },
+  league: { tableName: 'leagues', partitionKey: 'leagueId' },
+};
 const run = (...args: string[]) =>
-  runCodes(args, { client, tables: { tournament: { tableName: 'scoring', partitionKey: 'tournamentId' } }, print: (line) => printed.push(line), now: NOW });
+  runCodes(args, { client, tables, print: (line) => printed.push(line), now: NOW });
 
 beforeEach(() => {
   items = [];
   printed = [];
+  expectedTable = { TableName: 'scoring', ExpressionAttributeNames: { '#partition': 'tournamentId' } };
 });
 
 describe('npm run codes', () => {
@@ -74,9 +80,18 @@ describe('npm run codes', () => {
     await expect(run('cancel', 'tournament', 'nothing!')).rejects.toThrow('No code has the ID');
   });
 
+  it("makes and lists a league's codes in the leagues table", async () => {
+    expectedTable = { TableName: 'leagues', ExpressionAttributeNames: { '#partition': 'leagueId' } };
+    await run('create', 'league', '--note', 'EWDL');
+    expect(printed[0]).toContain('each for one league and its first season, or a later season, to be used by');
+    expect(items).toMatchObject([{ leagueId: 'CODES', itemKey: `CODE#${hashCode(printed[1]!, 'league')}`, kind: 'league' }]);
+    await run('list', 'league');
+    expect(printed.at(-1)).toContain('unused, until 2027-01-27  EWDL');
+  });
+
   it.each([
     [[]],
-    [['create', 'league', '--note', 'x']],
+    [['create', 'venue', '--note', 'x']],
     [['make', 'tournament']],
     [['cancel', 'tournament']],
     [['create', 'tournament']],

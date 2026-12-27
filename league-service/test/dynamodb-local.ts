@@ -1,5 +1,6 @@
 import { CreateTableCommand, DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
+import { CODES_PARTITION, type StoredCode, codeKey } from '@dartsy/shared/creation-codes';
 import { GenericContainer, type StartedTestContainer } from 'testcontainers';
 import { afterAll, beforeAll } from 'vitest';
 
@@ -13,6 +14,11 @@ export interface DynamoDbLocal {
   createTable(prefix: string, key: string): Promise<string>;
   /** The leagues table with its two indexes, as dynamodb/init.sh creates it. */
   createLeaguesTable(): Promise<string>;
+}
+
+/** Puts a code there, as infra/scripts/creation-codes.ts would. */
+export function putCode(client: DynamoDBDocumentClient, tableName: string, codeHash: string, code: StoredCode) {
+  return client.send(new PutCommand({ TableName: tableName, Item: { leagueId: CODES_PARTITION, itemKey: codeKey(codeHash), ...code } }));
 }
 
 export function useDynamoDbLocal(): DynamoDbLocal {

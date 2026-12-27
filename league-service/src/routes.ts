@@ -5,6 +5,7 @@
  */
 export const ROUTE_KEYS = [
   'POST /leagues',
+  'POST /league-codes/check',
   'GET /leagues',
   'GET /league-addresses/{address}',
   'GET /leagues/{leagueId}',

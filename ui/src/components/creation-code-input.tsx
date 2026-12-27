@@ -4,6 +4,8 @@ import { CODE_MAX_LENGTH, type CodeKind, codeExample } from "@/lib/creation-code
 
 interface CreationCodeInputProps {
   kind: CodeKind;
+  /** What it's for: a season needs a league's code. */
+  what?: "tournament" | "league" | "season";
   value: string;
   onChange: (code: string) => void;
   /** Enter, as on the device's keyboard. */
@@ -13,10 +15,12 @@ interface CreationCodeInputProps {
 }
 
 /** A wizard's first step: the code that lets someone create one (spec: creation-codes, D11). */
-export default function CreationCodeInput({ kind, value, onChange, onEnter, problem }: CreationCodeInputProps) {
+export default function CreationCodeInput({ kind, what = kind, value, onChange, onEnter, problem }: CreationCodeInputProps) {
   return (
     <div className="space-y-6 pb-6">
-      <p>Creating a {kind} needs a code while Dartsy is being tested. It&apos;s free.</p>
+      <p>
+        Creating a {what} needs a code while Dartsy is being tested. It&apos;s free{what === "league" && ", and covers the first season"}.
+      </p>
       <div className="space-y-2">
         <Label htmlFor="creationCode" className="text-lg">
           Code

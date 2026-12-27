@@ -2,7 +2,8 @@ import type { Page } from "@playwright/test";
 import { startLimits } from "../src/lib/league-setup";
 import { formatDate } from "../src/lib/fixtures";
 import { draftSeason, fakeLeague, fakeResult, INVITATION_CODE } from "../src/test/fake-leagues";
-import { answer, CORS, expect, openHome, openTab, test, tokens } from "./fixtures";
+import { LEAGUE_CODE } from "../src/test/fake-match-engine";
+import { answer, CORS, enterCode, expect, openHome, openTab, test, tokens } from "./fixtures";
 import { APP_URL, COGNITO } from "./settings";
 
 /*
@@ -32,6 +33,7 @@ test("creates a two-division league and a season, adds fixtures on two dates, mo
   await openHome(page);
   await openTab(page, "Leagues");
   await page.getByRole("button", { name: "Create" }).click();
+  await enterCode(page, LEAGUE_CODE);
   await page.getByRole("textbox", { name: "League name" }).fill("Eastwick & District Darts");
   await expect(page.getByRole("textbox", { name: "Web address" })).toHaveValue("eastwick-and-district-darts");
   await page.getByRole("textbox", { name: "Web address" }).fill("Eastwick");
@@ -110,6 +112,9 @@ test("creates a two-division league and a season, adds fixtures on two dates, mo
 test("fits a small phone, with the longest names and five divisions", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto("/leagues/new");
+  expect(await fits(page)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("code.png") });
+  await enterCode(page, LEAGUE_CODE);
   await page.getByRole("textbox", { name: "League name" }).fill("The Eastwick and District Monday Darts L");
   await page.getByRole("tab", { name: "5" }).click();
   expect(await fits(page)).toBe(true);

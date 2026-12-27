@@ -57,9 +57,10 @@ One table, `dartsy-leagues`: partition key `leagueId`, sort key `itemKey`. Invit
 | `itemKey` | Holds | Size |
 |---|---|---|
 | `ADDRESS` (under partition key `ADDRESS#ewdl`) | The `leagueId` it leads to | < 0.1 KB |
-| `LEAGUE` | Name, description, `addresses`, `isPublic`, `administrators: [{ adminId, subject, name, isCreator }]`, unused `invitations`, default teams and rules, `seasons: [{ seasonId, name, startDate, status }]`, `listing`, `version` | ≤ 10 KB |
+| `LEAGUE` | Name, description, `addresses`, `isPublic`, `administrators: [{ adminId, subject, name, isCreator }]`, unused `invitations`, default teams and rules, `seasons: [{ seasonId, name, startDate, status }]`, `seasonsAllowed` (`specs/creation-codes.md`, D22), `listing`, `version` | ≤ 10 KB |
 | `ADMIN#<adminId>` | `adminSubject`: only for finding someone's leagues | < 0.1 KB |
 | `INVITE` (under partition key `INVITE#<hash>`) | The `leagueId`, and when it expires. Only for finding the league: whether it can be used is on the league | < 0.1 KB |
+| `CODE#<hash>` (under partition key `CODES`) | A code that lets someone create a league or season (`specs/creation-codes.md`) | < 0.3 KB |
 | `SEASON#<seasonId>#INFO` | Name, status, rules, start date, division count, `resultCount`, `version` | < 1 KB |
 | `SEASON#<seasonId>#D<n>#DIVISION` | One division's teams and **all** its fixtures, `version` | ≈ 5 KB; ≈ 25 KB at most |
 | `SEASON#<seasonId>#D<n>#RESULT#<fixtureId>` | One match's score, 180s, checkouts and best legs, who last changed it, `changeId` | ≈ 0.4 KB |
@@ -111,7 +112,7 @@ There's no `Scan`. The table and both indexes get the 100 units/s ceiling the to
 
 | # | Decision | Notes |
 |---|---|---|
-| D5 | **A three-step, full-screen wizard** at `/leagues/new`: **1)** name, web address (D31), description, number of divisions, and **Anyone with the link can view** (D34); **2)** teams, division by division; **3)** match format and points. Then the league's home page opens, with **Create a season**. | Going back keeps what was entered. The browser makes `leagueId`, so a resent create can't make two leagues. |
+| D5 | **A full-screen wizard** at `/leagues/new`. After a code (`specs/creation-codes.md`, D20), it has three steps: **1)** name, web address (D31), description, number of divisions, and **Anyone with the link can view** (D34); **2)** teams, division by division; **3)** match format and points. Then the league's home page opens, with **Create a season**. | Going back keeps what was entered. The browser makes `leagueId`, so a resent create can't make two leagues. |
 | D6 | **Limits.** Name 1–40 characters. Description up to 300. Divisions 1–5. Teams 2–15 per division, names 1–30 characters, unique across the league ignoring case. | Pasting a list adds one team per line, as with tournament players. Divisions are named "Division 1" (the top) to "Division 5". |
 | D7 | **Format: best of 1 to 31, odd or even.** | An even number allows a draw (6–6 in a best of 12). An odd number doesn't. |
 | D8 | **Points.** For a win: 1–10, default 3. For a draw: 0 up to the points for a win, default 1, **shown only when best of is even**. A loss is always 0. | Changing best of from even to odd removes the draw points. |
@@ -120,7 +121,7 @@ There's no `Scan`. The table and both indexes get the 100 units/s ceiling the to
 
 | # | Decision | Notes |
 |---|---|---|
-| D9 | **Creating a season** (`/leagues/season/new?id=`): **1)** its name, 1–30 characters, unique in the league; **2)** divisions, teams and rules, **filled in from the last season**, or from the league for the first; **3)** the start date. The fixture editor (D18) then opens. | Step 2 is where promotion and relegation happen, by moving teams. For a first season it only needs a glance. |
+| D9 | **Creating a season** (`/leagues/season/new?id=`), after a code for any but the first (`specs/creation-codes.md`, D21): **1)** its name, 1–30 characters, unique in the league; **2)** divisions, teams and rules, **filled in from the last season**, or from the league for the first; **3)** the start date. The fixture editor (D18) then opens. | Step 2 is where promotion and relegation happen, by moving teams. For a first season it only needs a glance. |
 | D10 | **A season has a start date**, up to a year ago or a year ahead. Match days, frequency and how many times teams meet aren't asked for: only the generator would use them. | A league already under way can be entered. |
 | D11 | **A season is `draft`, `live` or `complete`.** Only administrators see a draft. A league has at most one draft and one live season, and 50 seasons in all **(added)**. | Next season can be prepared while this one finishes. |
 | D12 | **Going live** needs at least one fixture in every division. The rules, divisions and list of fixtures are then fixed. **Dates can still be changed**, for postponements, and teams renamed. | Every result always has a fixture. |
@@ -202,13 +203,14 @@ All need a signed-in caller, except the two under `/public`. Those marked * are 
 
 | Route | Does |
 |---|---|
-| `POST /leagues` | Creates a league |
+| `POST /leagues` | Creates a league, using up a code (`specs/creation-codes.md`) |
+| `POST /league-codes/check` | Whether a code can be used, without using it |
 | `GET /leagues?list=active\|finished\|mine` | A list (D2) |
 | `GET /league-addresses/{address}` | Whether an address is free, for the wizards. A 409 on creating or editing could be this or an out-of-date copy, so the UI asks here which |
 | `GET /leagues/{leagueId}` | By ID or address (an address is too short to be mistaken for an ID): the league, its seasons, the caller's `role`, and which season to show. For administrators, also who else is one; for the creator, unused invitations |
 | `PUT /leagues/{leagueId}` * | Name, description, address and who can view |
 | `DELETE /leagues/{leagueId}` ** | Deletes it (D37): a 204 once it's gone, or a 202 if there's more to do, and the UI asks again |
-| `POST /leagues/{leagueId}/seasons` * | Creates a draft season |
+| `POST /leagues/{leagueId}/seasons` * | Creates a draft season: with a code, unless the league has a season left |
 | `PUT /leagues/{leagueId}/seasons/{seasonId}` * | Name; and the start date, while a draft |
 | `DELETE /leagues/{leagueId}/seasons/{seasonId}` * | Deletes a draft |
 | `PUT /leagues/{leagueId}/seasons/{seasonId}/status` * | Go live, back to draft, finish, reopen |

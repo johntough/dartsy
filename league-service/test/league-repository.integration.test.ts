@@ -2,12 +2,26 @@ import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
 import { BatchGetCommand, BatchWriteCommand, GetCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DynamoDbLeagueRepository } from '../src/league-repository';
-import { useDynamoDbLocal } from './dynamodb-local';
-import { LEAGUE_ID, SEASON_ID, listedSeason, storedDivision, storedLeague, storedSeason, uuid } from './fakes';
+import type { StoredCode } from '@dartsy/shared/creation-codes';
+import type { StoredLeague } from '../src/league';
+import { putCode, useDynamoDbLocal } from './dynamodb-local';
+import { LEAGUE_ID, SEASON_ID, listedSeason, storedCode, storedDivision, storedLeague, storedSeason, uuid } from './fakes';
 import { leagueRepositoryContract } from './league-repository-contract';
 
 const dynamo = useDynamoDbLocal();
-const setUp = async () => new DynamoDbLeagueRepository(dynamo.client, await dynamo.createLeaguesTable());
+async function setUp() {
+  const table = await dynamo.createLeaguesTable();
+  const repository = new DynamoDbLeagueRepository(dynamo.client, table);
+  const addCode = (codeHash: string, code: StoredCode) => putCode(dynamo.client, table, codeHash, code);
+  /** With a new code. */
+  const create = async (league: StoredLeague) => {
+    const codeHash = crypto.randomUUID();
+    await addCode(codeHash, storedCode());
+    return repository.create(league, { codeHash, usedAt: '2026-12-27T12:00:00.000Z' });
+  };
+  return { table, repository, addCode, create };
+}
+
 
 // Against the table and indexes as infra and dynamodb/init.sh create them: the transactions, conditions and indexes are
 // what the fake can't prove.
@@ -32,7 +46,7 @@ function intercept(kind: abstract new (...args: never[]) => object, answer: (inp
 describe('DynamoDbLeagueRepository', () => {
   it('passes on any failure but another write getting in first', async () => {
     const missing = new DynamoDbLeagueRepository(dynamo.client, 'no-such-table');
-    await expect(missing.create(storedLeague())).rejects.toThrow();
+    await expect(missing.create(storedLeague(), { codeHash: 'hash', usedAt: '' })).rejects.toThrow();
     await expect(missing.replace(storedLeague(), 1)).rejects.toThrow();
   });
 
@@ -40,12 +54,12 @@ describe('DynamoDbLeagueRepository', () => {
     ['throttled', ['ThrottlingError', 'ConditionalCheckFailed']],
     ['for no reason given', undefined],
   ])('passes on a transaction cancelled %s, rather than call it a lost race', async (_, codes) => {
-    const repository = await setUp();
+    const { repository, create } = await setUp();
     const reasons = codes === undefined ? {} : { CancellationReasons: codes.map((Code) => ({ Code })) };
     intercept(TransactWriteCommand, () => {
       throw new TransactionCanceledException({ $metadata: {}, message: 'cancelled', ...reasons });
     });
-    await expect(repository.create(storedLeague())).rejects.toThrow(TransactionCanceledException);
+    await expect(create(storedLeague())).rejects.toThrow(TransactionCanceledException);
   });
 
   /** Another write changing the same item at that very moment. */
@@ -58,14 +72,14 @@ describe('DynamoDbLeagueRepository', () => {
   };
 
   it('tries again when another write is changing the same item', async () => {
-    const repository = await setUp();
+    const { repository, create } = await setUp();
     const calls = intercept(TransactWriteCommand, conflict, 2);
-    expect(await repository.create(storedLeague())).toBe('created');
+    expect(await create(storedLeague())).toBe('created');
     expect(calls).toHaveLength(3);
   });
 
   it('takes it as a lost race after five times', async () => {
-    const repository = await setUp();
+    const { repository, create } = await setUp();
     const calls = intercept(TransactWriteCommand, conflict, 5);
     expect(await repository.replace(storedLeague(), 1)).toBe('stale');
     expect(calls).toHaveLength(5);
@@ -73,7 +87,7 @@ describe('DynamoDbLeagueRepository', () => {
 
   // DynamoDB Local is always consistent, so what's checked is what's asked for.
   it('reads eventually consistently unless asked to read strongly', async () => {
-    const repository = await setUp();
+    const { repository, create } = await setUp();
     const calls = intercept(GetCommand, () => ({}), 0);
     for (const consistent of [undefined, true]) {
       await repository.find(LEAGUE_ID, consistent);
@@ -88,9 +102,8 @@ describe('DynamoDbLeagueRepository', () => {
   });
 
   it('keeps only a summary in the index the lists read', async () => {
-    const table = await dynamo.createLeaguesTable();
-    const repository = new DynamoDbLeagueRepository(dynamo.client, table);
-    await repository.create(storedLeague({ seasons: [listedSeason('live')] }));
+    const { table, repository, create } = await setUp();
+    await create(storedLeague({ seasons: [listedSeason('live')] }));
     const { Item } = await dynamo.client.send(new GetCommand({ TableName: table, Key: { leagueId: LEAGUE_ID, itemKey: 'LEAGUE' } }));
     expect(Item).toMatchObject({ listing: 'active', nameOrder: `east-leeds-darts#${LEAGUE_ID}` });
     // expiresAt would have the table's TTL delete it.
@@ -99,9 +112,8 @@ describe('DynamoDbLeagueRepository', () => {
   });
 
   it('has the table drop an invitation once it expires, by its TTL in seconds', async () => {
-    const table = await dynamo.createLeaguesTable();
-    const repository = new DynamoDbLeagueRepository(dynamo.client, table);
-    await repository.create(storedLeague());
+    const { table, repository, create } = await setUp();
+    await create(storedLeague());
     const expiresAt = '2027-01-02T12:00:00.500Z';
     await repository.addInvitation(storedLeague({ version: 2 }), 1, { invitationId: 'i-1', codeHash: 'hash-1', createdAt: '', expiresAt });
     const { Item } = await dynamo.client.send(new GetCommand({ TableName: table, Key: { leagueId: 'INVITE#hash-1', itemKey: 'INVITE' } }));
@@ -109,15 +121,15 @@ describe('DynamoDbLeagueRepository', () => {
   });
 
   it('finds more leagues than one request can read', async () => {
-    const repository = await setUp();
+    const { repository, create } = await setUp();
     const leagues = Array.from({ length: 101 }, (_, n) => storedLeague({ leagueId: uuid(n), addresses: [`league-${n}`] }));
-    await Promise.all(leagues.map((league) => repository.create(league)));
+    await Promise.all(leagues.map((league) => create(league)));
     expect(await repository.findByAdministrator('alice')).toHaveLength(101);
   });
 
   it("asks again for leagues DynamoDB had no throughput for, and gives up after five times", async () => {
-    const repository = await setUp();
-    await repository.create(storedLeague());
+    const { repository, create } = await setUp();
+    await create(storedLeague());
     intercept(BatchGetCommand, (input) => ({ UnprocessedKeys: input.RequestItems }));
     expect(await repository.findByAdministrator('alice')).toEqual([storedLeague()]);
     vi.restoreAllMocks();
@@ -127,8 +139,8 @@ describe('DynamoDbLeagueRepository', () => {
   });
 
   it('has more to delete when DynamoDB had no throughput for some of it', async () => {
-    const repository = await setUp();
-    await repository.create(storedLeague());
+    const { repository, create } = await setUp();
+    await create(storedLeague());
     await repository.createSeason(storedLeague({ version: 2 }), 1, storedSeason(), [storedDivision(1)]);
     intercept(BatchWriteCommand, (input) => ({ UnprocessedItems: input.RequestItems }));
     expect(await repository.deleteSomeContents(LEAGUE_ID)).toBe(true);

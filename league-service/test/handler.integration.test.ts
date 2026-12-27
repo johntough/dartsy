@@ -4,9 +4,9 @@ import { expect, it } from 'vitest';
 import { createHandler } from '../src/handler';
 import { DynamoDbLeagueRepository } from '../src/league-repository';
 import { LeagueService } from '../src/league-service';
-import { useDynamoDbLocal } from './dynamodb-local';
+import { putCode, useDynamoDbLocal } from './dynamodb-local';
 import { apiEvent } from './events';
-import { LEAGUE_ID, SEASON_ID, createLeagueRequest, createSeasonRequest, fixture } from './fakes';
+import { LEAGUE_ID, SEASON_ID, createLeagueRequest, createSeasonRequest, fixture, hashOf, storedCode } from './fakes';
 
 /*
  * The handler wired to the real DynamoDB repository, driven by payload 2.0 events: that the layers fit together against a
@@ -18,9 +18,11 @@ const dynamo = useDynamoDbLocal();
 it("makes a league under its creator's profile name, takes a season live, lists it, enters a result, invites an administrator, and deletes it all", async () => {
   const usersTable = await dynamo.createTable('users', 'idpSubject');
   await dynamo.client.send(new PutCommand({ TableName: usersTable, Item: { idpSubject: 'alice', name: 'Alice', email: 'a@example.com' } }));
+  const leaguesTable = await dynamo.createLeaguesTable();
+  await putCode(dynamo.client, leaguesTable, hashOf(1), storedCode());
   const handler = createHandler({
     leagueService: new LeagueService(
-      new DynamoDbLeagueRepository(dynamo.client, await dynamo.createLeaguesTable()),
+      new DynamoDbLeagueRepository(dynamo.client, leaguesTable),
       () => crypto.randomUUID(),
       () => new Date('2026-12-26T12:00:00.000Z'),
     ),
@@ -33,6 +35,7 @@ it("makes a league under its creator's profile name, takes a season live, lists 
   const season = `/leagues/${LEAGUE_ID}/seasons/${SEASON_ID}`;
 
   expect(await call('POST', '/leagues', createLeagueRequest())).toMatchObject({ status: 201, body: { creatorName: 'Alice' } });
+  expect((await call('POST', '/leagues', createLeagueRequest({ leagueId: SEASON_ID, address: 'other' }))).status).toBe(403);
   expect((await call('POST', `/leagues/${LEAGUE_ID}/seasons`, createSeasonRequest())).status).toBe(201);
   expect((await call('PUT', `${season}/status`, { status: 'live', expectedVersion: 2 })).status).toBe(409);
   for (const division of [1, 2]) {

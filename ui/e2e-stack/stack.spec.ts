@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { storeSession } from "../e2e/browser";
-import { enter, enterCode, expect, newPlayer, openHome, openTab, startMatch, test, tournamentCode, winLegAsPlayer1 } from "./fixtures";
+import { enter, enterCode, expect, newCode, newPlayer, openHome, openTab, startMatch, test, winLegAsPlayer1 } from "./fixtures";
 import { formatDate } from "../src/lib/fixtures";
 import { dateLimits } from "../src/lib/tournament-time";
 import { STACK } from "./settings";
@@ -201,7 +201,7 @@ test("a tournament is stored and drawn by tournament-service, takes a result, an
   await openHome(page);
   await openTab(page, "Tournaments");
   await page.getByRole("button", { name: "Create", exact: true }).click();
-  await enterCode(page, await tournamentCode());
+  await enterCode(page, await newCode("tournament"));
   await page.getByRole("textbox", { name: "Tournament name" }).fill("Stack Cup");
   await page.getByRole("combobox", { name: "Venue" }).fill(venue);
   await page.getByRole("combobox", { name: "Venue" }).press("Escape");
@@ -261,8 +261,10 @@ test("a tournament is stored and drawn by tournament-service, takes a result, an
 test("a league and its first season are stored by league-service, scheduled, taken live, and run with an invited administrator", async ({ page, player, browser }) => {
   // This run's own, as addresses are unique for good.
   const address = `stack-${player.sub.slice(0, 8)}`;
+  const code = await newCode("league");
   await openHome(page);
   await page.goto("/leagues/new");
+  await enterCode(page, code);
   await page.getByRole("textbox", { name: "League name" }).fill("Stack League");
   await page.getByRole("textbox", { name: "Web address" }).fill(address);
   await expect(page.getByText("That address is free")).toBeAttached();
@@ -331,8 +333,11 @@ test("a league and its first season are stored by league-service, scheduled, tak
   await expect(visitor.getByRole("region", { name: "Most 180s" })).toContainText("Dave S");
   for (const other of [helper, third, visitor]) await other.context().close();
 
-  // Its address is taken now, by anyone.
+  // The code made one league: it's refused now. The league's address is taken, by anyone.
   await page.goto("/leagues/new");
+  await enterCode(page, code);
+  await expect(page.getByText("This code can't be used. Check it, or ask for a new one.")).toBeVisible();
+  await enterCode(page, await newCode("league"));
   await page.getByRole("textbox", { name: "Web address" }).fill(address);
   await expect(page.getByText("That address is taken")).toBeVisible();
 });
@@ -342,7 +347,7 @@ test("a code makes one tournament, with live viewing if it's chosen, and no more
   const signedIn = page.waitForRequest((sent) => sent.headers().authorization?.startsWith("Bearer ") ?? false);
   await openHome(page);
   const headers = { authorization: (await signedIn).headers().authorization! };
-  const code = await tournamentCode();
+  const code = await newCode("tournament");
   const check = async () => (await page.request.post(`${STACK.matchEngine}/tournament-codes/check`, { headers, data: { code } })).status();
   const create = (tournamentId: string, using = code) =>
     page.request.post(`${STACK.matchEngine}/tournaments`, {
@@ -389,7 +394,7 @@ test("a device's token scores its board and opens nothing else, until its organi
     startsAt: new Date().toISOString(),
     format: { kind: "fixed", bestOf: 1 },
     players: ["Ann", "Bob", "Cat", "Dan"],
-    code: await tournamentCode(),
+    code: await newCode("tournament"),
     scoring: { startingScore: 501, boardCount: 1 },
   });
   expect(created.status()).toBe(201);
@@ -468,7 +473,7 @@ test("a tournament scored on two boards, from its draw to its winner's stats", a
       startsAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
       format: { kind: "fixed", bestOf: 3 },
       players: ["Ann", "Bob", "Cat", "Dan"],
-      code: await tournamentCode(),
+      code: await newCode("tournament"),
       scoring: { startingScore: 301, boardCount: 2 },
     },
   });
@@ -580,7 +585,7 @@ test("a live-viewing match watched visit by visit, through a device that takes o
       startsAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
       format: { kind: "fixed", bestOf: 3 },
       players: ["Ann", "Bob", "Cat", "Dan"],
-      code: await tournamentCode(),
+      code: await newCode("tournament"),
       scoring: { startingScore: 301, boardCount: 1, liveViewing: true },
     },
   });

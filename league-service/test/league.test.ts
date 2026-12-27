@@ -173,9 +173,9 @@ const live = (change = {}) => listedSeason('live', { seasonId: uuid(111), ...cha
 const complete = (n: number, startDate: string) => listedSeason('complete', { seasonId: uuid(n), startDate });
 
 describe('StoredLeagueSchema', () => {
-  it('reads a league stored before there were invitations', () => {
-    const { invitations, ...older } = storedLeague();
-    expect(StoredLeagueSchema.parse(older)).toEqual({ ...older, invitations });
+  it('reads a league stored before there were invitations or codes', () => {
+    const { invitations, seasonsAllowed, ...older } = storedLeague();
+    expect(StoredLeagueSchema.parse(older)).toEqual({ ...older, invitations, seasonsAllowed: 0 });
   });
 });
 
@@ -260,6 +260,7 @@ describe('viewFor', () => {
         ],
         invitations: null,
         setup: stored.setup,
+        seasonsAllowed: 1,
       },
     });
     expect(JSON.stringify(view)).not.toMatch(/subject|"alice"|"bob"/);
