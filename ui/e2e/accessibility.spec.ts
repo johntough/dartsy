@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { bobs27HistoryGame, cricketHistoryGame, finish121HistoryGame, historyMatch, LEAGUE_CODE, roundTheBoardHistoryGame, TOURNAMENT_CODE } from "../src/test/fake-match-engine";
+import { HOME_TITLE } from "../src/lib/site";
 import { dateLimits } from "../src/lib/tournament-time";
 import { draftSeason, fakeLeague, fakeResult, INVITATION_CODE, LEAGUE_ID, SEASON_ID } from "../src/test/fake-leagues";
 import { fakeTournament, saveVisits, startOnBoard, undrawnTournament } from "../src/test/fake-tournaments";
@@ -52,8 +53,41 @@ test.describe("signed out", () => {
 
   test("the welcome screen", async ({ page }) => {
     await page.goto("/");
+    await expect(page.getByRole("button", { name: "Log in with Google" })).toBeVisible();
+    await expectNoViolations(page, "the welcome page", HOME_TITLE);
+    // Each picture is there once it's scrolled to, in the theme showing.
+    for (const picture of await page.locator("main img:visible").all()) {
+      await picture.scrollIntoViewIfNeeded();
+      await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(780);
+    }
+    await page.screenshot({ path: test.info().outputPath("welcome.png"), fullPage: true });
+    await page.setViewportSize({ width: 320, height: 568 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.screenshot({ path: test.info().outputPath("welcome-small.png"), fullPage: true });
+  });
+
+  test("the login on any other screen", async ({ page }) => {
+    await page.goto("/practice");
     await expect(page.getByText("Please log in to start playing.")).toBeVisible();
-    await expectNoViolations(page, "the welcome screen");
+    await expectNoViolations(page, "the login on another screen");
+  });
+
+  test("an address with nothing at it", async ({ page }) => {
+    const response = await page.goto("/nothing-here");
+    expect(response!.status()).toBe(404);
+    await expect(page.getByRole("heading", { name: "Page not found" })).toBeVisible();
+    await expectNoViolations(page, "page not found", "Page not found | Dartsy");
+    await page.getByRole("link", { name: "Go to Dartsy" }).click();
+    await expect(page.getByRole("button", { name: "Log in with Google" })).toBeVisible();
+  });
+
+  test("the files for home screens and search engines", async ({ page, request }) => {
+    await page.goto("/");
+    await expect(page.locator('link[rel="manifest"]')).toHaveAttribute("href", "/manifest.webmanifest");
+    await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute("href", /^\/apple-icon/);
+    for (const path of ["/manifest.webmanifest", "/robots.txt", "/sitemap.xml", "/images/icons/icon-192.png", (await page.locator('link[rel="apple-touch-icon"]').getAttribute("href"))!]) {
+      expect((await request.get(path)).status(), path).toBe(200);
+    }
   });
 
   test("the privacy policy, from the welcome screen, on a small phone too", async ({ page }) => {
@@ -65,7 +99,7 @@ test.describe("signed out", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await page.screenshot({ path: test.info().outputPath("privacy.png"), fullPage: true });
     await page.getByRole("link", { name: "Go to Dartsy" }).click();
-    await expect(page.getByText("Please log in to start playing.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Log in with Google" })).toBeVisible();
   });
 
   test("a shared tournament's login", async ({ page }) => {
@@ -79,7 +113,7 @@ test("Play, setup, game, match stats, lifetime stats and profile screens", async
   Object.assign(api.lifetimeStats, { gamesPlayed: 2, numberOfDartsThrown: 90, totalScore: 1500, doublesHit: 1, dartsAtDouble: 4 });
   await openHome(page);
   await expect(page.getByRole("button", { name: /3-Dart Average/ })).toContainText("50.00");
-  await expectNoViolations(page, "Play");
+  await expectNoViolations(page, "Play", HOME_TITLE);
 
   await page.getByRole("button", { name: "New Match" }).click();
   await expectNoViolations(page, "setup: opponent");
@@ -98,7 +132,7 @@ test("Play, setup, game, match stats, lifetime stats and profile screens", async
   // Away from the match, Play offers it to resume.
   await page.goBack();
   await expect(page.getByRole("button", { name: /^Resume Match/ })).toBeVisible();
-  await expectNoViolations(page, "Play, with a match to resume");
+  await expectNoViolations(page, "Play, with a match to resume", HOME_TITLE);
   await page.getByRole("button", { name: /^Resume Match/ }).click();
   await page.getByRole("button", { name: "Menu" }).click();
   await page.getByRole("button", { name: "Match Stats" }).click();

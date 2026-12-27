@@ -75,15 +75,20 @@ async function enter(score: number) {
 const legsWon = (name: string) => screen.getByLabelText(new RegExp(`^${name} legs won:`)).textContent;
 
 describe("the app", () => {
-  it("asks a signed-out user to log in, and starts sign-in", async () => {
+  it("says what Dartsy offers to anyone signed out, and starts sign-in", async () => {
     session.token = undefined;
     openApp();
 
-    expect(await screen.findByText("Please log in to start playing.")).toBeInTheDocument();
+    // Not until it's known that nobody's signed in.
+    expect(screen.getByRole("status", { name: "Opening Dartsy" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Play darts. Run tournaments. Manage leagues." })).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Opening Dartsy" })).toBeNull();
     expect(screen.queryByRole("navigation")).toBeNull();
-    const [headerLogin, mainLogin] = screen.getAllByRole("button", { name: "Login" });
-    await userEvent.click(mainLogin);
-    await userEvent.click(headerLogin);
+    expect(screen.getByRole("link", { name: "Ask for a code" })).toHaveAttribute("href", "mailto:info@dartsy.co.uk?subject=A%20code%20for%20Dartsy");
+    expect(screen.getByRole("link", { name: "Contact us" })).toHaveAttribute("href", "mailto:info@dartsy.co.uk");
+    expect(screen.getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "/privacy");
+    await click("Log in with Google");
+    await click("Log in");
 
     expect(amplifyAuthModule.signInWithRedirect).toHaveBeenCalledTimes(2);
   });
@@ -524,7 +529,7 @@ describe("the app", () => {
 
     await click("Logout");
 
-    expect(await screen.findByText("Please log in to start playing.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Log in with Google" })).toBeInTheDocument();
     expect(amplifyAuthModule.signOut).toHaveBeenCalled();
   });
 });

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { OPERATOR, PRIVACY_EMAIL, PRIVACY_UPDATED } from "@/lib/privacy";
+import { CONTACT_EMAIL } from "@/lib/site";
 
 // Anyone can read it here, but it needn't come up in a search for a name.
 export const metadata: Metadata = { title: "Dartsy privacy policy", robots: { index: false } };
@@ -100,8 +101,8 @@ export default function PrivacyPage() {
               . It may handle data outside the UK.
             </Item>
             <Item name="ImprovMX">
-              forwards emails sent to <Email /> to our inbox, so it handles your address and what you write. It may do that outside the
-              UK.
+              forwards emails sent to <Email /> or {CONTACT_EMAIL} to our inbox, so it handles your address and what you write. It may
+              do that outside the UK.
             </Item>
           </List>
           <p>Nobody else, unless the law requires it.</p>

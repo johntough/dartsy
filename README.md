@@ -490,6 +490,13 @@ stored but what the player asked for: adding analytics or advertising would need
 The policy leaves out two deadlines that apply anyway, from when an email arrives: reply to a request about someone's data
 within a month, and acknowledge a complaint within 30 days.
 
+## The welcome page
+
+Anyone signed out sees what Dartsy offers at `/` (`ui/src/components/welcome-page.tsx`); every other screen asks them to log
+in. Its pictures are the app's own screens, in each theme (`ui/public/images/welcome`, 780 px wide): take them again when
+those screens change noticeably. What search engines, link previews and home screens are told, and the contact address, are
+in `ui/src/lib/site.ts`.
+
 ## Creation codes
 
 Creating a tournament or a league needs a one-time code while Dartsy is being tested (`specs/creation-codes.md`). A league's

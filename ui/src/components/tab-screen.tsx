@@ -37,7 +37,7 @@ export function TaskScreen({ children }: { children: React.ReactNode }) {
   return game.isLoggedIn ? <>{children}</> : <Welcome />;
 }
 
-/** What anyone signed out sees, on any screen: a prompt to log in. */
+/** What anyone signed out sees on any screen but Play, which has the welcome page: a prompt to log in. */
 export function Welcome() {
   const { game } = useApp();
   return (
