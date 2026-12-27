@@ -12,7 +12,7 @@ import TournamentResultDialog from "@/components/tournament-result-dialog";
 import TournamentScreen from "@/components/tournament-screen";
 import TournamentSummary from "@/components/tournament-summary";
 import { Button } from "@/components/ui/button";
-import { useToast } from "@/hooks/use-toast";
+import { useShare } from "@/hooks/use-share";
 import { type ChangeOutcome, useTournament } from "@/hooks/use-tournament";
 import { type BracketMatch, lineOf, scoringText, type Tournament, tournamentPath } from "@/lib/tournament";
 import { type Destination, findMatch, isWatchable } from "@/lib/tournament-boards";
@@ -147,7 +147,7 @@ function Details({
   onViewStats,
   onWatch,
 }: DetailsProps) {
-  const { toast } = useToast();
+  const shareLink = useShare();
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [showsChampion, setShowsChampion] = useState(false);
@@ -166,24 +166,12 @@ function Details({
     .filter((name) => name !== null);
   const status = STATUS[phaseOf(tournament, new Date())];
 
-  const share = async () => {
-    const url = new URL(tournamentPath(tournament.tournamentId), window.location.origin).toString();
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: tournament.name, url });
-      } catch {
-        // Closed without sharing: nothing to say.
-      }
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(url);
-      toast({ title: "Link Copied", description: "Anyone signed in to Dartsy can open it." });
-    } catch (error) {
-      console.error("Couldn't copy the link", error);
-      toast({ title: "Couldn't Copy the Link", description: url, variant: "destructive" });
-    }
-  };
+  const share = () =>
+    shareLink({
+      title: tournament.name,
+      path: tournamentPath(tournament.tournamentId),
+      copied: "Anyone signed in to Dartsy can open it.",
+    });
 
   return (
     <TournamentScreen title={tournament.name} backLabel="Back to Tournaments" onBack={onBack} wide>

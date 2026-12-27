@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { metadata as leagueMetadata } from "@/app/(app)/leagues/[address]/page";
+import { metadata as invitationMetadata } from "@/app/(app)/leagues/join/page";
 import BoardPage, { metadata } from "@/app/board/page";
 import BoardScreen from "@/components/board-screen";
 import { ROUTES } from "@/test/app";
@@ -21,5 +23,9 @@ describe("the test app's routes", () => {
   it("leave out board mode's, which is outside the app's layout and not for search engines", () => {
     expect(BoardPage).toBe(BoardScreen);
     expect(metadata.robots).toEqual({ index: false });
+  });
+
+  it("keep a league's page, which anyone can open, and invitations out of search engines", () => {
+    expect([leagueMetadata.robots, invitationMetadata.robots]).toEqual([{ index: false }, { index: false }]);
   });
 });

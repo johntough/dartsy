@@ -14,6 +14,8 @@ import { arrived, backFrom, opened, startTrail, swapped, switchedTab } from "@/l
 
 interface AppContextValue {
   game: ReturnType<typeof useGame>;
+  /** Whether it's known yet who's signed in, if anyone. */
+  isUserKnown: boolean;
   roundTheBoard: ReturnType<typeof useRoundTheBoard>;
   bobs27: ReturnType<typeof useBobs27>;
   finish121: ReturnType<typeof useFinish121>;
@@ -24,6 +26,8 @@ interface AppContextValue {
   open: (href: string) => void;
   /** Goes to a screen in place of this one: Back then skips this one (a finished match, a created tournament). */
   swap: (href: string) => void;
+  /** Changes the query of the page showing, with nothing loaded: what it shows is chosen in its address. */
+  adjust: (href: string) => void;
   /** Goes to a tab's screen, from the bottom bar: adds it to the history, but its Back isn't the tab just left. */
   switchTab: (href: string) => void;
   /** Back to the screen this one was opened from (lib/trail.ts): or, when there's none, to `fallback`. */
@@ -51,7 +55,7 @@ export default function AppProvider({ children }: { children: React.ReactNode })
 
   const game = useGame();
   // Here, not on a screen, so it keeps listening whichever screen is showing.
-  useSignedInUser(game.setIsLoggedIn, game.setProfile);
+  const isUserKnown = useSignedInUser(game.setIsLoggedIn, game.setProfile);
   const subject = game.isLoggedIn ? game.profile.idpSubject : "";
   const roundTheBoard = useRoundTheBoard(subject);
   const bobs27 = useBobs27(subject);
@@ -83,6 +87,11 @@ export default function AppProvider({ children }: { children: React.ReactNode })
     },
     [router],
   );
+  const adjust = useCallback((href: string) => {
+    setTrail((before) => swapped(before, href));
+    // Next keeps its router in step with this, and doesn't ask the server for the page again.
+    window.history.replaceState(null, "", href);
+  }, []);
   const switchTab = useCallback(
     (href: string) => {
       setTrail((before) => switchedTab(before, href));
@@ -99,7 +108,7 @@ export default function AppProvider({ children }: { children: React.ReactNode })
     [router, swap, trail],
   );
 
-  // Signed in from a shared tournament's page (spec: tournaments, D17): Cognito returns everyone to the home page.
+  // Signed in from a shared tournament's or league's page (spec: tournaments, D17; leagues, D39): Cognito returns everyone to the home page.
   useEffect(() => {
     if (!game.isLoggedIn) return;
     const returnTo = takeReturnTo();
@@ -107,7 +116,7 @@ export default function AppProvider({ children }: { children: React.ReactNode })
   }, [game.isLoggedIn, router]);
 
   return (
-    <AppContext.Provider value={{ game, roundTheBoard, bobs27, finish121, cricket, tabLocations, open, swap, switchTab, back }}>
+    <AppContext.Provider value={{ game, isUserKnown, roundTheBoard, bobs27, finish121, cricket, tabLocations, open, swap, adjust, switchTab, back }}>
       {children}
     </AppContext.Provider>
   );

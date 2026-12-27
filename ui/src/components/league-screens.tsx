@@ -10,21 +10,21 @@ import { TaskScreen } from "@/components/tab-screen";
 import { Button } from "@/components/ui/button";
 import { useFixtureEditor } from "@/hooks/use-fixture-editor";
 import { useLeague } from "@/hooks/use-league";
-import { fixturesPath, MAX_SEASONS, newSeasonPath } from "@/lib/league";
+import { fixturesPath, leaguePath, MAX_SEASONS } from "@/lib/league";
 
 /*
- * Setting up a league (spec: leagues): the full-screen tasks under /leagues. Nothing in the app links to them yet, and
- * a league has no page of its own, so each leads to the next, and leaving goes to Play.
+ * Setting up a league (spec: leagues): the full-screen tasks under /leagues. Leaving one goes back to where it was opened
+ * from, or, with nowhere to go back to, to the league's page.
  */
 
-const HOME = "/";
+const LEAGUES = "/leagues";
 
-/** Making a league (/leagues/new). Its first season's wizard takes its place. */
+/** Making a league (/leagues/new). Its page takes its place, with Create a season. */
 export function NewLeagueScreen() {
   const { swap, back } = useApp();
   return (
     <TaskScreen>
-      <LeagueWizard onCreated={(league) => swap(newSeasonPath(league.leagueId))} onCancel={() => back(HOME)} />
+      <LeagueWizard onCreated={(league) => swap(leaguePath(league.address))} onCancel={() => back(LEAGUES)} />
     </TaskScreen>
   );
 }
@@ -43,7 +43,7 @@ function NewSeason({ leagueId }: { leagueId: string }) {
   const { swap, back } = useApp();
   const { state, retry, reload } = useLeague(leagueId);
   if (state.kind !== "ready") return <Unready kind={state.kind} what="league" onRetry={retry} />;
-  const { league } = state;
+  const league = state.value;
   if (league.manage === null) return <Message text="Only a league's administrators can create its seasons." />;
   const draft = league.seasons.find((season) => season.status === "draft");
   if (draft !== undefined) {
@@ -61,7 +61,7 @@ function NewSeason({ leagueId }: { leagueId: string }) {
       league={{ ...league, manage: league.manage }}
       onCreated={(seasonId) => swap(fixturesPath(leagueId, seasonId))}
       onStale={reload}
-      onCancel={() => back(HOME)}
+      onCancel={() => back(leaguePath(league.address))}
     />
   );
 }
@@ -83,7 +83,7 @@ function Fixtures({ leagueId, seasonId }: { leagueId: string; seasonId: string }
   const { state, isSaving, retry, edit, save, goLive } = useFixtureEditor(leagueId, seasonId, game.profile.idpSubject);
   if (state.kind === "notAllowed") return <Message text="Only a league's administrators can edit its fixtures." />;
   if (state.kind !== "ready") return <Unready kind={state.kind} what="season" onRetry={retry} />;
-  return <FixtureEditor season={state} isSaving={isSaving} onEdit={edit} onSave={save} onGoLive={goLive} onClose={() => back(HOME)} />;
+  return <FixtureEditor season={state} isSaving={isSaving} onEdit={edit} onSave={save} onGoLive={goLive} onClose={() => back(leaguePath(state.league.address))} />;
 }
 
 function Unready({ kind, what, onRetry }: { kind: "loading" | "notFound" | "error"; what: string; onRetry: () => void }) {
@@ -107,7 +107,7 @@ function Message({ text, children }: { text: string; children?: ReactNode }) {
         {text}
       </p>
       <div className="flex gap-3">
-        <Button variant="outline" className="h-12 px-5 text-base" onClick={() => back(HOME)}>
+        <Button variant="outline" className="h-12 px-5 text-base" onClick={() => back(LEAGUES)}>
           Back
         </Button>
         {children}

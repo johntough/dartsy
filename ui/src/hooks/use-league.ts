@@ -1,33 +1,55 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { useReloadable } from "@/hooks/use-reloadable";
+import { useToast } from "@/hooks/use-toast";
 import { hasStatus } from "@/lib/api-request";
-import type { League } from "@/lib/league";
-import { fetchLeague } from "@/lib/league-requests";
+import { fetchLeague, fetchPlayedDivision, fetchPublicDivision, fetchPublicLeague } from "@/lib/league-requests";
 
-export type LeagueState = { kind: "loading" } | { kind: "notFound" } | { kind: "error" } | { kind: "ready"; league: League };
+/** A league, by ID or address, loaded when it's shown: as anyone sees it if `isPublic`, without signing in (D38). */
+export function useLeague(idOrAddress: string, isPublic = false) {
+  const load = useCallback(() => (isPublic ? fetchPublicLeague(idOrAddress) : fetchLeague(idOrAddress)), [idOrAddress, isPublic]);
+  return useReloadable(load);
+}
 
-/** A league, loaded when it's shown. `reload` reads it again, leaving the one showing if that fails. */
-export function useLeague(leagueId: string): { state: LeagueState; retry: () => void; reload: () => Promise<void> } {
-  const [state, setState] = useState<LeagueState>({ kind: "loading" });
+/** One of a league's divisions with its results, or nothing yet while `seasonId` is undefined. */
+export function useDivision(leagueId: string, seasonId: string | undefined, division: number, isPublic: boolean) {
+  const load = useCallback(
+    () => (isPublic ? fetchPublicDivision : fetchPlayedDivision)(leagueId, seasonId!, division),
+    [leagueId, seasonId, division, isPublic],
+  );
+  return useReloadable(seasonId === undefined ? null : load);
+}
 
-  const reload = useCallback(async () => {
+export type ChangeOutcome = "saved" | "reloaded" | "failed";
+
+/** Makes a change: `what` completes "Couldn't …" if it fails. */
+export type RunChange = (what: string, action: () => Promise<void>) => Promise<ChangeOutcome>;
+
+/**
+ * Running a league's changes (spec: leagues, D36): "saved"; "reloaded" when someone else's change got there first, so what
+ * was being changed may be different now; or "failed", to try again.
+ */
+export function useLeagueChange(reload: () => Promise<unknown>): { isSaving: boolean; run: RunChange } {
+  const { toast } = useToast();
+  const [isSaving, setIsSaving] = useState(false);
+  const run: RunChange = async (what, action) => {
+    setIsSaving(true);
     try {
-      const league = await fetchLeague(leagueId);
-      setState({ kind: "ready", league });
+      await action();
+      return "saved";
     } catch (error) {
-      console.error("Couldn't load the league", error);
-      setState((current) => (hasStatus(error, 404) ? { kind: "notFound" } : current.kind === "ready" ? current : { kind: "error" }));
+      console.error(`Couldn't ${what}`, error);
+      if (hasStatus(error, 409)) {
+        await reload();
+        toast({ title: "This League Was Updated Elsewhere", description: "It's been reloaded: check it and try again." });
+        return "reloaded";
+      }
+      toast({ title: `Couldn't ${what}`, description: "Please try again.", variant: "destructive" });
+      return "failed";
+    } finally {
+      setIsSaving(false);
     }
-  }, [leagueId]);
-
-  useEffect(() => {
-    void reload();
-  }, [reload]);
-
-  const retry = () => {
-    setState({ kind: "loading" });
-    void reload();
   };
-  return { state, retry, reload };
+  return { isSaving, run };
 }

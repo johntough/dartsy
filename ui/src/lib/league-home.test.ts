@@ -1,0 +1,172 @@
+import { describe, expect, it } from "vitest";
+import type { League, LeagueSummary, PlayedDivision, Season, SeasonStatus } from "@/lib/league";
+import {
+  calendarDate,
+  dayNote,
+  differenceText,
+  expiryText,
+  inviteProblem,
+  manageActions,
+  matchCounts,
+  matchDate,
+  matchLeagues,
+  placeText,
+  playedDays,
+  summaryText,
+  unplayedDays,
+  usableInvitations,
+  viewFrom,
+  viewPath,
+  withSeason,
+} from "@/lib/league-home";
+
+const season = (seasonId: string, status: SeasonStatus, divisionCount = 2): Season => ({ seasonId, name: seasonId, startDate: "2026-10-05", status, divisionCount });
+const leagueWith = (seasons: Season[], change: Partial<League> = {}) =>
+  ({ seasons, currentSeasonId: seasons.at(-1)?.seasonId ?? null, role: "creator", ...change }) as League;
+
+describe("a league's view", () => {
+  const league = leagueWith([season("old", "complete", 1), season("now", "live", 3)]);
+  const view = (query: string) => viewFrom(league, new URLSearchParams(query))!;
+
+  it("starts at the current season's top division's table", () => {
+    expect(view("")).toEqual({ season: league.seasons[1], division: 1, tab: "table" });
+    expect(viewFrom(leagueWith([]), new URLSearchParams())).toBeNull();
+  });
+
+  it("is what the URL asks for, if there is such a thing", () => {
+    expect(view("season=old&division=1&tab=stats")).toEqual({ season: league.seasons[0], division: 1, tab: "stats" });
+    expect(view("division=3").division).toBe(3);
+    expect(["0", "4", "1.5", "x", "-1"].map((division) => view(`division=${division}`).division)).toEqual([1, 1, 1, 1, 1]);
+    expect(view("season=gone&tab=gone")).toEqual(view(""));
+  });
+
+  it("has a URL with only what isn't the start, which leads back to it", () => {
+    expect(viewPath("eastwick", league, view(""))).toBe("/leagues/eastwick");
+    expect(viewPath("eastwick", league, view("season=old&tab=results"))).toBe("/leagues/eastwick?season=old&tab=results");
+    expect(viewPath("eastwick", league, view("division=2"))).toBe("/leagues/eastwick?division=2");
+  });
+
+  it("keeps the tab in another season, and the division if it has one", () => {
+    const from = view("division=2&tab=fixtures");
+    expect(withSeason(from, season("two", "complete", 2))).toMatchObject({ season: { seasonId: "two" }, division: 2, tab: "fixtures" });
+    expect(withSeason(from, league.seasons[0]!).division).toBe(1);
+  });
+});
+
+describe("dates", () => {
+  it("are the browser's own, with the year once it isn't obvious", () => {
+    expect(calendarDate(new Date(2027, 0, 4, 23, 59))).toBe("2027-01-04");
+    expect(matchDate("2027-01-11", "2026-12-27")).toBe("Mon 11 Jan");
+    // 299 days either way, then 300.
+    expect(matchDate("2027-10-22", "2026-12-27")).toBe("Fri 22 Oct");
+    expect(matchDate("2027-10-23", "2026-12-27")).toBe("Sat 23 Oct 2027");
+    expect(matchDate("2026-03-02", "2026-12-27")).toBe("Mon 2 Mar 2026");
+  });
+});
+
+describe("matches", () => {
+  const fixture = (fixtureId: string, date: string) => ({ fixtureId, date, homeId: "t1", awayId: "t2" });
+  const division = {
+    fixtures: [fixture("a", "2026-10-05"), fixture("b", "2026-10-05"), fixture("c", "2026-10-12"), fixture("d", "2026-10-19"), fixture("e", "2026-10-26")],
+    results: [{ fixtureId: "b" }, { fixtureId: "d" }, { fixtureId: "a" }],
+  } as PlayedDivision;
+
+  it("are fixtures until they've a result: soonest first, then latest first", () => {
+    expect(unplayedDays(division).map(({ date, fixtures }) => [date, fixtures.map(({ fixtureId }) => fixtureId)])).toEqual([
+      ["2026-10-12", ["c"]],
+      ["2026-10-26", ["e"]],
+    ]);
+    const played = playedDays(division);
+    expect(played.map(({ date, matches }) => [date, matches.map((match) => match.fixture.fixtureId)])).toEqual([
+      ["2026-10-19", ["d"]],
+      ["2026-10-05", ["a", "b"]],
+    ]);
+    expect(played[1]!.matches[1]!.result).toBe(division.results[0]);
+    expect(matchCounts([division, division])).toEqual({ played: 6, unplayed: 4 });
+  });
+
+  it("are overdue once their date has gone, and the first from today is next", () => {
+    const days = unplayedDays({ ...division, results: [] });
+    expect(days.map(({ date }) => dayNote(date, days, "2026-10-12"))).toEqual(["Overdue", "Next", null, null]);
+  });
+});
+
+it("writes positions and differences as tables do", () => {
+  expect([placeText({ position: 1, isShared: false }), placeText({ position: 2, isShared: true })]).toEqual(["1", "2="]);
+  expect([5, 0, -3].map(differenceText)).toEqual(["+5", "0", "−3"]);
+});
+
+describe("the list", () => {
+  const summary = (name: string, change: Partial<LeagueSummary> = {}): LeagueSummary => ({
+    leagueId: name,
+    address: "a",
+    name,
+    creatorName: "Alice",
+    season: { name: "Winter", status: "live" },
+    divisionCount: 2,
+    teamCount: 14,
+    ...change,
+  });
+
+  it("is searched by any part of a name, ignoring case and punctuation", () => {
+    const leagues = [summary("Eastwick Darts"), summary("Rose & Crown")];
+    const found = (typed: string) => matchLeagues(leagues, typed).map(({ name }) => name);
+    expect(found("WICK")).toEqual(["Eastwick Darts"]);
+    expect(found("rose and")).toEqual(["Rose & Crown"]);
+    expect(found(" ")).toEqual(["Eastwick Darts", "Rose & Crown"]);
+    expect(found("x")).toEqual([]);
+  });
+
+  it("says each one's season and size", () => {
+    expect(summaryText(summary("a"))).toBe("Winter · 2 divisions · 14 teams");
+    expect(summaryText(summary("a", { season: { name: "Winter", status: "draft" }, divisionCount: 1, teamCount: 1 }))).toBe("Winter (draft) · 1 division · 1 team");
+    expect(summaryText(summary("a", { season: null }))).toBe("No season yet · 2 divisions · 14 teams");
+  });
+});
+
+describe("manageActions", () => {
+  const draft = season("draft", "draft");
+  const live = season("live", "live");
+  const done = season("done", "complete");
+  /** What can be done, by name. */
+  const can = (league: League, showing: Season | null) =>
+    Object.entries(manageActions(league, showing))
+      .filter(([, isAllowed]) => isAllowed)
+      .map(([action]) => action);
+
+  it("depends on the season showing, and the others", () => {
+    const viewer = { role: "administrator" } as const;
+    expect(can(leagueWith([], viewer), null)).toEqual(["createSeason"]);
+    expect(can(leagueWith([draft], viewer), draft)).toEqual(["editFixtures", "renameTeams", "deleteDraft"]);
+    expect(can(leagueWith([live], viewer), live)).toEqual(["createSeason", "editFixtures", "renameTeams", "finish", "backToDraft"]);
+    expect(can(leagueWith([live, draft], viewer), live)).toEqual(["editFixtures", "renameTeams", "finish"]);
+    expect(can(leagueWith([done], viewer), done)).toEqual(["createSeason", "reopen"]);
+    expect(can(leagueWith([done, live], viewer), done)).toEqual(["createSeason"]);
+  });
+
+  it("lets only the creator delete the league, and stops at 50 seasons", () => {
+    expect(can(leagueWith([done, live]), done)).toEqual(["createSeason", "deleteLeague"]);
+    const many = (count: number) => leagueWith(Array.from({ length: count }, (_, index) => season(`s${index}`, "complete")));
+    expect([49, 50].map((count) => manageActions(many(count), null).createSeason)).toEqual([true, false]);
+  });
+});
+
+describe("invitations", () => {
+  const NOW = new Date("2026-10-05T12:00:00.000Z");
+  const until = (expiresAt: string) => ({ invitationId: expiresAt, createdAt: "2026-10-01T00:00:00.000Z", expiresAt });
+
+  it("can be used until they expire", () => {
+    const later = until("2026-10-05T12:00:00.001Z");
+    expect(usableInvitations([until("2026-10-05T12:00:00.000Z"), later], NOW)).toEqual([later]);
+    expect(expiryText(until("2026-10-12T12:00:00.000Z"), NOW)).toBe("Expires in 7 days");
+    expect(expiryText(until("2026-10-06T12:00:01.000Z"), NOW)).toBe("Expires in 2 days");
+    expect(expiryText(until("2026-10-06T12:00:00.000Z"), NOW)).toBe("Expires within a day");
+  });
+
+  it("stop at 5 unused, or 10 administrators counting them", () => {
+    expect(inviteProblem(1, 4)).toBeNull();
+    expect(inviteProblem(1, 5)).toMatch(/^You have 5 unused/);
+    expect(inviteProblem(5, 4)).toBeNull();
+    expect(inviteProblem(6, 4)).toBe("A league can have 10 administrators, counting unused invitations.");
+  });
+});

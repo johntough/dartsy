@@ -1,5 +1,6 @@
 import { usePathname } from "next/navigation";
 import AppLayout from "@/app/(app)/layout";
+import { AdministratorsScreen, JoinLeagueScreen, LeagueScreen, LeaguesScreen } from "@/components/league-pages";
 import { FixturesScreen, NewLeagueScreen, NewSeasonScreen } from "@/components/league-screens";
 import MatchScreen from "@/components/match-screen";
 import NewMatchScreen from "@/components/new-match-screen";
@@ -30,6 +31,10 @@ export const ROUTES: Record<string, () => React.ReactNode> = {
   "/tournaments/venue": VenueTournamentsScreen,
   "/tournament": TournamentPage,
   "/tournament/watch": WatchScreen,
+  "/leagues": LeaguesScreen,
+  "/leagues/[address]": LeagueScreen,
+  "/leagues/[address]/administrators": AdministratorsScreen,
+  "/leagues/join": JoinLeagueScreen,
   "/leagues/new": NewLeagueScreen,
   "/leagues/season/new": NewSeasonScreen,
   "/leagues/season/fixtures": FixturesScreen,
@@ -43,8 +48,11 @@ export const ROUTES: Record<string, () => React.ReactNode> = {
   "/profile": ProfileScreen,
 };
 
+/** The route a path is at: its own, or else a league's address. */
+const routeOf = (pathname: string) => (pathname in ROUTES ? pathname : pathname.replace(/^\/leagues\/[^/]+/, "/leagues/[address]"));
+
 function Screen() {
-  const Route = ROUTES[usePathname()];
+  const Route = ROUTES[routeOf(usePathname())];
   return Route ? <Route /> : <p>No route</p>;
 }
 

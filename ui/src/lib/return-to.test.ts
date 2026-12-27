@@ -40,6 +40,19 @@ describe("return after sign-in", () => {
     expect(takeReturnTo(storage)).toBeNull();
   });
 
+  it.each([
+    "/leagues/eastwick",
+    "/leagues/ewd",
+    "/leagues/EWDL",
+    "/leagues/00000000-0000-4000-8000-00000000000A",
+    "/leagues/eastwick?season=00000000-0000-4000-8000-000000000001&division=2&tab=results",
+    `/leagues/join#${"aZ0-_".repeat(8)}abc`,
+    "/practice",
+  ])("goes back to %j", (path) => {
+    saveReturnTo(path, storage);
+    expect(takeReturnTo(storage)).toBe(path);
+  });
+
   it("has nowhere to go back to when nothing was saved", () => {
     expect(takeReturnTo(storage)).toBeNull();
   });
@@ -50,6 +63,20 @@ describe("return after sign-in", () => {
     "/tournament?id=00000000-0000-4000-8000-000000000001&next=https://evil.example",
     "/tournament?id=not-a-uuid",
     "/tournament?id=00000000-0000-4000-8000-0000000000011",
+    "//evil.example/leagues/eastwick",
+    "/leagues/eastwick//evil.example",
+    "/leagues/eastwick?next=https://evil.example",
+    "/leagues/eastwick?",
+    "x/leagues/eastwick",
+    "/leagues/ab",
+    `/leagues/${"a".repeat(37)}`,
+    "/leagues/a_b",
+    `/leagues/join#${"a".repeat(42)}`,
+    `/leagues/join#${"a".repeat(44)}`,
+    `/leagues/join#${"a".repeat(42)}/`,
+    `x/leagues/join#${"a".repeat(43)}`,
+    "/practice/cricket",
+    "x/practice",
     "x/tournament?id=00000000-0000-4000-8000-000000000001",
     "/",
   ])("never saves or follows %j", (path) => {

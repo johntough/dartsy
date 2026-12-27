@@ -1,7 +1,20 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { newFixtureId, swapSides } from "@/lib/fixtures";
 import * as limits from "@/lib/league";
-import { type Fixture, readDivision, readIsFree, readLeague } from "@/lib/league";
+import {
+  type Fixture,
+  readDivision,
+  readInvitedTo,
+  readIsFree,
+  readLeague,
+  readLeagues,
+  readNewInvitation,
+  readPlayedDivision,
+  readPublicDivision,
+  readPublicLeague,
+} from "@/lib/league";
+import { addEntry, draftFrom, MAX_ENTRIES, scoreProblem, toResult, valueProblem } from "@/lib/league-results";
+import { saveReturnTo, takeReturnTo } from "@/lib/return-to";
 import type { CreateLeagueRequest, CreateSeasonRequest } from "@/lib/league-requests";
 import {
   addressProblem,
@@ -29,6 +42,7 @@ const { createHandler } = await import("../../../league-service/src/handler");
 const { LeagueService } = await import("../../../league-service/src/league-service");
 const server = await import("../../../league-service/src/league");
 const { MAX_FIXTURES: SERVER_MAX_FIXTURES } = await import("../../../league-service/src/fixture-rules");
+const resultRules = await import("../../../league-service/src/result-rules");
 const { MAX_FIXTURES } = await import("@/lib/fixtures");
 const { FakeCreatorNames, FakeLeagueRepository } = await import("../../../league-service/test/fakes");
 const { apiEvent } = await import("../../../league-service/test/events");
@@ -47,7 +61,9 @@ beforeEach(() => {
 });
 
 async function send(method: string, path: string, body?: unknown, subject = "alice") {
-  const response = await handler(apiEvent(method, path, { subject, body }));
+  const [pathname, search] = path.split("?") as [string, string?];
+  const query = search === undefined ? undefined : Object.fromEntries(new URLSearchParams(search));
+  const response = await handler(apiEvent(method, pathname, { subject, body, query }));
   return { status: response.statusCode, body: JSON.parse(response.body ?? "null") as unknown };
 }
 
@@ -84,7 +100,7 @@ describe("league-service's responses, read by the UI", () => {
     const created = readLeague(await call("POST", "/leagues", league));
 
     expect(created).toMatchObject({ leagueId: LEAGUE_ID, address: "cafe-and-bar-darts", seasons: [] });
-    expect(created.manage).toEqual({ version: 1, setup: { divisions: league.divisions, rules: league.rules } });
+    expect(created.manage).toMatchObject({ version: 1, setup: { divisions: league.divisions, rules: league.rules } });
     expect(readLeague(await call("GET", `/leagues/${LEAGUE_ID}`))).toEqual(created);
     expect(readIsFree(await call("GET", `/league-addresses/${league.address}`))).toBe(false);
     // Taken since it was checked: what sends the wizard back to its first step.
@@ -94,7 +110,7 @@ describe("league-service's responses, read by the UI", () => {
   it("a season, its fixtures saved, then live with a date changed, for its administrators and a viewer", async () => {
     await call("POST", "/leagues", league);
     const drafted = readLeague(await call("POST", `/leagues/${LEAGUE_ID}/seasons`, season));
-    expect(drafted.seasons).toEqual([{ seasonId: SEASON_ID, name: "Winter", status: "draft", divisionCount: 2 }]);
+    expect(drafted.seasons).toEqual([{ seasonId: SEASON_ID, name: "Winter", startDate: season.startDate, status: "draft", divisionCount: 2 }]);
     expect(drafted.manage!.setup.rules).toEqual({ bestOf: 11, win: 2, draw: null });
 
     const empty = readDivision(await call("GET", `${seasonUrl}/divisions/2`));
@@ -122,6 +138,112 @@ describe("league-service's responses, read by the UI", () => {
   });
 });
 
+describe("following and running a league", () => {
+  const byCreator = (method: string, path: string, body?: unknown) => call(method, path, body);
+
+  /** The league above, with a live season of one fixture in each division. */
+  async function goLive() {
+    await byCreator("POST", "/leagues", league);
+    await byCreator("POST", `/leagues/${LEAGUE_ID}/seasons`, season);
+    for (const division of [1, 2]) {
+      await byCreator("PUT", `${seasonUrl}/divisions/${division}/fixtures`, { fixtures: [fixture("t1", "t2")], expectedVersion: 1 });
+    }
+    return readLeague(await byCreator("PUT", `${seasonUrl}/status`, { status: "live", expectedVersion: 2 }));
+  }
+  const draft = addEntry(addEntry(draftFrom(undefined), "oneEighties", { teamId: "t1", player: " Ann ", value: 2 }), "bestLegs", { teamId: "t2", player: "Bo", value: 15 });
+  const result = toResult({ ...addEntry(draft, "checkouts", { teamId: "t1", player: "Ann", value: 121 }), score: { home: 6, away: 2 } });
+
+  it("lists it, and shows a result in its table and stats, to its administrators and to anyone", async () => {
+    await goLive();
+    const [listed] = readLeagues(await call("GET", "/leagues?list=active", undefined, "bob"));
+    expect(listed).toMatchObject({ address: league.address, season: { name: "Winter", status: "live" }, divisionCount: 2, teamCount: 5 });
+    expect(readLeagues(await call("GET", "/leagues?list=mine", undefined, "bob"))).toEqual([]);
+
+    const { fixtureId } = readPlayedDivision(await byCreator("GET", `${seasonUrl}/divisions/1`)).fixtures[0]!;
+    const resultUrl = `${seasonUrl}/divisions/1/fixtures/${fixtureId}/result`;
+    const saved = readPlayedDivision(await byCreator("PUT", resultUrl, { result, expectedChangeId: null }));
+    expect(saved.results).toMatchObject([{ ...result, manage: { changedBy: expect.any(String) } }]);
+    // Read back, what's sent to correct it is what was entered.
+    expect(toResult(draftFrom(saved.results[0]))).toEqual(result);
+    expect(saved.standings[0]).toMatchObject({ teamId: "t1", won: 1, points: 2 });
+    expect(saved.stats.highestCheckouts).toMatchObject([{ player: "Ann", score: 121 }]);
+    // Entered by two at once: the second is told.
+    expect((await send("PUT", resultUrl, { result, expectedChangeId: null })).status).toBe(409);
+
+    const open = readPublicLeague(await call("GET", `/public/leagues/${league.address.toUpperCase()}`));
+    expect(open).toMatchObject({ leagueId: LEAGUE_ID, currentSeasonId: SEASON_ID, manage: null });
+    const { season: played, division, standings, stats, results } = readPublicDivision(await call("GET", `/public${seasonUrl}/divisions/1`));
+    expect({ played, division, standings, stats }).toEqual({ played: { ...saved.season }, division: 1, standings: saved.standings, stats: saved.stats });
+    expect(results).toEqual([{ ...saved.results[0], manage: null }]);
+
+    const { changeId } = saved.results[0]!.manage!;
+    expect(readPlayedDivision(await byCreator("PUT", resultUrl, { result: null, expectedChangeId: changeId })).results).toEqual([]);
+  });
+
+  it("changes a season and the league, and deletes them", async () => {
+    const live = await goLive();
+    const renamed = readPlayedDivision(await byCreator("PUT", `${seasonUrl}/divisions/1/teams/t1`, { name: "Anchor A", expectedVersion: 2 }));
+    expect(renamed.teams[0]!.name).toBe("Anchor A");
+    const { manage } = readLeague(await byCreator("GET", `/leagues/${LEAGUE_ID}`));
+    expect(manage!.version).toBe(live.manage!.version + 1);
+
+    const edit = { name: "Café", description: "", address: "cafe", isPublic: false, expectedVersion: manage!.version };
+    const edited = readLeague(await byCreator("PUT", `/leagues/${LEAGUE_ID}`, edit));
+    expect(edited).toMatchObject({ address: "cafe", isPublic: false, manage: { oldAddresses: [league.address] } });
+    expect((await send("GET", "/public/leagues/cafe")).status).toBe(404);
+    const seasonEdit = { name: "Winter A", startDate: season.startDate, expectedVersion: edited.manage!.version };
+    expect(readLeague(await byCreator("PUT", seasonUrl, seasonEdit)).seasons[0]!.name).toBe("Winter A");
+    const again = readLeague(await byCreator("PUT", `${seasonUrl}/status`, { status: "draft", expectedVersion: seasonEdit.expectedVersion + 1 }));
+    expect(again.seasons[0]!.status).toBe("draft");
+    expect(readLeague(await byCreator("DELETE", seasonUrl)).seasons).toEqual([]);
+    expect((await send("DELETE", `/leagues/${LEAGUE_ID}`)).status).toBe(204);
+  });
+
+  it("invites an administrator, who accepts and then leaves", async () => {
+    await goLive();
+    const { code, league: invited } = readNewInvitation(await byCreator("POST", `/leagues/${LEAGUE_ID}/invitations`));
+    expect(invited.manage!.invitations).toHaveLength(1);
+    // Kept while they sign in.
+    const storage = { path: "", setItem: (_key: string, path: string) => (storage.path = path), getItem: () => storage.path, removeItem: () => {} };
+    saveReturnTo(limits.invitationPath(code), storage as unknown as Storage);
+    expect(takeReturnTo(storage as unknown as Storage)).toBe(limits.invitationPath(code));
+
+    const check = () => call("POST", "/league-invitations/check", { code }, "bob");
+    expect(readInvitedTo(await check())).toEqual({ name: league.name, address: league.address, isAdministrator: false });
+    const accepted = readLeague(await call("POST", "/league-invitations/accept", { code }, "bob"));
+    expect(accepted).toMatchObject({ role: "administrator", manage: { invitations: null } });
+    expect((await send("POST", "/league-invitations/check", { code }, "carol")).status).toBe(404);
+    const { adminId } = accepted.manage!.administrators.find(({ isYou }) => isYou)!;
+    expect(readLeague(await call("DELETE", `/leagues/${LEAGUE_ID}/administrators/${adminId}`, undefined, "bob")).role).toBe("viewer");
+  });
+});
+
+describe("a result's rules are league-service's", () => {
+  it("every score of every format", () => {
+    for (let bestOf = 1; bestOf <= limits.MAX_BEST_OF; bestOf++) {
+      for (let home = 0; home <= bestOf + 1; home++) {
+        for (let away = 0; away <= bestOf + 1; away++) {
+          if ((scoreProblem({ home, away }, bestOf) === null) !== resultRules.isFinalScore({ home, away }, bestOf)) {
+            expect.fail(`${home}-${away} in a best of ${bestOf}`);
+          }
+        }
+      }
+    }
+  });
+
+  it("every 180s, checkout and best leg", () => {
+    expect(MAX_ENTRIES).toBe(resultRules.MAX_ENTRIES);
+    const empty = toResult({ ...draftFrom(undefined), score: { home: 6, away: 2 } });
+    const accepted = (change: object) => server.SaveResultRequestSchema.safeParse({ result: { ...empty, ...change }, expectedChangeId: null }).success;
+    const who = { teamId: "t1", player: "Ann" };
+    for (let value = 0; value <= 200; value++) {
+      expect(valueProblem("oneEighties", value) === null, `${value} 180s`).toBe(accepted({ oneEighties: [{ ...who, count: value }] }));
+      expect(valueProblem("checkouts", value) === null, `checkout ${value}`).toBe(accepted({ checkouts: [{ ...who, score: value }] }));
+      expect(valueProblem("bestLegs", value) === null, `${value} darts`).toBe(accepted({ bestLegs: [{ ...who, darts: value }] }));
+    }
+  });
+});
+
 describe("the wizards' rules are league-service's", () => {
   const accepts = (schema: { safeParse: (value: unknown) => { success: boolean } }, value: unknown) => schema.safeParse(value).success;
 
@@ -129,6 +251,9 @@ describe("the wizards' rules are league-service's", () => {
     expect(limits.MAX_DIVISIONS).toBe(server.MAX_DIVISIONS);
     expect(limits.MAX_TEAMS).toBe(server.MAX_TEAMS);
     expect(limits.MAX_SEASONS).toBe(server.MAX_SEASONS);
+    expect(limits.MAX_OLD_ADDRESSES).toBe(server.MAX_OLD_ADDRESSES);
+    expect(limits.MAX_ADMINISTRATORS).toBe(server.MAX_ADMINISTRATORS);
+    expect(limits.MAX_INVITATIONS).toBe(server.MAX_INVITATIONS);
     expect(MAX_FIXTURES).toBe(SERVER_MAX_FIXTURES);
     const withRules = (rules: object) => accepts(server.RulesSchema, { bestOf: 1, win: 1, draw: null, ...rules });
     expect([limits.MAX_BEST_OF, limits.MAX_BEST_OF + 2].map((bestOf) => withRules({ bestOf }))).toEqual([true, false]);

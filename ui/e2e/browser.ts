@@ -28,7 +28,7 @@ export function corsHeaders(appOrigin: string) {
   return {
     "access-control-allow-origin": appOrigin,
     "access-control-allow-headers": "authorization, content-type",
-    "access-control-allow-methods": "GET, POST, PUT, OPTIONS",
+    "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS",
   };
 }
 
@@ -142,7 +142,7 @@ export async function openHome(page: Page): Promise<void> {
 }
 
 /** Taps a tab in the bottom bar. */
-export async function openTab(page: Page, name: "Play" | "Practice" | "Tournaments" | "Stats"): Promise<void> {
+export async function openTab(page: Page, name: "Play" | "Practice" | "Tournaments" | "Leagues" | "Stats"): Promise<void> {
   await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name }).click();
   await expect(page.getByRole("link", { name, exact: true })).toHaveAttribute("aria-current", "page");
 }

@@ -15,7 +15,7 @@ Everything runs in AWS `eu-west-2` (London).
 | `ui` | The Next.js web app, hosted on Amplify Hosting. It handles sign-in with Cognito, runs the match in the browser (scoring, checkouts, the bot) and keeps the match in local storage, so a refresh doesn't lose it. It saves to match-engine at the end of each leg. Round the Board (doubles 1 to 20, a hit or a miss per dart), Bob's 27 (three darts at each double, for points) 121 Finish (nine darts to check out a target that moves up and down) and Cricket (20 to 15 and the bull against a bot of six levels, entered by tapping the board) also run in the browser and are each sent once, when finished. `/board` is board mode: a device paired by a QR code scores one board of a tournament, with no menu or other screens. `src/proxy.ts` sets a per-request Content-Security-Policy. |
 | `match-engine` | The HTTP API, a TypeScript Lambda behind an API Gateway HTTP API. A Cognito JWT authorizer checks every request first. It registers users on first sign-in (reading their details from Cognito's userInfo endpoint), stores profiles and in-progress matches in DynamoDB, and returns lifetime stats. When a match finishes, it puts the match on the match-completion queue, and a finished practice game, Round the Board, Bob's 27, 121 Finish or Cricket, on the round-the-board-complete queue. It lists a player's match history and each practice game's history, read-only. See `specs/match-engine-to-typescript-lambda-mvp.md`. |
 | `tournament-service` | Tournaments and venues: a second TypeScript Lambda on match-engine's HTTP API, with its own `/tournaments` and `/venues` routes behind the same Cognito checks, and `/board` routes for the devices that score a tournament's boards: each has a token for one board, checked by the function. It keeps tournaments, scheduled for a date and time, makes their draws when their organisers ask, puts their matches onto boards, keeps their results, stats and venues, and lists them for every player: live, upcoming and finished. From the users table it can read only a player's name. See `specs/tournaments.md` and `specs/tournament-board-scoring.md`. |
-| `league-service` | Leagues (`specs/leagues.md`): a third TypeScript Lambda on match-engine's HTTP API, with its own table. It keeps leagues, their short addresses, seasons, divisions and fixtures, and decides who can see and change each. It also keeps each match's result, works out the tables and stats from them, and has two read-only routes that show a public league without signing in. Its creator can invite other administrators, with links that work once. The app's screens for setting up a league use it, but nothing links to them yet (`/leagues/new`). From the users table it can read only a player's name. |
+| `league-service` | Leagues (`specs/leagues.md`): a third TypeScript Lambda on match-engine's HTTP API, with its own table. It keeps leagues, their short addresses, seasons, divisions and fixtures, and decides who can see and change each. It also keeps each match's result, works out the tables and stats from them, and has two read-only routes that show a public league without signing in. Its creator can invite other administrators, with links that work once. The app's Leagues tab uses it, and a league's own page (`/leagues/<address>`), which anyone can open unless it's private. From the users table it can read only a player's name. |
 | `shared` | Code match-engine, tournament-service and league-service use, bundled into each (a `file:` dependency, never deployed by itself): the match and its plausibility rules, and the HTTP API's requests, routes, callers and responses, how names are read and normalised, and how secrets are made and hashed. `shared/testing` has the event and match fixtures their tests share. |
 | `match-completion-service` | Two TypeScript Lambdas, each triggered by its own SQS FIFO queue. `dartsy-match-completion` adds each completed match to the player's lifetime stats in the users table, and keeps it in their match history. A version check (optimistic locking) stops two updates at once from overwriting each other. `dartsy-round-the-board-completion` (`src/round-the-board-handler.ts`) keeps each finished practice game in the player's history: Round the Board's, Bob's 27's, 121 Finish's and Cricket's share the queue and the function, each with its own table. A message that fails three times moves to its queue's dead-letter queue. See `specs/match-completion-service-to-typescript-lambda.md`, `specs/round-the-board.md`, `specs/bobs-27.md`, `specs/121-finish.md` and `specs/cricket.md`. |
 | `infra` | AWS CDK app with six stacks. `DartsyData` holds the DynamoDB tables (`dartsy-users`, `dartsy-matches`, `dartsy-match-history`, `dartsy-round-the-board-history`, `dartsy-bobs-27-history`, `dartsy-finish-121-history`, `dartsy-cricket-history`, `dartsy-tournaments`, `dartsy-venues`, `dartsy-tournament-scoring`, `dartsy-leagues`) and the two SQS queues and their dead-letter queues; it is only ever deployed by hand. `DartsyMatchEngine` holds the match-engine Lambda and the HTTP API. `DartsyTournamentService` holds the tournament-service Lambda and adds its routes to that API, found by its ID. `DartsyLeagueService` does the same for league-service. `DartsyMatchCompletion` holds both match-completion-service Lambdas and their queue triggers. `DartsyMonitoring` holds the `Dartsy-Health` and `Dartsy-Usage` CloudWatch dashboards, the alarms and a monthly budget, which notify the `dartsy-alarms` SNS topic (its email subscription is added by hand). |
@@ -307,6 +307,9 @@ Unit tests (`src/**/*.test.ts`):
   suggested from a name (accents, symbols, too few letters), which names, teams and dates can be used, promotion and
   relegation, and the format and points; editing fixtures: warnings, moving match days across a year end and a clock
   change, and each team's count; and the unsaved changes kept on the device, and when they have to be dropped.
+- **`league-home.test.ts`, `league-results.test.ts`**: following a league: which season, division and tab a link opens, matches
+  as fixtures or results, what's overdue or next, and what Manage offers when; and entering a result: scores and stats that
+  can't be right, and the players suggested.
 - **`tournament-boards.test.ts`, `pairing-code.test.ts`**: tournaments scored on boards: what each match's card says,
   which matches can be moved where and which results are locked, when a board was last seen, and reading the winner's
   stats; and the QR code that pairs a board, read back with a QR reader.
@@ -337,8 +340,8 @@ Unit tests (`src/**/*.test.ts`):
   (`match-responses.ts`): the profile, lifetime stats, and a restored match, which must come back exactly as saved;
   and tournaments, their edits, draw, results and renames, the lists and venues; and a match scored on a board to its end.
 - **`league.contract.test.ts`**: both directions for leagues: league-service's real handler takes the wizards' and the
-  fixture editor's requests, from a new league to a live season, and the UI's readers read its answers; and what the
-  wizards accept as an address, name or description is what league-service does.
+  fixture editor's requests, from a new league to a live season with results and invited administrators, and the UI's readers read its
+  answers, signed in and not; and what the UI accepts as an address, name, description, score or stat is what league-service does.
 - **`match-requests.test.ts`, `match-responses.test.ts`**: the same code without match-engine, for the mutation tests.
 
 Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, Amplify and toasts
@@ -364,6 +367,9 @@ Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, 
 - **`components/league-wizard.test.tsx`, `components/league-screens.test.tsx`**: making a league and a season, with an address
   taken at any point, and a league changed elsewhere; and the fixture editor: adding, changing, swapping, moving, deleting
   and undoing, saving several divisions, going live, and changes kept when it's closed.
+- **`components/league-home.test.tsx`, `components/league-pages.test.tsx`**: a league's page, signed in and not: its table,
+  fixtures, results and stats, entering and correcting results, and everything under Manage; the lists; and inviting,
+  removing and becoming an administrator.
 - **`components/board-screen.test.tsx`**: board mode, as whoever is at the board uses it. Pairing the device, again or to
   another board, and being unpaired; what the board shows between matches, and how often it asks; scoring a match to the
   end, a lost connection, a refresh, taking over from another device, and a match its organiser stops or moves; and
@@ -391,7 +397,7 @@ Mutation tests (`npm run test:mutation`, config in `stryker.config.json`), as in
 code that decides the score, what's stored and what's saved (`visit`, `score-edit`, `match-storage`, `match-store`,
 `match-sync`, `match-requests`, `match-responses`, the checkout rules in `bot/strategy.ts`, `practice-storage`, Bob's 27's `bobs-27` and `bobs-27-storage`, 121 Finish's `finish-121` and `finish-121-storage`, Cricket's `cricket`, `cricket-storage` and the bot's `bot/cricket-strategy.ts`, Round the Board's `round-the-board`,
 `round-the-board-storage` and `dartboard`, tournaments' `tournament`, `tournament-boards`, `pairing-code`, `board-device`, `board-client`, `tournament-names`, `tournament-time`, `venues`,
-`bracket-layout` and `return-to`, leagues' `league`, `league-setup`, `fixtures` and `fixture-edits`, and the bottom bar's `tabs` and screens' Back,
+`bracket-layout` and `return-to`, leagues' `league`, `league-setup`, `league-home`, `league-results`, `fixtures` and `fixture-edits`, and the bottom bar's `tabs` and screens' Back,
 `trail`), and every change must fail a unit test: the score must be 100%, in CI too. Survivors get a test, or a `// Stryker disable next-line` comment saying why
 the change can't alter behaviour. The rest of the bot is left out: its tests are statistical (the calibration in
 `bot/calibration.test.ts`), so a small change barely moves them. So are the hooks and components, whose decisions are
@@ -418,7 +424,9 @@ cover what the tests above can't, and leave the rules to them:
   results, a walkover and a rename through to its champion, then found in the list and through venue search; one scored on boards, with a board paired, a match held and another's stats; someone
   else's, read-only, before its draw and after it, scrolled sideways to its final; and a shared link opened signed out, through sign-in and back to it; and someone else's match watched from the bracket as its board scores it.
 - **`league.spec.ts`**: a league of two divisions and its first season, fixtures added on two dates, a refresh, a match day
-  moved, and going live; and the wizard on a 320 px phone with long names and five divisions.
+  moved, and going live; a result with a 180, through to the table and stats; another player's view, and a visitor's, whose
+  sign-in leads to Practice or to a private league; finishing a season, and an invitation made and accepted; and each on a
+  320 px phone with long names and five divisions.
 - **`board.spec.ts`**: board mode on a device: paired by its link, whose code leaves the address
   bar, through every match of a tournament; a leg finished offline, and a refresh; a match that's stopped; and a device
   that someone is signed in on, whose session is neither used nor changed.
@@ -443,7 +451,7 @@ DynamoDB Local, ElasticMQ and both match-completion-service Lambdas), with the C
 hand-off to the next, which no other test does: a first sign-in registers the player; a finished match is saved and
 reaches the player's lifetime stats through the queue; a refresh after a saved leg is checked against the server's
 copy; a profile change is kept; a finished Round the Board, Bob's 27, 121 Finish or Cricket game is accepted and reaches its history; a tournament is listed as upcoming, edited, drawn, takes
-a result, survives a reload and is found under its venue; a league and its season are made, given a fixture and taken live; a device's token opens its board and nothing
+a result, survives a reload and is found under its venue; a league and its season are made, given a fixture and taken live, then an invited administrator enters its result and a visitor sees it; a device's token opens its board and nothing
 else; a tournament is scored on two paired devices, from its draw to its winner's stats, as someone else follows it;
 only a member of the live viewing group can make a tournament with live viewing; and a live-viewing match is watched
 visit by visit as a second device takes over its board mid-leg. CI runs them on every push to `main`, before deploying anything.

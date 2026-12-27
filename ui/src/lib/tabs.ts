@@ -4,7 +4,7 @@
  * practice game, making a tournament or a league, the profile) have no bar.
  */
 
-export type TabId = "play" | "practice" | "tournaments" | "stats";
+export type TabId = "play" | "practice" | "tournaments" | "leagues" | "stats";
 
 export interface Tab {
   id: TabId;
@@ -23,6 +23,7 @@ export const TABS: readonly Tab[] = [
   { id: "play", label: "Play", root: "/" },
   { id: "practice", label: "Practice", root: "/practice" },
   { id: "tournaments", label: "Tournaments", root: "/tournaments" },
+  { id: "leagues", label: "Leagues", root: "/leagues" },
   { id: "stats", label: "Stats", root: "/stats", alwaysStarts: true },
 ];
 
@@ -36,6 +37,7 @@ const TASKS = [
   "/practice/cricket",
   "/tournaments/new",
   "/leagues/new",
+  "/leagues/join",
   "/leagues/season/new",
   "/leagues/season/fixtures",
   "/profile",
@@ -51,6 +53,8 @@ export function tabOf(pathname: string): TabId {
     case "tournament":
     case "tournaments":
       return "tournaments";
+    case "leagues":
+      return "leagues";
     case "stats":
       return "stats";
     default:

@@ -1,51 +1,11 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
+import ActionDialog from "@/components/action-dialog";
 import Choice from "@/components/choice";
 import FixtureFields, { DateField, isFixture } from "@/components/fixture-fields";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
 import { formatDate, movedCount, moveDay, moveProblem } from "@/lib/fixtures";
 import type { Fixture, Team } from "@/lib/league";
-
-interface EditorDialogProps {
-  title: string;
-  description: string;
-  action: string;
-  canAct: boolean;
-  onAct: () => void;
-  onClose: () => void;
-  children?: ReactNode;
-}
-
-function EditorDialog({ title, description, action, canAct, onAct, onClose, children }: EditorDialogProps) {
-  return (
-    <AlertDialog open onOpenChange={(open) => !open && onClose()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle className="text-2xl">{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
-        </AlertDialogHeader>
-        {children}
-        <AlertDialogFooter className="gap-2">
-          <Button variant="outline" className="h-12" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button className="h-12" disabled={!canAct} onClick={onAct}>
-            {action}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
 
 interface EditFixtureDialogProps {
   fixture: Fixture;
@@ -61,7 +21,7 @@ interface EditFixtureDialogProps {
 export function EditFixtureDialog({ fixture, fixtures, teams, startDate, isLive, onChange, onClose }: EditFixtureDialogProps) {
   const [inputs, setInputs] = useState(fixture);
   return (
-    <EditorDialog
+    <ActionDialog
       title={isLive ? "Change Date" : "Change Fixture"}
       description={isLive ? "The season is live, so only the date can change." : "Change its date or either team."}
       action="Change"
@@ -77,7 +37,7 @@ export function EditFixtureDialog({ fixture, fixtures, teams, startDate, isLive,
         startDate={startDate}
         dateOnly={isLive}
       />
-    </EditorDialog>
+    </ActionDialog>
   );
 }
 
@@ -100,7 +60,7 @@ export function MoveDayDialog({ date, fixtures, startDate, onMove, onClose }: Mo
   const andLater = scope === AND_LATER;
   const count = movedCount(fixtures, date, andLater);
   return (
-    <EditorDialog
+    <ActionDialog
       title="Move Match Day"
       description={`Move ${formatDate(date)} to another date. Later dates can move by the same number of days.`}
       action={`Move ${count} ${count === 1 ? "Fixture" : "Fixtures"}`}
@@ -112,18 +72,17 @@ export function MoveDayDialog({ date, fixtures, startDate, onMove, onClose }: Mo
         <DateField label="New date" value={to} onChange={setTo} startDate={startDate} />
         <Choice label="What to move" options={[ONE_DAY, AND_LATER]} value={scope} onChange={setScope} className="grid-cols-2" />
       </div>
-    </EditorDialog>
+    </ActionDialog>
   );
 }
 
 /** Before a season goes live, which fixes everything but its dates (spec: leagues, D12). */
 export function GoLiveDialog({ seasonName, hasEdits, onGoLive, onClose }: { seasonName: string; hasEdits: boolean; onGoLive: () => void; onClose: () => void }) {
   return (
-    <EditorDialog
+    <ActionDialog
       title={`Go Live with ${seasonName}?`}
       description={`${hasEdits ? "Your changes will be saved. " : ""}Its teams, rules and list of fixtures are then fixed. You can still change dates, for a postponed match.`}
       action="Go Live"
-      canAct
       onAct={onGoLive}
       onClose={onClose}
     />

@@ -51,7 +51,7 @@ type Request = { method: string; path: string; body: unknown; authorization?: st
 type Fault = { method: string; path: RegExp; result: number | "network" | Promise<void> };
 
 const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 export class FakeMatchEngine {
   user: PlayerProfile = { ...ALICE };
@@ -141,7 +141,7 @@ export class FakeMatchEngine {
 
   private answer(method: string, path: string, body: unknown): Response {
     if (/^\/(tournaments|venues)(\/|\?|$)/.test(path)) return this.answerTournaments(method, path, body);
-    if (/^\/(leagues|league-addresses)\//.test(`${path}/`)) {
+    if (/^\/(leagues|league-addresses|league-invitations|public)[/?]/.test(`${path}/`)) {
       const { status, body: answered } = answerLeagues(this.leagues, this.user.idpSubject, method, path, body);
       return json(answered, status);
     }

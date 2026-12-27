@@ -29,7 +29,7 @@ function openAt(path: string) {
 }
 
 describe("NewLeagueScreen", () => {
-  it("leads to the new league's first season, and cancels to Play", async () => {
+  it("leads to the new league's page, whose first season is next, and cancels to where it was opened", async () => {
     openAt("/leagues/new");
     await userEvent.type(await screen.findByRole("textbox", { name: "League name" }), "Northside");
     await click("Next");
@@ -37,10 +37,13 @@ describe("NewLeagueScreen", () => {
     await click("Next");
     await click("Create League");
 
+    expect(await screen.findByRole("heading", { name: "Northside" })).toBeInTheDocument();
+    expect(router.history).toEqual(["/leagues/northside"]);
+    await click("Create a season");
     expect(await screen.findByRole("heading", { name: "New Season" })).toBeInTheDocument();
     expect(router.location).toBe(newSeasonPath(api.leagues[1]!.leagueId));
     await click("Cancel");
-    await waitFor(() => expect(router.location).toBe("/"));
+    await waitFor(() => expect(router.location).toBe("/leagues/northside"));
   });
 
   it("asks someone signed out to log in", async () => {
@@ -151,7 +154,7 @@ describe("NewSeasonScreen", () => {
     openAt(newSeasonPath(LEAGUE_ID));
     expect(await screen.findByText(/^Winter is still a draft/)).toBeInTheDocument();
     await click("Back");
-    await waitFor(() => expect(router.location).toBe("/"));
+    await waitFor(() => expect(router.location).toBe("/leagues"));
     act(() => router.push(newSeasonPath(LEAGUE_ID)));
     await userEvent.click(await screen.findByRole("button", { name: "Edit its fixtures" }));
     expect(await screen.findByRole("heading", { name: "Winter Fixtures" })).toBeInTheDocument();
@@ -159,7 +162,7 @@ describe("NewSeasonScreen", () => {
 
   it("says why there can't be one: 50 already, someone else's league, or none", async () => {
     const seasons = Array.from({ length: 50 }, (_, n) => draftSeason([], { seasonId: `s${n}`, status: "complete" }));
-    api.leagues = [fakeLeague({ seasons }), fakeLeague({ leagueId: "l2", creatorSubject: "sub-bob" })];
+    api.leagues = [fakeLeague({ seasons }), fakeLeague({ leagueId: "l2", creatorSubject: "sub-bob", seasons: [draftSeason([], { status: "live" })] })];
     openAt(newSeasonPath(LEAGUE_ID));
     expect(await screen.findByText(/has had 50 seasons/)).toBeInTheDocument();
 
@@ -306,10 +309,14 @@ describe("FixturesScreen", () => {
     expect(dialog).toHaveTextContent("Your changes will be saved.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Go Live" }));
 
-    expect(await screen.findByText("This season is live, so only its dates can change.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Eastwick Darts" })).toBeInTheDocument();
     expect(toasts).toEqual([{ title: "Winter Is Live" }]);
     expect(api.leagues[0]!.seasons[0]!.status).toBe("live");
     expect([stored(1), stored(2)].map(({ fixtures }) => fixtures[0]!.homeId)).toEqual(["t2", "t2"]);
+
+    act(() => router.push(PATH));
+    expect(await screen.findByText("This season is live, so only its dates can change.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: /Division\s2/ }));
     expect(screen.queryByRole("form", { name: "Add a fixture" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^(Swap|Delete|Go live)/ })).not.toBeInTheDocument();
 
@@ -335,7 +342,7 @@ describe("FixturesScreen", () => {
     await open();
     await click("Swap home and away: Anchor v Bell");
     await click("Close");
-    await waitFor(() => expect(router.location).toBe("/"));
+    await waitFor(() => expect(router.location).toBe("/leagues/eastwick"));
 
     act(() => router.push(PATH));
     await heading();
@@ -379,7 +386,7 @@ describe("FixturesScreen", () => {
     await click("Go live");
     expect(screen.getByRole("alertdialog")).not.toHaveTextContent("Your changes will be saved.");
     await click("Go Live");
-    expect(await screen.findByText("This season is live, so only its dates can change.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Manage" })).toBeInTheDocument();
   });
 
   it("only shows a finished season's", async () => {

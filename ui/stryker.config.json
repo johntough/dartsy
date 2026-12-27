@@ -62,6 +62,8 @@
     "src/lib/bracket-layout.ts",
     "src/lib/league.ts",
     "src/lib/league-setup.ts",
+    "src/lib/league-home.ts",
+    "src/lib/league-results.ts",
     "src/lib/fixtures.ts",
     "src/lib/fixture-edits.ts",
     "src/lib/return-to.ts",

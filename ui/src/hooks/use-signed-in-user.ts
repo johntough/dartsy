@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Hub } from "aws-amplify/utils";
 import type { PlayerProfile } from "@/hooks/use-game";
 import { authFetch, getAccessToken, MATCH_ENGINE_URL, RELOAD_USER, USER_CHANNEL } from "@/lib/auth";
@@ -30,13 +30,15 @@ async function loadSignedInUser(): Promise<PlayerProfile | null> {
 /**
  * Keeps the signed-in state and profile in step with Cognito: loads the user on start, after the redirect back from
  * Cognito and when RELOAD_USER is sent, and shows signed out after a sign-out. Used once, by the page, so it keeps
- * listening whichever screen is showing (the header is hidden during a match).
+ * listening whichever screen is showing (the header is hidden during a match). Returns whether it's known yet who's
+ * signed in, if anyone: until then, a page that anyone can open doesn't know which way to show itself.
  */
 export function useSignedInUser(
   setIsLoggedIn: (value: boolean) => void,
   setProfile: (profile: PlayerProfile) => void,
-) {
+): boolean {
   const { toast } = useToast();
+  const [isKnown, setIsKnown] = useState(false);
 
   useEffect(() => {
     const refresh = () => {
@@ -59,7 +61,8 @@ export function useSignedInUser(
               description: "You're signed in, but your profile couldn't be loaded. Select Login to try again.",
               variant: "destructive",
             });
-          });
+          })
+          .finally(() => setIsKnown(true));
     };
 
     refresh();
@@ -92,4 +95,5 @@ export function useSignedInUser(
     };
     // All three are stable (useState setters and the module-level toast), so this still subscribes once.
   }, [setIsLoggedIn, setProfile, toast]);
+  return isKnown;
 }

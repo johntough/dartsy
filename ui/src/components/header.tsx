@@ -9,6 +9,8 @@ interface HeaderProps {
   profile: PlayerProfile;
   onLogin: () => void;
   onLogout: () => void;
+  /** Whether Login says so on a phone too, where there's nothing else on the page that does. */
+  showsLogin?: boolean;
   /** Signed in only. */
   onEditProfile?: () => void;
 }
@@ -17,7 +19,7 @@ interface HeaderProps {
  * The bar at the top of each tab: the player's name, which opens their profile, and Login or Logout. The sections are
  * in the bottom bar (bottom-nav.tsx). Not shown during a match, whose actions are in its menu.
  */
-export default function Header({ isLoggedIn, profile, onLogin, onLogout, onEditProfile }: HeaderProps) {
+export default function Header({ isLoggedIn, profile, onLogin, onLogout, showsLogin = false, onEditProfile }: HeaderProps) {
   const action = "h-11 px-3 text-base sm:h-14 sm:px-6 sm:text-lg [&_svg]:size-5";
   const label = "sr-only sm:not-sr-only";
 
@@ -42,7 +44,7 @@ export default function Header({ isLoggedIn, profile, onLogin, onLogout, onEditP
       ) : (
         <Button variant="outline" onClick={onLogin} className={action}>
           <LogIn />
-          <span className={label}>Login</span>
+          <span className={showsLogin ? undefined : label}>Login</span>
         </Button>
       )}
     </header>

@@ -257,7 +257,7 @@ test("a tournament is stored and drawn by tournament-service, takes a result, an
   await expect(page.getByRole("button", { name: /^Stack Cup.*Live/ })).toBeVisible();
 });
 
-test("a league and its first season are stored by league-service, scheduled, and taken live", async ({ page, player }) => {
+test("a league and its first season are stored by league-service, scheduled, taken live, and run with an invited administrator", async ({ page, player, browser }) => {
   // This run's own, as addresses are unique for good.
   const address = `stack-${player.sub.slice(0, 8)}`;
   await openHome(page);
@@ -273,6 +273,7 @@ test("a league and its first season are stored by league-service, scheduled, and
   }
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Create League" }).click();
+  await page.getByRole("button", { name: "Create a season" }).click();
 
   await page.getByRole("textbox", { name: "Season name" }).fill("First");
   await page.getByRole("button", { name: "Next" }).click();
@@ -293,7 +294,41 @@ test("a league and its first season are stored by league-service, scheduled, and
   await expect(page.getByRole("button", { name: "Save draft" })).toBeDisabled();
   await page.getByRole("button", { name: "Go live" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Go Live" }).click();
-  await expect(page.getByText("This season is live, so only its dates can change.")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Season" })).toContainText("First · Live");
+
+  // An invitation: its first user becomes an administrator, and enters a result.
+  await page.goto(`/leagues/${address}/administrators`);
+  await page.getByRole("button", { name: "Invite an administrator" }).click();
+  const link = await page.getByText(/\/leagues\/join#[\w-]{43}$/).textContent();
+  const openAs = async (who?: Awaited<ReturnType<typeof newPlayer>>) => {
+    const context = await browser.newContext();
+    await context.route(/^https:\/\/fonts\./, (route) => route.abort());
+    if (who !== undefined) await storeSession(context, who);
+    return context.newPage();
+  };
+  const helper = await openAs(await newPlayer());
+  await helper.goto(link!);
+  await helper.getByRole("button", { name: "Become an administrator" }).click();
+  await helper.getByRole("tab", { name: "Fixtures" }).click();
+  await helper.getByRole("button", { name: "Enter result: Anchor v Crown" }).click();
+  await helper.getByRole("textbox", { name: "Anchor's games" }).fill("7");
+  await helper.getByRole("button", { name: "Add 180s" }).click();
+  await helper.getByRole("textbox", { name: "Player" }).fill("Dave S");
+  await helper.getByRole("button", { name: "Add", exact: true }).click();
+  await helper.getByRole("button", { name: "Save Result" }).click();
+  await helper.getByRole("tab", { name: "Results" }).click();
+  await expect(helper.getByRole("button", { name: "7 – 0, change result: Anchor v Crown" })).toBeVisible();
+
+  // It works once.
+  const third = await openAs(await newPlayer());
+  await third.goto(link!);
+  await expect(third.getByText("This invitation can't be used")).toBeVisible();
+
+  // And anyone with the league's link can follow it, without signing in.
+  const visitor = await openAs();
+  await visitor.goto(`/leagues/${address}?tab=stats`);
+  await expect(visitor.getByRole("region", { name: "Most 180s" })).toContainText("Dave S");
+  for (const other of [helper, third, visitor]) await other.context().close();
 
   // Its address is taken now, by anyone.
   await page.goto("/leagues/new");

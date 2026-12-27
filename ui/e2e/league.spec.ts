@@ -1,18 +1,37 @@
+import type { Page } from "@playwright/test";
 import { startLimits } from "../src/lib/league-setup";
 import { formatDate } from "../src/lib/fixtures";
-import { expect, test } from "./fixtures";
+import { draftSeason, fakeLeague, fakeResult, INVITATION_CODE } from "../src/test/fake-leagues";
+import { answer, CORS, expect, openHome, openTab, test, tokens } from "./fixtures";
+import { APP_URL, COGNITO } from "./settings";
 
 /*
- * Setting up a league as its creator does, on each device: a league, its first season, its fixtures, and going live.
- * Reached by URL, as nothing in the app links to it yet. What each screen shows is tested in src/components/
- * league-*.test.tsx; the rules in league-service.
+ * Leagues, on each device: setting one up as its creator does, following and running it, and what a visitor sees without
+ * signing in. What each screen shows is tested in src/components/league-*.test.tsx; the rules in league-service.
  */
+
+const HOME = "/leagues/eastwick";
+
+/** A live season, with one of Division 1's three matches played. */
+function liveSeason() {
+  const season = draftSeason([["2026-10-05", "Anchor", "Bell"], ["2026-10-12", "Bell", "Crown"], ["2026-10-19", "Dolphin", "Anchor"]], { status: "live" });
+  season.divisions[0]!.results = {
+    fixture1: fakeResult(7, 4, { oneEighties: [{ teamId: "t1", player: "Dave S", count: 2 }], checkouts: [{ teamId: "t2", player: "Bo", score: 121 }] }),
+  };
+  return season;
+}
+
+/** Whether everything fits across the page. */
+const fits = (page: Page) =>
+  page.evaluate(() => [...document.querySelectorAll("header, nav, nav a, main, main div")].every((element) => element.scrollWidth <= element.clientWidth + 1 || getComputedStyle(element).overflowX === "hidden"));
 
 /** `days` after a date. */
 const after = (date: string, days: number) => new Date(Date.parse(date) + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 test("creates a two-division league and a season, adds fixtures on two dates, moves one, and goes live", async ({ page, api }) => {
-  await page.goto("/leagues/new");
+  await openHome(page);
+  await openTab(page, "Leagues");
+  await page.getByRole("button", { name: "Create" }).click();
   await page.getByRole("textbox", { name: "League name" }).fill("Eastwick & District Darts");
   await expect(page.getByRole("textbox", { name: "Web address" })).toHaveValue("eastwick-and-district-darts");
   await page.getByRole("textbox", { name: "Web address" }).fill("Eastwick");
@@ -40,6 +59,9 @@ test("creates a two-division league and a season, adds fixtures on two dates, mo
   await page.screenshot({ path: test.info().outputPath("format.png") });
   await page.getByRole("button", { name: "Create League" }).click();
 
+  // Its own page, to begin its first season from.
+  await expect(page).toHaveURL(/\/leagues\/eastwick$/);
+  await page.getByRole("button", { name: "Create a season" }).click();
   await page.getByRole("textbox", { name: "Season name" }).fill("Winter 2026/27");
   await page.getByRole("button", { name: "Next" }).click();
   await page.screenshot({ path: test.info().outputPath("season-teams.png") });
@@ -78,8 +100,9 @@ test("creates a two-division league and a season, adds fixtures on two dates, mo
   await addFixture("The Anchor", "Star Inn");
   await page.getByRole("button", { name: "Go live" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Go Live" }).click();
-  await expect(page.getByText("This season is live, so only its dates can change.")).toBeVisible();
-  await page.screenshot({ path: test.info().outputPath("live.png") });
+  // Its table, ready to share.
+  await expect(page.getByRole("rowheader", { name: "Crown A" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Share" })).toBeVisible();
   expect(api.leagues[0]).toMatchObject({ address: "eastwick", seasons: [{ status: "live" }] });
   expect(api.leagues[0]!.seasons[0]!.divisions.map(({ fixtures }) => fixtures.length)).toEqual([3, 1]);
 });
@@ -89,13 +112,169 @@ test("fits a small phone, with the longest names and five divisions", async ({ p
   await page.goto("/leagues/new");
   await page.getByRole("textbox", { name: "League name" }).fill("The Eastwick and District Monday Darts L");
   await page.getByRole("tab", { name: "5" }).click();
-  const fits = () => page.evaluate(() => [...document.querySelectorAll("main, main div")].every((element) => element.scrollWidth <= element.clientWidth + 1 || getComputedStyle(element).overflowX === "hidden"));
-  expect(await fits()).toBe(true);
+  expect(await fits(page)).toBe(true);
   await page.screenshot({ path: test.info().outputPath("details.png") });
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("textbox", { name: "Team name" }).fill("Eastwick Working Mens Club B W");
   await page.getByRole("button", { name: "Add" }).click();
   await expect(page.getByRole("button", { name: /^Remove/ })).toBeInViewport();
-  expect(await fits()).toBe(true);
+  expect(await fits(page)).toBe(true);
   await page.screenshot({ path: test.info().outputPath("teams.png") });
+});
+
+test("an administrator enters a result with a 180, which reaches the table and stats", async ({ page, api }) => {
+  api.leagues = [fakeLeague({ seasons: [liveSeason()] })];
+  await openHome(page);
+  await openTab(page, "Leagues");
+  await page.screenshot({ path: test.info().outputPath("list.png") });
+  await page.getByRole("button", { name: /^Eastwick Darts/ }).click();
+  await expect(page.getByRole("row", { name: /Anchor/ })).toContainText("3");
+  await page.screenshot({ path: test.info().outputPath("table.png") });
+
+  await page.getByRole("tab", { name: "Fixtures" }).click();
+  await page.screenshot({ path: test.info().outputPath("fixtures.png") });
+  await page.getByRole("button", { name: "Enter result: Bell v Crown" }).click();
+  // Typed over the 0 that's there, on the device's keyboard.
+  await page.getByRole("textbox", { name: "Bell's games" }).click();
+  await page.keyboard.type("7");
+  await page.getByRole("button", { name: "One game more for Crown" }).click();
+  await page.getByRole("button", { name: "Add 180s" }).click();
+  await page.getByRole("button", { name: "Bo", exact: true }).click();
+  await page.screenshot({ path: test.info().outputPath("result.png") });
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Save Result" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.getByRole("tab", { name: "Results" }).click();
+  await expect(page.getByRole("button", { name: "7 – 1, change result: Bell v Crown" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("results.png") });
+  await page.getByRole("tab", { name: "Stats" }).click();
+  await expect(page.getByRole("region", { name: "Most 180s" }).getByRole("listitem")).toHaveCount(2);
+  await page.screenshot({ path: test.info().outputPath("stats.png") });
+  await page.getByRole("tab", { name: "Table" }).click();
+  await page.getByRole("button", { name: "View detail" }).click();
+  await expect(page.getByRole("row", { name: /Crown/ })).toContainText("−6");
+  expect(await fits(page)).toBe(true);
+
+  // A tab isn't a step in the history: Back leaves the league, for the list.
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Leagues" })).toBeVisible();
+});
+
+test("another player can follow it, but change nothing", async ({ page, api }) => {
+  api.leagues = [fakeLeague({ creatorSubject: "sub-bob", seasons: [liveSeason()] })];
+  await page.goto(`${HOME}?tab=fixtures`);
+  await expect(page.getByRole("region", { name: /12 Oct/ })).toContainText("Bell");
+  await expect(page.getByRole("button", { name: /Manage|result/ })).toHaveCount(0);
+});
+
+test("a season is finished, and an administrator invited", async ({ page, api }) => {
+  api.leagues = [fakeLeague({ seasons: [liveSeason()] })];
+  await page.goto(HOME);
+  await page.getByRole("button", { name: "Manage" }).click();
+  await expect(page.getByRole("button", { name: "Delete league" })).toBeInViewport();
+  await page.screenshot({ path: test.info().outputPath("manage.png") });
+  await page.getByRole("button", { name: "Finish season" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Finish Season" }).click();
+  await expect(page.getByRole("combobox", { name: "Season" })).toContainText("Winter · Finished");
+
+  await page.getByRole("button", { name: "Manage" }).click();
+  await page.getByRole("button", { name: "Administrators" }).click();
+  await page.getByRole("button", { name: "Invite an administrator" }).click();
+  await expect(page.getByRole("alertdialog")).toContainText(`${APP_URL.replace(/\/$/, "")}/leagues/join#`);
+  await page.screenshot({ path: test.info().outputPath("invitation.png") });
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText("Expires in 7 days")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("administrators.png") });
+});
+
+test("an invitation is accepted from its link", async ({ page, api }) => {
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const invitations = [{ invitationId: "i1", code: INVITATION_CODE, createdAt: new Date().toISOString(), expiresAt }];
+  api.leagues = [fakeLeague({ creatorSubject: "sub-bob", seasons: [liveSeason()], invitations })];
+  await page.goto(`/leagues/join#${INVITATION_CODE}`);
+  await expect(page.getByRole("heading", { name: "Help run Eastwick Darts" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("join.png") });
+  await page.getByRole("button", { name: "Become an administrator" }).click();
+  await expect(page.getByRole("button", { name: "Manage" })).toBeVisible();
+});
+
+test("the bar and a league fit a small phone, with long names and five divisions", async ({ page, api }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const season = liveSeason();
+  season.divisions[0]!.teams = ["Eastwick Working Mens Club B W", "Railway-and-Harbourmasters-Arms", "Crown", "Dolphin"];
+  season.divisions.push(...[3, 4, 5].map(() => ({ teams: ["Xi", "Yo"], fixtures: [], version: 1 })));
+  api.leagues = [fakeLeague({ name: "The Eastwick and District Monday Darts L", seasons: [season] })];
+  await page.goto(HOME);
+  await expect(page.getByRole("rowheader", { name: /^Eastwick Working/ })).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("small-table.png") });
+  for (const tab of ["Fixtures", "Results", "Stats"]) {
+    await page.getByRole("tab", { name: tab }).click();
+    expect(await fits(page), tab).toBe(true);
+    await page.screenshot({ path: test.info().outputPath(`small-${tab}.png`) });
+  }
+  await page.getByRole("tab", { name: "Results" }).click();
+  await page.getByRole("button", { name: /change result/ }).click();
+  expect(await fits(page)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("small-result.png") });
+});
+
+test.describe("signed out", () => {
+  test.use({ signedIn: false });
+
+  /** Cognito's sign-in page, sending the user straight back to the app's one redirect URL, as in tournament.spec.ts. */
+  async function signInAtCognito(context: Parameters<typeof answer>[0]) {
+    const session = tokens();
+    await answer(context, `https://${COGNITO.domain}`, (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/oauth2/authorize") {
+        const back = `${APP_URL}?code=e2e-code&state=${encodeURIComponent(url.searchParams.get("state")!)}`;
+        return route.fulfill({ contentType: "text/html", body: `<script>location.replace(${JSON.stringify(back)})</script>` });
+      }
+      const { accessToken: access_token, idToken: id_token, refreshToken: refresh_token } = session;
+      return route.fulfill({ headers: CORS, json: { access_token, id_token, refresh_token, token_type: "Bearer", expires_in: 3600 } });
+    });
+  }
+
+  test("a league's link shows its table, fixtures, results and stats, and leads to Practice", async ({ page, context, api }) => {
+    api.leagues = [fakeLeague({ seasons: [liveSeason()] })];
+    await signInAtCognito(context);
+    await page.goto(HOME);
+    await expect(page.getByRole("rowheader", { name: "Anchor" })).toBeVisible();
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+    await page.screenshot({ path: test.info().outputPath("public.png"), fullPage: true });
+    for (const tab of ["Fixtures", "Results", "Stats"]) {
+      await page.getByRole("tab", { name: tab }).click();
+      await expect(page.getByRole("tabpanel").getByRole("region").first()).toBeVisible();
+    }
+    await expect(page.getByRole("navigation")).toHaveCount(0);
+    // Nothing that needs an account, and no token to anything.
+    expect(api.requests.every(({ path }) => path.startsWith("/public/"))).toBe(true);
+
+    await page.getByRole("button", { name: "Sign in to play" }).click();
+    await expect(page).toHaveURL(/\/practice$/);
+    await expect(page.getByRole("link", { name: "Practice" })).toHaveAttribute("aria-current", "page");
+  });
+
+  test("an invitation is kept through sign-in, and then accepted", async ({ page, context, api }) => {
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    const invitations = [{ invitationId: "i1", code: INVITATION_CODE, createdAt: new Date().toISOString(), expiresAt }];
+    api.leagues = [fakeLeague({ creatorSubject: "sub-bob", seasons: [liveSeason()], invitations })];
+    await signInAtCognito(context);
+    await page.goto(`/leagues/join#${INVITATION_CODE}`);
+    await page.getByRole("button", { name: "Log in or sign up" }).click();
+    await page.getByRole("button", { name: "Become an administrator" }).click();
+    await expect(page).toHaveURL(/\/leagues\/eastwick$/);
+    await expect(page.getByRole("button", { name: "Manage" })).toBeVisible();
+  });
+
+  test("a private league shows once they've logged in", async ({ page, context, api }) => {
+    api.leagues = [fakeLeague({ isPublic: false, creatorSubject: "sub-bob", seasons: [liveSeason()] })];
+    await signInAtCognito(context);
+    await page.goto(HOME);
+    await page.getByRole("button", { name: "Log in to check" }).click();
+    await expect(page).toHaveURL(/\/leagues\/eastwick$/);
+    await expect(page.getByRole("heading", { name: "Eastwick Darts" })).toBeVisible();
+  });
 });
