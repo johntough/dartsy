@@ -37,7 +37,7 @@ export default function PlayScreen() {
           {/* Decorative: the title beside it says what it is. */}
           <img src="/images/dart.png" alt="" className="h-24 w-24 sm:h-28 sm:w-28" />
           <h1 className="text-3xl font-bold sm:text-4xl">Welcome to Dartsy</h1>
-          <p className="text-lg text-muted-foreground sm:text-xl">The ultimate darts scoring app.</p>
+          <p className="text-balance text-lg text-muted-foreground sm:text-xl">Play darts. Run tournaments. Manage leagues.</p>
         </div>
         <div className="space-y-4">
           <MatchResumeCard />

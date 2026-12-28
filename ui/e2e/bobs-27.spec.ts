@@ -51,3 +51,20 @@ test("plays to the bullseye, survives a refresh, and is graded, saved and in its
   await page.getByRole("button", { name: /personal best 491/ }).click();
   await expect(page.getByRole("table", { name: "Hits, points and score in each round" }).getByRole("row")).toHaveCount(22);
 });
+
+test("its menu opens its rules in a new tab, and the game stays as it was", async ({ page, context }) => {
+  await openHome(page);
+  await openTab(page, "Practice");
+  await expect(page.getByRole("link", { name: "How to play these games" })).toHaveAttribute("href", "/guides/practice-games");
+  await page.getByRole("button", { name: "Start Bob's 27" }).click();
+  await page.getByRole("button", { name: "2 hits", exact: true }).click();
+  await page.getByRole("button", { name: "Menu" }).click();
+  const opened = context.waitForEvent("page");
+  await page.getByRole("link", { name: /^How to Play/ }).click();
+  const guide = await opened;
+  await expect(guide).toHaveURL(/\/guides\/practice-games#bobs-27$/);
+  await expect(guide.getByRole("heading", { name: "Bob's 27" })).toBeInViewport();
+  await guide.close();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("img", { name: "Dartboard: aiming at double 2" })).toBeVisible();
+});

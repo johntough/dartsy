@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { CircleDot, Crosshair, Flag, Target } from "lucide-react";
+import Link from "next/link";
 import { useApp } from "@/components/app-provider";
 import Bobs27Game from "@/components/bobs-27-game";
 import Bobs27Result from "@/components/bobs-27-result";
@@ -14,6 +15,7 @@ import MenuTile from "@/components/menu-tile";
 import RoundTheBoardGame from "@/components/round-the-board-game";
 import RoundTheBoardResult from "@/components/round-the-board-result";
 import TabScreen, { TaskScreen } from "@/components/tab-screen";
+import { GUIDES } from "@/lib/guides";
 import * as bobs27Rules from "@/lib/bobs-27";
 import * as cricketRules from "@/lib/cricket";
 import * as finish121Rules from "@/lib/finish-121";
@@ -66,6 +68,9 @@ export default function PracticeScreen() {
             open("/practice/cricket");
           }}
         />
+        <Link href={GUIDES.practice.path} className="inline-flex min-h-11 items-center self-center px-2 underline underline-offset-4">
+          How to play these games
+        </Link>
       </nav>
     </TabScreen>
   );

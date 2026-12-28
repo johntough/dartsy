@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ListOrdered, LogOut, Menu, RotateCcw } from "lucide-react";
+import { BookOpen, ListOrdered, LogOut, Menu, RotateCcw } from "lucide-react";
 import DarkModeSwitch from "@/components/dark-mode-switch";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -15,10 +15,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { GUIDES, PRACTICE_RULES, type PracticeGameName } from "@/lib/guides";
 
 interface PracticeMenuProps {
   /** The game's name, for the menu's. */
-  game: string;
+  game: PracticeGameName;
   onShowHistory: () => void;
   onEndGame: () => void;
   onLogout: () => void;
@@ -39,7 +40,7 @@ const CONFIRM_TEXT = {
   },
 } as const;
 
-/** A practice game's menu: the game's history so far, dark mode, End Game and Logout. The last two ask first. */
+/** A practice game's menu: the game's history so far, its rules, dark mode, End Game and Logout. The last two ask first. */
 export default function PracticeMenu({ game, onShowHistory, onEndGame, onLogout }: PracticeMenuProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirm, setConfirm] = useState<Confirm>(null);
@@ -67,11 +68,19 @@ export default function PracticeMenu({ game, onShowHistory, onEndGame, onLogout 
         <SheetContent side="right" className="flex w-72 flex-col gap-2 p-4 pt-12 sm:max-w-xs">
           <SheetHeader className="sr-only">
             <SheetTitle>{game} menu</SheetTitle>
-            <SheetDescription>The game so far, dark mode, and leaving the game.</SheetDescription>
+            <SheetDescription>The game so far, its rules, dark mode, and leaving the game.</SheetDescription>
           </SheetHeader>
           <Button variant="ghost" className={item} onClick={showHistory}>
             <ListOrdered />
             Game History
+          </Button>
+          {/* In a tab of its own, so the game stays where it is. */}
+          <Button asChild variant="ghost" className={item}>
+            <a href={`${GUIDES.practice.path}#${PRACTICE_RULES[game]}`} target="_blank">
+              <BookOpen />
+              How to Play
+              <span className="sr-only"> (opens a new tab)</span>
+            </a>
           </Button>
           <DarkModeSwitch id="practice-dark-mode" className="h-14 px-4" />
           <div className="mt-auto flex flex-col gap-2 border-t pt-2">
