@@ -6,16 +6,56 @@ import { GUIDES } from "../src/lib/guides";
 import { dateLimits } from "../src/lib/tournament-time";
 import { draftSeason, fakeLeague, fakeResult, INVITATION_CODE, LEAGUE_ID, SEASON_ID } from "../src/test/fake-leagues";
 import { fakeTournament, saveVisits, startOnBoard, undrawnTournament } from "../src/test/fake-tournaments";
-import { enter, enterCode, expect, openHome, openTab, test, winLegAsPlayer1 } from "./fixtures";
+import { enter, enterCode, expect, openHome, openTab, startMatch, test, winLegAsPlayer1 } from "./fixtures";
 
 /*
  * axe's automated checks (WCAG 2.1 A and AA) on each screen. They catch what can be checked by machine (names, roles,
  * contrast, structure), about a third of what matters; the rest needs a person with a screen reader.
  */
 
-async function expectNoViolations(page: Page, screen: string, title = "Dartsy") {
+/** Each app screen's title, by its path, so that each is told from the others (WCAG 2.4.2). The first match counts. */
+const TITLES: [RegExp, string][] = [
+  [/^\/match$/, "Match"],
+  [/^\/tournament$/, "Tournament"],
+  [/^\/tournament\/watch$/, "Watch a match"],
+  [/^\/leagues$/, "Leagues"],
+  [/^\/leagues\/new$/, "New league"],
+  [/^\/leagues\/join$/, "League invitation"],
+  [/^\/leagues\/season\/new$/, "New season"],
+  [/^\/leagues\/season\/fixtures$/, "Season fixtures"],
+  [/^\/new-match$/, "New match"],
+  [/^\/profile$/, "Profile"],
+  [/^\/practice$/, "Practice"],
+  [/^\/practice\/121-finish$/, "121 Finish"],
+  [/^\/practice\/bobs-27$/, "Bob's 27"],
+  [/^\/practice\/cricket$/, "Cricket"],
+  [/^\/practice\/round-the-board$/, "Round the Board"],
+  [/^\/stats$/, "Stats"],
+  [/^\/stats\/121-finish$/, "121 Finish history"],
+  [/^\/stats\/bobs-27$/, "Bob's 27 history"],
+  [/^\/stats\/cricket$/, "Cricket history"],
+  [/^\/stats\/lifetime$/, "Lifetime stats"],
+  [/^\/stats\/matches$/, "Match history"],
+  [/^\/stats\/round-the-board$/, "Round the Board history"],
+  [/^\/tournaments$/, "Tournaments"],
+  [/^\/tournaments\/new$/, "New tournament"],
+  [/^\/tournaments\/venue$/, "A venue's tournaments"],
+  [/^\/leagues\/[^/]+$/, "League"],
+  [/^\/leagues\/[^/]+\/administrators$/, "League administrators"],
+];
+
+/** The title the address showing should have. */
+function titleAt(url: string): string {
+  const { pathname } = new URL(url);
+  const title = TITLES.find(([path]) => path.test(pathname))?.[1];
+  return title === undefined ? `(no title is listed for ${pathname})` : `${title} | Dartsy`;
+}
+
+async function expectNoViolations(page: Page, screen: string, title?: string) {
   // Next puts the page's <title> back a moment after moving to another screen.
-  await expect(page).toHaveTitle(title);
+  if (title !== undefined) await expect(page).toHaveTitle(title);
+  // Polled together: the address and the title change a moment apart.
+  else await expect.poll(async () => (await page.title()) === titleAt(page.url()) || `${await page.title()}, not ${titleAt(page.url())}`).toBe(true);
   // Midway through a fade-in, text is too faint to pass: check what's left once it settles. Looping animations (a
   // pulse) never finish, so they're left out. On a busy machine WebKit can say a fade has finished before it has drawn
   // the end of it, and axe would read the faint styles from the last frame drawn: so wait for the next frame too.
@@ -178,6 +218,14 @@ test("Play, setup, game, match stats, lifetime stats and profile screens", async
   await page.getByRole("button", { name: "Delete Account" }).click();
   await expect(page.getByRole("alertdialog", { name: "Delete Your Account?" })).toBeVisible();
   await expectNoViolations(page, "deleting the account");
+});
+
+test("an error message", async ({ page }) => {
+  await openHome(page);
+  await startMatch(page, "Someone here");
+  await enter(page, 181);
+  await expect(page.getByText("Maximum score is 180.", { exact: true })).toBeVisible();
+  await expectNoViolations(page, "an error message");
 });
 
 test("the game history screens", async ({ page, api }) => {

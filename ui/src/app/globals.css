@@ -35,10 +35,12 @@ body {
     --accent: 210 40% 96.1%;
     /* Text on a hovered outline or ghost button: as --muted-foreground, for the same reason. */
     --accent-foreground: 215.4 16.3% 44%;
-    --destructive: 0 84.2% 60.2%;
+    /* 6.2:1 under its text, so a toast's fainter description passes AA's 4.5:1 too (60.2%, red-500, was 3.6:1). */
+    --destructive: 0 73.7% 41.8%;
     --destructive-foreground: 210 40% 98%;
     --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
+    /* Inputs' borders and a switch that's off: 3:1 or more on every background, as WCAG AA asks of a control's edge. */
+    --input: 215 16.3% 54%;
     --ring: 222.2 84% 4.9%;
     --chart-1: 220 70% 50%;
     --chart-2: 160 60% 45%;
@@ -66,7 +68,8 @@ body {
     --destructive: 0 63% 31%;
     --destructive-foreground: 210 40% 98%;
     --border: 217 30% 30%;
-    --input: 217 30% 30%;
+    /* As in light mode. */
+    --input: 215 25% 62%;
     --ring: 48 96% 59%;
     --chart-1: 220 70% 50%;
     --chart-2: 160 60% 45%;
