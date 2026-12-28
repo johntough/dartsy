@@ -108,7 +108,7 @@ function Administrators({ league, manage, onLeague, onReload }: AdministratorsPr
         <>
           {invitations.length > 0 && (
             <section aria-label="Unused invitations">
-              <h3 className="mb-1 text-lg font-semibold">Unused invitations</h3>
+              <h2 className="mb-1 text-lg font-semibold">Unused invitations</h2>
               <ul className="divide-y rounded-md border">
                 {invitations.map((invitation) => {
                   const made = matchDate(calendarDate(new Date(invitation.createdAt)), calendarDate(now));

@@ -87,7 +87,7 @@ function Day({ date, today, note = null, children }: { date: string; today: stri
   const text = matchDate(date, today);
   return (
     <section aria-label={text}>
-      <h3 className="flex items-center gap-2 px-1 pb-1 font-semibold">
+      <h2 className="flex items-center gap-2 px-1 pb-1 font-semibold">
         <CalendarDays aria-hidden className="h-4 w-4 text-primary" />
         {text}
         {note !== null && (
@@ -100,7 +100,7 @@ function Day({ date, today, note = null, children }: { date: string; today: stri
             {note}
           </span>
         )}
-      </h3>
+      </h2>
       <ul className="divide-y rounded-md border">{children}</ul>
     </section>
   );

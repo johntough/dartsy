@@ -51,6 +51,9 @@ function titleAt(url: string): string {
   return title === undefined ? `(no title is listed for ${pathname})` : `${title} | Dartsy`;
 }
 
+/** What axe calls best practice, not WCAG, but a screen reader's user finds their way by: headings and landmarks. */
+const STRUCTURE = ["heading-order", "landmark-one-main", "page-has-heading-one"];
+
 async function expectNoViolations(page: Page, screen: string, title?: string) {
   // Next puts the page's <title> back a moment after moving to another screen.
   if (title !== undefined) await expect(page).toHaveTitle(title);
@@ -75,10 +78,10 @@ async function expectNoViolations(page: Page, screen: string, title?: string) {
   const { violations } = await new AxeBuilder({ page })
     // Without this, axe fetches the page's stylesheets itself, which the CSP blocks (and the test counts). Before
     // withTags: options() replaces the options withTags sets.
-    .options({ preload: false })
+    .options({ preload: false, rules: Object.fromEntries(STRUCTURE.map((rule) => [rule, { enabled: true }])) })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
-  const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+  const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical" || STRUCTURE.includes(v.id));
   // A match card's label says what its layout shows ("Ann against Bob. Waiting on Board 2"), so it isn't word for word
   // the text on it, which this rule asks for.
   const isMatchCard = (html: string) => /aria-label="[^"]*\. (View match|Enter result|Change result|Watch live)"/.test(html);
@@ -218,6 +221,32 @@ test("Play, setup, game, match stats, lifetime stats and profile screens", async
   await page.getByRole("button", { name: "Delete Account" }).click();
   await expect(page.getByRole("alertdialog", { name: "Delete Your Account?" })).toBeVisible();
   await expectNoViolations(page, "deleting the account");
+});
+
+test("with a keyboard: the focus follows the screens, and the score is said", async ({ page }) => {
+  await openHome(page);
+  const press = async (name: string | RegExp) => {
+    await page.getByRole("button", { name }).focus();
+    await page.keyboard.press("Enter");
+  };
+  await press("New Match");
+  await expect(page.getByRole("heading", { level: 1, name: "New Match" })).toBeFocused();
+  await press(/^Someone here/);
+  await expect(page.getByText("Step 2 of 4: Players")).toBeFocused();
+  await press("Next");
+  await press("Next");
+  await press("Start Game");
+  await expect(page.getByRole("heading", { level: 1, name: /^Alice v / })).toBeFocused();
+
+  await enter(page, 100);
+  await expect(page.getByText(/^Alice scored 100, 401 left\. .+ to throw, 501 left\.$/)).toHaveAttribute("aria-live", "polite");
+  await press("Menu");
+  await press("Match Stats");
+  await expect(page.getByRole("heading", { level: 1, name: /^Alice v / })).toBeFocused();
+
+  await page.goto("/");
+  await openTab(page, "Practice");
+  await expect(page.getByRole("heading", { level: 1, name: "Practice" })).toBeFocused();
 });
 
 test("an error message", async ({ page }) => {

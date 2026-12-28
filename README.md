@@ -435,7 +435,7 @@ cover what the tests above can't, and leave the rules to them:
 - **`board.spec.ts`**: board mode on a device: paired by its link, whose code leaves the address
   bar, through every match of a tournament; a leg finished offline, and a refresh; a match that's stopped; and a device
   that someone is signed in on, whose session is neither used nor changed.
-- **`accessibility.spec.ts`**: axe's WCAG 2.1 A and AA checks on each screen; a serious or critical problem fails.
+- **`accessibility.spec.ts`**: axe's WCAG 2.1 A and AA checks on each screen, with its title, headings and landmarks; a serious or critical problem fails, or any with the headings and landmarks. And, with a keyboard, that the focus follows the screens.
 - **`fades.spec.ts`**: scores and dialogs fade in once, even if something changes meanwhile (Safari repeated the fade).
 
 The CSP is enforced, as in production, and every test fails on a CSP violation or on a request nothing answered.

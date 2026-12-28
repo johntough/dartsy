@@ -12,6 +12,7 @@ import TournamentResultDialog from "@/components/tournament-result-dialog";
 import TournamentScreen from "@/components/tournament-screen";
 import TournamentSummary from "@/components/tournament-summary";
 import { Button } from "@/components/ui/button";
+import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import { useShare } from "@/hooks/use-share";
 import { type ChangeOutcome, useTournament } from "@/hooks/use-tournament";
 import { type BracketMatch, lineOf, scoringText, type Tournament, tournamentPath } from "@/lib/tournament";
@@ -38,6 +39,7 @@ export default function TournamentView({ tournamentId, onBack, onWatch = () => {
   /** The match whose stats have taken the bracket's place. */
   const [statsIndex, setStatsIndex] = useState<number | null>(null);
   const isShowingStats = statsIndex !== null;
+  useHeadingFocus(isShowingStats ? "stats" : state.kind);
 
   // The stats start at the top, and going back returns to where the bracket was.
   const bracketScroll = useRef(0);

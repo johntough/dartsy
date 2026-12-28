@@ -49,9 +49,9 @@ export default function TournamentBoardsPanel({
   return (
     <section aria-labelledby="boardsPanel" className="mt-4 border-t pt-3">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h4 id="boardsPanel" className="font-semibold">
+        <h3 id="boardsPanel" className="font-semibold">
           Boards
-        </h4>
+        </h3>
         <div className="flex items-center gap-2" role="group" aria-label="Number of boards">
           <Button
             variant="outline"

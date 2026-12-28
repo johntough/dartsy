@@ -52,9 +52,9 @@ export default function TournamentManagePanel({
 
   return (
     <section aria-labelledby="manageTournament" className="rounded-md border p-3">
-      <h3 id="manageTournament" className="mb-2 font-semibold">
+      <h2 id="manageTournament" className="mb-2 font-semibold">
         Manage Tournament
-      </h3>
+      </h2>
       <div className="flex flex-wrap gap-2">
         {!isDrawn && (
           <>

@@ -8,7 +8,7 @@ import { enter, expect, openHome, startMatch, test, winLegAsPlayer1 } from "./fi
 test("plays a match to the end, with the keypad in view throughout", async ({ page, api }) => {
   await openHome(page);
   await startMatch(page, "Someone here", { player2: "Bob" });
-  await expect(page.getByText("Bob", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Bob legs won: 0")).toBeVisible();
 
   const keypad = [page.getByRole("button", { name: "1", exact: true }), page.getByRole("button", { name: "Enter score" })];
   for (const key of keypad) await expect(key).toBeInViewport({ ratio: 1 });
@@ -59,21 +59,21 @@ test("plays a match to the end, with the keypad in view throughout", async ({ pa
 
 test("comes back after a refresh mid-leg, with the same scores and thrower", async ({ page, api }) => {
   await openHome(page);
-  await startMatch(page, "Someone here");
+  await startMatch(page, "Someone here", { player2: "Bob" });
   await enter(page, 100);
   await enter(page, 45);
 
   await page.reload();
 
-  const visit = (player: 1 | 2, score: number, darts: number) =>
-    page.getByRole("button", { name: `Correct Player ${player}'s score of ${score} at ${darts} darts` });
-  await expect(visit(1, 100, 3)).toBeVisible();
-  await expect(visit(2, 45, 3)).toBeVisible();
+  const visit = (player: string, score: number, darts: number) =>
+    page.getByRole("button", { name: `Correct ${player}'s score of ${score} at ${darts} darts` });
+  await expect(visit("Alice", 100, 3)).toBeVisible();
+  await expect(visit("Bob", 45, 3)).toBeVisible();
   await expect(page.getByText("201", { exact: true })).toBeVisible();
   await expect(page.getByText("256", { exact: true })).toBeVisible();
-  // Player 1's turn again: their visit is the one that lands.
+  // Alice's turn again: their visit is the one that lands.
   await enter(page, 101);
-  await expect(visit(1, 101, 6)).toBeVisible();
+  await expect(visit("Alice", 101, 6)).toBeVisible();
   // Nothing finished a leg, so nothing was saved: the browser's copy is what came back.
   expect(api.saves()).toEqual([]);
 });

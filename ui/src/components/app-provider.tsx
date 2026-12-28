@@ -6,6 +6,7 @@ import { useBobs27 } from "@/hooks/use-bobs-27";
 import { useCricket } from "@/hooks/use-cricket";
 import { useFinish121 } from "@/hooks/use-finish-121";
 import { useGame } from "@/hooks/use-game";
+import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import { useRoundTheBoard } from "@/hooks/use-round-the-board";
 import { useSignedInUser } from "@/hooks/use-signed-in-user";
 import { takeReturnTo } from "@/lib/return-to";
@@ -52,6 +53,8 @@ export default function AppProvider({ children }: { children: React.ReactNode })
   const pathname = usePathname();
   const query = useSearchParams().toString();
   const location = query === "" ? pathname : `${pathname}?${query}`;
+
+  useHeadingFocus(pathname);
 
   const game = useGame();
   // Here, not on a screen, so it keeps listening whichever screen is showing.

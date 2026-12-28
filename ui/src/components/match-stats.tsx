@@ -184,7 +184,7 @@ export default function MatchStats({
         <div className="flex min-h-12 items-center justify-between gap-3">
           <CardTitle className="flex items-center gap-3 text-xl sm:text-2xl">
             <BarChart3 className="h-8 w-8 shrink-0 text-primary" />
-            {title}
+            <h2>{title}</h2>
           </CardTitle>
           {headerAction}
         </div>

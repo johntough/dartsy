@@ -16,6 +16,7 @@ import { Loading, LoadFailed } from "@/components/load-state";
 import PrivacyLink from "@/components/privacy-link";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import { useDivision, useLeague, useLeagueChange } from "@/hooks/use-league";
 import { useReloadOnReturn } from "@/hooks/use-reloadable";
 import { useShare } from "@/hooks/use-share";
@@ -42,6 +43,7 @@ export default function LeagueHome({ address, isSignedIn, onLogIn }: LeagueHomeP
   const { back } = useApp();
   const query = useSearchParams();
   const { state, reload, show, retry } = useLeague(address, !isSignedIn);
+  useHeadingFocus(state.kind);
   const league = state.kind === "ready" ? state.value : null;
   const view = league && viewFrom(league, query);
   const division = useDivision(league?.leagueId ?? "", view?.season.seasonId, view?.division ?? 1, !isSignedIn);
@@ -107,9 +109,9 @@ function NotFound({ isSignedIn, onLogIn }: { isSignedIn: boolean; onLogIn: () =>
 function JoinIn({ onSignIn }: { onSignIn: () => void }) {
   return (
     <section aria-labelledby="joinIn" className="mx-1 mt-6 rounded-md border-2 border-primary/30 bg-primary/5 p-4">
-      <h3 id="joinIn" className="text-lg font-semibold leading-snug">
+      <h2 id="joinIn" className="text-lg font-semibold leading-snug">
         Practise for your next match
-      </h3>
+      </h2>
       <p className="mb-3 text-sm">Free games and stats on Dartsy.</p>
       <Button className="h-12 w-full text-base" onClick={onSignIn}>
         <Target aria-hidden />

@@ -8,6 +8,7 @@ import { DarkModeButton } from "@/components/dark-mode-switch";
 import MatchScorer from "@/components/match-scorer";
 import { TaskScreen } from "@/components/tab-screen";
 import { Button } from "@/components/ui/button";
+import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import { useLiveMatch } from "@/hooks/use-live-match";
 import type { useScorer } from "@/hooks/use-scorer";
 import type { BoardMatch } from "@/lib/board-device";
@@ -33,6 +34,7 @@ function Watch() {
   const tournamentId = query.get("id") ?? "";
   const matchIndex = query.get("match") ?? "";
   const { state, isReconnecting } = useLiveMatch(tournamentId, matchIndex);
+  useHeadingFocus(state.kind === "ready" ? state.watched.state : state.kind);
   const bracket = `/tournament?id=${encodeURIComponent(tournamentId)}`;
 
   if (state.kind === "loading") {

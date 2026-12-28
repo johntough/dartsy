@@ -46,7 +46,7 @@ export default function ProfilePage({ profile, setProfile, onSave, onCancel, onD
 
   return (
     // One screen high: the form scrolls.
-    <div className="flex h-[100dvh] w-full flex-col items-center bg-secondary p-2 sm:p-4">
+    <main className="flex h-[100dvh] w-full flex-col items-center bg-secondary p-2 sm:p-4">
       <Card className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden shadow-2xl">
         <div className="min-h-0 flex-1 overflow-y-auto">
           <ScreenHeading icon={User} title="Profile">
@@ -124,6 +124,6 @@ export default function ProfilePage({ profile, setProfile, onSave, onCancel, onD
         </div>
 
       </Card>
-    </div>
+    </main>
   );
 }

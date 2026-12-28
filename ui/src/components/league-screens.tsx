@@ -9,6 +9,7 @@ import SeasonWizard from "@/components/season-wizard";
 import { TaskScreen } from "@/components/tab-screen";
 import { Button } from "@/components/ui/button";
 import { useFixtureEditor } from "@/hooks/use-fixture-editor";
+import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import { useLeague } from "@/hooks/use-league";
 import { fixturesPath, leaguePath, MAX_SEASONS } from "@/lib/league";
 
@@ -42,6 +43,7 @@ export function NewSeasonScreen() {
 function NewSeason({ leagueId }: { leagueId: string }) {
   const { swap, back } = useApp();
   const { state, retry, reload } = useLeague(leagueId);
+  useHeadingFocus(state.kind);
   if (state.kind !== "ready") return <Unready kind={state.kind} what="league" onRetry={retry} />;
   const league = state.value;
   if (league.manage === null) return <Message text="Only a league's administrators can create its seasons." />;
@@ -81,6 +83,7 @@ export function FixturesScreen() {
 function Fixtures({ leagueId, seasonId }: { leagueId: string; seasonId: string }) {
   const { game, back } = useApp();
   const { state, isSaving, retry, edit, save, goLive } = useFixtureEditor(leagueId, seasonId, game.profile.idpSubject);
+  useHeadingFocus(state.kind);
   if (state.kind === "notAllowed") return <Message text="Only a league's administrators can edit its fixtures." />;
   if (state.kind !== "ready") return <Unready kind={state.kind} what="season" onRetry={retry} />;
   return <FixtureEditor season={state} isSaving={isSaving} onEdit={edit} onSave={save} onGoLive={goLive} onClose={() => back(leaguePath(state.league.address))} />;
@@ -103,9 +106,9 @@ function Message({ text, children }: { text: string; children?: ReactNode }) {
   const { back } = useApp();
   return (
     <main className="flex min-h-[100dvh] w-full flex-col items-center justify-center gap-6 bg-secondary p-4 text-center">
-      <p className="max-w-md text-xl" role="status">
-        {text}
-      </p>
+      <div className="max-w-md text-xl" role="status">
+        <h1>{text}</h1>
+      </div>
       <div className="flex gap-3">
         <Button variant="outline" className="h-12 px-5 text-base" onClick={() => back(LEAGUES)}>
           Back

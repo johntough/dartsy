@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import {
   LAST_TARGET,
   MAX_ATTEMPTS,
@@ -53,6 +54,7 @@ type Question = "finish" | { checkedOut: number } | null;
  */
 export default function Finish121Game({ game, onEnterAttempt, onUndo, onFinish, onEndGame, onLogout }: Finish121GameProps) {
   const [isHistoryVisible, setIsHistoryVisible] = useState(false);
+  useHeadingFocus(isHistoryVisible);
   const [question, setQuestion] = useState<Question>(null);
 
   if (isHistoryVisible) {

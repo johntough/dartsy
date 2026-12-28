@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import type { LegHistory, Player } from "@/hooks/use-scorer";
 
 interface ScoreHistoryProps {
+  names: Record<Player, string>;
   history: LegHistory;
   /** The score being typed. */
   inputValue: string;
@@ -19,14 +20,13 @@ interface ScoreHistoryProps {
   throwingPlayer?: Player | null;
 }
 
-const PLAYER_LABEL: Record<Player, string> = { player1: "Player 1", player2: "Player 2" };
-
 /**
  * This leg's visits, one row per round: player 1's score, darts thrown so far, player 2's score. A bust shows as "-".
  * The score being typed shows in place, in a blue box (yellow in dark mode): in the thrower's next row, or in the visit being corrected.
  * Keeps the newest round in view.
  */
 export default function ScoreHistory({
+  names,
   history,
   inputValue,
   currentPlayer,
@@ -71,9 +71,9 @@ export default function ScoreHistory({
             type="button"
             className="w-full"
             onClick={() => onEditVisit?.(player, row)}
-            aria-label={`Stop correcting ${PLAYER_LABEL[player]}'s score at ${darts} darts`}
+            aria-label={`Stop correcting ${names[player]}'s score at ${darts} darts`}
           >
-            {entryBox(`Corrected score for ${PLAYER_LABEL[player]} at ${darts} darts`, visit?.roundScore)}
+            {entryBox(`Corrected score for ${names[player]} at ${darts} darts`, visit?.roundScore)}
           </button>
         </td>
       );
@@ -96,7 +96,7 @@ export default function ScoreHistory({
           type="button"
           className={`w-full rounded-md ${text} active:bg-blue-600/10 dark:active:bg-yellow-400/10`}
           onClick={() => onEditVisit(player, row)}
-          aria-label={`Correct ${PLAYER_LABEL[player]}'s score of ${visit.roundScore} at ${darts} darts`}
+          aria-label={`Correct ${names[player]}'s score of ${visit.roundScore} at ${darts} darts`}
         >
           {show(visit.roundScore)}
         </button>
@@ -107,12 +107,12 @@ export default function ScoreHistory({
   return (
     <div className="h-full overflow-y-auto overscroll-contain">
       <table className="w-full table-fixed text-center tabular-nums">
-        <caption className="sr-only">Scores this leg. Select a score to correct it.</caption>
+        <caption className="sr-only">Scores this leg.{onEditVisit && " Select a score to correct it."}</caption>
         <thead className="sr-only">
           <tr>
-            <th scope="col">Player 1</th>
+            <th scope="col">{names.player1}</th>
             <th scope="col">Darts</th>
-            <th scope="col">Player 2</th>
+            <th scope="col">{names.player2}</th>
           </tr>
         </thead>
         <tbody>

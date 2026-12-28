@@ -87,7 +87,7 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
       case 1:
         return (
           <div className="space-y-3">
-            <h3 className={stepHeading}>Who are you playing?</h3>
+            <h2 className={stepHeading}>Who are you playing?</h2>
             <div className="flex flex-col gap-3">
               <MenuTile
                 icon={Bot}
@@ -110,7 +110,7 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
         if (opponent === "bot") {
           return (
             <div className="space-y-3">
-              <h3 className={stepHeading}>Choose the bot&apos;s level</h3>
+              <h2 className={stepHeading}>Choose the bot&apos;s level</h2>
               <p className="text-sm text-muted-foreground">Level 1 is the easiest, level 10 the hardest.</p>
               <div className="flex flex-col gap-1.5 text-left" role="radiogroup" aria-label="Bot level">
                 {BOT_LEVELS.map(({ level, label, targetAverage }) => {
@@ -139,7 +139,7 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
         }
         return (
           <div className="space-y-6">
-            <h3 className={stepHeading}>Player names</h3>
+            <h2 className={stepHeading}>Player names</h2>
             <div className="space-y-2">
               <Label htmlFor="player1Name" className="text-lg">Player 1</Label>
               <div className="relative">
@@ -184,7 +184,7 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
       case 3:
         return (
           <div className="space-y-3">
-            <h3 className={stepHeading}>Starting score</h3>
+            <h2 className={stepHeading}>Starting score</h2>
             <Tabs
               value={initialScore}
               onValueChange={setInitialScore}
@@ -205,7 +205,7 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
         return (
           <div className="space-y-8 text-center">
             <div className="space-y-2">
-              <h3 className="text-base font-semibold">Best of</h3>
+              <h2 className="text-base font-semibold">Best of</h2>
               <p className="text-7xl font-bold text-primary">{legs}</p>
             </div>
             <Slider
@@ -232,7 +232,7 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
 
   return (
     // One screen high: the steps scroll, the buttons stay at the bottom.
-    <div className="flex h-[100dvh] w-full flex-col items-center bg-secondary p-2 sm:p-4">
+    <main className="flex h-[100dvh] w-full flex-col items-center bg-secondary p-2 sm:p-4">
       <Card className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden shadow-2xl">
         <div className="min-h-0 flex-1 overflow-y-auto">
             <ScreenHeading icon={Plus} title="New Match">
@@ -266,6 +266,6 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
         </div>
         )}
       </Card>
-    </div>
+    </main>
   );
 }

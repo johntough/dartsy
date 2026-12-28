@@ -15,6 +15,7 @@ import MenuTile from "@/components/menu-tile";
 import RoundTheBoardGame from "@/components/round-the-board-game";
 import RoundTheBoardResult from "@/components/round-the-board-result";
 import TabScreen, { TaskScreen } from "@/components/tab-screen";
+import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import { GUIDES } from "@/lib/guides";
 import * as bobs27Rules from "@/lib/bobs-27";
 import * as cricketRules from "@/lib/cricket";
@@ -26,6 +27,7 @@ export default function PracticeScreen() {
   const { roundTheBoard, bobs27, finish121, cricket, open } = useApp();
   return (
     <TabScreen>
+      <h1 className="sr-only">Practice</h1>
       <nav aria-label="Practice games" className="flex w-full max-w-2xl flex-col gap-3 p-4">
         <PracticeTile
           icon={Crosshair}
@@ -179,6 +181,7 @@ function RoundTheBoard() {
   const { game: match, roundTheBoard } = useApp();
   const { game } = roundTheBoard;
   const { onDone, onViewHistory, onEndGame } = usePracticeExits(roundTheBoard, "/stats/round-the-board");
+  useHeadingFocus(game !== null && isFinished(game));
 
   if (game === null) return null;
   return (
@@ -210,6 +213,7 @@ function Bobs27() {
   const { game: match, bobs27 } = useApp();
   const { game } = bobs27;
   const { onDone, onViewHistory, onEndGame } = usePracticeExits(bobs27, "/stats/bobs-27");
+  useHeadingFocus(game !== null && bobs27Rules.isFinished(game));
 
   if (game === null) return null;
   return (
@@ -240,6 +244,7 @@ function Finish121() {
   const { game: match, finish121 } = useApp();
   const { game } = finish121;
   const { onDone, onViewHistory, onEndGame } = usePracticeExits(finish121, "/stats/121-finish");
+  useHeadingFocus(game !== null && finish121Rules.isFinished(game));
 
   if (game === null) return null;
   return (
@@ -272,6 +277,7 @@ function Cricket() {
   const { game } = cricket;
   // Only as it opens: a game finished here shows its result, not the set-up.
   const [isSettingUp, setIsSettingUp] = useState(!cricket.canResume);
+  useHeadingFocus(isSettingUp || game === null ? "setup" : cricketRules.isFinished(game) ? "result" : "game");
 
   if (isSettingUp || game === null) {
     return (

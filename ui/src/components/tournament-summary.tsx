@@ -10,9 +10,9 @@ export default function TournamentSummary({ tournament }: { tournament: Tourname
     <div className="space-y-6 px-2">
       <p className="rounded-md bg-muted p-4 text-center text-lg">The draw hasn&apos;t been made yet.</p>
       <section aria-labelledby="summaryFormat">
-        <h3 id="summaryFormat" className="mb-2 text-xl font-semibold">
+        <h2 id="summaryFormat" className="mb-2 text-xl font-semibold">
           Format
-        </h3>
+        </h2>
         <ul className="space-y-1 text-lg">
           {formatLines(tournament.format, tournament.playerCount).map((line) => (
             <li key={line}>{line}</li>
@@ -21,9 +21,9 @@ export default function TournamentSummary({ tournament }: { tournament: Tourname
         </ul>
       </section>
       <section aria-labelledby="summaryPlayers">
-        <h3 id="summaryPlayers" className="mb-2 text-xl font-semibold">
+        <h2 id="summaryPlayers" className="mb-2 text-xl font-semibold">
           Players ({tournament.playerCount})
-        </h3>
+        </h2>
         <ul aria-labelledby="summaryPlayers" className="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
           {alphabetical(tournament.players).map((player) => (
             <li key={player} className="truncate border-b py-2 text-lg">

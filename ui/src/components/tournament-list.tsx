@@ -133,7 +133,7 @@ export default function TournamentList({ tab, onTab, onOpenTournament, onOpenVen
                         className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-muted/50 focus-visible:bg-muted/50"
                       >
                         <MapPin className="h-5 w-5 shrink-0 text-primary" />
-                        <h3 className="flex-1 truncate text-lg font-semibold">{group.venueName}</h3>
+                        <h2 className="flex-1 truncate text-lg font-semibold">{group.venueName}</h2>
                         {counts.has(group.venueKey) && (
                           <span className="text-sm text-muted-foreground">{tournamentCount(counts.get(group.venueKey)!)}</span>
                         )}
