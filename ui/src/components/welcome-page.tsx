@@ -95,20 +95,20 @@ export default function WelcomePage({ onLogin }: { onLogin: () => void }) {
           </section>
         ))}
         <section className="bg-secondary px-5 py-12 sm:px-12 md:py-[4.5rem]">
-          <div className="mx-auto flex max-w-5xl flex-col gap-6 md:flex-row">
-            <div className="rounded-xl border bg-card p-7 text-card-foreground md:flex-1">
-            <h2 className="text-2xl font-bold leading-tight">Want to run a tournament or league?</h2>
-            <p className="mb-5 mt-3 text-muted-foreground">
-              You&apos;ll need a code to create one while Dartsy is being tested. It&apos;s free: tell us about your club at{" "}
-              {CONTACT_EMAIL} and we&apos;ll send you one.
-            </p>
-            <Button asChild className="h-14 w-full px-7 text-lg sm:w-auto">
-              <a href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("A code for Dartsy")}`}>Ask for a code</a>
-            </Button>
+          <div className="mx-auto max-w-4xl space-y-6">
+            <div className="rounded-xl border bg-card p-7 text-card-foreground">
+              <h2 className="text-2xl font-bold leading-tight">Want to run a tournament or league?</h2>
+              <p className="mb-5 mt-3 text-muted-foreground">
+                You&apos;ll need a code to create one while Dartsy is being tested. It&apos;s free: tell us about your club at{" "}
+                {CONTACT_EMAIL} and we&apos;ll send you one.
+              </p>
+              <Button asChild className="h-14 w-full px-7 text-lg sm:w-auto">
+                <a href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("A code for Dartsy")}`}>Ask for a code</a>
+              </Button>
             </div>
-            <div className="rounded-xl border bg-card p-7 text-card-foreground md:flex-1">
-              <h2 className="mb-2 text-2xl font-bold leading-tight">Guides</h2>
-              <GuideLinks />
+            <div className="rounded-xl border bg-card p-7 text-card-foreground">
+              <h2 className="mb-5 text-2xl font-bold leading-tight">Guides</h2>
+              <GuideLinks heading="h3" />
             </div>
           </div>
         </section>

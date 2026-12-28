@@ -401,7 +401,7 @@ describe("the app", () => {
     await signedInHome();
 
     expect(screen.getByRole("heading", { level: 1, name: "Welcome to Dartsy" })).toBeInTheDocument();
-    expect(screen.getByText("The ultimate darts scoring app.")).toBeInTheDocument();
+    expect(screen.getByText("Play darts. Run tournaments. Manage leagues.")).toBeInTheDocument();
     expect(document.querySelector('img[src="/images/dart.png"]')).not.toBeNull();
   });
 

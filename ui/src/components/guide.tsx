@@ -51,17 +51,32 @@ export default function Guide({ name, needs, children }: { name: GuideName; need
   );
 }
 
-/** A step: its number comes from its place in the list. */
-export function Step({ number, title, picture, children }: { number: number; title: string; picture?: Picture; children: ReactNode }) {
+interface GuideSectionProps {
+  /** For a link straight to it. */
+  id?: string;
+  title: string;
+  picture?: Picture;
+  children: ReactNode;
+}
+
+/** A heading, what it's about, and perhaps a picture: beneath on a phone, beside on anything wider. */
+export function GuideSection({ id, title, picture, children }: GuideSectionProps) {
   return (
-    <li className="flex flex-col gap-5 md:flex-row md:gap-10">
+    <section id={id} className="flex scroll-mt-4 flex-col gap-5 md:flex-row md:gap-10">
       <div className="min-w-0 flex-1 space-y-3">
-        <h2 className="text-xl font-semibold sm:text-2xl">
-          {number}. {title}
-        </h2>
+        <h2 className="text-xl font-semibold sm:text-2xl">{title}</h2>
         {children}
       </div>
       {picture !== undefined && <AppPicture picture={picture} className="max-w-64 self-center border-b-8 rounded-b-[1.75rem] md:mx-0 md:self-start" />}
+    </section>
+  );
+}
+
+/** A guide's step, in its list. */
+export function Step({ number, title, ...section }: Omit<GuideSectionProps, "id"> & { number: number }) {
+  return (
+    <li>
+      <GuideSection title={`${number}. ${title}`} {...section} />
     </li>
   );
 }
