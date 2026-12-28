@@ -43,6 +43,30 @@ describe("GameSetupWizard", () => {
     });
   });
 
+  it("chooses the bot's level with the arrow keys, with one stop for Tab", async () => {
+    renderWizard();
+    await click(/^The bot/);
+    const level = (n: number) => screen.getByRole("radio", { name: new RegExp(`^Level ${n}:`) });
+
+    await userEvent.tab();
+    while (document.activeElement?.getAttribute("role") !== "radio") await userEvent.tab();
+    expect(level(3)).toHaveFocus();
+    await userEvent.keyboard("{ArrowDown}{ArrowRight}");
+    expect(level(5)).toHaveFocus();
+    expect(level(5)).toBeChecked();
+    await userEvent.keyboard("{ArrowUp}{ArrowLeft}{ArrowUp}{ArrowUp}{ArrowUp}");
+    // Round to the other end, and back.
+    expect(level(10)).toBeChecked();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(level(1)).toBeChecked();
+    // Not as part of a shortcut.
+    await userEvent.keyboard("{Alt>}{ArrowLeft}{/Alt}");
+    expect(level(1)).toBeChecked();
+
+    await userEvent.tab();
+    expect(screen.getByRole("button", { name: "Back" })).toHaveFocus();
+  });
+
   it("sets up a local match, with player 2's name typed on the device's keyboard", async () => {
     const { onSetupComplete } = renderWizard();
 

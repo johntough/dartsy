@@ -37,9 +37,6 @@ export default function AccessibilityPage() {
 
       <Section title="What we know needs work">
         <List>
-          <li>
-            When you set up a match against the bot, the arrow keys don&apos;t move between its levels. The Tab key does.
-          </li>
           <li>Some messages, such as &ldquo;Bust!&rdquo;, disappear by themselves after a few seconds.</li>
         </List>
       </Section>
