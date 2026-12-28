@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import DarkModeSwitch from "@/components/dark-mode-switch";
 import Link from "next/link";
+import AccessibilityLink from "@/components/accessibility-link";
 import ContactLink from "@/components/contact-link";
 import PrivacyLink from "@/components/privacy-link";
 import DeleteAccount from "@/components/delete-account";
@@ -119,6 +120,7 @@ export default function ProfilePage({ profile, setProfile, onSave, onCancel, onD
               </Link>
               <ContactLink />
               <PrivacyLink />
+              <AccessibilityLink />
             </div>
           </CardContent>
         </div>
