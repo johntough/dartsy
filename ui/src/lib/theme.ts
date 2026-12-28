@@ -1,14 +1,23 @@
 import { useSyncExternalStore } from "react";
-import { THEME_KEY } from "@/lib/theme-script";
+import { DEVICE_IS_DARK, THEME_KEY } from "@/lib/theme-script";
 
-/** The app's colours: light, as it has always been, or dark. Kept on the device, not with the player's profile. */
+/**
+ * The app's colours. They're the device's own setting until the player chooses here, and then their choice, kept on the
+ * device, not with their profile.
+ */
 export type Theme = "light" | "dark";
 
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  // The head script changes the page when the device's setting does. It was listening first, so it already has.
+  const device = window.matchMedia(DEVICE_IS_DARK);
+  device.addEventListener("change", listener);
+  return () => {
+    listeners.delete(listener);
+    device.removeEventListener("change", listener);
+  };
 }
 
 /** The theme the page has now: the head script or setTheme put it there. */

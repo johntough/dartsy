@@ -4,6 +4,7 @@ import { LogIn } from "lucide-react";
 import Link from "next/link";
 import AppPicture from "@/components/app-picture";
 import ContactLink from "@/components/contact-link";
+import { DarkModeButton } from "@/components/dark-mode-switch";
 import GuideLinks from "@/components/guide-links";
 import PrivacyLink from "@/components/privacy-link";
 import { Button } from "@/components/ui/button";
@@ -37,13 +38,15 @@ const FEATURES = [
 export default function WelcomePage({ onLogin }: { onLogin: () => void }) {
   return (
     <div className="min-h-[100dvh] bg-background">
-      <header className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-3 sm:px-12">
+      <header className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-5 py-3 sm:px-12">
         <div className="flex items-center gap-2.5 text-xl font-bold">
           <img src="/images/dart.png" alt="" className="h-9 w-9" />
-          Dartsy
+          {/* The smallest phones have no room for it beside the rest. */}
+          <span className="max-[22.4rem]:sr-only">Dartsy</span>
         </div>
-        <div className="flex items-center gap-4">
-          <Link href={GUIDES_PATH} className="inline-flex min-h-11 items-center underline underline-offset-4">
+        <div className="flex items-center gap-2 sm:gap-4">
+          <DarkModeButton className="h-11 w-11" />
+          <Link href={GUIDES_PATH} className="inline-flex min-h-11 items-center px-1 underline underline-offset-4">
             Guides
           </Link>
           <Button variant="outline" onClick={onLogin} className="h-11 px-4 text-base">
