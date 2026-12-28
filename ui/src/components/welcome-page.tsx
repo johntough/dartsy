@@ -2,6 +2,7 @@
 
 import { LogIn } from "lucide-react";
 import Link from "next/link";
+import AccessibilityLink from "@/components/accessibility-link";
 import AppPicture from "@/components/app-picture";
 import ContactLink from "@/components/contact-link";
 import { DarkModeButton } from "@/components/dark-mode-switch";
@@ -117,6 +118,7 @@ export default function WelcomePage({ onLogin }: { onLogin: () => void }) {
         <div className="mx-auto flex max-w-6xl flex-wrap gap-x-4 px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-4 sm:px-10">
           <ContactLink />
           <PrivacyLink />
+          <AccessibilityLink />
         </div>
       </footer>
     </div>

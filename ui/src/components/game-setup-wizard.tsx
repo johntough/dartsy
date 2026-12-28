@@ -80,6 +80,20 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
     setStep(2);
   };
 
+  /** The arrow keys choose the next or previous level, round from one end to the other, as in any group of radio buttons. */
+  const onLevelKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    // With another key it's a shortcut (Alt and Left is the browser's Back).
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const by = ["ArrowDown", "ArrowRight"].includes(event.key) ? 1 : ["ArrowUp", "ArrowLeft"].includes(event.key) ? -1 : 0;
+    if (by === 0) return;
+    // Not scrolling the step.
+    event.preventDefault();
+    const index = BOT_LEVELS.findIndex(({ level }) => level === botLevel);
+    const next = (index + by + BOT_LEVELS.length) % BOT_LEVELS.length;
+    setBotLevel(BOT_LEVELS[next]!.level);
+    event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus();
+  };
+
   const scoreOptions = ["301", "501", "801", "1001"];
 
   const renderStepContent = () => {
@@ -112,7 +126,7 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
             <div className="space-y-3">
               <h2 className={stepHeading}>Choose the bot&apos;s level</h2>
               <p className="text-sm text-muted-foreground">Level 1 is the easiest, level 10 the hardest.</p>
-              <div className="flex flex-col gap-1.5 text-left" role="radiogroup" aria-label="Bot level">
+              <div className="flex flex-col gap-1.5 text-left" role="radiogroup" aria-label="Bot level" onKeyDown={onLevelKeyDown}>
                 {BOT_LEVELS.map(({ level, label, targetAverage }) => {
                   const selected = level === botLevel;
                   return (
@@ -121,6 +135,8 @@ export function GameSetupWizard({ onSetupComplete, onCancel, playerProfile }: Ga
                       variant={selected ? "default" : "outline"}
                       role="radio"
                       aria-checked={selected}
+                      // One stop for Tab: the level chosen.
+                      tabIndex={selected ? 0 : -1}
                       aria-label={`Level ${level}: ${label}, averages about ${targetAverage}`}
                       onClick={() => setBotLevel(level)}
                       className="grid h-12 grid-cols-[2.5rem_1fr_auto] items-center gap-3 px-4 text-lg"

@@ -490,6 +490,12 @@ stored but what the player asked for: adding analytics or advertising would need
 The policy leaves out two deadlines that apply anyway, from when an email arrives: reply to a request about someone's data
 within a month, and acknowledge a complaint within 30 days.
 
+## Accessibility
+
+The accessibility statement is at `/accessibility` (`ui/src/app/accessibility/page.tsx`). It says how well Dartsy meets WCAG 2.2
+AA, what doesn't work yet and how it's tested, so **change it, and its date, when any of that changes**: fixing something
+listed there takes it off the list.
+
 ## The welcome page and guides
 
 Anyone signed out sees what Dartsy offers at `/` (`ui/src/components/welcome-page.tsx`); every other screen asks them to log

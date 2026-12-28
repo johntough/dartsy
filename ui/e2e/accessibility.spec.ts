@@ -167,6 +167,16 @@ test.describe("signed out", () => {
     await expect(page.getByRole("button", { name: "Log in with Google" })).toBeVisible();
   });
 
+  test("the accessibility statement, from the welcome screen, on a small phone too", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: "Accessibility" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Accessibility" })).toBeVisible();
+    await expectNoViolations(page, "the accessibility statement", "Accessibility | Dartsy");
+    await page.setViewportSize({ width: 320, height: 568 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.screenshot({ path: test.info().outputPath("accessibility.png"), fullPage: true });
+  });
+
   test("a shared tournament's login", async ({ page }) => {
     await page.goto("/tournament?id=00000000-0000-4000-8000-000000000001");
     await expect(page.getByRole("button", { name: "Login" })).toBeVisible();
