@@ -147,7 +147,7 @@ export default function GameHistoryPage({ onBack }: GameHistoryPageProps) {
 
           {list.kind === "ready" && list.nextCursor !== null && (
             <div className="mt-4 flex flex-col items-center gap-2">
-              {moreFailed && <p className="text-sm text-destructive">More matches couldn&apos;t be loaded.</p>}
+              {moreFailed && <p className="text-sm text-red-700 dark:text-red-300">More matches couldn&apos;t be loaded.</p>}
               <Button variant="outline" onClick={loadMore} disabled={isLoadingMore} className="h-12 px-6 text-base">
                 {isLoadingMore && <Loader2 className="mr-2 h-5 w-5 animate-spin" />}
                 Load more
@@ -225,7 +225,7 @@ function MatchRow({ match, isOpening, openFailed, onOpen }: MatchRowProps) {
       <span className="sr-only">
         {sides.map((side) => `${side.name} averaged ${matchAverage(side.player).toFixed(2)}.`).join(" ")}
       </span>
-      {openFailed && <p className="mt-1 text-sm text-destructive">This match couldn&apos;t be loaded. Tap to try again.</p>}
+      {openFailed && <p className="mt-1 text-sm text-red-700 dark:text-red-300">This match couldn&apos;t be loaded. Tap to try again.</p>}
       {isOpening && (
         <Loader2 className="absolute right-2 top-3 h-5 w-5 animate-spin text-muted-foreground" aria-label="Opening" />
       )}

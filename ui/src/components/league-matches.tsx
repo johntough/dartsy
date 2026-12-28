@@ -63,7 +63,7 @@ export function LeagueResults({ division, onEnter }: LeagueMatchesProps) {
                 ) : (
                   <Button
                     variant="outline"
-                    className={cn(look, "h-11 border-transparent px-0 hover:border-input")}
+                    className={cn(look, "h-11 border-transparent px-0 hover:border-border")}
                     aria-label={`${text}, change result: ${match}`}
                     onClick={() => onEnter(fixture)}
                   >
