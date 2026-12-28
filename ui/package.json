@@ -17,6 +17,7 @@
     "calibrate:cricket-bot": "vitest run --config vitest.calibrate.config.ts --silent=false scripts/calibrate-cricket-bot.ts",
     "test:mutation": "stryker run",
     "test:e2e": "playwright test",
+    "pictures": "PICTURES=1 PLAYWRIGHT_HTML_OPEN=never playwright test pictures.spec.ts --project=iphone --reporter=list",
     "test:e2e:ui": "playwright test --ui",
     "test:stack": "playwright test --config playwright.stack.config.ts"
   },
@@ -63,6 +64,7 @@
     "happy-dom": "21.0.4",
     "jsqr": "1.4.0",
     "postcss": "^8",
+    "sharp": "0.35.6",
     "tailwindcss": "^4.3.5",
     "typescript": "^5",
     "vitest": "5.1.2"

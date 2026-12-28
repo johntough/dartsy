@@ -5,6 +5,7 @@ import { useRef } from 'react';
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import DarkModeSwitch from "@/components/dark-mode-switch";
+import Link from "next/link";
 import ContactLink from "@/components/contact-link";
 import PrivacyLink from "@/components/privacy-link";
 import DeleteAccount from "@/components/delete-account";
@@ -13,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectSeparator } from "@/components/ui/select";
 import type { PlayerProfile } from "@/hooks/use-game";
+import { GUIDES_PATH } from "@/lib/guides";
 import { NAME_INPUT_PROPS } from "@/lib/name-input";
 import { PRIORITY_COUNTRIES, OTHER_COUNTRIES } from "@/lib/countries";
 import { ArrowLeft, User, X } from "lucide-react";
@@ -112,6 +114,9 @@ export default function ProfilePage({ profile, setProfile, onSave, onCancel, onD
             <DarkModeSwitch id="darkMode" className="mt-6 rounded-md border p-4 sm:mt-8" />
             <DeleteAccount onDelete={onDeleteAccount} />
             <div className="mt-4 text-center">
+              <Link href={GUIDES_PATH} className="inline-flex min-h-11 items-center px-2 text-sm text-muted-foreground underline underline-offset-4">
+                Guides
+              </Link>
               <ContactLink />
               <PrivacyLink />
             </div>

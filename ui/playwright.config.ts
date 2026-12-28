@@ -14,6 +14,8 @@ type Options = { signedIn: boolean; dark: boolean };
 
 export default defineConfig<Options>({
   testDir: "e2e",
+  // Takes pictures of the app rather than testing it: npm run pictures.
+  testIgnore: process.env.PICTURES ? [] : ["pictures.spec.ts"],
   // Each test has its own browser context, storage and fake match-engine.
   fullyParallel: true,
   forbidOnly: !!process.env.CI,

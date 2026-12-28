@@ -1,0 +1,116 @@
+import type { Metadata } from "next";
+import Guide, { GuideList, Step, Ui } from "@/components/guide";
+import { GUIDES } from "@/lib/guides";
+import { PICTURES } from "@/lib/pictures";
+
+const { path, title, description } = GUIDES.tournament;
+
+export const metadata: Metadata = { title: `${title} | Dartsy`, description, alternates: { canonical: path } };
+
+/** Says what the screens say, so it changes with them: the wizard, the tournament's own page and /board. */
+export default function RunATournamentPage() {
+  return (
+    <Guide
+      name="tournament"
+      needs={
+        <>
+          <li>A Dartsy account. You sign in with Google.</li>
+          <li>A tournament code. Each one makes one tournament.</li>
+          <li>Your players&apos; names: at least 4.</li>
+          <li>To score on your boards, a phone or tablet for each, with an internet connection.</li>
+        </>
+      }
+    >
+      <Step number={1} title="Start a tournament">
+        <p>
+          Go to <Ui>Tournaments</Ui>, select <Ui>Create</Ui> and enter your code. The code is only used up once the tournament has been
+          created, so you can stop and come back.
+        </p>
+        <p>
+          Then give it a name, a venue, a date and a time, and choose how many legs each match is the best of. For longer matches in
+          the later rounds, turn off <Ui>Keep format throughout tournament</Ui>.
+        </p>
+      </Step>
+      <Step number={2} title="Choose how it's scored" picture={PICTURES.tournamentScoring}>
+        <GuideList>
+          <li>
+            <Ui>Draw only:</Ui> you enter each match&apos;s result yourself.
+          </li>
+          <li>
+            <Ui>Draw and scoring:</Ui> each match is scored on a device at its board, and the result goes into the draw by itself.
+          </li>
+          <li>
+            <Ui>Draw, scoring &amp; live viewing:</Ui> the same, and anyone signed in can watch a match as it&apos;s played.
+          </li>
+        </GuideList>
+        <p>You can&apos;t change this once the tournament is created. You can change the number of boards at any time.</p>
+      </Step>
+      <Step number={3} title="Add the players" picture={PICTURES.tournamentPlayers}>
+        <p>
+          Type each name and select <Ui>Add</Ui>, or paste a whole list at once. Then select <Ui>Create Tournament</Ui>.
+        </p>
+        <p>
+          Until you make the draw, <Ui>Edit</Ui> lets you add or remove players and change the date and time.
+        </p>
+        <p>
+          <Ui>Share</Ui> sends the tournament&apos;s link. Anyone signed in to Dartsy can open it.
+        </p>
+      </Step>
+      <Step number={4} title="Make the draw" picture={PICTURES.tournament}>
+        <p>
+          When everyone&apos;s here, select <Ui>Make the Draw</Ui>. Players are drawn at random, and some get a bye if the numbers need it.
+        </p>
+        <p>Players can&apos;t be added or removed after this, but you can still correct a name: open their match and select the pencil.</p>
+      </Step>
+      <Step number={5} title="Pair your boards" picture={PICTURES.tournamentBoards}>
+        <p>
+          Skip this if you chose <Ui>Draw only</Ui>.
+        </p>
+        <p>
+          On the tournament&apos;s page, select <Ui>Pair</Ui> beside a board, and scan the code with the camera of the phone or tablet that
+          will score it. That device doesn&apos;t need to sign in. Do the same for each board.
+        </p>
+        <p>
+          If you&apos;re leaving the device at the board, <Ui>Lock this device to its board</Ui>, at the bottom of its screen, explains how to
+          keep players on that page.
+        </p>
+      </Step>
+      <Step number={6} title="Play the matches" picture={PICTURES.boardNext}>
+        <p>
+          <Ui>On boards:</Ui> each device shows its next match. The players select <Ui>Start Match</Ui>, choose who throws first, and score
+          it. When they finish, the winner goes through, and Dartsy gives the board another match when one is ready.
+        </p>
+        <p>
+          <Ui>Draw only:</Ui> select a match in the draw, enter each player&apos;s legs and select <Ui>Save Result</Ui>.
+        </p>
+      </Step>
+      <Step number={7} title="If something goes wrong" picture={PICTURES.tournamentMatch}>
+        <p>Select the match in the draw to see what you can do. Some of these are only for matches scored on boards.</p>
+        <GuideList>
+          <li>
+            <Ui>A player isn&apos;t ready:</Ui> <Ui>Put on Hold</Ui> gives the board to another match. <Ui>Put Back in the Queue</Ui> when
+            they are.
+          </li>
+          <li>
+            <Ui>A player doesn&apos;t turn up:</Ui> enter the result as a walkover.
+          </li>
+          <li>
+            <Ui>A result is wrong:</Ui> change it. If the winner&apos;s next match is being played, abandon that one first.
+          </li>
+          <li>
+            <Ui>A match has to start again:</Ui> <Ui>Abandon Match</Ui>. Its scores are lost, and it goes on hold until you put it back.
+          </li>
+          <li>
+            <Ui>A device breaks or runs out of battery:</Ui> <Ui>Re-pair</Ui> its board with another. Finished legs are kept.
+          </li>
+        </GuideList>
+      </Step>
+      <Step number={8} title="See who won">
+        <p>
+          The winner appears at the top once the final has a result. Select their name to see every match they played, with their stats if
+          you scored on boards.
+        </p>
+      </Step>
+    </Guide>
+  );
+}

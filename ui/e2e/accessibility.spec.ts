@@ -2,6 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { bobs27HistoryGame, cricketHistoryGame, finish121HistoryGame, historyMatch, LEAGUE_CODE, roundTheBoardHistoryGame, TOURNAMENT_CODE } from "../src/test/fake-match-engine";
 import { HOME_TITLE } from "../src/lib/site";
+import { GUIDES } from "../src/lib/guides";
 import { dateLimits } from "../src/lib/tournament-time";
 import { draftSeason, fakeLeague, fakeResult, INVITATION_CODE, LEAGUE_ID, SEASON_ID } from "../src/test/fake-leagues";
 import { fakeTournament, saveVisits, startOnBoard, undrawnTournament } from "../src/test/fake-tournaments";
@@ -65,6 +66,27 @@ test.describe("signed out", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     await page.screenshot({ path: test.info().outputPath("welcome-small.png"), fullPage: true });
   });
+
+  test("the guides, from the welcome page", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("banner").getByRole("link", { name: "Guides" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Guides" })).toBeVisible();
+    await expectNoViolations(page, "the list of guides", "Guides | Dartsy");
+    await page.getByRole("link", { name: GUIDES.league.title }).click();
+    await expect(page.getByRole("heading", { level: 1, name: GUIDES.league.title })).toBeVisible();
+  });
+
+  // Each in a test of its own, and without scrolling through the pictures (src/app/guides/guides.test.tsx checks they're
+  // there): CI's WebKit draws these long pages so slowly that it held up the test running beside this one.
+  for (const { path, title } of Object.values(GUIDES)) {
+    test(`the guide "${title}", on a small phone too`, async ({ page }) => {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+      await expectNoViolations(page, title, `${title} | Dartsy`);
+      await page.setViewportSize({ width: 320, height: 568 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    });
+  }
 
   test("the login on any other screen", async ({ page }) => {
     await page.goto("/practice");
