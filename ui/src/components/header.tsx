@@ -26,7 +26,7 @@ export default function Header({ isLoggedIn, profile, onLogin, onLogout, showsLo
   return (
     <header className="flex w-full items-center justify-between gap-2 border-b bg-card p-2 text-card-foreground shadow-md sm:p-4">
       <div className="flex min-w-0 items-center gap-2 sm:gap-4">
-        <h1 className="hidden text-xl font-bold sm:block">{isLoggedIn ? "Welcome" : "Dartsy"}</h1>
+        <p className="hidden text-xl font-bold sm:block">{isLoggedIn ? "Welcome" : "Dartsy"}</p>
         {isLoggedIn ? (
           <Button variant="ghost" onClick={onEditProfile} className="h-auto min-w-0 p-2" aria-label={`${profile.name}, Edit profile`}>
             <span className="truncate text-lg font-bold text-primary sm:text-xl">{profile.name}</span>

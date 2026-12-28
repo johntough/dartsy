@@ -6,6 +6,7 @@ import Dartboard from "@/components/dartboard";
 import PracticeMenu from "@/components/practice-menu";
 import RoundTheBoardDoubles from "@/components/round-the-board-doubles";
 import { Button } from "@/components/ui/button";
+import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import {
   DOUBLES,
   MAX_DARTS_PER_DOUBLE,
@@ -33,6 +34,7 @@ interface RoundTheBoardGameProps {
  */
 export default function RoundTheBoardGame({ game, onMiss, onHit, onUndo, onEndGame, onLogout }: RoundTheBoardGameProps) {
   const [isHistoryVisible, setIsHistoryVisible] = useState(false);
+  useHeadingFocus(isHistoryVisible);
   const target = targetDouble(game);
   const atLimit = target !== null && !canMiss(game);
 
@@ -62,7 +64,7 @@ export default function RoundTheBoardGame({ game, onMiss, onHit, onUndo, onEndGa
             <dt>Darts:</dt>
             <dd className="font-semibold text-foreground">{totalDarts(game)}</dd>
           </div>
-          <div className="flex gap-1">
+          <div className="flex gap-1" aria-live="polite" aria-atomic="true">
             <dt>At this double:</dt>
             <dd className="font-semibold text-foreground">{game.current}</dd>
           </div>

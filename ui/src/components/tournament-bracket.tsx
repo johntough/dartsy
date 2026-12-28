@@ -36,7 +36,7 @@ export default function TournamentBracket({ rounds, onSelectMatch, opens = "resu
         {rounds.map((round, roundIndex) => (
           <section key={round.name} aria-label={round.name} className="w-[72vw] max-w-72 shrink-0 sm:w-64">
             <div className="sticky top-0 z-10 mb-2 rounded-md bg-card/95 px-2 py-1 backdrop-blur">
-              <h3 className="text-lg font-bold">{round.name}</h3>
+              <h2 className="text-lg font-bold">{round.name}</h2>
               <p className="text-sm text-muted-foreground">Best of {round.bestOf}</p>
             </div>
             <ol className="relative" style={{ height }}>

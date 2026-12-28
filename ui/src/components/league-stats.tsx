@@ -40,7 +40,7 @@ function StatList({ title, rows, nameOf }: { title: string; rows: Row[]; nameOf:
   const [showsAll, setShowsAll] = useState(false);
   return (
     <section aria-label={title}>
-      <h3 className="px-1 pb-1 text-lg font-semibold">{title}</h3>
+      <h2 className="px-1 pb-1 text-lg font-semibold">{title}</h2>
       {rows.length === 0 ? (
         <p className="px-1 text-muted-foreground">None yet.</p>
       ) : (

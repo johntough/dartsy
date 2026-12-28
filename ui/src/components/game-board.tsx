@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import type { GameAverages, LegHistory, Player } from "@/hooks/use-scorer";
 import BotThrow from "./bot-throw";
 import Numpad from "@/components/numpad";
+import ScoreAnnouncement from "./score-announcement";
 import Scoreboard from "./scoreboard";
 import ScoreHistory from "./score-history";
 
@@ -75,11 +76,23 @@ export default function GameBoard({
   readOnly = false,
 }: GameBoardProps) {
   const isDisabled = !!winner || !!matchWinner || isBotTurn;
+  const names = { player1: player1Name, player2: player2Name };
+  const spoken = (
+    <ScoreAnnouncement
+      names={names}
+      scores={scores}
+      history={history}
+      legsWon={legsWon}
+      currentPlayer={currentPlayer}
+      isOver={matchWinner !== null}
+    />
+  );
 
   if (readOnly) {
     return (
       <div className="mx-auto flex h-full w-full max-w-4xl flex-col gap-2 p-2 sm:gap-3 sm:p-4">
         <div className="flex h-12 shrink-0 items-center gap-2">{menu}</div>
+        {spoken}
         <section className="flex min-h-0 flex-1 flex-col gap-2 sm:gap-3" aria-label="Scores">
           <Scoreboard
             player1Name={player1Name}
@@ -96,7 +109,7 @@ export default function GameBoard({
             showAverage={showAverage}
           />
           <div className="min-h-0 flex-1">
-            <ScoreHistory history={history} inputValue="" currentPlayer={isDisabled ? null : currentPlayer} editing={null} />
+            <ScoreHistory names={names} history={history} inputValue="" currentPlayer={isDisabled ? null : currentPlayer} editing={null} />
           </div>
         </section>
       </div>
@@ -105,6 +118,7 @@ export default function GameBoard({
 
   return (
     <div className="mx-auto flex h-full w-full max-w-6xl flex-col gap-2 p-2 sm:gap-3 sm:p-4 landscape:grid landscape:grid-cols-[minmax(0,1fr)_minmax(16rem,24rem)] landscape:grid-rows-[minmax(0,1fr)] landscape:lg:gap-6">
+      {spoken}
       <section className="flex min-h-0 flex-1 flex-col gap-2 sm:gap-3" aria-label="Scores">
         <Scoreboard
           player1Name={player1Name}
@@ -125,6 +139,7 @@ export default function GameBoard({
         />
         <div className="min-h-0 flex-1">
           <ScoreHistory
+            names={names}
             history={history}
             inputValue={inputValue}
             currentPlayer={isDisabled ? null : currentPlayer}

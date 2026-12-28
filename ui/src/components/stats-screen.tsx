@@ -11,6 +11,7 @@ import LifetimeStatsPage from "@/components/lifetime-stats-page";
 import MenuTile from "@/components/menu-tile";
 import RoundTheBoardHistoryPage from "@/components/round-the-board-history-page";
 import TabScreen from "@/components/tab-screen";
+import { useHeadingFocus } from "@/hooks/use-heading-focus";
 
 /**
  * Stats, the fourth tab: a way to each of the player's looks back, every one a screen of its own: the match history,
@@ -20,6 +21,7 @@ export default function StatsScreen() {
   const { open } = useApp();
   return (
     <TabScreen>
+      <h1 className="sr-only">Stats</h1>
       <nav aria-label="Stats" className="flex w-full max-w-2xl flex-col gap-3 p-4">
         <MenuTile icon={Trophy} label="Match History" detail="Every match you've finished, leg by leg." onClick={() => open("/stats/matches")} />
         <MenuTile
@@ -56,6 +58,7 @@ export default function StatsScreen() {
 export function LifetimeStatsScreen() {
   const { game, back } = useApp();
   const { isLoggedIn, loadLifetimeStats, lifetimeStats } = game;
+  useHeadingFocus(lifetimeStats === null);
 
   useEffect(() => {
     if (isLoggedIn) void loadLifetimeStats();

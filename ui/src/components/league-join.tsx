@@ -98,7 +98,7 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex w-full flex-col items-center gap-5 p-4 text-center">
       <ShieldCheck aria-hidden className="h-16 w-16 text-primary" />
-      <h2 className="max-w-full text-3xl font-bold wrap-break-word">{title}</h2>
+      <h1 className="max-w-full text-3xl font-bold wrap-break-word">{title}</h1>
       {children}
     </div>
   );

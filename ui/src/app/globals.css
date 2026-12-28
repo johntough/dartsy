@@ -11,6 +11,10 @@
   [role='button']:not(:disabled) {
     cursor: pointer;
   }
+  /* Focused by script, to be read out (use-heading-focus.ts, step-bar.tsx): it's nothing to press, so no outline. */
+  [tabindex='-1']:focus {
+    outline: none;
+  }
 }
 
 body {

@@ -16,6 +16,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import {
   DARTS_PER_ROUND,
   ROUNDS,
@@ -49,6 +50,7 @@ interface Bobs27GameProps {
  */
 export default function Bobs27Game({ game, onEnterRound, onUndo, onEndGame, onLogout }: Bobs27GameProps) {
   const [isHistoryVisible, setIsHistoryVisible] = useState(false);
+  useHeadingFocus(isHistoryVisible);
   /** The hits that would end the game, while it asks. */
   const [ending, setEnding] = useState<number | null>(null);
 
@@ -77,7 +79,7 @@ export default function Bobs27Game({ game, onEnterRound, onUndo, onEndGame, onLo
           {targetName(round)}
         </p>
         <dl className="mt-1 flex justify-center gap-6 text-muted-foreground">
-          <div className="flex gap-1">
+          <div className="flex gap-1" aria-live="polite" aria-atomic="true">
             <dt>Score:</dt>
             <dd className="font-semibold text-foreground">{scoreOf(game.hits)}</dd>
           </div>

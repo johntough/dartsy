@@ -5,6 +5,7 @@ import { ArrowLeft, Loader2, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import MatchHistoryDetail from "@/components/match-history-detail";
+import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import {
   fetchMatchHistoryDetail,
   fetchMatchHistoryPage,
@@ -73,6 +74,7 @@ export default function GameHistoryPage({ onBack }: GameHistoryPageProps) {
   const listScroll = useRef(0);
   const shownMatch = selected !== null && typeof selected.detail === "object" ? selected.detail : null;
   const isShowingMatch = shownMatch !== null;
+  useHeadingFocus(isShowingMatch);
   useLayoutEffect(() => {
     if (!isShowingMatch) return;
     window.scrollTo(0, 0);
@@ -104,7 +106,7 @@ export default function GameHistoryPage({ onBack }: GameHistoryPageProps) {
           <div className="flex items-center justify-between gap-3">
             <CardTitle className="flex items-center gap-3 text-xl sm:text-4xl">
               <Trophy className="h-8 w-8 shrink-0 text-primary sm:h-10 sm:w-10" />
-              Match History
+              <h1>Match History</h1>
             </CardTitle>
             <Button onClick={onBack} variant="outline" size="icon" className="h-12 w-12 shrink-0">
               <ArrowLeft className="h-6 w-6" />

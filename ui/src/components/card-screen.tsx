@@ -39,7 +39,7 @@ export default function CardScreen({
           <div className="flex items-center justify-between gap-3">
             <CardTitle className="flex min-w-0 items-center gap-3 text-xl sm:text-4xl">
               <Icon className="h-8 w-8 shrink-0 text-primary sm:h-10 sm:w-10" />
-              <h2 className={wrapTitle ? "min-w-0 wrap-break-word" : "truncate"}>{title}</h2>
+              <h1 className={wrapTitle ? "min-w-0 wrap-break-word" : "truncate"}>{title}</h1>
             </CardTitle>
             {action}
             {onBack && (

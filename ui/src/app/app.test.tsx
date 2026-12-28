@@ -163,12 +163,27 @@ describe("the app", () => {
     expect(api.requests.some((r) => r.path.endsWith("configure"))).toBe(false);
   });
 
+  it("moves the focus to each new screen's heading, and to a wizard's step", async () => {
+    await signedInHome();
+    // Not as the app opens.
+    expect(document.body).toHaveFocus();
+    await click("New Match");
+    expect(screen.getByRole("heading", { level: 1, name: "New Match" })).toHaveFocus();
+    await click(/^Someone here/);
+    expect(screen.getByText("Step 2 of 4: Players")).toHaveFocus();
+    await click("Next");
+    expect(screen.getByText("Step 3 of 4: Starting score")).toHaveFocus();
+    await click("Next");
+    await click("Start Game");
+    expect(await screen.findByRole("heading", { level: 1, name: /^Alice v / })).toHaveFocus();
+  });
+
   it("corrects a visit by selecting it in the history", async () => {
     await signedInHome();
     await startMatch("Someone here");
     await enter(100);
 
-    await click("Correct Player 1's score of 100 at 3 darts");
+    await click("Correct Alice's score of 100 at 3 darts");
     await enter(140);
 
     expect(screen.getByText("161")).toBeInTheDocument();

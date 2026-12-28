@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { useBotTurn } from "@/hooks/use-cricket";
+import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import { cricketBotLevel } from "@/lib/bot/cricket-levels";
 import {
   DARTS_PER_VISIT,
@@ -66,6 +67,7 @@ export function dartName(dart: string): string {
  */
 export default function CricketGame({ game, onEnterDart, onBotVisit, onUndo, onEndGame, onLogout }: CricketGameProps) {
   const [isHistoryVisible, setIsHistoryVisible] = useState(false);
+  useHeadingFocus(isHistoryVisible);
   const [choosing, setChoosing] = useState<CricketTarget | null>(null);
   const [winningDart, setWinningDart] = useState<string | null>(null);
   const { isBotsTurn, isThrowing, botDarts } = useBotTurn(game, onBotVisit);
@@ -89,10 +91,18 @@ export default function CricketGame({ game, onEnterDart, onBotVisit, onUndo, onE
     if (isFinished(enterDart(game, dart))) setWinningDart(dart);
     else onEnterDart(dart);
   };
+  // The latest visit with a dart in it, dart by dart, and the points: said to a screen reader.
+  const said =
+    last === undefined || last.length === 0
+      ? ""
+      : `${lastIsPlayers ? "You" : "The bot"} threw ${last.map(dartName).join(", ")}. Points: you ${standing.player.points}, bot ${standing.bot.points}.`;
   const winning = winningDart === null ? null : effectOf(standing, "player", winningDart);
 
   return (
     <main className="flex min-h-[100dvh] w-full max-w-5xl flex-col gap-2 p-3 sm:gap-3 sm:p-4">
+      <p className="sr-only" aria-live="polite" aria-atomic="true">
+        {said}
+      </p>
       <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold leading-tight">Cricket</h1>

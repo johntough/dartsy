@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Loader2, Target } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import { formatCompletedDate } from "@/lib/match-history";
 import { cn } from "@/lib/utils";
 
@@ -94,6 +95,8 @@ export default function PracticeHistoryPage<Entry extends HistoryEntry, Page ext
       setIsLoadingMore(false);
     }
   };
+
+  useHeadingFocus(selected !== null);
 
   if (selected !== null) {
     const back = () => setSelected(null);
@@ -204,7 +207,7 @@ function Screen({ title, backLabel, onBack, children }: ScreenProps) {
           <div className="flex items-center justify-between gap-3">
             <CardTitle className="flex items-center gap-3 text-xl sm:text-4xl">
               <Target className="h-8 w-8 shrink-0 text-primary sm:h-10 sm:w-10" />
-              <h2>{title}</h2>
+              <h1>{title}</h1>
             </CardTitle>
             <Button onClick={onBack} variant="outline" size="icon" className="h-12 w-12 shrink-0">
               <ArrowLeft className="h-6 w-6" />

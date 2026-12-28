@@ -147,7 +147,7 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
 
   return (
     // One screen high: the step scrolls, the buttons stay at the bottom.
-    <div className="flex h-[100dvh] w-full flex-col items-center bg-secondary p-2 sm:p-4">
+    <main className="flex h-[100dvh] w-full flex-col items-center bg-secondary p-2 sm:p-4">
       <Card className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden shadow-2xl">
         <div className="min-h-0 flex-1 overflow-y-auto">
           {/* Cancel and Back are at the bottom, with Next: a form's buttons, together. */}
@@ -206,9 +206,9 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
                   </div>
                 )}
                 <section aria-labelledby="scoringChoice" className="space-y-4 rounded-md border p-4">
-                  <h3 id="scoringChoice" className="text-lg font-medium">
+                  <h2 id="scoringChoice" className="text-lg font-medium">
                     Scoring
-                  </h3>
+                  </h2>
                   <Choice
                     label="Scoring"
                     options={[DRAW_ONLY, SCORED, LIVE_VIEWING]}
@@ -285,7 +285,7 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
           </CardFooter>
         </div>
       </Card>
-    </div>
+    </main>
   );
 }
 
@@ -303,7 +303,7 @@ function BestOfSlider({ label, value, onChange, large = false }: BestOfSliderPro
     <div className={large ? "space-y-6 pt-2 text-center" : "space-y-2"}>
       {large ? (
         <div className="space-y-2">
-          <h3 className="text-xl font-medium">{label}</h3>
+          <h2 className="text-xl font-medium">{label}</h2>
           <p className="text-7xl font-bold text-primary">{value}</p>
         </div>
       ) : (

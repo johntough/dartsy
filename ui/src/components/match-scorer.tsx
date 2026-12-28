@@ -6,6 +6,7 @@ import DoublesMissedDialog from "@/components/doubles-missed-dialog";
 import GameBoard from "@/components/game-board";
 import MatchStats from "@/components/match-stats";
 import MatchWinnerDialog from "@/components/match-winner-dialog";
+import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import type { useScorer } from "@/hooks/use-scorer";
 
 interface MatchScorerProps {
@@ -66,12 +67,19 @@ export default function MatchScorer({ scorer, menu, onLeave, leaveLabel, winNote
   } = scorer;
   // There's always one once a match has started.
   const gameConfig = scorer.gameConfig!;
+  useHeadingFocus(isStatsVisible);
+  const heading = (
+    <h1 className="sr-only">
+      {player1Name} v {player2Name}
+    </h1>
+  );
 
   return (
     // A fixed full-screen height: the keypad stays put and only the score history scrolls.
     <div className="flex h-[100dvh] w-full flex-col items-center overflow-hidden bg-secondary">
       {isStatsVisible ? (
         <main className="flex min-h-0 w-full flex-1 flex-col items-center overflow-y-auto py-8">
+          {heading}
           <MatchStats
             stats={stats}
             player1Name={player1Name}
@@ -88,6 +96,7 @@ export default function MatchScorer({ scorer, menu, onLeave, leaveLabel, winNote
         </main>
       ) : (
         <main className="min-h-0 w-full flex-1">
+          {heading}
           <GameBoard
             scores={scores}
             matchAverages={matchAverages}

@@ -12,7 +12,7 @@ const history: LegHistory = { player1: visits(100, 0), player2: visits(45) };
 function renderHistory(props: Partial<Parameters<typeof ScoreHistory>[0]> = {}) {
   const onEditVisit = vi.fn();
   render(
-    <ScoreHistory history={history} inputValue="" currentPlayer="player2" editing={null} onEditVisit={onEditVisit} {...props} />,
+    <ScoreHistory names={{ player1: "Alice", player2: "Bob" }} history={history} inputValue="" currentPlayer="player2" editing={null} onEditVisit={onEditVisit} {...props} />,
   );
   return onEditVisit;
 }
@@ -44,7 +44,7 @@ describe("ScoreHistory", () => {
   it("corrects a visit when it's selected", async () => {
     const onEditVisit = renderHistory();
 
-    await userEvent.click(screen.getByRole("button", { name: "Correct Player 1's score of 100 at 3 darts" }));
+    await userEvent.click(screen.getByRole("button", { name: "Correct Alice's score of 100 at 3 darts" }));
 
     expect(onEditVisit).toHaveBeenCalledWith("player1", 0);
   });
@@ -52,18 +52,18 @@ describe("ScoreHistory", () => {
   it("shows the visit being corrected with its old score until a new one is typed, and stops when selected again", async () => {
     const onEditVisit = renderHistory({ editing: { player: "player1", row: 0 } });
 
-    expect(screen.getByRole("status", { name: "Corrected score for Player 1 at 3 darts" })).toHaveTextContent("100");
+    expect(screen.getByRole("status", { name: "Corrected score for Alice at 3 darts" })).toHaveTextContent("100");
     // While correcting, the next visit isn't being entered.
     expect(screen.queryByRole("status", { name: "Score entered" })).toBeNull();
 
-    await userEvent.click(screen.getByRole("button", { name: "Stop correcting Player 1's score at 3 darts" }));
+    await userEvent.click(screen.getByRole("button", { name: "Stop correcting Alice's score at 3 darts" }));
     expect(onEditVisit).toHaveBeenCalledWith("player1", 0);
   });
 
   it("doesn't let a bot's visits, or any visit once the match is over, be selected", () => {
     renderHistory({ lockedPlayer: "player2" });
-    expect(screen.queryByRole("button", { name: /Player 2's score/ })).toBeNull();
-    expect(screen.getByRole("button", { name: /Player 1's score of 100/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Bob's score/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Alice's score of 100/ })).toBeInTheDocument();
   });
 
   it("can't select anything without an edit handler", () => {

@@ -6,6 +6,7 @@ import { useApp } from "@/components/app-provider";
 import MatchMenu from "@/components/match-menu";
 import MatchScorer from "@/components/match-scorer";
 import { TaskScreen } from "@/components/tab-screen";
+import { useHeadingFocus } from "@/hooks/use-heading-focus";
 
 /**
  * The match (/match), full screen: no header or bar, its actions in its menu. On a refresh it waits for the stored
@@ -24,6 +25,7 @@ function Match() {
   const { game, swap, back } = useApp();
   const { gameConfig, isGameStarted, isRestoring, showAverage, toggleShowAverage, toggleStatsScreen, startNewMatch, handleLogout } = game;
   const hasMatch = isGameStarted && gameConfig !== null;
+  useHeadingFocus(hasMatch);
   const [hadMatch, setHadMatch] = useState(hasMatch);
   if (hasMatch && !hadMatch) setHadMatch(true);
 
