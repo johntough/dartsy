@@ -77,8 +77,9 @@ describe("play-offs", () => {
   });
 
   it("say their format, and their divisions if there are two", () => {
-    expect(playOffText(playOff())).toBe("Best of 13");
-    expect(playOffText(playOff({ away: side("2/t1") }))).toBe("Best of 13 · Division 1 v Division 2");
+    expect(playOffText(playOff(), undefined)).toBe("Best of 13");
+    expect(playOffText(playOff({ away: side("2/t1") }), undefined)).toBe("Best of 13 · Division 1 v Division 2");
+    expect(playOffText(playOff({ away: side("2/t1") }), ["Gold", "Silver"])).toBe("Best of 13 · Gold v Silver");
   });
 
   it("decide a table once played, between two of its teams level on points", () => {

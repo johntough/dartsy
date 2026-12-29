@@ -6,8 +6,9 @@ import DivisionTabs from "@/components/division-tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DIVISION_NAME_MAX_LENGTH, divisionName } from "@/lib/division-names";
 import { MAX_TEAMS, MIN_TEAMS, TEAM_NAME_MAX_LENGTH } from "@/lib/league";
-import { addTeams, canMoveTo, type DivisionSetup, moveTeam, removeTeam } from "@/lib/league-setup";
+import { addTeams, canMoveTo, type DivisionSetup, moveTeam, nameDivision, removeTeam } from "@/lib/league-setup";
 import { NAME_INPUT_PROPS } from "@/lib/name-input";
 
 interface LeagueTeamsInputProps {
@@ -42,13 +43,14 @@ export default function LeagueTeamsInput({ value, onChange }: LeagueTeamsInputPr
 
   const move = (team: string, to: number) => {
     onChange(moveTeam(value, index, to, team));
-    setMoved(`${team} moved to Division ${to + 1}`);
+    setMoved(`${team} moved to ${divisionName(value.names, to + 1)}`);
   };
 
   return (
     <div className="space-y-4">
       <DivisionTabs
         count={value.count}
+        names={value.names}
         division={division}
         onChange={(next) => {
           setChosen(next);
@@ -101,7 +103,7 @@ export default function LeagueTeamsInput({ value, onChange }: LeagueTeamsInputPr
         {teams.length} {teams.length === 1 ? "team" : "teams"} ({MIN_TEAMS}–{MAX_TEAMS}). Paste a list to add several at once.
       </p>
       {teams.length > 0 && (
-        <ul className="divide-y rounded-md border" aria-label={`Division ${division}'s teams`}>
+        <ul className="divide-y rounded-md border" aria-label={`${divisionName(value.names, division)}'s teams`}>
           {teams.map((team) => (
             <li key={team} className="flex items-center gap-1 py-1 pl-3 pr-1">
               <span className="min-w-0 flex-1 py-1 text-lg wrap-break-word">{team}</span>
@@ -110,7 +112,7 @@ export default function LeagueTeamsInput({ value, onChange }: LeagueTeamsInputPr
                   variant="ghost"
                   size="icon"
                   className="h-11 w-11 shrink-0"
-                  aria-label={`Move ${team} up to Division ${division - 1}`}
+                  aria-label={`Move ${team} up to ${divisionName(value.names, division - 1)}`}
                   disabled={!canMoveTo(value, index - 1)}
                   onClick={() => move(team, index - 1)}
                 >
@@ -122,7 +124,7 @@ export default function LeagueTeamsInput({ value, onChange }: LeagueTeamsInputPr
                   variant="ghost"
                   size="icon"
                   className="h-11 w-11 shrink-0"
-                  aria-label={`Move ${team} down to Division ${division + 1}`}
+                  aria-label={`Move ${team} down to ${divisionName(value.names, division + 1)}`}
                   disabled={!canMoveTo(value, index + 1)}
                   onClick={() => move(team, index + 1)}
                 >
@@ -144,6 +146,21 @@ export default function LeagueTeamsInput({ value, onChange }: LeagueTeamsInputPr
             </li>
           ))}
         </ul>
+      )}
+      {value.count > 1 && (
+        <div className="space-y-2">
+          <Label htmlFor="divisionName">Division name (optional)</Label>
+          <Input
+            id="divisionName"
+            value={value.names[index]}
+            placeholder={`Division ${division}`}
+            onChange={(event) => onChange(nameDivision(value, index, event.target.value))}
+            maxLength={DIVISION_NAME_MAX_LENGTH}
+            autoComplete="off"
+            autoCapitalize="words"
+            className="h-12 text-base"
+          />
+        </div>
       )}
     </div>
   );

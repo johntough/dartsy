@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { atVenue, newFixtureId, newFreeWeekId, postpone, rearrange, replaceFixture, swapSides } from "@/lib/fixtures";
 import { toFreeWeek } from "@/lib/free-weeks";
+import { DIVISION_NAME_MAX_LENGTH, divisionNamesProblem } from "@/lib/division-names";
 import * as limits from "@/lib/league";
 import { VENUE_NAME_MAX_LENGTH } from "@/lib/venues";
 import { voidMatches } from "@/lib/league-home";
@@ -319,6 +320,24 @@ describe("following and running a league", () => {
     expect((await send("POST", "/league-invitations/check", { code }, "carol")).status).toBe(404);
     const { adminId } = accepted.manage!.administrators.find(({ isYou }) => isYou)!;
     expect(readLeague(await call("DELETE", `/leagues/${LEAGUE_ID}/administrators/${adminId}`, undefined, "bob")).role).toBe("viewer");
+  });
+});
+
+describe("divisions' names are league-service's (D52)", () => {
+  it("are set with a season, for anyone to see, then changed", async () => {
+    const longest = "x".repeat(DIVISION_NAME_MAX_LENGTH);
+    await call("POST", "/leagues", { ...league, divisionNames: ["Gold", ""] });
+    const made = readLeague(await call("POST", `/leagues/${LEAGUE_ID}/seasons`, { ...season, divisionNames: ["Gold", ""] }));
+    expect(made.seasons[0]!.divisionNames).toEqual(["Gold", ""]);
+    const edit = { name: "Winter", startDate: season.startDate, expectedVersion: 2 };
+    const renamed = readLeague(await call("PUT", seasonUrl, { ...edit, divisionNames: ["Gold", longest] }));
+    expect(renamed.seasons[0]!.divisionNames).toEqual(["Gold", longest]);
+    expect(renamed.manage!.setup.divisionNames).toEqual(["Gold", longest]);
+  });
+
+  it.each([[["Gold", "gold"]], [["Division 2", ""]], [["x".repeat(DIVISION_NAME_MAX_LENGTH + 1), ""]], [["a\u0007", ""]]])("refuses %j, as the screens do", async (divisionNames) => {
+    expect(divisionNamesProblem(divisionNames)).not.toBeNull();
+    expect((await send("POST", "/leagues", { ...league, divisionNames })).status).toBe(400);
   });
 });
 

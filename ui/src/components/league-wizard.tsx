@@ -19,6 +19,7 @@ import { createLeague } from "@/lib/league-requests";
 import {
   addressProblem,
   chosenDivisions,
+  chosenNames,
   cleanDescription,
   DEFAULT_RULES,
   divisionsProblem,
@@ -88,6 +89,7 @@ export default function LeagueWizard({ onCreated, onCancel }: LeagueWizardProps)
           address,
           isPublic: details.isPublic,
           divisions: chosenDivisions(divisions),
+          divisionNames: chosenNames(divisions),
           rules: toRules(rules),
           code: creationCode.code,
         }),

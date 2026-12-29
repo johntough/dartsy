@@ -551,6 +551,54 @@ describe('setStatus', () => {
   });
 });
 
+describe("divisions' names (D52)", () => {
+  const names = ['Gold', 'Silver'];
+  const edit = (divisionNames: string[] | undefined, seasonId = SEASON_ID) =>
+    service.editSeason(LEAGUE_ID, seasonId, 'alice', {
+      name: stored().seasons.find((other) => other.seasonId === seasonId)!.name,
+      startDate: '2027-01-04',
+      expectedVersion: stored().version,
+      ...(divisionNames && { divisionNames }),
+    });
+
+  it("come from the league's setup to its first season, and are shown to everyone", async () => {
+    const created = await service.create('alice', 'Alice', createLeagueRequest({ divisionNames: names }));
+    expect(created.manage?.setup.divisionNames).toEqual(names);
+    const view = await service.createSeason(LEAGUE_ID, 'alice', createSeasonRequest({ divisionNames: ['Gold', ''] }));
+    expect(view.seasons[0]!.divisionNames).toEqual(['Gold', '']);
+    expect(view.manage?.setup.divisionNames).toEqual(['Gold', '']);
+    stored().seasons[0]!.status = 'live';
+    expect((await service.findPublic(LEAGUE_ID)).seasons[0]!.divisionNames).toEqual(['Gold', '']);
+  });
+
+  it.each(['draft', 'live', 'complete'] as const)('can change in a %s season, and the next starts from them', async (status) => {
+    await withSeason(status);
+    const view = await edit(names);
+    expect(view.seasons[0]).toEqual(listedSeason(status, { divisionNames: names }));
+    expect(view.manage?.setup.divisionNames).toEqual(names);
+    // An older page sends none.
+    expect((await edit(undefined)).seasons[0]!.divisionNames).toEqual(names);
+  });
+
+  it("don't change the next season's if it's an older season", async () => {
+    await withSeason('complete', { more: [listedSeason('draft', { seasonId: uuid(102), name: '2028' })] });
+    const view = await edit(names);
+    expect(view.seasons.map(({ divisionNames }) => divisionNames)).toEqual([names, undefined]);
+    expect(view.manage?.setup).toEqual(storedLeague().setup);
+  });
+
+  it("don't change the next season's if that has other divisions", async () => {
+    await withSeason('live');
+    stored().setup.divisions = [['Red Lion', 'Crown']];
+    expect((await edit(names)).manage?.setup.divisionNames).toBeUndefined();
+  });
+
+  it('have to be one for each division', async () => {
+    await withSeason('live');
+    expect(await statusOf(edit(['Gold']))).toBe(400);
+  });
+});
+
 describe('deleteSeason', () => {
   it('deletes a draft, with its divisions', async () => {
     const live = listedSeason('live', { seasonId: uuid(102) });

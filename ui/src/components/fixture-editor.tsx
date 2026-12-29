@@ -15,8 +15,9 @@ import { NeutralVenue } from "@/components/venue-field";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { divisionNames, type EditedSeason, editedDivisions, scheduleOf, type SaveOutcome } from "@/hooks/use-fixture-editor";
+import { type EditedSeason, editedDivisions, scheduleOf, type SaveOutcome } from "@/hooks/use-fixture-editor";
 import { useToast } from "@/hooks/use-toast";
+import { listDivisions } from "@/lib/division-names";
 import { type FixtureEdits, withEdit } from "@/lib/fixture-edits";
 import {
   activeFixtures,
@@ -119,13 +120,13 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
   const otherLive = league.seasons.find((other) => other.status === "live");
   const notReady =
     empty.length > 0
-      ? `To go live, add fixtures to ${divisionNames(empty)}.`
+      ? `To go live, add fixtures to ${listDivisions(season.divisionNames, empty)}.`
       : otherLive !== undefined
         ? `${otherLive.name} is live. Finish it before this one goes live.`
         : null;
 
   const notes = [
-    ...(unsaved.length > 0 ? [`Unsaved changes to ${divisionNames(unsaved)}.`] : []),
+    ...(unsaved.length > 0 ? [`Unsaved changes to ${listDivisions(season.divisionNames, unsaved)}.`] : []),
     ...(isDraft && notReady !== null ? [notReady] : []),
   ];
 
@@ -179,7 +180,7 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
         }
       >
         <div className="space-y-5">
-          <DivisionTabs count={divisions.length} division={number} onChange={setNumber} />
+          <DivisionTabs count={divisions.length} names={season.divisionNames} division={number} onChange={setNumber} />
           {isLive && <p className="text-muted-foreground">This season is live, so its matches can only change date or venue. To postpone one with no new date yet, use the league&apos;s Fixtures. Free weeks can still be added and changed.</p>}
           {season.status === "complete" && <p className="text-muted-foreground">This season has finished, so its fixtures can&apos;t change.</p>}
           {season.status !== "complete" && (

@@ -100,6 +100,32 @@ describe("NewSeasonScreen", () => {
     expect(api.leagues[0]!.setup.rules).toEqual({ bestOf: 11, win: 2, draw: null });
   });
 
+  it("starts from the last season's division names, which can be changed (D52)", async () => {
+    api.leagues[0]!.setup.divisionNames = ["Gold", "Silver"];
+    openAt(newSeasonPath(LEAGUE_ID));
+    await userEvent.type(await nameBox(), "Winter");
+    await click("Next");
+    const division = screen.getByRole("textbox", { name: "Division name (optional)" });
+    expect(division).toHaveValue("Gold");
+    await userEvent.click(screen.getByRole("tab", { name: "Silver" }));
+    expect(screen.getByRole("list", { name: "Silver's teams" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move Fox up to Gold" })).toBeInTheDocument();
+    await userEvent.clear(division);
+    await userEvent.type(division, "Gold");
+    expect(screen.getByText("Two divisions are called Gold")).toBeInTheDocument();
+    expect(button("Next")).toBeDisabled();
+    await userEvent.clear(division);
+    await userEvent.type(division, "Bronze");
+    await click("Next");
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: min } });
+    await click("Create Season");
+    await screen.findByRole("heading", { name: "Winter Fixtures" });
+    expect(api.leagues[0]!.seasons[0]!.divisionNames).toEqual(["Gold", "Bronze"]);
+    // The editor's too.
+    expect(screen.getByRole("tab", { name: "Gold" })).toBeInTheDocument();
+    expect(screen.getByText("To go live, add fixtures to Gold and Bronze.")).toBeInTheDocument();
+  });
+
   it("can have other divisions and rules, kept when going back", async () => {
     openAt(newSeasonPath(LEAGUE_ID));
     await userEvent.type(await nameBox(), "Winter");

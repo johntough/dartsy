@@ -19,6 +19,7 @@ import { type League, SEASON_NAME_MAX_LENGTH } from "@/lib/league";
 import { createSeason } from "@/lib/league-requests";
 import {
   chosenDivisions,
+  chosenNames,
   divisionsProblem,
   rulesFrom,
   seasonNameProblem,
@@ -51,7 +52,7 @@ export default function SeasonWizard({ league, onCreated, onStale, onCancel }: S
   const [step, setStep] = useState(1);
   const creationCode = useCreationCode("league");
   const [name, setName] = useState("");
-  const [divisions, setDivisions] = useState(() => setupFrom(setup.divisions));
+  const [divisions, setDivisions] = useState(() => setupFrom(setup.divisions, setup.divisionNames));
   const [rules, setRules] = useState(() => rulesFrom(setup.rules));
   const [startDate, setStartDate] = useState("");
   const [isBusy, setIsBusy] = useState(false);
@@ -82,6 +83,7 @@ export default function SeasonWizard({ league, onCreated, onStale, onCancel }: S
         name: name.trim(),
         startDate,
         divisions: chosenDivisions(divisions),
+        divisionNames: chosenNames(divisions),
         rules: toRules(rules),
         expectedVersion: version,
         ...(needsCode && { code: creationCode.code }),

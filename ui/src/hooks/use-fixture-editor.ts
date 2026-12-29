@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { hasStatus } from "@/lib/api-request";
+import { listDivisions } from "@/lib/division-names";
 import { type FixtureEdits, restoreEdits, storeEdits, withoutEdit } from "@/lib/fixture-edits";
 import type { Division, League, Schedule } from "@/lib/league";
 import { fetchDivision, fetchLeague, saveFixtures, setSeasonStatus } from "@/lib/league-requests";
@@ -24,11 +25,6 @@ export type FixtureEditorState =
   | ({ kind: "ready" } & EditedSeason);
 
 export type SaveOutcome = "saved" | "reloaded" | "failed";
-
-/** "Division 2", or "Divisions 1 and 3". */
-export function divisionNames(numbers: readonly number[]): string {
-  return `${numbers.length === 1 ? "Division" : "Divisions"} ${new Intl.ListFormat("en-GB").format(numbers.map(String))}`;
-}
 
 /** The numbers of the divisions with unsaved changes. */
 export const editedDivisions = (edits: FixtureEdits) => Object.keys(edits).map(Number);
@@ -61,7 +57,7 @@ export function useFixtureEditor(leagueId: string, seasonId: string, subject: st
       if (lost.length > 0) {
         toast({
           title: "These Fixtures Were Updated Elsewhere",
-          description: `Your unsaved changes to ${divisionNames(lost)} were made to an older copy, so they've been dropped.`,
+          description: `Your unsaved changes to ${listDivisions(season.divisionNames, lost)} were made to an older copy, so they've been dropped.`,
           variant: "destructive",
         });
       }

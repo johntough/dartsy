@@ -239,6 +239,26 @@ test("a team that has folded is removed, voiding its results", async ({ page, ap
   await page.screenshot({ path: test.info().outputPath("void-results.png"), animations: "disabled" });
 });
 
+test("the divisions are given names", async ({ page, api }) => {
+  const season = liveSeason();
+  // As many as there can be, with the longest names: they still fit a phone.
+  season.divisions.push(...[3, 4, 5].map(() => structuredClone(season.divisions[1]!)));
+  api.leagues = [fakeLeague({ seasons: [season] })];
+  await page.goto(HOME);
+  await page.getByRole("button", { name: "Manage" }).click();
+  await page.getByRole("button", { name: "Division names" }).click();
+  const name = (division: number) => page.getByRole("textbox", { name: `Division ${division}` });
+  for (const [index, text] of ["Premier Division One", "Gold", "Silver", "Bronze"].entries()) await name(index + 1).fill(text);
+  await page.screenshot({ path: test.info().outputPath("name-divisions.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("tab", { name: "Gold" }).click();
+  await expect(page.getByRole("tab", { name: "Gold" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Division 5" })).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  expect(await fits(page)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("named-divisions.png"), animations: "disabled" });
+});
+
 test("a match is moved to a neutral venue", async ({ page, api }) => {
   api.tournaments = [fakeTournament({ venueName: "The Plough" })];
   api.leagues = [fakeLeague({ seasons: [liveSeason()] })];

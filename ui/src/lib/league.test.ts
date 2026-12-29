@@ -21,7 +21,7 @@ const PUBLIC_LEAGUE = {
   name: "Eastwick",
   description: "Mondays",
   address: "eastwick",
-  seasons: [{ seasonId: "s1", name: "Winter", startDate: "2026-10-05", status: "live", divisionCount: 1 }],
+  seasons: [{ seasonId: "s1", name: "Winter", startDate: "2026-10-05", status: "live", divisionCount: 1, divisionNames: ["Gold"] }],
   currentSeasonId: "s1",
 };
 const LEAGUE = {
@@ -33,7 +33,7 @@ const LEAGUE = {
     oldAddresses: [],
     administrators: [{ adminId: "a1", name: "Alice", isCreator: true, isYou: true }],
     invitations: [{ invitationId: "i1", createdAt: "2026-10-05T09:00:00.000Z", expiresAt: "2026-10-12T09:00:00.000Z" }],
-    setup: { divisions: [["Anchor", "Bell"]], rules: { bestOf: 11, win: 3, draw: null } },
+    setup: { divisions: [["Anchor", "Bell"]], divisionNames: ["Gold"], rules: { bestOf: 11, win: 3, draw: null } },
     seasonsAllowed: 1,
   },
 };

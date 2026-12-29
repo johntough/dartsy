@@ -33,6 +33,7 @@ export interface FakeSeason {
   /** Each division's, Division 1 first. A team's ID is its place: t1, t2... Results are by fixture ID. */
   divisions: { teams: string[]; removed?: Record<string, Removal>; fixtures: Fixture[]; freeWeeks?: FreeWeek[]; version: number; results?: Record<string, FakeResult> }[];
   playOffs?: FakePlayOff[];
+  divisionNames?: string[] | undefined;
 }
 
 export interface FakeLeague {
@@ -46,7 +47,7 @@ export interface FakeLeague {
   address: string;
   oldAddresses?: string[];
   isPublic: boolean;
-  setup: { divisions: string[][]; rules: Rules };
+  setup: { divisions: string[][]; divisionNames?: string[] | undefined; rules: Rules };
   seasons: FakeSeason[];
   /** How many can be created without another code. */
   seasonsAllowed: number;
@@ -291,13 +292,13 @@ export function answerLeagues(leagues: FakeLeague[], codes: string[], caller: st
     return { status: 200, body: { leagues: leagues.filter(isListed).map(summary) } };
   }
   if (method === "POST" && segments.length === 1) {
-    const { divisions, rules, code, ...request } = body as CreateLeagueRequest;
+    const { divisions, divisionNames, rules, code, ...request } = body as CreateLeagueRequest;
     const existing = leagues.find((league) => league.leagueId === request.leagueId);
     if (existing) return { status: 201, body: leagueView(existing, caller) };
     if (!codes.includes(code)) return failed(403);
     if (!isFree(request.address)) return failed(409);
     codes.splice(codes.indexOf(code), 1);
-    const league: FakeLeague = { ...request, creatorSubject: caller, setup: { divisions, rules }, seasons: [], seasonsAllowed: 1, version: 1 };
+    const league: FakeLeague = { ...request, creatorSubject: caller, setup: { divisions, divisionNames, rules }, seasons: [], seasonsAllowed: 1, version: 1 };
     leagues.push(league);
     return { status: 201, body: leagueView(league, caller) };
   }
@@ -359,7 +360,7 @@ export function answerLeagues(leagues: FakeLeague[], codes: string[], caller: st
     else if (codes.includes(code)) codes.splice(codes.indexOf(code), 1);
     else return failed(403);
     league.seasons.push({ ...request, status: "draft", divisions: divisions.map((teams) => ({ teams, fixtures: [], version: 1 })) });
-    league.setup = { divisions, rules };
+    league.setup = { divisions, divisionNames: request.divisionNames, rules };
     return changed(201);
   }
 
@@ -386,9 +387,10 @@ export function answerLeagues(leagues: FakeLeague[], codes: string[], caller: st
     return changed();
   }
   if (segments.length === 4) {
-    const { name, startDate, expectedVersion } = body as { name: string; startDate: string; expectedVersion: number };
+    const { expectedVersion, ...edit } = body as { name: string; startDate: string; divisionNames?: string[]; expectedVersion: number };
     if (expectedVersion !== league.version) return failed(409);
-    Object.assign(season, { name, startDate });
+    Object.assign(season, edit);
+    if (edit.divisionNames !== undefined) league.setup = { ...league.setup, divisionNames: edit.divisionNames };
     return changed();
   }
   if (segments[4] === "status") {

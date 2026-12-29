@@ -440,6 +440,19 @@ describe("a match that can't be played on its date (D49)", () => {
   });
 });
 
+describe("play-offs between named divisions (D52)", () => {
+  it("say their names, and group the teams by them", async () => {
+    season().status = "complete";
+    season().divisionNames = ["Gold", ""];
+    season().playOffs = [fakePlayOff("1/t1", "2/t1")];
+    await openHome(`${HOME}?tab=fixtures`);
+    expect(screen.getByText(/Best of 13 · Gold v Division 2$/)).toBeInTheDocument();
+    await click("Add a play-off");
+    const teams = within(within(screen.getByRole("alertdialog")).getByRole("combobox", { name: "Home team" }));
+    await waitFor(() => expect(teams.getAllByRole("group").map((group) => group.getAttribute("label"))).toEqual(["Gold", "Division 2"]));
+  });
+});
+
 describe("choosing a neutral venue (D51)", () => {
   const dialog = () => within(screen.getByRole("alertdialog"));
   const pick = (name: string) => userEvent.click(dialog().getByRole("tab", { name }));
@@ -793,6 +806,45 @@ describe("managing a league", () => {
     await waitFor(() => expect(toasts.at(-1)).toMatchObject({ title: "Couldn't Save the Season" }));
     await answer("Save");
     await waitFor(() => expect(season().name).toBe("Winter A"));
+  });
+
+  it("names the divisions, which are then called that throughout (D52)", async () => {
+    await openHome();
+    await manage("Division names");
+    const [first, second] = [1, 2].map((number) => ask().getByRole("textbox", { name: `Division ${number}` }));
+    expect(ask().getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.type(first!, "Gold");
+    await userEvent.type(second!, "gold");
+    expect(ask().getByText("Two divisions are called gold")).toBeInTheDocument();
+    expect(ask().getByRole("button", { name: "Save" })).toBeDisabled();
+    await userEvent.clear(second!);
+    await userEvent.type(second!, "Silver ");
+    await answer("Save");
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Gold" })).toHaveAttribute("aria-selected", "true"));
+    expect(toasts.at(-1)).toEqual({ title: "Division Names Saved" });
+    expect(season()).toMatchObject({ name: "Winter", divisionNames: ["Gold", "Silver"] });
+    await chooseTab("Silver");
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Silver" })).toHaveAttribute("aria-selected", "true"));
+    await manage("Rename a team");
+    expect(ask().getByText(/^Silver\. Its fixtures/)).toBeInTheDocument();
+    await answer("Cancel");
+    await manage("Remove a team");
+    expect(ask().getByText(/^From Silver,/)).toBeInTheDocument();
+    await answer("Cancel");
+
+    // Back to its number.
+    await manage("Division names");
+    await userEvent.clear(ask().getByRole("textbox", { name: "Division 2" }));
+    await answer("Save");
+    await waitFor(() => expect(screen.getByRole("tab", { name: "Division 2" })).toBeInTheDocument());
+  });
+
+  it("doesn't name a division on its own", async () => {
+    season().divisions.pop();
+    await openHome();
+    await click("Manage");
+    expect(screen.getByRole("button", { name: "Rename season" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Division names" })).not.toBeInTheDocument();
   });
 
   it("renames a team", async () => {
