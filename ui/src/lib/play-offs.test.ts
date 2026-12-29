@@ -98,7 +98,7 @@ describe("play-offs", () => {
     const there = { ...by, teamId: "1/t1" };
     const theirs = { ...other, oneEighties: [{ ...there, count: 1 }], checkouts: [{ ...there, score: 100 }], bestLegs: [{ ...there, darts: 15 }] };
     const shown = division([], { results: [other] });
-    const expected = { season: { rules: { bestOf: 13 } }, teams: [side("1/t1"), side("1/t2")], results: [theirs] };
+    const expected = { rules: { bestOf: 13 }, teams: [side("1/t1"), side("1/t2")], results: [theirs] };
     expect(resultDivision(shown, playOff())).toEqual(expected);
     const manage = { changeId: "c1", changedBy: "Alice", changedAt: "" };
     expect(resultDivision(shown, playOff({ result: RESULT, manage })).results).toEqual([theirs, { ...RESULT, fixtureId: "playoff1", manage }]);

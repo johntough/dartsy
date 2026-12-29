@@ -33,7 +33,7 @@ interface PlayOffDialogProps {
  */
 export default function PlayOffDialog({ leagueId, season, division, playOff, isBusy, onSave, onDelete, onClose }: PlayOffDialogProps) {
   const id = useId();
-  const [inputs, setInputs] = useState(() => (playOff === null ? newPlayOff(division.season.rules.bestOf, calendarDate(new Date())) : playOffInputs(playOff)));
+  const [inputs, setInputs] = useState(() => (playOff === null ? newPlayOff(division.rules.bestOf, calendarDate(new Date())) : playOffInputs(playOff)));
   const [isDeleting, setIsDeleting] = useState(false);
   const { seasonId, divisionCount } = season;
   const load = useCallback(

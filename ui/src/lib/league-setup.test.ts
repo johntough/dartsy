@@ -7,7 +7,9 @@ import {
   canMoveTo,
   chosenDivisions,
   chosenNames,
+  chosenRules,
   cleanDescription,
+  DEFAULT_FORMAT,
   DEFAULT_RULES,
   divisionsProblem,
   formatText,
@@ -16,6 +18,7 @@ import {
   nameDivision,
   removeTeam,
   renameProblem,
+  formatFrom,
   rulesFrom,
   seasonNameProblem,
   setupFrom,
@@ -24,6 +27,7 @@ import {
   suggestAddress,
   toRules,
   typedAddress,
+  withRules,
   withWin,
 } from "@/lib/league-setup";
 
@@ -250,5 +254,36 @@ describe("naming the divisions being set up (D52)", () => {
     expect(divisionsProblem(two)).toBeNull();
     expect(divisionsProblem(setupFrom([["Anchor", "Bell"], ["Crown", "Dolphin"]]))).toBeNull();
     expect(divisionsProblem(nameDivision(two, 1, "gold"))).toBe("Two divisions are called gold");
+  });
+});
+
+describe("each division's format (D53)", () => {
+  const twelve = { bestOf: 12, win: 3, draw: 1 };
+  const seven = { bestOf: 7, win: 2, draw: null };
+
+  it("is the same for all to begin with, however many there are", () => {
+    expect(DEFAULT_FORMAT.isSame).toBe(true);
+    expect(chosenRules(DEFAULT_FORMAT, 3)).toEqual([twelve, twelve, twelve]);
+    expect(chosenRules(withRules(DEFAULT_FORMAT, 0, { bestOf: 7, win: 2, draw: 1 }), 2)).toEqual([seven, seven]);
+  });
+
+  it("is each one's own if they're not the same, and the others are kept if they're made so and back", () => {
+    const own = withRules({ ...DEFAULT_FORMAT, isSame: false }, 1, { bestOf: 7, win: 2, draw: 1 });
+    expect(chosenRules(own, 3)).toEqual([twelve, seven, twelve]);
+    expect(chosenRules({ ...own, isSame: true }, 2)).toEqual([twelve, twelve]);
+    expect(chosenRules({ ...own, isSame: false }, 2)).toEqual([twelve, seven]);
+    // Changing them while they're the same changes them all.
+    expect(chosenRules({ ...withRules({ ...own, isSame: true }, 0, { bestOf: 7, win: 2, draw: 1 }), isSame: false }, 2)).toEqual([seven, seven]);
+  });
+
+  it("starts from the last season's, with the first's for any division added", () => {
+    const format = formatFrom([seven, twelve]);
+    expect(format).toMatchObject({ isSame: false });
+    expect(chosenRules(format, 3)).toEqual([seven, twelve, seven]);
+    expect(formatFrom([seven, seven]).isSame).toBe(true);
+  });
+
+  it.each([{ bestOf: 14 }, { win: 4 }, { draw: 0 }])("isn't the same with %j", (change) => {
+    expect(formatFrom([twelve, { ...twelve, ...change }]).isSame).toBe(false);
   });
 });

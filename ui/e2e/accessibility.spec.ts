@@ -660,6 +660,10 @@ test("the screens for setting up a league", async ({ page, api }) => {
   await expectNoViolations(page, "new league: a named division");
   await page.getByRole("button", { name: "Next" }).click();
   await expectNoViolations(page, "new league: format and points");
+  await page.getByRole("switch", { name: "Same format for all divisions" }).click();
+  await expect(page.getByRole("tablist", { name: "Division's format" })).toBeVisible();
+  await expectNoViolations(page, "new league: a format for each division");
+  await page.getByRole("switch", { name: "Same format for all divisions" }).click();
   await page.getByRole("button", { name: "Create League" }).click();
   await page.getByRole("button", { name: "Create a season" }).waitFor();
   await expectNoViolations(page, "a league with no season");

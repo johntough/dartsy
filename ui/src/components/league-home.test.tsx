@@ -84,7 +84,7 @@ describe("a league's page", () => {
   });
 
   it("has no draws where there can't be any", async () => {
-    api.leagues[0]!.setup.rules = { bestOf: 11, win: 3, draw: null };
+    api.leagues[0]!.setup.rules[0] = { bestOf: 11, win: 3, draw: null };
     season().divisions[0]!.results = {};
     await openHome();
     expect(rows()[0]).toHaveLength(6);
@@ -450,6 +450,19 @@ describe("play-offs between named divisions (D52)", () => {
     await click("Add a play-off");
     const teams = within(within(screen.getByRole("alertdialog")).getByRole("combobox", { name: "Home team" }));
     await waitFor(() => expect(teams.getAllByRole("group").map((group) => group.getAttribute("label"))).toEqual(["Gold", "Division 2"]));
+  });
+});
+
+describe("divisions with different formats (D53)", () => {
+  it("each have their own table and scores", async () => {
+    api.leagues[0]!.setup.rules[1] = { bestOf: 7, win: 2, draw: null };
+    await openHome();
+    expect(screen.getByRole("columnheader", { name: /^D/ })).toBeInTheDocument();
+    await chooseTab(/Division\s2/);
+    await waitFor(() => expect(screen.queryByRole("columnheader", { name: /^D/ })).not.toBeInTheDocument());
+    await chooseTab("Fixtures");
+    await click("Enter result: Eagle v Fox");
+    expect(screen.getByText(/best of 7/i)).toBeInTheDocument();
   });
 });
 

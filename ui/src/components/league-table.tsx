@@ -36,8 +36,8 @@ const GAMES: Column[] = [
  * numbers then scroll sideways if they don't fit, and the teams stay put. No column for draws when there can't be any.
  */
 export default function LeagueTable({ division, showsDetail, onShowDetail }: LeagueTableProps) {
-  const { teams, standings, season } = division;
-  const canDraw = season.rules.draw !== null;
+  const { teams, standings, rules } = division;
+  const canDraw = rules.draw !== null;
   const columns = [...PLAYED, ...(canDraw ? [DRAWN] : []), LOST, ...(showsDetail ? GAMES : [])];
   const names = new Map(teams.map((team) => [team.teamId, team.name]));
   const Chevron = showsDetail ? ChevronUp : ChevronDown;

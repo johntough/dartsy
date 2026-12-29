@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fixturesPath, newSeasonPath } from "@/lib/league";
@@ -62,7 +62,7 @@ describe("NewSeasonScreen", () => {
   const nameBox = () => screen.findByRole("textbox", { name: "Season name" });
 
   it("starts from the last season's teams and rules, and leads to its fixtures", async () => {
-    api.leagues = [fakeLeague({ seasons: [draftSeason([], { status: "complete", name: "Summer" })], setup: { divisions: [["Anchor", "Bell"], ["Crown", "Dolphin", "Eagle"]], rules: { bestOf: 11, win: 2, draw: null } } })];
+    api.leagues = [fakeLeague({ seasons: [draftSeason([], { status: "complete", name: "Summer" })], setup: { divisions: [["Anchor", "Bell"], ["Crown", "Dolphin", "Eagle"]], rules: [{ bestOf: 11, win: 2, draw: null }, { bestOf: 11, win: 2, draw: null }] } })];
     openAt(newSeasonPath(LEAGUE_ID));
 
     // Its first season came with the league: this one needs a code of its own.
@@ -97,7 +97,7 @@ describe("NewSeasonScreen", () => {
     expect(created).toMatchObject({ name: "Winter", startDate: max });
     expect(api.leagueCodes).toEqual([]);
     expect(created.divisions.map(({ teams }) => teams)).toEqual([["Anchor", "Bell", "Eagle"], ["Crown", "Dolphin"]]);
-    expect(api.leagues[0]!.setup.rules).toEqual({ bestOf: 11, win: 2, draw: null });
+    expect(api.leagues[0]!.setup.rules).toEqual([{ bestOf: 11, win: 2, draw: null }, { bestOf: 11, win: 2, draw: null }]);
   });
 
   it("starts from the last season's division names, which can be changed (D52)", async () => {
@@ -126,6 +126,42 @@ describe("NewSeasonScreen", () => {
     expect(screen.getByText("To go live, add fixtures to Gold and Bronze.")).toBeInTheDocument();
   });
 
+  it("can have a different format in each division, kept for the next season (D53)", async () => {
+    api.leagues[0]!.setup.divisionNames = ["Gold", "Silver"];
+    openAt(newSeasonPath(LEAGUE_ID));
+    await userEvent.type(await nameBox(), "Winter");
+    await click("Next");
+    const same = screen.getByRole("switch", { name: "Same format for all divisions" });
+    expect(same).toBeChecked();
+    expect(screen.queryByRole("tablist", { name: "Division's format" })).not.toBeInTheDocument();
+    await userEvent.click(same);
+    const formats = within(screen.getByRole("tablist", { name: "Division's format" }));
+    await userEvent.click(formats.getByRole("tab", { name: "Silver" }));
+    screen.getByRole("slider", { name: "Best of" }).focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(screen.getByText("First to 6. No draws.")).toBeInTheDocument();
+    await userEvent.click(formats.getByRole("tab", { name: "Gold" }));
+    expect(screen.getByText("First to 7. A 6–6 draw is possible.")).toBeInTheDocument();
+    await click("Next");
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: min } });
+    await click("Create Season");
+    await screen.findByRole("heading", { name: "Winter Fixtures" });
+    const rules = [{ bestOf: 12, win: 3, draw: 1 }, { bestOf: 11, win: 3, draw: null }];
+    expect(api.leagues[0]!.setup.rules).toEqual(rules);
+
+    // The next season starts with them, and says they differ.
+    api.leagues[0]!.seasons[0]!.status = "complete";
+    api.leagues[0]!.seasonsAllowed = 1;
+    cleanup();
+    openAt(newSeasonPath(LEAGUE_ID));
+    await userEvent.type(await nameBox(), "Spring");
+    await click("Next");
+    expect(screen.getByRole("switch", { name: "Same format for all divisions" })).not.toBeChecked();
+    // One division has no need of the switch.
+    await userEvent.click(screen.getByRole("tab", { name: "1" }));
+    expect(screen.queryByRole("switch", { name: "Same format for all divisions" })).not.toBeInTheDocument();
+  });
+
   it("can have other divisions and rules, kept when going back", async () => {
     openAt(newSeasonPath(LEAGUE_ID));
     await userEvent.type(await nameBox(), "Winter");
@@ -139,7 +175,7 @@ describe("NewSeasonScreen", () => {
     fireEvent.change(screen.getByLabelText("Start date"), { target: { value: min } });
     await click("Create Season");
     await screen.findByRole("heading", { name: "Winter Fixtures" });
-    expect(api.leagues[0]!.setup).toEqual({ divisions: [["Anchor", "Bell", "Crown", "Dolphin"]], rules: { bestOf: 12, win: 4, draw: 1 } });
+    expect(api.leagues[0]!.setup).toEqual({ divisions: [["Anchor", "Bell", "Crown", "Dolphin"]], rules: [{ bestOf: 12, win: 4, draw: 1 }] });
   });
 
   it("keeps what's been entered even if the league can't be loaded again", async () => {

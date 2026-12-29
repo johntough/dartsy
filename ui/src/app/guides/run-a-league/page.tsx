@@ -41,7 +41,8 @@ export default function RunALeaguePage() {
         </p>
         <p>
           Then choose how many games each match is the best of, and the points for a win and a draw. It starts at best of 12, with 3 points
-          for a win and 1 for a draw.
+          for a win and 1 for a draw. If your divisions play different formats, turn off <Ui>Same format for all divisions</Ui> and set
+          each one.
         </p>
       </Step>
       <Step number={3} title="Create a season">

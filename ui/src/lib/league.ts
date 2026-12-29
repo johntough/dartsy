@@ -87,7 +87,7 @@ const LeagueSchema = z.object({
       /** Null for anyone but the creator. */
       invitations: z.array(InvitationSchema).nullable(),
       /** What the next season starts from: the last one's divisions and rules, or the league's own (D9). */
-      setup: z.object({ divisions: z.array(z.array(z.string())), divisionNames: z.array(z.string()).optional(), rules: RulesSchema }),
+      setup: z.object({ divisions: z.array(z.array(z.string())), divisionNames: z.array(z.string()).optional(), rules: z.array(RulesSchema) }),
       /** How many seasons can be created without another code (creation-codes, D22). */
       seasonsAllowed: z.number(),
     })
@@ -218,7 +218,8 @@ const PlayOffSchema = PublicPlayOffSchema.extend({ manage: ChangeSchema });
 export type PlayOff = z.infer<typeof PlayOffSchema>;
 
 const PublicDivisionSchema = DivisionSchema.omit({ version: true }).extend({
-  season: DivisionSchema.shape.season.extend({ rules: RulesSchema }),
+  /** Its own: another division's can be different (D53). */
+  rules: RulesSchema,
   results: z.array(PublicResultSchema),
   /** Those with a team from this division, soonest first. */
   playOffs: z.array(PublicPlayOffSchema),

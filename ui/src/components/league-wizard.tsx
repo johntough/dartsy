@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ListOrdered } from "lucide-react";
 import CreationCodeInput from "@/components/creation-code-input";
 import LeagueDetailsInput, { addressOf, DivisionCount, type LeagueDetails } from "@/components/league-details-input";
-import LeagueRulesInput from "@/components/league-rules-input";
+import LeagueFormatInput from "@/components/league-format-input";
 import LeagueTeamsInput from "@/components/league-teams-input";
 import ScreenHeading from "@/components/screen-heading";
 import StepBar from "@/components/step-bar";
@@ -20,12 +20,12 @@ import {
   addressProblem,
   chosenDivisions,
   chosenNames,
+  chosenRules,
   cleanDescription,
-  DEFAULT_RULES,
+  DEFAULT_FORMAT,
   divisionsProblem,
   isLeagueName,
   setupFrom,
-  toRules,
 } from "@/lib/league-setup";
 
 interface LeagueWizardProps {
@@ -48,7 +48,7 @@ export default function LeagueWizard({ onCreated, onCancel }: LeagueWizardProps)
   const creationCode = useCreationCode("league");
   const [details, setDetails] = useState<LeagueDetails>({ name: "", address: null, description: "", isPublic: true });
   const [divisions, setDivisions] = useState(() => setupFrom([[]]));
-  const [rules, setRules] = useState(DEFAULT_RULES);
+  const [format, setFormat] = useState(DEFAULT_FORMAT);
   const [isBusy, setIsBusy] = useState(false);
   const address = addressOf(details);
   const { isFree, check } = useAddressCheck(address);
@@ -90,7 +90,7 @@ export default function LeagueWizard({ onCreated, onCancel }: LeagueWizardProps)
           isPublic: details.isPublic,
           divisions: chosenDivisions(divisions),
           divisionNames: chosenNames(divisions),
-          rules: toRules(rules),
+          rules: chosenRules(format, divisions.count),
           code: creationCode.code,
         }),
       );
@@ -147,7 +147,7 @@ export default function LeagueWizard({ onCreated, onCancel }: LeagueWizardProps)
         </LeagueDetailsInput>
       )}
       {step === 3 && <LeagueTeamsInput value={divisions} onChange={setDivisions} />}
-      {step === 4 && <LeagueRulesInput value={rules} onChange={setRules} />}
+      {step === 4 && <LeagueFormatInput count={divisions.count} names={divisions.names} value={format} onChange={setFormat} />}
     </TaskCard>
   );
 }
