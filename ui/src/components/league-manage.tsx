@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useState } from "react";
-import { CalendarDays, CalendarPlus, Flag, type LucideIcon, Pencil, RotateCcw, Settings, ShieldCheck, Trash2, Trophy, Undo2, Users } from "lucide-react";
+import { CalendarDays, CalendarPlus, Flag, type LucideIcon, Pencil, RotateCcw, Settings, ShieldCheck, Trash2, Trophy, Undo2, UserMinus, UserPlus, Users } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import LeagueDetailsDialog from "@/components/league-details-dialog";
 import {
@@ -10,6 +10,8 @@ import {
   DeleteLeagueDialog,
   EditSeasonDialog,
   FinishSeasonDialog,
+  PutBackDialog,
+  RemoveTeamDialog,
   RenameTeamDialog,
   ReopenSeasonDialog,
 } from "@/components/league-manage-dialogs";
@@ -17,9 +19,9 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { useLeagueChange } from "@/hooks/use-league";
 import { useToast } from "@/hooks/use-toast";
-import { administratorsPath, fixturesPath, type League, newSeasonPath, type PlayedDivision, type Season, type SeasonStatus } from "@/lib/league";
+import { administratorsPath, fixturesPath, type League, newSeasonPath, type PlayedDivision, type Removal, type Season, type SeasonStatus, type Team } from "@/lib/league";
 import { manageActions } from "@/lib/league-home";
-import { deleteLeague, deleteSeason, editLeague, editSeason, renameTeam, setSeasonStatus } from "@/lib/league-requests";
+import { deleteLeague, deleteSeason, editLeague, editSeason, removeTeam, renameTeam, setSeasonStatus } from "@/lib/league-requests";
 
 interface LeagueManageProps {
   league: League;
@@ -36,7 +38,7 @@ interface LeagueManageProps {
   onReload: () => Promise<unknown>;
 }
 
-type Dialog = "season" | "teams" | "reopen" | "draft" | "deleteDraft" | "details" | "deleteLeague";
+type Dialog = "season" | "teams" | "remove" | "putBack" | "reopen" | "draft" | "deleteDraft" | "details" | "deleteLeague";
 
 /**
  * What a league's administrators can do besides entering results (spec: leagues, D46), in a menu so that the page stays
@@ -74,6 +76,14 @@ export default function LeagueManage({ league, season, division, isFinishing, on
   const setStatus = (status: SeasonStatus, what: string, done: string) => () =>
     change(what, () => setSeasonStatus(leagueId, season!.seasonId, status, version), done);
 
+  const setRemoval = async ({ teamId, name }: Team, removal: Removal | null) => {
+    const outcome = await run(removal === null ? "Put the Team Back" : "Remove the Team", async () => {
+      onDivision(await removeTeam(leagueId, division!, teamId, removal));
+      toast({ title: `${name} ${removal === null ? "Is Back" : "Has Been Removed"}` });
+    });
+    if (outcome !== "failed") close();
+  };
+
   const shared = { isBusy: isSaving, onClose: close };
   return (
     <>
@@ -97,6 +107,16 @@ export default function LeagueManage({ league, season, division, isFinishing, on
               {can.renameTeams && division !== null && (
                 <Item icon={Users} onClick={ask("teams")}>
                   Rename a team
+                </Item>
+              )}
+              {can.removeTeam && division !== null && (
+                <Item icon={UserMinus} onClick={ask("remove")}>
+                  Remove a team
+                </Item>
+              )}
+              {can.removeTeam && division?.teams.some(({ removal }) => removal !== undefined) && (
+                <Item icon={UserPlus} onClick={ask("putBack")}>
+                  Put a team back
                 </Item>
               )}
               <Item icon={Pencil} onClick={ask("season")}>
@@ -171,6 +191,12 @@ export default function LeagueManage({ league, season, division, isFinishing, on
               others={league.seasons.filter((other) => other !== season).map((other) => other.name)}
               onSave={(edit) => change("Save the Season", () => editSeason(leagueId, season.seasonId, edit, version), "Season Saved")}
             />
+          )}
+          {dialog === "remove" && division !== null && can.removeTeam && (
+            <RemoveTeamDialog {...shared} division={division} onSave={setRemoval} />
+          )}
+          {dialog === "putBack" && division?.teams.some(({ removal }) => removal !== undefined) && can.removeTeam && (
+            <PutBackDialog {...shared} division={division} onSave={(team) => setRemoval(team, null)} />
           )}
           {dialog === "teams" && division !== null && can.renameTeams && (
             <RenameTeamDialog

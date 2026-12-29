@@ -58,8 +58,8 @@ describe("a play-off's inputs", () => {
     expect(isPlayOff({ ...INPUTS, ...change }, "2026-10-05")).toBe(isReady);
   });
 
-  it("know teams with their division", () => {
-    expect(sidesIn({ division: 2, teams: [{ teamId: "t3", name: "Fox" }] })).toEqual([{ teamId: "2/t3", name: "Fox" }]);
+  it("know teams with their division, but not one that was removed", () => {
+    expect(sidesIn({ division: 2, teams: [{ teamId: "t3", name: "Fox" }, { teamId: "t4", name: "Gull", removal: "keep" }] })).toEqual([{ teamId: "2/t3", name: "Fox" }]);
   });
 });
 

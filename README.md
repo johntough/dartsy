@@ -142,6 +142,7 @@ repository is mutated).
 
 - **`league.test.ts`**: which names, addresses, divisions, rules and dates are accepted; which list a league is in, and
   which season it opens on; and what an administrator and anyone else are each shown (never an account's subject).
+- **`removal-rules.test.ts`**: which matches are void once a team is removed from a season.
 - **`fixture-rules.test.ts`**: which fixtures can be saved, and which changes only move dates.
 - **`result-rules.test.ts`**: every possible score for best of 1, 2, 11 and 12, impossible checkouts, and players in
   neither team.

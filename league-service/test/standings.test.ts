@@ -78,6 +78,13 @@ describe('standings', () => {
     expect(order('CBAD', matches('A 7-5 B, B 7-5 C, C 7-5 A, D 5-7 A, D 5-7 B, D 5-7 C'))).toBe('1= A, 1= B, 1= C, 4 D');
   });
 
+  it('ignores a play-off with a team that has been removed since (D50)', () => {
+    const table = standings(teams('AB'), [], POINTS);
+    for (const [winnerId, loserId] of [['X', 'Y'], ['X', 'A'], ['A', 'X']] as const) {
+      expect(standings(teams('AB'), [], POINTS, [{ winnerId, loserId }])).toEqual(table);
+    }
+  });
+
   describe('with play-offs (D48)', () => {
     /** "A B" is A beating B. */
     const decided = (ids: string, played: string, ...playOffs: string[]) =>

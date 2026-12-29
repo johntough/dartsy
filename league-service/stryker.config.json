@@ -30,6 +30,7 @@
     "src/league-service.ts",
     "src/play-off-rules.ts",
     "src/ranking.ts",
+    "src/removal-rules.ts",
     "src/result-rules.ts",
     "src/standings.ts",
     "src/stats.ts"

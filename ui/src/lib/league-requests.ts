@@ -17,6 +17,7 @@ import {
   readPlayedDivision,
   readPublicDivision,
   readPublicLeague,
+  type Removal,
   type Rules,
   type Schedule,
   type SeasonStatus,
@@ -207,6 +208,16 @@ export async function deletePlayOff(leagueId: string, shown: PlayedDivision, pla
 }
 
 /** Renames a team, from the division as it was read. Changes the league's version too. */
+/** Removes a team part way through a season, or, with null, puts it back (D50). */
+export async function removeTeam(leagueId: string, { season, division, version }: PlayedDivision, teamId: string, removal: Removal | null): Promise<PlayedDivision> {
+  const response = await send(
+    `${seasonUrl(leagueId, season.seasonId)}/divisions/${division}/teams/${encodeURIComponent(teamId)}/removal`,
+    asJson("PUT", { removal, expectedVersion: version }),
+    removal === null ? "put the team back" : "remove the team",
+  );
+  return readPlayedDivision(await response.json());
+}
+
 export async function renameTeam(
   leagueId: string,
   { season, division, version }: PlayedDivision,

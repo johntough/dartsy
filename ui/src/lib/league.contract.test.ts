@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { newFixtureId, newFreeWeekId, postpone, rearrange, replaceFixture, swapSides } from "@/lib/fixtures";
 import { toFreeWeek } from "@/lib/free-weeks";
 import * as limits from "@/lib/league";
+import { voidMatches } from "@/lib/league-home";
 import { newPlayOff, PLAY_OFF_FORMATS, PLAY_OFF_TITLE_MAX_LENGTH, playOffInputs } from "@/lib/play-offs";
 import {
   type Fixture,
+  type Removal,
   readDivision,
   readInvitedTo,
   readIsFree,
@@ -243,6 +245,22 @@ describe("following and running a league", () => {
     const { fixtures } = await put(rearrange(first, "2026-11-30"), postponed.version);
     expect(fixtures).toContainEqual({ ...first, date: "2026-11-30" });
     expect(fixtures.some(({ isPostponed }) => isPostponed)).toBe(false);
+  });
+
+  it("removes a team, voiding its results for anyone, and puts it back (D50)", async () => {
+    await goLive();
+    const url = `${seasonUrl}/divisions/1`;
+    const { fixtures } = readPlayedDivision(await byCreator("GET", url));
+    const before = readPlayedDivision(await byCreator("PUT", `${url}/fixtures/${fixtures[0]!.fixtureId}/result`, { result, expectedChangeId: null }));
+    const put = async (removal: Removal | null, expectedVersion: number) =>
+      readPlayedDivision(await byCreator("PUT", `${url}/teams/t1/removal`, { removal, expectedVersion }));
+    const removed = await put("void", before.version);
+    expect(removed.results).toEqual([]);
+    const open = readPublicDivision(await call("GET", `/public${url}`));
+    expect(open.teams[0]).toMatchObject({ teamId: "t1", removal: "void" });
+    expect([...voidMatches(open)]).toContain(fixtures[0]!.fixtureId);
+    const back = await put(null, removed.version);
+    expect(back).toEqual({ ...before, version: back.version });
   });
 
   it("adds a play-off across divisions once it has finished, with a result, for anyone (D48)", async () => {

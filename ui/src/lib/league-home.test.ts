@@ -17,6 +17,7 @@ import {
   usableInvitations,
   viewFrom,
   viewPath,
+  voidMatches,
   withSeason,
 } from "@/lib/league-home";
 
@@ -67,6 +68,7 @@ describe("dates", () => {
 describe("matches", () => {
   const fixture = (fixtureId: string, date: string) => ({ fixtureId, date, homeId: "t1", awayId: "t2" });
   const division = {
+    teams: [{ teamId: "t1", name: "Anchor" }, { teamId: "t2", name: "Bell" }],
     fixtures: [fixture("a", "2026-10-05"), fixture("b", "2026-10-05"), fixture("c", "2026-10-12"), fixture("d", "2026-10-19"), fixture("e", "2026-10-26")],
     freeWeeks: [],
     results: [{ fixtureId: "b" }, { fixtureId: "d" }, { fixtureId: "a" }],
@@ -89,6 +91,35 @@ describe("matches", () => {
   it("are overdue once their date has gone, and the first from today is next", () => {
     const days = unplayedDays({ ...division, results: [] }, "2026-10-12");
     expect(days.map(({ date }) => dayNote(date, days, "2026-10-12"))).toEqual(["Overdue", "Next", null, null]);
+  });
+
+  it("are void once a team is removed, moving to the results as their date goes (D50)", () => {
+    const team = (removal?: "void" | "keep") => ({
+      ...division,
+      teams: [{ teamId: "t1", name: "Anchor", removal }, { teamId: "t2", name: "Bell" }, { teamId: "t3", name: "Crown" }],
+      fixtures: [...division.fixtures, { ...fixture("f", "2026-10-26"), homeId: "t3" }],
+    });
+    const ids = (days: { fixtures: { fixtureId: string }[] }[]) => days.flatMap(({ fixtures }) => fixtures.map(({ fixtureId }) => fixtureId));
+    expect([...voidMatches(team())]).toEqual([]);
+    // Those with a result among the division's still count.
+    expect([...voidMatches(team("keep"))]).toEqual(["c", "e"]);
+    const removed = { ...team("void"), results: [] };
+    expect([...voidMatches(removed)]).toEqual(["a", "b", "c", "d", "e"]);
+    expect(matchCounts([removed])).toEqual({ played: 0, unplayed: 1 });
+
+    const today = "2026-10-19";
+    const days = unplayedDays(removed, today);
+    expect(ids(days)).toEqual(["d", "e", "f"]);
+    expect(days.map(({ date }) => dayNote(date, days, today, voidMatches(removed)))).toEqual([null, "Next"]);
+    expect(playedDays(removed, today).flatMap(({ matches }) => matches.map((match) => [match.fixture.fixtureId, match.result]))).toEqual([["c", null], ["a", null], ["b", null]]);
+  });
+
+  it("have no free weeks of a team that was removed", () => {
+    const week = (teamId: string) => ({ kind: "team" as const, freeWeekId: teamId, date: "2026-10-13", teamId });
+    const both = { ...division, teams: [{ teamId: "t1", name: "Anchor", removal: "void" as const }, { teamId: "t2", name: "Bell" }], freeWeeks: [week("t1"), week("t2")] };
+    const shown = (days: { freeWeeks: { freeWeekId: string }[] }[]) => days.flatMap(({ freeWeeks }) => freeWeeks.map(({ freeWeekId }) => freeWeekId));
+    expect(shown(unplayedDays(both, "2026-10-13"))).toEqual(["t2"]);
+    expect(shown(playedDays(both, "2026-10-14"))).toEqual(["t2"]);
   });
 
   it("are neither overdue nor next while postponed (D49)", () => {
@@ -169,8 +200,8 @@ describe("manageActions", () => {
     const viewer = { role: "administrator" } as const;
     expect(can(leagueWith([], viewer), null)).toEqual(["createSeason"]);
     expect(can(leagueWith([draft], viewer), draft)).toEqual(["editFixtures", "renameTeams", "deleteDraft"]);
-    expect(can(leagueWith([live], viewer), live)).toEqual(["createSeason", "editFixtures", "renameTeams", "finish", "backToDraft"]);
-    expect(can(leagueWith([live, draft], viewer), live)).toEqual(["editFixtures", "renameTeams", "finish"]);
+    expect(can(leagueWith([live], viewer), live)).toEqual(["createSeason", "editFixtures", "renameTeams", "removeTeam", "finish", "backToDraft"]);
+    expect(can(leagueWith([live, draft], viewer), live)).toEqual(["editFixtures", "renameTeams", "removeTeam", "finish"]);
     expect(can(leagueWith([done], viewer), done)).toEqual(["createSeason", "addPlayOff", "reopen"]);
     expect(can(leagueWith([done, live], viewer), done)).toEqual(["createSeason", "addPlayOff"]);
   });

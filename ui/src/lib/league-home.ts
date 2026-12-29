@@ -1,4 +1,4 @@
-import { formatDate, type MatchDay, matchDays } from "@/lib/fixtures";
+import { activeFixtures, formatDate, type MatchDay, matchDays } from "@/lib/fixtures";
 import {
   type Fixture,
   type FreeWeek,
@@ -75,20 +75,36 @@ export function matchDate(date: string, today: string): string {
 }
 
 /**
- * Fixtures without a result, soonest first, so that an overdue one stays at the top (D45). With them, free weeks whose
- * date hasn't gone: nothing's entered for one, so its date alone moves it to the results (D47).
+ * The matches that count for nothing, by ID, as one of their teams was removed (D50). One whose result still counts isn't:
+ * those that don't aren't among the results.
  */
-export function unplayedDays({ fixtures, freeWeeks, results }: PlayedDivision, today: string): MatchDay[] {
+export function voidMatches({ teams, fixtures, results }: Pick<PlayedDivision, "teams" | "fixtures" | "results">): Set<string> {
+  const counted = new Set([...activeFixtures(fixtures, teams), ...results].map(({ fixtureId }) => fixtureId));
+  return new Set(fixtures.map(({ fixtureId }) => fixtureId).filter((fixtureId) => !counted.has(fixtureId)));
+}
+
+/** Without those of a team that was removed. */
+const activeFreeWeeks = ({ teams, freeWeeks }: PlayedDivision) =>
+  freeWeeks.filter((week) => week.kind === "break" || teams.some(({ teamId, removal }) => teamId === week.teamId && removal === undefined));
+
+/**
+ * Fixtures without a result, soonest first, so that an overdue one stays at the top (D45). With them, free weeks and void
+ * matches whose date hasn't gone: nothing's entered for one, so its date alone moves it to the results (D47, D50).
+ */
+export function unplayedDays(division: PlayedDivision, today: string): MatchDay[] {
+  const { fixtures, results } = division;
   const played = new Set(results.map((result) => result.fixtureId));
+  const isVoid = voidMatches(division);
   return matchDays({
-    fixtures: fixtures.filter((fixture) => !played.has(fixture.fixtureId)),
-    freeWeeks: freeWeeks.filter((week) => week.date >= today),
+    fixtures: fixtures.filter(({ fixtureId, date }) => !played.has(fixtureId) && !(isVoid.has(fixtureId) && date < today)),
+    freeWeeks: activeFreeWeeks(division).filter((week) => week.date >= today),
   });
 }
 
 export interface PlayedMatch {
   fixture: Fixture;
-  result: PlayedResult;
+  /** Null if it's void. */
+  result: PlayedResult | null;
 }
 
 export interface PlayedDay {
@@ -97,16 +113,18 @@ export interface PlayedDay {
   freeWeeks: FreeWeek[];
 }
 
-/** Those with one, and free weeks that have gone, latest first. */
-export function playedDays({ fixtures, freeWeeks, results }: PlayedDivision, today: string): PlayedDay[] {
+/** Those with one, and free weeks and void matches that have gone, latest first. */
+export function playedDays(division: PlayedDivision, today: string): PlayedDay[] {
+  const { fixtures, results } = division;
+  const isVoid = voidMatches(division);
   const byFixture = new Map(results.map((result) => [result.fixtureId, result]));
   return matchDays({
-    fixtures: fixtures.filter((fixture) => byFixture.has(fixture.fixtureId)),
-    freeWeeks: freeWeeks.filter((week) => week.date < today),
+    fixtures: fixtures.filter(({ fixtureId, date }) => byFixture.has(fixtureId) || (isVoid.has(fixtureId) && date < today)),
+    freeWeeks: activeFreeWeeks(division).filter((week) => week.date < today),
   })
     .map((day) => ({
       date: day.date,
-      matches: day.fixtures.map((fixture) => ({ fixture, result: byFixture.get(fixture.fixtureId)! })),
+      matches: day.fixtures.map((fixture) => ({ fixture, result: byFixture.get(fixture.fixtureId) ?? null })),
       freeWeeks: day.freeWeeks,
     }))
     .reverse();
@@ -114,10 +132,10 @@ export function playedDays({ fixtures, freeWeeks, results }: PlayedDivision, tod
 
 /**
  * What's said beside a date in a live season's fixtures: that it's gone by without a score, or is the next to be played.
- * Neither is so of one with only free weeks or postponed matches.
+ * Neither is so of one with only free weeks, or matches that are postponed or void.
  */
-export function dayNote(date: string, days: readonly MatchDay[], today: string): "Overdue" | "Next" | null {
-  const played = days.filter(({ fixtures }) => fixtures.some((fixture) => !fixture.isPostponed)).map((day) => day.date);
+export function dayNote(date: string, days: readonly MatchDay[], today: string, isVoid: ReadonlySet<string> = new Set()): "Overdue" | "Next" | null {
+  const played = days.filter(({ fixtures }) => fixtures.some(({ fixtureId, isPostponed }) => !isPostponed && !isVoid.has(fixtureId))).map((day) => day.date);
   if (date < today) return played.includes(date) ? "Overdue" : null;
   return played.find((other) => other >= today) === date ? "Next" : null;
 }
@@ -151,6 +169,8 @@ export interface ManageActions {
   /** Its fixtures: all of them in a draft, only dates and free weeks once it's live. */
   editFixtures: boolean;
   renameTeams: boolean;
+  /** Or put one back (D50). */
+  removeTeam: boolean;
   finish: boolean;
   /** Once it has finished (D48). */
   addPlayOff: boolean;
@@ -168,6 +188,7 @@ export function manageActions({ seasons, role }: League, season: Season | null):
     createSeason: !has("draft") && seasons.length < MAX_SEASONS,
     editFixtures: status === "draft" || status === "live",
     renameTeams: status === "draft" || status === "live",
+    removeTeam: status === "live",
     finish: status === "live",
     addPlayOff: status === "complete",
     reopen: status === "complete" && !has("live"),
@@ -177,10 +198,10 @@ export function manageActions({ seasons, role }: League, season: Season | null):
   };
 }
 
-/** How many matches of some divisions have been played, and how many haven't. */
+/** How many matches of some divisions have been played, and how many haven't: void ones are neither. */
 export function matchCounts(divisions: readonly PlayedDivision[]): { played: number; unplayed: number } {
   const played = divisions.reduce((sum, { results }) => sum + results.length, 0);
-  const all = divisions.reduce((sum, { fixtures }) => sum + fixtures.length, 0);
+  const all = divisions.reduce((sum, division) => sum + division.fixtures.length - voidMatches(division).size, 0);
   return { played, unplayed: all - played };
 }
 

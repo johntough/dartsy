@@ -48,10 +48,13 @@ export function standings(
   teams: readonly Team[],
   matches: readonly PlayedMatch[],
   points: Points,
+  // Stryker disable next-line ArrayDeclaration: anything else in it would name no team, so it'd be ignored.
   deciders: readonly Decider[] = [],
 ): StandingsRow[] {
   const records = new Map(teams.map(({ teamId }) => [teamId, recordOf(teamId, matches, points)]));
-  const isLevel = ({ winnerId, loserId }: Decider) => records.get(winnerId)!.points === records.get(loserId)!.points;
+  // Either may have been removed from the season since (D50).
+  const isLevel = ({ winnerId, loserId }: Decider) =>
+    records.has(winnerId) && records.get(winnerId)!.points === records.get(loserId)?.points;
   const groups = deciders.filter(isLevel).reduce(promote, separate(teams, matches, points));
   return placeGroups(groups.map((group) => group.map(({ teamId }) => records.get(teamId)!)));
 }

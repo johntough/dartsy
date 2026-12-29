@@ -218,6 +218,7 @@ describe('leagues', () => {
     ['PUT', `${SEASON}/divisions/1/fixtures`],
     ['PUT', `${SEASON}/divisions/1/fixtures/fixture1/result`],
     ['PUT', `${SEASON}/divisions/1/teams/t1`],
+    ['PUT', `${SEASON}/divisions/1/teams/t1/removal`],
     ['PUT', `${SEASON}/divisions/1/play-offs/playoff1`],
     ['POST', '/league-invitations/check'],
     ['POST', '/league-invitations/accept'],

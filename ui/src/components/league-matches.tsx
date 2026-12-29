@@ -5,7 +5,7 @@ import { CalendarClock, CalendarDays, Pencil, Plus, Trophy } from "lucide-react"
 import FreeWeekLine from "@/components/free-week-line";
 import PostponedTag from "@/components/postponed-tag";
 import { Button } from "@/components/ui/button";
-import { calendarDate, dayNote, matchDate, playedDays, unplayedDays } from "@/lib/league-home";
+import { calendarDate, dayNote, matchDate, playedDays, unplayedDays, voidMatches } from "@/lib/league-home";
 import type { Fixture, FreeWeek, MatchResult, PlayedDivision, PlayOff } from "@/lib/league";
 import { playOffText, splitPlayOffs } from "@/lib/play-offs";
 import { cn } from "@/lib/utils";
@@ -33,6 +33,7 @@ export function LeagueFixtures({ division, onEnter, onRearrange, playOffs }: Lea
   const today = calendarDate(new Date());
   const days = unplayedDays(division, today);
   const { unplayed } = splitPlayOffs(division);
+  const isVoid = voidMatches(division);
   return (
     <div className="space-y-4">
       {playOffs !== undefined && (
@@ -45,13 +46,14 @@ export function LeagueFixtures({ division, onEnter, onRearrange, playOffs }: Lea
       {days.length + unplayed.length === 0 && <Empty>{division.fixtures.length === 0 ? "No fixtures yet." : "Every match has been played."}</Empty>}
       {status === "complete" && days.some(({ fixtures }) => fixtures.length > 0) && <p className="px-1 text-muted-foreground">These matches weren&apos;t played.</p>}
       {days.map(({ date, fixtures, freeWeeks }) => (
-        <Day key={date} division={division} freeWeeks={freeWeeks} date={date} today={today} note={status === "live" ? dayNote(date, days, today) : null}>
+        <Day key={date} division={division} freeWeeks={freeWeeks} date={date} today={today} note={status === "live" ? dayNote(date, days, today, isVoid) : null}>
           {fixtures.map((fixture) => (
             <Match
               key={fixture.fixtureId}
               {...namesIn(division, fixture)}
               result={null}
               isPostponed={fixture.isPostponed}
+              isVoid={isVoid.has(fixture.fixtureId)}
               onEnter={onEnter && (() => onEnter(fixture))}
               onRearrange={onRearrange && (() => onRearrange(fixture))}
             />
@@ -67,8 +69,9 @@ export function LeagueResults({ division, onEnter, playOffs }: LeagueMatchesProp
   const today = calendarDate(new Date());
   const days = playedDays(division, today);
   const { played } = splitPlayOffs(division);
+  const isVoid = voidMatches(division);
   if (days.length + played.length === 0) return <Empty>No results yet.</Empty>;
-  const canCorrect = (onEnter !== undefined && days.some(({ matches }) => matches.length > 0)) || (playOffs !== undefined && played.length > 0);
+  const canCorrect = (onEnter !== undefined && days.some(({ matches }) => matches.some(({ result }) => result !== null))) || (playOffs !== undefined && played.length > 0);
   return (
     <div className="space-y-4">
       {canCorrect && <p className="px-1 text-sm text-muted-foreground">Select a {playOffs !== undefined && "play-off's "}score to correct it.</p>}
@@ -76,7 +79,13 @@ export function LeagueResults({ division, onEnter, playOffs }: LeagueMatchesProp
       {days.map(({ date, matches, freeWeeks }) => (
         <Day key={date} division={division} freeWeeks={freeWeeks} date={date} today={today}>
           {matches.map(({ fixture, result }) => (
-            <Match key={fixture.fixtureId} {...namesIn(division, fixture)} result={result} onEnter={onEnter && (() => onEnter(fixture))} />
+            <Match
+              key={fixture.fixtureId}
+              {...namesIn(division, fixture)}
+              result={result}
+              isVoid={isVoid.has(fixture.fixtureId)}
+              onEnter={onEnter && (() => onEnter(fixture))}
+            />
           ))}
         </Day>
       ))}
@@ -192,26 +201,28 @@ interface MatchProps {
   result: Pick<MatchResult, "score"> | null;
   /** It needs a new date before a result can be entered. */
   isPostponed?: boolean;
+  /** One of its teams was removed (D50): there's nothing to do with it. */
+  isVoid?: boolean;
   /** Enters or corrects its result, for those who can. */
   onEnter?: () => void;
   onRearrange?: () => void;
 }
 
 /** The two teams, the winner's name bold, with the score or what enters it between them. */
-function Match({ as: Row = "li", home, away, result, isPostponed = false, onEnter, onRearrange }: MatchProps) {
+function Match({ as: Row = "li", home, away, result, isPostponed = false, isVoid = false, onEnter, onRearrange }: MatchProps) {
   const match = `${home} v ${away}`;
   const winner = result === null ? 0 : Math.sign(result.score.home - result.score.away);
   return (
     <Row
       className={cn(
         "grid min-h-14 items-center gap-3 px-2 py-1",
-        onRearrange === undefined ? "grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] pr-0",
+        onRearrange === undefined || isVoid ? "grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] pr-0",
       )}
     >
       <span className={cn("text-right wrap-break-word", winner > 0 && "font-bold")}>{home}</span>
-      {result !== null ? <Score score={result.score} match={match} onEnter={onEnter} /> : isPostponed ? <PostponedTag /> : <Enter match={match} onEnter={onEnter} />}
+      {isVoid ? <VoidTag /> : result !== null ? <Score score={result.score} match={match} onEnter={onEnter} /> : isPostponed ? <PostponedTag /> : <Enter match={match} onEnter={onEnter} />}
       <span className={cn("wrap-break-word", winner < 0 && "font-bold")}>{away}</span>
-      {onRearrange !== undefined && (
+      {onRearrange !== undefined && !isVoid && (
         <Button
           variant="ghost"
           size="icon"
@@ -225,6 +236,10 @@ function Match({ as: Row = "li", home, away, result, isPostponed = false, onEnte
       )}
     </Row>
   );
+}
+
+function VoidTag() {
+  return <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">Void</span>;
 }
 
 function Enter({ match, onEnter }: { match: string; onEnter?: () => void }) {

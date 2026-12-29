@@ -76,6 +76,15 @@ export function matchDays({ fixtures, freeWeeks }: Schedule): MatchDay[] {
 const timesPlaying = (teamId: string, fixtures: readonly Fixture[]) =>
   fixtures.filter(({ homeId, awayId }) => homeId === teamId || awayId === teamId).length;
 
+/** The teams still in the season (D50). */
+export const activeTeams = (teams: readonly Team[]) => teams.filter(({ removal }) => removal === undefined);
+
+/** The fixtures between them: those that are still to be played, or have been. */
+export function activeFixtures(fixtures: readonly Fixture[], teams: readonly Team[]): Fixture[] {
+  const removed = teams.filter(({ removal }) => removal !== undefined).map(({ teamId }) => teamId);
+  return fixtures.filter(({ homeId, awayId }) => !removed.includes(homeId) && !removed.includes(awayId));
+}
+
 /** What to check about a match day, though it can be saved (D20). A postponed match isn't played on it. */
 export function warnings({ date, fixtures: all, freeWeeks }: MatchDay, teams: readonly Team[], startDate: string): string[] {
   const fixtures = all.filter((fixture) => !fixture.isPostponed);

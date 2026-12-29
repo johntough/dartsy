@@ -3,10 +3,13 @@
 import { useCallback, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import ActionDialog from "@/components/action-dialog";
+import { Picker } from "@/components/fixture-fields";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { useLoaded } from "@/hooks/use-loaded";
-import { type PlayedDivision, type Season, SEASON_NAME_MAX_LENGTH, TEAM_NAME_MAX_LENGTH } from "@/lib/league";
+import { activeTeams } from "@/lib/fixtures";
+import { type PlayedDivision, type Removal, type Season, SEASON_NAME_MAX_LENGTH, type Team, TEAM_NAME_MAX_LENGTH } from "@/lib/league";
 import { matchCounts } from "@/lib/league-home";
 import { fetchPlayedDivision } from "@/lib/league-requests";
 import { renameProblem, seasonNameProblem, startLimits, startProblem } from "@/lib/league-setup";
@@ -24,8 +27,10 @@ interface AskProps {
 /** How many of a season's matches have been played, over every division. */
 function useMatchCounts(leagueId: string, { seasonId, divisionCount }: Season) {
   const load = useCallback(
-    async () =>
-      matchCounts(await Promise.all(Array.from({ length: divisionCount }, (_, index) => fetchPlayedDivision(leagueId, seasonId, index + 1)))),
+    async () => {
+      const divisions = await Promise.all(Array.from({ length: divisionCount }, (_, index) => fetchPlayedDivision(leagueId, seasonId, index + 1)));
+      return { ...matchCounts(divisions), removed: divisions.flatMap(({ teams }) => teams).filter(({ removal }) => removal !== undefined) };
+    },
     [leagueId, seasonId, divisionCount],
   );
   return useLoaded(load).state;
@@ -59,17 +64,21 @@ export function FinishSeasonDialog({ leagueId, season, ...ask }: AskProps & { le
 export function BackToDraftDialog({ leagueId, season, ...ask }: AskProps & { leagueId: string; season: Season }) {
   const counts = useMatchCounts(leagueId, season);
   const played = counts.kind === "ready" ? counts.value.played : 0;
+  // Its results may be void, but they're still there.
+  const removed = counts.kind === "ready" ? counts.value.removed[0] : undefined;
   return (
     <ActionDialog
       {...ask}
       title={`Make ${season.name} a Draft Again?`}
       description={
-        played > 0
+        removed !== undefined
+          ? `${removed.name} was removed from it. Put it back first.`
+          : played > 0
           ? `It has ${matches(played)} with a result. Clear them first.`
           : "Only administrators will see it, and its fixtures can be changed, until it goes live again."
       }
       action="Back to Draft"
-      canAct={counts.kind !== "loading" && played === 0}
+      canAct={counts.kind !== "loading" && played === 0 && removed === undefined}
     />
   );
 }
@@ -210,6 +219,79 @@ export function RenameTeamDialog({ division: { division, teams }, isBusy, onSave
         <Input id="newTeamName" value={name} onChange={(event) => setName(event.target.value)} maxLength={TEAM_NAME_MAX_LENGTH} autoComplete="off" autoCapitalize="words" className="h-12 text-base" />
       </div>
       <Problem text={problem} />
+    </ActionDialog>
+  );
+}
+
+interface RemoveTeamDialogProps {
+  division: PlayedDivision;
+  isBusy: boolean;
+  onSave: (team: Team, removal: Removal) => void;
+  onClose: () => void;
+}
+
+/** Removing a team that has left part way through the season (D50): its results are void too, unless they're kept. */
+export function RemoveTeamDialog({ division, isBusy, onSave, onClose }: RemoveTeamDialogProps) {
+  const [teamId, setTeamId] = useState("");
+  const [isVoid, setIsVoid] = useState(true);
+  const team = division.teams.find((other) => other.teamId === teamId);
+  const { fixtures, results } = division;
+  const played = fixtures.filter(({ homeId, awayId, fixtureId }) => [homeId, awayId].includes(teamId) && results.some((result) => result.fixtureId === fixtureId)).length;
+  return (
+    <ActionDialog
+      title="Remove a Team"
+      description={`From Division ${division.division}, for the rest of the season. Its matches still to be played will be void. You can put it back later.`}
+      action="Remove Team"
+      isDangerous
+      isBusy={isBusy}
+      canAct={team !== undefined}
+      onAct={() => onSave(team!, isVoid ? "void" : "keep")}
+      onClose={onClose}
+    >
+      <Picker label="Team" value={teamId} onChange={setTeamId}>
+        <option value="">Choose a team</option>
+        {activeTeams(division.teams).map((other) => (
+          <option key={other.teamId} value={other.teamId}>
+            {other.name}
+          </option>
+        ))}
+      </Picker>
+      <div className="flex min-h-11 items-center justify-between gap-4">
+        <Label htmlFor="voidResults" className="text-base">
+          Remove its results too
+        </Label>
+        <Switch id="voidResults" checked={isVoid} onCheckedChange={setIsVoid} />
+      </div>
+      <p aria-live="polite" className="text-sm text-muted-foreground">
+        {team !== undefined && `${team.name} has played ${matches(played)}. `}
+        {isVoid
+          ? "Results against it will be void: their points, 180s, high checkouts and best legs won't count for either team, and it leaves the table."
+          : "Its results will still count for both teams, and it stays in the table."}
+      </p>
+    </ActionDialog>
+  );
+}
+
+/** Undoes that: nothing was lost. */
+export function PutBackDialog({ division, isBusy, onSave, onClose }: { division: PlayedDivision; isBusy: boolean; onSave: (team: Team) => void; onClose: () => void }) {
+  const removed = division.teams.filter(({ removal }) => removal !== undefined);
+  const [teamId, setTeamId] = useState(removed[0]!.teamId);
+  return (
+    <ActionDialog
+      title="Put a Team Back"
+      description="Its results count again, and its other matches can be played."
+      action="Put Back"
+      isBusy={isBusy}
+      onAct={() => onSave(removed.find((team) => team.teamId === teamId)!)}
+      onClose={onClose}
+    >
+      <Picker label="Team" value={teamId} onChange={setTeamId}>
+        {removed.map((team) => (
+          <option key={team.teamId} value={team.teamId}>
+            {team.name}
+          </option>
+        ))}
+      </Picker>
     </ActionDialog>
   );
 }

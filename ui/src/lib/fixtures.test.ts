@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  activeFixtures,
+  activeTeams,
   countsText,
   dateProblem,
   daysBetween,
@@ -208,6 +210,13 @@ describe("postponing a match (D49)", () => {
     expect(movedText(only(postponed, other), match.date, false)).toBe("1 fixture");
     expect(dates(moveDay(only(postponed, other), match.date, "2026-10-12", true))).toEqual(["2026-10-05", "2026-10-12"]);
   });
+});
+
+it("knows a removed team, and its matches (D50)", () => {
+  const teams = TEAMS.map((team, index) => ({ ...team, ...(index === 1 && { removal: "keep" as const }) }));
+  const all = [fixture(1, START, 1, 2), fixture(2, START, 2, 3), fixture(3, START, 1, 3)];
+  expect(activeTeams(teams).map(({ name }) => name)).toEqual(["Anchor", "Crown", "Dolphin"]);
+  expect(activeFixtures(all, teams)).toEqual([all[2]]);
 });
 
 describe("countsText", () => {

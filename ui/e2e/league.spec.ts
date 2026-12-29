@@ -220,6 +220,24 @@ test("a season is finished, and an administrator invited", async ({ page, api })
   await page.screenshot({ path: test.info().outputPath("administrators.png") });
 });
 
+test("a team that has folded is removed, voiding its results", async ({ page, api }) => {
+  api.leagues = [fakeLeague({ seasons: [liveSeason()] })];
+  await page.goto(HOME);
+  await page.getByRole("button", { name: "Manage" }).click();
+  await page.getByRole("button", { name: "Remove a team" }).click();
+  await page.getByRole("combobox", { name: "Team" }).selectOption("Bell");
+  await page.screenshot({ path: test.info().outputPath("remove-team.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "Remove Team" }).click();
+  await expect(page.getByText("Bell left during the season. Its results are void.")).toBeVisible();
+  await expect(page.getByRole("row", { name: /Bell/ })).toHaveCount(0);
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("removed-table.png"), animations: "disabled" });
+  await page.getByRole("tab", { name: "Results" }).click();
+  await expect(page.getByText("Void", { exact: true }).first()).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("void-results.png"), animations: "disabled" });
+});
+
 test("a match is postponed, then rearranged once there's a date", async ({ page, api }) => {
   api.leagues = [fakeLeague({ seasons: [liveSeason()] })];
   await page.goto(`${HOME}?tab=fixtures`);

@@ -175,6 +175,7 @@ describe('who can change a league', () => {
     ['setStatus', (subject, id) => service.setStatus(id, SEASON_ID, subject, { status: 'complete', expectedVersion: 2 })],
     ['saveFixtures', (subject, id) => service.saveFixtures(id, SEASON_ID, '1', subject, FIXTURES)],
     ['saveResult', (subject, id) => service.saveResult(id, SEASON_ID, '1', 'fixture1', subject, { result: ENTERED, expectedChangeId: null })],
+    ['removeTeam', (subject, id) => service.removeTeam(id, SEASON_ID, '1', 't1', subject, { removal: 'void', expectedVersion: 1 })],
     ['renameTeam', (subject, id) => service.renameTeam(id, SEASON_ID, '1', 't1', subject, { name: 'X', expectedVersion: 1 })],
   ];
 
@@ -1274,6 +1275,75 @@ describe('saveFixtures', () => {
     expect(await statusOf(save([]))).toBe(409);
     repository.beforeWrite = () => (season().status = 'live');
     expect(await statusOf(save([], 2))).toBe(409);
+  });
+});
+
+describe('removeTeam (D50)', () => {
+  const remove = (removal: 'void' | 'keep' | null, expectedVersion = 1, teamId = 't1') =>
+    service.removeTeam(LEAGUE_ID, SEASON_ID, '1', teamId, 'alice', { removal, expectedVersion });
+  const enterAgain = (result: object | null, expectedChangeId: string | null, fixtureId = 'fixture1') =>
+    service.saveResult(LEAGUE_ID, SEASON_ID, '1', fixtureId, 'alice', { result, expectedChangeId } as Parameters<typeof service.saveResult>[5]);
+  const SCORE = { score: { home: 7, away: 5 }, oneEighties: [], checkouts: [], bestLegs: [] };
+  const ranks = ({ standings }: Awaited<ReturnType<typeof remove>>) => standings.map(({ teamId, played, points }) => [teamId, played, points]);
+
+  beforeEach(async () => {
+    await withSeason('live');
+    division(1).fixtures = [fixture(1), fixture(2, 't2', 't3'), fixture(3, 't3', 't1')];
+    await enter(1, { oneEighties: [{ teamId: 't2', player: 'Bo', count: 2 }] });
+    await enter(2);
+  });
+
+  it("voids its results for both teams, and gives them back when it's put back", async () => {
+    const before = await service.findDivision(LEAGUE_ID, SEASON_ID, '1', 'alice');
+    const view = await remove('void');
+    expect(view.teams[0]).toEqual({ teamId: 't1', name: 'Red Lion', removal: 'void' });
+    expect(view.fixtures).toHaveLength(3);
+    expect(view.results.map(({ fixtureId }) => fixtureId)).toEqual(['fixture2']);
+    expect(ranks(view)).toEqual([['t2', 1, 3], ['t3', 1, 0]]);
+    expect(view.stats.most180s).toEqual([]);
+    expect(await service.findDivision(LEAGUE_ID, SEASON_ID, '1', 'alice')).toEqual(view);
+    expect((await service.findPublicDivision(LEAGUE_ID, SEASON_ID, '1')).teams).toEqual(view.teams);
+    // Still there, though it's in the table no more.
+    expect(repository.results.size).toBe(2);
+
+    expect(await remove(null, 2)).toEqual({ ...before, version: 3 });
+    expect(division(1).teams[0]).toEqual({ teamId: 't1', name: 'Red Lion' });
+  });
+
+  it('can keep its results, which can still be corrected, but it plays no more', async () => {
+    const view = await remove('keep');
+    expect(view.results).toHaveLength(2);
+    expect(ranks(view)).toEqual([['t1', 1, 3], ['t2', 2, 3], ['t3', 1, 0]]);
+    expect(await statusOf(enterAgain(SCORE, null, 'fixture3'))).toBe(409);
+    const { changeId } = view.results[0]!.manage!;
+    expect(await statusOf(enterAgain(SCORE, changeId))).toBe(200);
+  });
+
+  it('takes no result for a void match, nor clears one', async () => {
+    const { changeId } = (await service.findDivision(LEAGUE_ID, SEASON_ID, '1', 'alice')).results[0]!.manage!;
+    await remove('void');
+    expect(await statusOf(enterAgain(null, changeId))).toBe(409);
+    expect(await statusOf(enterAgain(SCORE, null, 'fixture3'))).toBe(409);
+  });
+
+  it('stays removed when renamed', async () => {
+    await remove('void');
+    const renamed = await service.renameTeam(LEAGUE_ID, SEASON_ID, '1', 't1', 'alice', { name: 'Lion', expectedVersion: 2 });
+    expect(renamed.teams[0]).toEqual({ teamId: 't1', name: 'Lion', removal: 'void' });
+  });
+
+  it('refuses an unknown team, and any unless the season is live', async () => {
+    expect(await statusOf(remove('void', 1, 't4'))).toBe(404);
+    season().status = 'draft';
+    expect(await statusOf(remove('void'))).toBe(409);
+    season().status = 'complete';
+    expect(await statusOf(remove('void'))).toBe(409);
+  });
+
+  it("refuses a change from an out-of-date copy, seen before or as it's saved", async () => {
+    expect(await statusOf(remove('void', 2))).toBe(409);
+    repository.beforeWrite = () => division(1).version++;
+    expect(await statusOf(remove('void'))).toBe(409);
   });
 });
 

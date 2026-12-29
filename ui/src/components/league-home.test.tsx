@@ -418,6 +418,82 @@ describe("a match that can't be played on its date (D49)", () => {
   });
 });
 
+describe("removing a team (D50)", () => {
+  const dialog = () => within(screen.getByRole("alertdialog"));
+  const press = (name: string) => userEvent.click(dialog().getByRole("button", { name }));
+  const remove = async (name: string) => {
+    await manage("Remove a team");
+    await userEvent.selectOptions(dialog().getByRole("combobox", { name: "Team" }), name);
+  };
+
+  it("voids its matches and results, and all of it comes back if it's put back", async () => {
+    await openHome();
+    const before = rows();
+    await manage("Remove a team");
+    expect(dialog().getByRole("button", { name: "Remove Team" })).toBeDisabled();
+    expect(dialog().getByRole("switch", { name: "Remove its results too" })).toBeChecked();
+    await userEvent.selectOptions(dialog().getByRole("combobox", { name: "Team" }), "Bell");
+    expect(dialog().getByText(/^Bell has played 1 match\. Results against it will be void/)).toBeInTheDocument();
+    await press("Remove Team");
+    await waitFor(() => expect(rows().map((cells) => [cells[1], cells.at(-1)])).toEqual([["Crown", "1"], ["Dolphin", "1"], ["Anchor", "0"]]));
+    expect(toasts.at(-1)).toEqual({ title: "Bell Has Been Removed" });
+    expect(screen.getByText("Bell left during the season. Its results are void.")).toBeInTheDocument();
+    await chooseTab("Results");
+    expect(matches("Mon 5 Oct")).toEqual(["AnchorVoidBell", "Crown6 – 6Dolphin"]);
+    await chooseTab("Fixtures");
+    expect(matches("Mon 12 Oct")).toEqual(["BellVoidCrown"]);
+    expect(day("Mon 12 Oct").queryByRole("button")).not.toBeInTheDocument();
+    expect(day("Mon 19 Oct").getByText("Next")).toBeInTheDocument();
+    await chooseTab("Stats");
+    expect(screen.queryByText("Dave S")).not.toBeInTheDocument();
+
+    await chooseTab("Table");
+    await manage("Put a team back");
+    await press("Put Back");
+    await waitFor(() => expect(rows()).toEqual(before));
+    expect(toasts.at(-1)).toEqual({ title: "Bell Is Back" });
+    expect(screen.queryByText(/left during the season/)).not.toBeInTheDocument();
+  });
+
+  it("can keep its results", async () => {
+    await openHome();
+    const before = rows();
+    await remove("Bell");
+    await userEvent.click(dialog().getByRole("switch"));
+    expect(dialog().getByText(/^Bell has played 1 match\. Its results will still count/)).toBeInTheDocument();
+    api.fail("PUT", /removal$/, 500);
+    await press("Remove Team");
+    await waitFor(() => expect(toasts.at(-1)).toMatchObject({ title: "Couldn't Remove the Team" }));
+    await press("Remove Team");
+    expect(await screen.findByText("Bell left during the season. Its results still count.")).toBeInTheDocument();
+    expect(rows()).toEqual(before);
+    await chooseTab("Results");
+    expect(matches("Mon 5 Oct")).toEqual(["Anchor7 – 4Bell", "Crown6 – 6Dolphin"]);
+  });
+
+  it("puts back the one that's chosen, which a draft needs first", async () => {
+    season().divisions[0]!.results = {};
+    season().divisions[0]!.removed = { t2: "void", t3: "keep" };
+    await openHome();
+    await manage("Back to draft");
+    expect(await screen.findByText("Bell was removed from it. Put it back first.")).toBeInTheDocument();
+    expect(dialog().getByRole("button", { name: "Back to Draft" })).toBeDisabled();
+    await press("Cancel");
+    await manage("Put a team back");
+    await userEvent.selectOptions(dialog().getByRole("combobox", { name: "Team" }), "Crown");
+    await press("Put Back");
+    await waitFor(() => expect(season().divisions[0]!.removed).toEqual({ t2: "void" }));
+  });
+
+  it("is offered only while the season is live", async () => {
+    season().status = "complete";
+    season().divisions[0]!.removed = { t2: "void" };
+    await openHome();
+    await click("Manage");
+    expect(screen.queryByRole("button", { name: /Remove a team|Put a team back/ })).not.toBeInTheDocument();
+  });
+});
+
 describe("play-offs (D48)", () => {
   const dialog = () => within(screen.getByRole("alertdialog"));
   const choose = async (label: string, option: string) => {

@@ -87,6 +87,11 @@ export default function LeagueTable({ division, showsDetail, onShowDetail }: Lea
         </table>
       </div>
       {isDecidedByPlayOff(division) && <p className="mt-2 px-2 text-sm text-muted-foreground">Teams level on points are in order of their play-off.</p>}
+      {teams.map(({ teamId, name, removal }) => removal !== undefined && (
+        <p key={teamId} className="mt-2 px-2 text-sm text-muted-foreground wrap-break-word">
+          {name} left during the season. {removal === "void" ? "Its results are void." : "Its results still count."}
+        </p>
+      ))}
       <div className="mt-2 flex justify-center">
         <Button variant="ghost" className="h-11 text-base text-primary" aria-expanded={showsDetail} onClick={() => onShowDetail(!showsDetail)}>
           {showsDetail ? "Hide detail" : "View detail"}

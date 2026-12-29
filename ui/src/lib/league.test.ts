@@ -96,6 +96,11 @@ describe("reading responses", () => {
     expect(readPublicDivision({ ...PUBLIC_DIVISION, fixtures }).fixtures).toEqual(fixtures);
   });
 
+  it("reads which teams were removed (D50)", () => {
+    const teams = [{ teamId: "t1", name: "Anchor", removal: "void" as const }, { teamId: "t2", name: "Bell", removal: "keep" as const }];
+    expect(readPublicDivision({ ...PUBLIC_DIVISION, teams }).teams).toEqual(teams);
+  });
+
   it("reads a division with its results, table and stats", () => {
     const manage = { changeId: "c1", changedBy: "Alice", changedAt: "2026-10-06T09:00:00.000Z" };
     const played = { ...PUBLIC_DIVISION, results: [{ ...RESULT, manage }], playOffs: [{ ...PUBLIC_DIVISION.playOffs[0]!, manage }], version: 3 };
