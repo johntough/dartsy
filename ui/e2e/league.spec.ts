@@ -239,6 +239,33 @@ test("a team that has folded is removed, voiding its results", async ({ page, ap
   await page.screenshot({ path: test.info().outputPath("void-results.png"), animations: "disabled" });
 });
 
+test("each division has its own format", async ({ page, api }) => {
+  await page.goto("/leagues/new");
+  await enterCode(page, LEAGUE_CODE);
+  await page.getByRole("textbox", { name: "League name" }).fill("Eastwick");
+  await page.getByRole("tab", { name: "2" }).click();
+  await page.getByRole("button", { name: "Next" }).click();
+  for (const [division, names] of [[1, ["Anchor", "Bell"]], [2, ["Crown", "Dolphin"]]] as const) {
+    await page.getByRole("tab", { name: `Division ${division}` }).click();
+    for (const name of names) {
+      await page.getByRole("textbox", { name: "Team name" }).fill(name);
+      await page.getByRole("button", { name: "Add" }).click();
+    }
+  }
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByRole("switch", { name: "Same format for all divisions" })).toBeChecked();
+  await page.screenshot({ path: test.info().outputPath("same-format.png"), animations: "disabled" });
+  await page.getByRole("switch", { name: "Same format for all divisions" }).click();
+  await page.getByRole("tab", { name: "Division 2" }).click();
+  await page.getByRole("slider", { name: "Best of" }).press("ArrowLeft");
+  await expect(page.getByText("First to 6. No draws.")).toBeVisible();
+  expect(await fits(page)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("own-format.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "Create League" }).click();
+  await page.getByRole("button", { name: "Create a season" }).waitFor();
+  expect(api.leagues[0]!.setup.rules.map(({ bestOf }) => bestOf)).toEqual([12, 11]);
+});
+
 test("the divisions are given names", async ({ page, api }) => {
   const season = liveSeason();
   // As many as there can be, with the longest names: they still fit a phone.

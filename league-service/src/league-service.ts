@@ -313,7 +313,6 @@ export class LeagueService {
       name,
       startDate,
       status: 'draft',
-      rules,
       fixtureCounts: divisions.map(() => 0),
       resultCount: 0,
       version: 1,
@@ -323,6 +322,7 @@ export class LeagueService {
         leagueId,
         seasonId,
         division: index + 1,
+        rules: rules[index]!,
         teams: teams.map((team, place) => ({ teamId: `t${place + 1}`, name: team })),
         fixtures: [],
         freeWeeks: [],
@@ -491,7 +491,7 @@ export class LeagueService {
       return this.viewDivision(season, { division: stored, results: others }, playOffs);
     }
     if (fixture.isPostponed) throw conflict(`Fixture ${fixtureId} is postponed: it needs a new date first`);
-    const error = resultError(result, fixture, season.rules.bestOf);
+    const error = resultError(result, fixture, stored.rules.bestOf);
     if (error !== undefined) throw badRequest(error);
     const saved: StoredResult = {
       ...result,

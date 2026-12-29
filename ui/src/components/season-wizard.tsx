@@ -4,7 +4,7 @@ import { useState } from "react";
 import { CalendarDays } from "lucide-react";
 import CreationCodeInput from "@/components/creation-code-input";
 import { DivisionCount } from "@/components/league-details-input";
-import LeagueRulesInput from "@/components/league-rules-input";
+import LeagueFormatInput from "@/components/league-format-input";
 import LeagueTeamsInput from "@/components/league-teams-input";
 import ScreenHeading from "@/components/screen-heading";
 import StepBar from "@/components/step-bar";
@@ -20,13 +20,13 @@ import { createSeason } from "@/lib/league-requests";
 import {
   chosenDivisions,
   chosenNames,
+  chosenRules,
   divisionsProblem,
-  rulesFrom,
+  formatFrom,
   seasonNameProblem,
   setupFrom,
   startLimits,
   startProblem,
-  toRules,
 } from "@/lib/league-setup";
 
 interface SeasonWizardProps {
@@ -53,7 +53,7 @@ export default function SeasonWizard({ league, onCreated, onStale, onCancel }: S
   const creationCode = useCreationCode("league");
   const [name, setName] = useState("");
   const [divisions, setDivisions] = useState(() => setupFrom(setup.divisions, setup.divisionNames));
-  const [rules, setRules] = useState(() => rulesFrom(setup.rules));
+  const [format, setFormat] = useState(() => formatFrom(setup.rules));
   const [startDate, setStartDate] = useState("");
   const [isBusy, setIsBusy] = useState(false);
 
@@ -84,7 +84,7 @@ export default function SeasonWizard({ league, onCreated, onStale, onCancel }: S
         startDate,
         divisions: chosenDivisions(divisions),
         divisionNames: chosenNames(divisions),
-        rules: toRules(rules),
+        rules: chosenRules(format, divisions.count),
         expectedVersion: version,
         ...(needsCode && { code: creationCode.code }),
       });
@@ -172,7 +172,7 @@ export default function SeasonWizard({ league, onCreated, onStale, onCancel }: S
           </p>
           <DivisionCount value={divisions.count} onChange={(count) => setDivisions({ ...divisions, count })} />
           <LeagueTeamsInput value={divisions} onChange={setDivisions} />
-          <LeagueRulesInput value={rules} onChange={setRules} />
+          <LeagueFormatInput count={divisions.count} names={divisions.names} value={format} onChange={setFormat} />
         </div>
       )}
       {stepName === "Start date" && (

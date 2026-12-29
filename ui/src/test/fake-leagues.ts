@@ -47,7 +47,7 @@ export interface FakeLeague {
   address: string;
   oldAddresses?: string[];
   isPublic: boolean;
-  setup: { divisions: string[][]; divisionNames?: string[] | undefined; rules: Rules };
+  setup: { divisions: string[][]; divisionNames?: string[] | undefined; rules: Rules[] };
   seasons: FakeSeason[];
   /** How many can be created without another code. */
   seasonsAllowed: number;
@@ -93,7 +93,10 @@ export function fakeLeague(change: Partial<FakeLeague> = {}): FakeLeague {
         ["Anchor", "Bell", "Crown", "Dolphin"],
         ["Eagle", "Fox"],
       ],
-      rules: { bestOf: 12, win: 3, draw: 1 },
+      rules: [
+        { bestOf: 12, win: 3, draw: 1 },
+        { bestOf: 12, win: 3, draw: 1 },
+      ],
     },
     seasons: [],
     seasonsAllowed: change.seasons === undefined ? 1 : 0,
@@ -202,15 +205,17 @@ function divisionView(league: FakeLeague, season: FakeSeason, division: number, 
     const result = results[fixtureId];
     return result === undefined || isVoid({ homeId, awayId }, teams, true) ? [] : [{ fixtureId, homeId, awayId, ...result }];
   });
-  const { rules } = league.setup;
+  // A division a test has added has the first's.
+  const rules = league.setup.rules[division - 1] ?? league.setup.rules[0]!;
   const playOffs = involving(season.playOffs ?? [], division);
   const sideOf = (id: string) => {
     const side = splitSide(id);
     return { teamId: id, division: side.division, name: season.divisions[side.division - 1]!.teams.find((_, index) => sideId(side.division, `t${index + 1}`) === id)! };
   };
   return {
-    season: { seasonId, name, startDate, status, rules },
+    season: { seasonId, name, startDate, status },
     division,
+    rules,
     teams,
     fixtures,
     freeWeeks: (stored.freeWeeks ?? []).toSorted((a, b) => a.date.localeCompare(b.date)),

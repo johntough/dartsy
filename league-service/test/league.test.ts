@@ -19,8 +19,10 @@ import {
 import { DIVISIONS, RULES, SEASON_ID, createLeagueRequest, createSeasonRequest, fixture, freeWeek, listedSeason, storedDivision, storedLeague, storedPlayOff, uuid } from './fakes';
 
 const accepts = (schema: { safeParse(value: unknown): { success: boolean } }, value: unknown) => schema.safeParse(value).success;
-const league = (change: object) => accepts(CreateLeagueRequestSchema, { ...createLeagueRequest(), ...change });
-const season = (change: object) => accepts(CreateSeasonRequestSchema, { ...createSeasonRequest(), ...change });
+/** With rules for as many divisions as there are, unless they're given. */
+type Change = { divisions?: string[][]; [field: string]: unknown };
+const league = (change: Change) => accepts(CreateLeagueRequestSchema, { ...createLeagueRequest(change), ...change });
+const season = (change: Change) => accepts(CreateSeasonRequestSchema, { ...createSeasonRequest(change), ...change });
 /** `count` different team names, from `first`. */
 const teams = (count: number, first = 1) => Array.from({ length: count }, (_, index) => `Team ${first + index}`);
 
@@ -49,6 +51,26 @@ describe("divisions' names (D52)", () => {
     expect(problems(['Gold', 'gold'])).toEqual(['Division names must all be different']);
     expect(problems(['Gold'])).toEqual(['There must be a name for each division']);
     expect(problems(['a\u0007', ''])).toEqual(['Unprintable characters']);
+  });
+});
+
+describe("divisions' rules (D53)", () => {
+  const other = { bestOf: 7, win: 2, draw: null };
+
+  it.each([
+    [[RULES, RULES], true],
+    [[RULES, other], true],
+    [[RULES], false],
+    [[RULES, other, RULES], false],
+    [[RULES, { ...other, draw: 1 }], false],
+    [RULES, false],
+  ])('%j: %s', (rules, isAccepted) => {
+    expect([league, season].map((accepted) => accepted({ rules }))).toEqual([isAccepted, isAccepted]);
+  });
+
+  it('says if there are too few', () => {
+    const parsed = CreateLeagueRequestSchema.safeParse({ ...createLeagueRequest(), rules: [RULES] });
+    expect(parsed.error?.issues.map(({ message }) => message)).toEqual(['There must be rules for each division']);
   });
 });
 

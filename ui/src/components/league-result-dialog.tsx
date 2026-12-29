@@ -53,7 +53,7 @@ export default function LeagueResultDialog({ division, fixture, isPublic, isSavi
   const [adding, setAdding] = useState<StatKind | null>(null);
   const [isClearing, setIsClearing] = useState(false);
 
-  const { bestOf } = division.season.rules;
+  const { bestOf } = division.rules;
   const teamFor = (teamId: string) => division.teams.find((team) => team.teamId === teamId)!;
   const home = teamFor(fixture.homeId);
   const away = teamFor(fixture.awayId);

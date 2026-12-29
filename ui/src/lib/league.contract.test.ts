@@ -26,6 +26,8 @@ import {
   addressProblem,
   addTeams,
   chosenDivisions,
+  chosenRules,
+  DEFAULT_FORMAT,
   cleanDescription,
   isLeagueName,
   seasonNameProblem,
@@ -89,7 +91,7 @@ const league: CreateLeagueRequest = {
   address: suggestAddress("Café & Bar Darts"),
   isPublic: true,
   divisions: chosenDivisions(addTeams(setupFrom([["Anchor", "Bell"], ["Crown"]]), 1, "Dolphin\nEagle").setup),
-  rules: toRules({ bestOf: 12, win: 3, draw: 1 }),
+  rules: chosenRules(DEFAULT_FORMAT, 2),
   code: codeOf(1),
 };
 const season: CreateSeasonRequest = {
@@ -97,7 +99,7 @@ const season: CreateSeasonRequest = {
   name: "Winter",
   startDate: startLimits(new Date()).min,
   divisions: league.divisions,
-  rules: toRules({ bestOf: 11, win: 2, draw: 1 }),
+  rules: [toRules({ bestOf: 11, win: 2, draw: 1 }), toRules({ bestOf: 8, win: 2, draw: 1 })],
   expectedVersion: 1,
 };
 const fixture = (homeId: string, awayId: string): Fixture => ({ fixtureId: newFixtureId([]), date: season.startDate, homeId, awayId });
@@ -120,7 +122,9 @@ describe("league-service's responses, read by the UI", () => {
     await call("POST", "/leagues", league);
     const drafted = readLeague(await call("POST", `/leagues/${LEAGUE_ID}/seasons`, season));
     expect(drafted.seasons).toEqual([{ seasonId: SEASON_ID, name: "Winter", startDate: season.startDate, status: "draft", divisionCount: 2 }]);
-    expect(drafted.manage!.setup.rules).toEqual({ bestOf: 11, win: 2, draw: null });
+    expect(drafted.manage!.setup.rules).toEqual([{ bestOf: 11, win: 2, draw: null }, { bestOf: 8, win: 2, draw: 1 }]);
+    const rulesOf = async (division: number) => readPlayedDivision(await call("GET", `${seasonUrl}/divisions/${division}`)).rules;
+    expect([await rulesOf(1), await rulesOf(2)]).toEqual(drafted.manage!.setup.rules);
 
     const empty = readDivision(await call("GET", `${seasonUrl}/divisions/2`));
     expect(empty).toMatchObject({ division: 2, fixtures: [], season: { startDate: season.startDate, status: "draft" } });
@@ -400,7 +404,7 @@ describe("the wizards' rules are league-service's", () => {
       const teams = addTeams(setupFrom([["Anchor", "Bell"]]), 0, name).refused.length === 0 ? ["Anchor", name] : null;
       // What's typed is split at tabs, and nothing is added for a blank.
       if (!/[\t]|^\s*$/.test(name)) {
-        expect(teams !== null, "team").toBe(accepts(server.CreateLeagueRequestSchema, { ...league, divisions: [["Anchor", name]] }));
+        expect(teams !== null, "team").toBe(accepts(server.CreateLeagueRequestSchema, { ...league, divisions: [["Anchor", name]], rules: chosenRules(DEFAULT_FORMAT, 1) }));
       }
     },
   );

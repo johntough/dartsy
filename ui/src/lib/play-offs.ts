@@ -72,7 +72,7 @@ export function resultDivision(division: PlayedDivision, { playOffId, bestOf, ho
     bestLegs: here(other.bestLegs),
   }));
   return {
-    season: { rules: { bestOf } },
+    rules: { bestOf },
     teams: [home, away],
     results: result === null ? others : [...others, { ...result, fixtureId: playOffId, manage }],
   };

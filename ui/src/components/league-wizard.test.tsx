@@ -253,7 +253,7 @@ describe("LeagueWizard", () => {
         address: "eastwick-darts",
         isPublic: true,
         divisions: [["Anchor", "Bell"]],
-        rules: { bestOf: 12, win: 1, draw: 1 },
+        rules: [{ bestOf: 12, win: 1, draw: 1 }],
         code: LEAGUE_CODE,
       });
       expect(onCreated.mock.calls[0]![0]).toMatchObject({ leagueId: api.leagues[0]!.leagueId, name: "Eastwick Darts" });
@@ -267,7 +267,7 @@ describe("LeagueWizard", () => {
       expect(screen.getByText("First to 7. No draws.")).toBeInTheDocument();
       expect(screen.queryByText("Draw:")).not.toBeInTheDocument();
       await click("Create League");
-      await waitFor(() => expect(api.leagues[0]?.setup.rules).toEqual({ bestOf: 13, win: 3, draw: null }));
+      await waitFor(() => expect(api.leagues[0]?.setup.rules).toEqual([{ bestOf: 13, win: 3, draw: null }]));
     });
 
     it("can be tried again if the address can't be checked again either", async () => {

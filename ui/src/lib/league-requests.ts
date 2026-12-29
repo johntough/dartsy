@@ -38,7 +38,8 @@ export interface CreateLeagueRequest {
   /** Each division's teams, Division 1 first. */
   divisions: string[][];
   divisionNames?: string[] | undefined;
-  rules: Rules;
+  /** Each division's. */
+  rules: Rules[];
   /** What lets them create it and its first season (creation-codes, D20). A 403 if it can't be used. */
   code: string;
 }
@@ -50,7 +51,8 @@ export interface CreateSeasonRequest {
   startDate: string;
   divisions: string[][];
   divisionNames?: string[] | undefined;
-  rules: Rules;
+  /** Each division's. */
+  rules: Rules[];
   /** The league's. */
   expectedVersion: number;
   /** Needed if the league has no season left to create (creation-codes, D21). A 403 if it can't be used. */

@@ -9,7 +9,7 @@ import { PRINTABLE } from "@/lib/tournament-names";
  */
 
 /** What entering a result needs of a division: a play-off has its own (lib/play-offs.ts). */
-export type ResultDivision = Pick<PlayedDivision, "teams" | "results"> & { season: { rules: { bestOf: number } } };
+export type ResultDivision = Pick<PlayedDivision, "teams" | "results"> & { rules: { bestOf: number } };
 
 /** The most 180s, checkouts and best legs in one match, together. */
 export const MAX_ENTRIES = 40;

@@ -406,12 +406,13 @@ describe('createSeason', () => {
 
   it('stores a draft with its teams and rules, and starts the next one from them', async () => {
     const divisions = [['Swan', 'Crown'], ['Red Lion', 'Plough', 'Bell']];
-    const rules = { bestOf: 7, win: 2, draw: null };
+    const rules = [{ bestOf: 7, win: 2, draw: null }, RULES];
     const view = await service.createSeason(LEAGUE_ID, 'alice', createSeasonRequest({ divisions, rules }));
 
-    expect(season()).toEqual(storedSeason({ rules }));
-    expect(division(1)).toEqual(storedDivision(1, { teams: [{ teamId: 't1', name: 'Swan' }, { teamId: 't2', name: 'Crown' }] }));
+    expect(season()).toEqual(storedSeason());
+    expect(division(1)).toEqual(storedDivision(1, { rules: rules[0]!, teams: [{ teamId: 't1', name: 'Swan' }, { teamId: 't2', name: 'Crown' }] }));
     expect(division(2).teams.map((team) => team.name)).toEqual(['Red Lion', 'Plough', 'Bell']);
+    expect(division(2).rules).toEqual(RULES);
     expect(stored()).toEqual(storedLeague({ setup: { divisions, rules }, seasons: [listedSeason('draft')], seasonsAllowed: 0, version: 2 }));
     expect(view.currentSeasonId).toBe(SEASON_ID);
   });
@@ -626,8 +627,9 @@ describe('findDivision', () => {
   it('shows a division to anyone who can see its season', async () => {
     await withSeason('live');
     expect(await service.findDivision(LEAGUE_ID, SEASON_ID, '2', 'carol')).toEqual({
-      season: { seasonId: SEASON_ID, name: '2027', startDate: '2027-01-04', status: 'live', rules: RULES, divisionCount: 2 },
+      season: { seasonId: SEASON_ID, name: '2027', startDate: '2027-01-04', status: 'live', divisionCount: 2 },
       division: 2,
+      rules: RULES,
       teams: [{ teamId: 't1', name: 'Railway' }, { teamId: 't2', name: 'Swan' }],
       fixtures: [fixture(1)],
       freeWeeks: [],
@@ -774,6 +776,23 @@ describe('results', () => {
     expect(moved.results).toMatchObject([{ manage: { changedBy: 'Alice' } }]);
     const renamed = await service.renameTeam(LEAGUE_ID, SEASON_ID, '1', 't1', 'alice', { name: 'Bell', expectedVersion: 2 });
     expect(renamed.results).toEqual(moved.results);
+  });
+});
+
+describe("divisions' own formats (D53)", () => {
+  it('decide which scores are allowed, and the points for them', async () => {
+    await withSeason('live');
+    division(2).rules = { bestOf: 7, win: 2, draw: null };
+    const save = (number: string, home: number, away: number) =>
+      service.saveResult(LEAGUE_ID, SEASON_ID, number, 'fixture1', 'alice', {
+        result: { score: { home, away }, oneEighties: [], checkouts: [], bestLegs: [] },
+        expectedChangeId: null,
+      });
+    expect(await statusOf(save('1', 4, 3))).toBe(400);
+    expect(await statusOf(save('2', 7, 5))).toBe(400);
+    const [first, second] = [await save('1', 7, 5), await save('2', 4, 3)];
+    expect([first, second].map(({ rules }) => rules.bestOf)).toEqual([12, 7]);
+    expect([first, second].map(({ standings }) => standings[0]!.points)).toEqual([3, 2]);
   });
 });
 
@@ -1177,8 +1196,9 @@ describe('viewing without signing in', () => {
     const first = { ...by, position: 1, isShared: false };
     const row = { drawn: 0, isShared: false };
     expect(await shown()).toEqual({
-      season: { seasonId: SEASON_ID, name: '2027', startDate: '2027-01-04', status: 'live', rules: RULES, divisionCount: 2 },
+      season: { seasonId: SEASON_ID, name: '2027', startDate: '2027-01-04', status: 'live', divisionCount: 2 },
       division: 1,
+      rules: RULES,
       teams: [{ teamId: 't1', name: 'Red Lion' }, { teamId: 't2', name: 'Crown' }, { teamId: 't3', name: 'Plough' }],
       fixtures: [fixture(1)],
       freeWeeks: [freeWeek(1), freeWeek(2, '2027-01-18', 't3')],
@@ -1413,7 +1433,7 @@ describe('renameTeam', () => {
     const view = await rename('The Red Lion');
     expect(view).toMatchObject({ version: 2, teams: [{ teamId: 't1', name: 'The Red Lion' }, { name: 'Crown' }, { name: 'Plough' }] });
     expect(division(1).teams).toEqual(view.teams);
-    expect(stored()).toMatchObject({ version: 3, setup: { divisions: [['The Red Lion', 'Crown', 'Plough'], DIVISIONS[1]], rules: RULES } });
+    expect(stored()).toMatchObject({ version: 3, setup: { divisions: [['The Red Lion', 'Crown', 'Plough'], DIVISIONS[1]], rules: [RULES, RULES] } });
   });
 
   it('allows other capitals in its own name, but no other name in the season', async () => {

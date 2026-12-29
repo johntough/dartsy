@@ -70,10 +70,15 @@ const DivisionNamesSchema = z
   .array(z.string().trim().max(20).refine((name) => name === '' || PRINTABLE.test(name), { message: 'Unprintable characters' }))
   .refine((names) => allDifferent(names.map((name, index) => name || `Division ${index + 1}`)), { message: 'Division names must all be different' });
 
+type Setup = { divisions: unknown[]; divisionNames?: string[] | undefined; rules: unknown[] };
+
 /** One for each division, if there are any. */
-const isNamedThroughout = ({ divisions, divisionNames }: { divisions: unknown[]; divisionNames?: string[] | undefined }) =>
-  divisionNames === undefined || divisionNames.length === divisions.length;
+const isNamedThroughout = ({ divisions, divisionNames }: Setup) => divisionNames === undefined || divisionNames.length === divisions.length;
 const NAMES_MISMATCH = { message: 'There must be a name for each division' };
+
+/** Each division has its own, though they're often all the same (D53). */
+const hasRulesThroughout = ({ divisions, rules }: Setup) => rules.length === divisions.length;
+const RULES_MISMATCH = { message: 'There must be rules for each division' };
 
 /** The match format and points (D7, D8). `draw` is null when best of is odd, as no match can be drawn. */
 export const RulesSchema = z
@@ -107,11 +112,12 @@ export const CreateLeagueRequestSchema = z.object({
   address: AddressSchema,
   isPublic: z.boolean(),
   divisions: DivisionsSchema,
-  rules: RulesSchema,
+  /** Each division's, Division 1 first. */
+  rules: z.array(RulesSchema),
   divisionNames: DivisionNamesSchema.optional(),
   /** Lets the caller create it, and its first season (spec: creation-codes, D20). Used up by it. */
   code: CodeSchema,
-}).refine(isNamedThroughout, NAMES_MISMATCH);
+}).refine(isNamedThroughout, NAMES_MISMATCH).refine(hasRulesThroughout, RULES_MISMATCH);
 
 export type CreateLeagueRequest = z.infer<typeof CreateLeagueRequestSchema>;
 
@@ -135,12 +141,13 @@ export const CreateSeasonRequestSchema = z.object({
   name: SeasonNameSchema,
   startDate: DateSchema,
   divisions: DivisionsSchema,
-  rules: RulesSchema,
+  /** Each division's, Division 1 first. */
+  rules: z.array(RulesSchema),
   expectedVersion: VersionSchema,
   divisionNames: DivisionNamesSchema.optional(),
   /** Needed only if the league has no season left to create, and used up only then (creation-codes, D21, D22). */
   code: CodeSchema.optional(),
-}).refine(isNamedThroughout, NAMES_MISMATCH);
+}).refine(isNamedThroughout, NAMES_MISMATCH).refine(hasRulesThroughout, RULES_MISMATCH);
 
 export type CreateSeasonRequest = z.infer<typeof CreateSeasonRequestSchema>;
 
@@ -310,7 +317,7 @@ export const StoredLeagueSchema = z.object({
    */
   invitations: z.array(InvitationSchema).default([]),
   /** What the next season starts from: the last season's divisions and rules, or the league's own for the first (D9). */
-  setup: z.object({ divisions: z.array(z.array(z.string())), divisionNames: z.array(z.string()).optional(), rules: RulesSchema }),
+  setup: z.object({ divisions: z.array(z.array(z.string())), divisionNames: z.array(z.string()).optional(), rules: z.array(RulesSchema) }),
   /** In the order they were made. */
   seasons: z.array(LeagueSeasonSchema),
   /**
@@ -330,7 +337,6 @@ export const StoredSeasonSchema = z.object({
   name: z.string(),
   startDate: z.string(),
   status: StatusSchema,
-  rules: RulesSchema,
   /** How many fixtures each division has, so that going live needn't read them (D12). */
   fixtureCounts: z.array(z.number().int()),
   resultCount: z.number().int(),
@@ -350,6 +356,8 @@ export const StoredDivisionSchema = z.object({
   seasonId: z.string(),
   /** 1 is the top. */
   division: z.number().int(),
+  /** Fixed when the season is created. Divisions can have different ones (D53). */
+  rules: RulesSchema,
   teams: z.array(TeamSchema),
   fixtures: z.array(FixtureSchema),
   /** Divisions made before there were any have none. */
@@ -552,10 +560,10 @@ export const PublicDivisionSchema = z.object({
     name: z.string(),
     startDate: z.string(),
     status: StatusSchema,
-    rules: z.object({ bestOf: z.number(), win: z.number(), draw: z.number().nullable() }),
     divisionCount: z.number(),
   }),
   division: z.number(),
+  rules: z.object({ bestOf: z.number(), win: z.number(), draw: z.number().nullable() }),
   teams: z.array(z.object({ teamId: z.string(), name: z.string(), removal: RemovalSchema.optional() })),
   fixtures: z.array(
     z.object({
@@ -657,8 +665,9 @@ export interface PlayOffView {
 
 /** One division of a season, as GET .../divisions/{division} returns it. */
 export interface DivisionView {
-  season: { seasonId: string; name: string; startDate: string; status: SeasonStatus; rules: Rules; divisionCount: number };
+  season: { seasonId: string; name: string; startDate: string; status: SeasonStatus; divisionCount: number };
   division: number;
+  rules: Rules;
   teams: Team[];
   /** Every one, played or not, soonest first. */
   fixtures: Fixture[];
@@ -690,8 +699,8 @@ export function toDivisionView(
   playOffs: readonly StoredPlayOff[],
   sides: ReadonlyMap<string, Side>,
 ): DivisionView {
-  const { seasonId, name, startDate, status, rules, fixtureCounts } = season;
-  const { division, teams, fixtures, freeWeeks, version } = stored;
+  const { seasonId, name, startDate, status, fixtureCounts } = season;
+  const { division, rules, teams, fixtures, freeWeeks, version } = stored;
   const byFixture = new Map(results.map((result) => [result.fixtureId, result]));
   const played = fixtures.flatMap(({ fixtureId, homeId, awayId }) => {
     const result = byFixture.get(fixtureId);
@@ -699,8 +708,9 @@ export function toDivisionView(
   });
   const shown = involving(playOffs, division);
   return {
-    season: { seasonId, name, startDate, status, rules, divisionCount: fixtureCounts.length },
+    season: { seasonId, name, startDate, status, divisionCount: fixtureCounts.length },
     division,
+    rules,
     teams,
     fixtures,
     freeWeeks,

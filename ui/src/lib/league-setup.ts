@@ -213,6 +213,33 @@ export function withWin(rules: RulesSetup, win: number): RulesSetup {
   return { ...rules, win, draw: Math.min(rules.draw, win) };
 }
 
+/** Each division's rules, being chosen (D53). As many as there are divisions there could be, as their teams are. */
+export interface FormatSetup {
+  /** Then they're all as the first's. The others are kept, for if this was a mistake. */
+  isSame: boolean;
+  each: readonly RulesSetup[];
+}
+
+export function formatFrom(rules: readonly Rules[]): FormatSetup {
+  const first = rules[0]!;
+  return {
+    isSame: rules.every(({ bestOf, win, draw }) => bestOf === first.bestOf && win === first.win && draw === first.draw),
+    each: Array.from({ length: MAX_DIVISIONS }, (_, index) => rulesFrom(rules[index] ?? first)),
+  };
+}
+
+export const DEFAULT_FORMAT = formatFrom([toRules(DEFAULT_RULES)]);
+
+/** With other rules for a division, or for all of them while they're the same. */
+export function withRules(format: FormatSetup, index: number, rules: RulesSetup): FormatSetup {
+  return { ...format, each: format.each.map((existing, other) => (format.isSame || other === index ? rules : existing)) };
+}
+
+/** The rules of a league's divisions, to send. */
+export function chosenRules({ isSame, each }: FormatSetup, count: number): Rules[] {
+  return each.slice(0, count).map((rules) => toRules(isSame ? each[0]! : rules));
+}
+
 /** "First to 7. A 6–6 draw is possible." for a best of 12. */
 export function formatText(bestOf: number): string {
   const firstTo = `First to ${Math.floor(bestOf / 2) + 1}.`;

@@ -33,7 +33,7 @@ const LEAGUE = {
     oldAddresses: [],
     administrators: [{ adminId: "a1", name: "Alice", isCreator: true, isYou: true }],
     invitations: [{ invitationId: "i1", createdAt: "2026-10-05T09:00:00.000Z", expiresAt: "2026-10-12T09:00:00.000Z" }],
-    setup: { divisions: [["Anchor", "Bell"]], divisionNames: ["Gold"], rules: { bestOf: 11, win: 3, draw: null } },
+    setup: { divisions: [["Anchor", "Bell"]], divisionNames: ["Gold"], rules: [{ bestOf: 11, win: 3, draw: null }] },
     seasonsAllowed: 1,
   },
 };
@@ -56,7 +56,8 @@ const PUBLIC_DIVISION = {
   teams: DIVISION.teams,
   fixtures: DIVISION.fixtures,
   freeWeeks: DIVISION.freeWeeks,
-  season: { ...DIVISION.season, rules: RULES },
+  season: DIVISION.season,
+  rules: RULES,
   results: [RESULT],
   playOffs: [
     {
