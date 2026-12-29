@@ -8,6 +8,7 @@ import { EditFixtureDialog, EditFreeWeekDialog, GoLiveDialog, MoveDayDialog } fr
 import FixtureFields, { type FixtureInputs, FREE_WEEK_SIDE, isFixture } from "@/components/fixture-fields";
 import FreeWeekFields from "@/components/free-week-fields";
 import FreeWeekLine from "@/components/free-week-line";
+import PostponedTag from "@/components/postponed-tag";
 import ScreenHeading from "@/components/screen-heading";
 import TaskCard, { TASK_BUTTON } from "@/components/task-card";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ import {
   formatDate,
   type MatchDay,
   matchDays,
+  movedText,
   MAX_FIXTURES,
   MAX_FREE_WEEKS,
   newFixtureId,
@@ -172,7 +174,7 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
       >
         <div className="space-y-5">
           <DivisionTabs count={divisions.length} division={number} onChange={setNumber} />
-          {isLive && <p className="text-muted-foreground">This season is live, so its matches can only change date. Free weeks can still be added and changed.</p>}
+          {isLive && <p className="text-muted-foreground">This season is live, so its matches can only change date. To postpone one with no new date yet, use the league&apos;s Fixtures. Free weeks can still be added and changed.</p>}
           {season.status === "complete" && <p className="text-muted-foreground">This season has finished, so its fixtures can&apos;t change.</p>}
           {season.status !== "complete" && (
             <AddToSchedule
@@ -200,7 +202,7 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
                   <CalendarDays aria-hidden className="h-5 w-5 text-primary" />
                   {formatDate(day.date)}
                 </h2>
-                {season.status !== "complete" && (
+                {season.status !== "complete" && movedText(day, day.date, false) !== "" && (
                   <Button
                     variant="ghost"
                     className="h-11 px-3 text-base text-primary"
@@ -239,6 +241,7 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
                   <li key={fixture.fixtureId} className="flex items-center py-0.5 pl-3 pr-1">
                     <span className="min-w-0 flex-1 py-2 wrap-break-word">
                       {nameOf(fixture.homeId)} <span className="text-muted-foreground">v</span> {nameOf(fixture.awayId)}
+                      {fixture.isPostponed && <> <PostponedTag /></>}
                     </span>
                     {isDraft && (
                       <RowButton

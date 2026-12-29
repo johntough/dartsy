@@ -220,6 +220,26 @@ test("a season is finished, and an administrator invited", async ({ page, api })
   await page.screenshot({ path: test.info().outputPath("administrators.png") });
 });
 
+test("a match is postponed, then rearranged once there's a date", async ({ page, api }) => {
+  api.leagues = [fakeLeague({ seasons: [liveSeason()] })];
+  await page.goto(`${HOME}?tab=fixtures`);
+  await page.getByRole("button", { name: "Rearrange or postpone: Bell v Crown" }).click();
+  await page.screenshot({ path: test.info().outputPath("rearrange.png"), animations: "disabled" });
+  await page.getByRole("tab", { name: "Postpone" }).click();
+  await page.screenshot({ path: test.info().outputPath("postpone.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "Postpone", exact: true }).click();
+  await expect(page.getByText("Postponed", { exact: true })).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  expect(await fits(page)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("postponed.png"), animations: "disabled" });
+
+  await page.getByRole("button", { name: "Rearrange or postpone: Bell v Crown" }).click();
+  await page.getByLabel("New date").fill("2026-11-02");
+  await page.getByRole("button", { name: "Rearrange", exact: true }).click();
+  await expect(page.getByRole("region", { name: /^Mon 2 Nov/ })).toContainText("Bell");
+  await expect(page.getByText("Postponed", { exact: true })).toHaveCount(0);
+});
+
 test("a finished season has a promotion play-off, between divisions", async ({ page, api }) => {
   const season = liveSeason();
   season.status = "complete";

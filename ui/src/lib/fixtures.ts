@@ -76,8 +76,9 @@ export function matchDays({ fixtures, freeWeeks }: Schedule): MatchDay[] {
 const timesPlaying = (teamId: string, fixtures: readonly Fixture[]) =>
   fixtures.filter(({ homeId, awayId }) => homeId === teamId || awayId === teamId).length;
 
-/** What to check about a match day, though it can be saved (D20). */
-export function warnings({ date, fixtures, freeWeeks }: MatchDay, teams: readonly Team[], startDate: string): string[] {
+/** What to check about a match day, though it can be saved (D20). A postponed match isn't played on it. */
+export function warnings({ date, fixtures: all, freeWeeks }: MatchDay, teams: readonly Team[], startDate: string): string[] {
+  const fixtures = all.filter((fixture) => !fixture.isPostponed);
   const busy = teams.flatMap((team) => {
     const times = timesPlaying(team.teamId, fixtures);
     return times > 1 ? [`${team.name} plays ${times === 2 ? "twice" : `${times} times`} on this date`] : [];
@@ -105,15 +106,27 @@ export function replaceFreeWeek(freeWeeks: readonly FreeWeek[], changed: FreeWee
   return freeWeeks.map((week) => (week.freeWeekId === changed.freeWeekId ? changed : week));
 }
 
+/** On another date (D49), which one that was postponed then has. */
+export function rearrange(fixture: Fixture, date: string): Fixture {
+  return { ...fixture, date, isPostponed: undefined };
+}
+
+/** Without a date to be played on, though it keeps its place among the others. */
+export function postpone(fixture: Fixture): Fixture {
+  return { ...fixture, isPostponed: true };
+}
+
 export function swapSides(fixture: Fixture): Fixture {
   return { ...fixture, homeId: fixture.awayId, awayId: fixture.homeId };
 }
 
-const isMoved = (from: string, andLater: boolean) => (dated: { date: string }) => (andLater ? dated.date >= from : dated.date === from);
+/** A postponed match stays where it was: it isn't played with the others. */
+const isMoved = (from: string, andLater: boolean) => (dated: { date: string; isPostponed?: true | undefined }) =>
+  !dated.isPostponed && (andLater ? dated.date >= from : dated.date === from);
 
 const counted = (count: number, one: string) => (count === 0 ? [] : [`${count} ${one}${count === 1 ? "" : "s"}`]);
 
-/** What moveDay would move: "2 fixtures and 1 free week". */
+/** What moveDay would move: "2 fixtures and 1 free week", or "" for nothing. */
 export function movedText({ fixtures, freeWeeks }: Schedule, from: string, andLater: boolean): string {
   const moves = isMoved(from, andLater);
   return [...counted(fixtures.filter(moves).length, "fixture"), ...counted(freeWeeks.filter(moves).length, "free week")].join(" and ");
@@ -123,7 +136,7 @@ export function movedText({ fixtures, freeWeeks }: Schedule, from: string, andLa
 export function moveDay({ fixtures, freeWeeks }: Schedule, from: string, to: string, andLater: boolean): Schedule {
   const days = daysBetween(from, to);
   const moves = isMoved(from, andLater);
-  const move = <T extends { date: string }>(dated: T): T => (moves(dated) ? { ...dated, date: addDays(dated.date, days) } : dated);
+  const move = <T extends { date: string; isPostponed?: true | undefined }>(dated: T): T => (moves(dated) ? { ...dated, date: addDays(dated.date, days) } : dated);
   return { fixtures: fixtures.map(move), freeWeeks: freeWeeks.map(move) };
 }
 
@@ -153,7 +166,7 @@ export function countsText(teams: readonly Team[], fixtures: readonly Fixture[])
 /** Whether two lists have the same fixtures, in any order. */
 export function sameFixtures(a: readonly Fixture[], b: readonly Fixture[]): boolean {
   const all = (fixtures: readonly Fixture[]) =>
-    fixtures.map(({ fixtureId, date, homeId, awayId }) => [fixtureId, date, homeId, awayId].join()).sort().join("\n");
+    fixtures.map(({ fixtureId, date, homeId, awayId, isPostponed }) => [fixtureId, date, homeId, awayId, isPostponed].join()).sort().join("\n");
   return all(a) === all(b);
 }
 
@@ -167,8 +180,8 @@ export function sameSchedule(a: Schedule, b: Schedule): boolean {
   return sameFixtures(a.fixtures, b.fixtures) && all(a) === all(b);
 }
 
-/** The same, but for their dates: all that can differ once a season is live (D12). */
+/** The same, but for their dates, and whether they're postponed: all that can differ once a season is live (D12). */
 export function onlyDatesDiffer(a: readonly Fixture[], b: readonly Fixture[]): boolean {
-  const undated = (fixtures: readonly Fixture[]) => fixtures.map((fixture) => ({ ...fixture, date: "" }));
+  const undated = (fixtures: readonly Fixture[]) => fixtures.map((fixture) => rearrange(fixture, ""));
   return sameFixtures(undated(a), undated(b));
 }

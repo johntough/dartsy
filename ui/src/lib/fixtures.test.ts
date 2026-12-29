@@ -11,6 +11,8 @@ import {
   newFixtureId,
   newFreeWeekId,
   onlyDatesDiffer,
+  postpone,
+  rearrange,
   replaceFixture,
   replaceFreeWeek,
   sameFixtures,
@@ -181,6 +183,30 @@ describe("moving a match day", () => {
     expect(moveProblem(list, "2026-10-19", "2028-09-01", true, START)).toBe(tooFar);
     expect(moveProblem(list, "2026-10-19", "2029-10-19", false, START)).toBe(tooFar);
     expect(moveProblem(list, "2026-10-19", "", true, START)).toBe("Choose a date");
+  });
+});
+
+describe("postponing a match (D49)", () => {
+  const match = fixture(1, "2026-10-05", 1, 2);
+  const postponed = postpone(match);
+
+  it("keeps its date until it has another", () => {
+    expect(postponed).toEqual({ ...match, isPostponed: true });
+    expect(rearrange(postponed, "2026-11-02")).toEqual({ ...match, date: "2026-11-02" });
+  });
+
+  it("is a change to be saved, though the season is live", () => {
+    expect(sameFixtures([match], [postponed])).toBe(false);
+    expect(sameFixtures([match], [rearrange(postponed, match.date)])).toBe(true);
+    expect(onlyDatesDiffer([match], [postponed])).toBe(true);
+  });
+
+  it("leaves its teams free that day, and it isn't moved with the rest", () => {
+    const other = fixture(2, "2026-10-05", 1, 3);
+    expect(warnings({ date: match.date, fixtures: [postponed, other], freeWeeks: [] }, TEAMS, START)).toEqual([]);
+    expect(movedText(only(postponed), match.date, true)).toBe("");
+    expect(movedText(only(postponed, other), match.date, false)).toBe("1 fixture");
+    expect(dates(moveDay(only(postponed, other), match.date, "2026-10-12", true))).toEqual(["2026-10-05", "2026-10-12"]);
   });
 });
 

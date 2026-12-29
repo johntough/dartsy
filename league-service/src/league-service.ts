@@ -4,7 +4,7 @@ import { badRequest, conflict, forbidden, notFound } from '@dartsy/shared/http';
 import { hashSecret, newSecret } from '@dartsy/shared/secrets';
 import { z } from 'zod';
 import { logger } from './config';
-import { byDate, fixtureError, freeWeekError, onlyDatesDiffer } from './fixture-rules';
+import { byDate, fixtureError, freeWeekError, onlyDatesDiffer, playedPostponement } from './fixture-rules';
 import { MAX_PLAY_OFFS, involving, splitSide } from './play-off-rules';
 import {
   type Administrator,
@@ -454,6 +454,8 @@ export class LeagueService {
     if (season.status === 'live' && !onlyDatesDiffer(stored.fixtures, fixtures)) {
       throw conflict(`Season ${seasonId} is live: only its fixtures' dates can change`);
     }
+    const played = playedPostponement(stored.fixtures, fixtures, results.map((result) => result.fixtureId));
+    if (played !== undefined) throw conflict(`Fixture ${played} has been played, so it can't be postponed`);
     const saved = { ...stored, fixtures: byDate(fixtures), freeWeeks: byDate(freeWeeks), version: stored.version + 1 };
     if (!(await this.repository.saveFixtures(saved, stored.version, season.status))) throw stale(`Division ${division}`);
     return this.viewDivision(season, { division: saved, results }, playOffs);
@@ -482,6 +484,7 @@ export class LeagueService {
       if (!(await this.repository.clearResult(existing!))) throw stale(`Result ${fixtureId}`);
       return this.viewDivision(season, { division: stored, results: others }, playOffs);
     }
+    if (fixture.isPostponed) throw conflict(`Fixture ${fixtureId} is postponed: it needs a new date first`);
     const error = resultError(result, fixture, season.rules.bestOf);
     if (error !== undefined) throw badRequest(error);
     const saved: StoredResult = {

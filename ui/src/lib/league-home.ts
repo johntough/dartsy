@@ -113,12 +113,13 @@ export function playedDays({ fixtures, freeWeeks, results }: PlayedDivision, tod
 }
 
 /**
- * What's said beside a date in a live season's fixtures: that it's gone by without a score, or is the next to be played,
- * which a date with only free weeks isn't.
+ * What's said beside a date in a live season's fixtures: that it's gone by without a score, or is the next to be played.
+ * Neither is so of one with only free weeks or postponed matches.
  */
 export function dayNote(date: string, days: readonly MatchDay[], today: string): "Overdue" | "Next" | null {
-  if (date < today) return "Overdue";
-  return days.find((day) => day.date >= today && day.fixtures.length > 0)?.date === date ? "Next" : null;
+  const played = days.filter(({ fixtures }) => fixtures.some((fixture) => !fixture.isPostponed)).map((day) => day.date);
+  if (date < today) return played.includes(date) ? "Overdue" : null;
+  return played.find((other) => other >= today) === date ? "Next" : null;
 }
 
 /** "2", or "2=" when it's shared (D26). */

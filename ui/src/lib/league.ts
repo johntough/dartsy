@@ -105,6 +105,8 @@ const FixtureSchema = z.object({
   date: z.string(),
   homeId: z.string(),
   awayId: z.string(),
+  /** It won't be played on its date, and has no other yet (D49). */
+  isPostponed: z.literal(true).optional(),
 });
 
 export type Fixture = z.infer<typeof FixtureSchema>;

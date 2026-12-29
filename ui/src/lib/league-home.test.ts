@@ -91,6 +91,14 @@ describe("matches", () => {
     expect(days.map(({ date }) => dayNote(date, days, "2026-10-12"))).toEqual(["Overdue", "Next", null, null]);
   });
 
+  it("are neither overdue nor next while postponed (D49)", () => {
+    const postponed = (...ids: string[]) =>
+      unplayedDays({ ...division, results: [], fixtures: division.fixtures.map((match) => (ids.includes(match.fixtureId) ? { ...match, isPostponed: true as const } : match)) }, "2026-10-12");
+    const notes = (days: ReturnType<typeof postponed>) => days.map(({ date }) => dayNote(date, days, "2026-10-12"));
+    expect(notes(postponed("a", "c"))).toEqual(["Overdue", null, "Next", null]);
+    expect(notes(postponed("a", "b"))).toEqual([null, "Next", null, null]);
+  });
+
   it("have free weeks among them, which become results once their date has gone", () => {
     const week = (date: string) => ({ kind: "break" as const, freeWeekId: date, date, title: "Break", description: "" });
     const both = { ...division, freeWeeks: [week("2026-10-13"), week("2026-10-19")] };

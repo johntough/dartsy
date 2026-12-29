@@ -1,6 +1,8 @@
 import { asJson, send } from "@/lib/api-request";
+import { replaceFixture } from "@/lib/fixtures";
 import {
   type Division,
+  type Fixture,
   type InvitedTo,
   type League,
   type LeagueSummary,
@@ -224,15 +226,25 @@ export async function saveFixtures(
   leagueId: string,
   seasonId: string,
   division: number,
-  { fixtures, freeWeeks }: Schedule,
+  schedule: Schedule,
   version: number,
 ): Promise<Division> {
+  return readDivision(await putFixtures(leagueId, seasonId, division, schedule, version));
+}
+
+/** Rearranges or postpones one match (D49), from the league's page. */
+export async function saveFixture(leagueId: string, division: PlayedDivision, changed: Fixture): Promise<PlayedDivision> {
+  const schedule = { fixtures: replaceFixture(division.fixtures, changed), freeWeeks: division.freeWeeks };
+  return readPlayedDivision(await putFixtures(leagueId, division.season.seasonId, division.division, schedule, division.version));
+}
+
+async function putFixtures(leagueId: string, seasonId: string, division: number, { fixtures, freeWeeks }: Schedule, version: number): Promise<unknown> {
   const response = await send(
     `${seasonUrl(leagueId, seasonId)}/divisions/${division}/fixtures`,
     asJson("PUT", { fixtures, freeWeeks, expectedVersion: version }),
     "save the fixtures",
   );
-  return readDivision(await response.json());
+  return response.json();
 }
 
 /** Makes an invitation to run a league. This is the only time its code is known (D42). */

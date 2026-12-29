@@ -143,6 +143,8 @@ describe('season, fixture and team requests', () => {
 
   it.each([
     ['one', {}, true],
+    ['a postponement', { isPostponed: true }, true],
+    ['a postponement that is off', { isPostponed: false }, false],
     ['a short ID', { fixtureId: 'fixture' }, false],
     ['a long ID', { fixtureId: 'fixture12' }, false],
     ['an ID with other characters', { fixtureId: 'fixture#' }, false],
