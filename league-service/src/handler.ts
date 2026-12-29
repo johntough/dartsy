@@ -13,6 +13,7 @@ import {
   EditSeasonRequestSchema,
   InvitationRequestSchema,
   PlayOffIdSchema,
+  RemoveTeamRequestSchema,
   RenameTeamRequestSchema,
   SaveFixturesRequestSchema,
   SavePlayOffRequestSchema,
@@ -53,6 +54,7 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/fixtures': saveFixtures,
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/fixtures/{fixtureId}/result': saveResult,
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/teams/{teamId}': renameTeam,
+  'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/teams/{teamId}/removal': removeTeam,
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/play-offs/{playOffId}': savePlayOff,
   'DELETE /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/play-offs/{playOffId}': deletePlayOff,
   'POST /leagues/{leagueId}/invitations': invite,
@@ -154,6 +156,12 @@ async function renameTeam({ event, caller, params }: ApiRequest, { leagueService
   const request = parseBody(event, RenameTeamRequestSchema);
   const { leagueId, seasonId, division, teamId } = params;
   return json(200, await leagueService.renameTeam(leagueId!, seasonId!, division!, teamId!, caller.subject, request));
+}
+
+async function removeTeam({ event, caller, params }: ApiRequest, { leagueService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, RemoveTeamRequestSchema);
+  const { leagueId, seasonId, division, teamId } = params;
+  return json(200, await leagueService.removeTeam(leagueId!, seasonId!, division!, teamId!, caller.subject, request));
 }
 
 /** Returns the division in the path, whether or not it's one of the play-off's. */

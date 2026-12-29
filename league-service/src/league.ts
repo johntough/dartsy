@@ -2,6 +2,7 @@ import { PRINTABLE, normaliseKey } from '@dartsy/shared/names';
 import { z } from 'zod';
 import type { Fixture, FreeWeek } from './fixture-rules';
 import { decidersOf, involving, sideId } from './play-off-rules';
+import { type Removal, isVoid, ranked } from './removal-rules';
 import { type MatchResult, isCheckout } from './result-rules';
 import { type StandingsRow, standings } from './standings';
 import { type DivisionStats, divisionStats } from './stats';
@@ -181,6 +182,13 @@ export const RenameTeamRequestSchema = z.object({ name: TeamNameSchema, expected
 
 export type RenameTeamRequest = z.infer<typeof RenameTeamRequestSchema>;
 
+const RemovalSchema = z.enum(['void', 'keep']) satisfies z.ZodType<Removal>;
+
+/** PUT .../divisions/{division}/teams/{teamId}/removal: removes a team, or, with null, puts it back (D50). The version is the division's. */
+export const RemoveTeamRequestSchema = z.object({ removal: RemovalSchema.nullable(), expectedVersion: VersionSchema });
+
+export type RemoveTeamRequest = z.infer<typeof RemoveTeamRequestSchema>;
+
 const ScoreSchema = z.object({ home: z.number().int().min(0), away: z.number().int().min(0) });
 
 /** Who it was: a name as typed (D29), in one of the two teams. */
@@ -310,7 +318,8 @@ export const StoredSeasonSchema = z.object({
 
 export type StoredSeason = z.infer<typeof StoredSeasonSchema>;
 
-const TeamSchema = z.object({ teamId: z.string(), name: z.string() });
+/** `removal` is of one removed part way through the season, and says what became of its results (D50). */
+const TeamSchema = z.object({ teamId: z.string(), name: z.string(), removal: RemovalSchema.optional() });
 
 export type Team = z.infer<typeof TeamSchema>;
 
@@ -525,7 +534,7 @@ export const PublicDivisionSchema = z.object({
     divisionCount: z.number(),
   }),
   division: z.number(),
-  teams: z.array(z.object({ teamId: z.string(), name: z.string() })),
+  teams: z.array(z.object({ teamId: z.string(), name: z.string(), removal: RemovalSchema.optional() })),
   fixtures: z.array(
     z.object({ fixtureId: z.string(), date: z.string(), homeId: z.string(), awayId: z.string(), isPostponed: z.literal(true).optional() }),
   ),
@@ -623,7 +632,7 @@ export interface DivisionView {
   fixtures: Fixture[];
   /** Soonest first. */
   freeWeeks: FreeWeek[];
-  /** In the order of their fixtures. */
+  /** In the order of their fixtures, without any that are void (D50). */
   results: ResultView[];
   /** Soonest first, played or not. They count in neither the matches nor the stats, only in the order of teams level on points (D48). */
   playOffs: PlayOffView[];
@@ -654,7 +663,7 @@ export function toDivisionView(
   const byFixture = new Map(results.map((result) => [result.fixtureId, result]));
   const played = fixtures.flatMap(({ fixtureId, homeId, awayId }) => {
     const result = byFixture.get(fixtureId);
-    return result === undefined ? [] : [{ homeId, awayId, ...result }];
+    return result === undefined || isVoid({ homeId, awayId }, teams, true) ? [] : [{ homeId, awayId, ...result }];
   });
   const shown = involving(playOffs, division);
   return {
@@ -681,7 +690,7 @@ export function toDivisionView(
       result,
       manage: isAdministrator ? { changeId, changedBy, changedAt } : null,
     })),
-    standings: standings(teams, played, rules, decidersOf(shown, division)),
+    standings: standings(ranked(teams), played, rules, decidersOf(shown, division)),
     stats: divisionStats(played),
     version,
   };

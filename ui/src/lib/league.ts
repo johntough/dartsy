@@ -94,9 +94,16 @@ const LeagueSchema = z.object({
 
 export type League = z.infer<typeof LeagueSchema>;
 
-const TeamSchema = z.object({ teamId: z.string(), name: z.string() });
+const TeamSchema = z.object({
+  teamId: z.string(),
+  name: z.string(),
+  /** Of one removed part way through the season: whether its results are void, or still count (D50). */
+  removal: z.enum(["void", "keep"]).optional(),
+});
 
 export type Team = z.infer<typeof TeamSchema>;
+
+export type Removal = NonNullable<Team["removal"]>;
 
 const FixtureSchema = z.object({
   /** Made here, unique in its division (lib/fixtures.ts). */

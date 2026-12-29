@@ -1,4 +1,4 @@
-import { dateProblem } from "@/lib/fixtures";
+import { activeTeams, dateProblem } from "@/lib/fixtures";
 import { type Division, MAX_BEST_OF, type PlayedDivision, type PlayOff } from "@/lib/league";
 import type { SavePlayOffRequest } from "@/lib/league-requests";
 import type { ResultDivision } from "@/lib/league-results";
@@ -34,9 +34,9 @@ export function isPlayOff({ title, date, homeId, awayId }: PlayOffInputs, startD
   return hasTitle && dateProblem(date, startDate) === null && homeId !== "" && awayId !== "" && homeId !== awayId;
 }
 
-/** Each division's teams, as a play-off knows them. */
+/** Each division's teams, as a play-off knows them: not one that was removed (D50). */
 export function sidesIn({ division, teams }: Pick<Division, "division" | "teams">): { teamId: string; name: string }[] {
-  return teams.map(({ teamId, name }) => ({ teamId: `${division}/${teamId}`, name }));
+  return activeTeams(teams).map(({ teamId, name }) => ({ teamId: `${division}/${teamId}`, name }));
 }
 
 /** Those still to be played, soonest first, and those that have been, latest first. */

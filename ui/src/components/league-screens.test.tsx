@@ -484,6 +484,18 @@ describe("FixturesScreen", () => {
     expect(toasts.at(-1)).toEqual({ title: "Changes Saved" });
   });
 
+  it("leaves out a removed team, whose matches can't change (D50)", async () => {
+    season([[MONDAY, "Anchor", "Bell"], [MONDAY, "Anchor", "Crown"]], { status: "live" });
+    stored().removed = { t2: "void" };
+    await open();
+    expect(matches("Mon 5 Oct 2026")).toEqual(["Anchor v Bell · Team removed", "Anchor v Crown"]);
+    // It'd otherwise be twice.
+    expect(screen.queryByText(/plays twice/)).not.toBeInTheDocument();
+    expect(button("Add Dolphin's free week")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Change Anchor v Bell" })).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Team" })).not.toHaveTextContent("Bell");
+  });
+
   it("shows a postponed match, which a new date puts back among the others (D49)", async () => {
     season([[MONDAY, "Anchor", "Bell"]], { status: "live" });
     stored().fixtures[0]!.isPostponed = true;

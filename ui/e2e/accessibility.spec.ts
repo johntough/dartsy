@@ -764,6 +764,25 @@ test("rearranging and postponing a match", async ({ page, api }) => {
   await expectNoViolations(page, "postponing a match");
 });
 
+test("removing a team", async ({ page, api }) => {
+  const league = leagueToFollow();
+  league.seasons[0]!.divisions[0]!.removed = { t2: "void" };
+  api.leagues = [league];
+  await page.goto("/leagues/eastwick");
+  await expect(page.getByText(/^Bell left during the season/)).toBeVisible();
+  await expectNoViolations(page, "a table without a removed team");
+  await page.getByRole("tab", { name: "Results" }).click();
+  await expect(page.getByText("Void", { exact: true }).first()).toBeVisible();
+  await expectNoViolations(page, "void results");
+  for (const item of ["Remove a team", "Put a team back"]) {
+    await page.getByRole("button", { name: "Manage" }).click();
+    await page.getByRole("button", { name: item }).click();
+    await expect(page.getByRole("alertdialog")).toBeVisible();
+    await expectNoViolations(page, item);
+    await page.getByRole("button", { name: "Cancel" }).click();
+  }
+});
+
 test("play-offs in a finished season", async ({ page, api }) => {
   const league = leagueToFollow();
   league.seasons[0]!.status = "complete";

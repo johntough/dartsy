@@ -5,7 +5,7 @@ import { TriangleAlert } from "lucide-react";
 import ActionDialog from "@/components/action-dialog";
 import Choice from "@/components/choice";
 import { DateField } from "@/components/fixture-fields";
-import { dateProblem, formatDate, postpone, rearrange, warnings } from "@/lib/fixtures";
+import { activeFixtures, dateProblem, formatDate, postpone, rearrange, warnings } from "@/lib/fixtures";
 import type { Fixture, PlayedDivision } from "@/lib/league";
 
 const NEW_DATE = "New date";
@@ -30,7 +30,7 @@ export default function RearrangeDialog({ division, fixture, isBusy, onSave, onC
   const isDate = dateProblem(date, season.startDate) === null;
 
   const moved = rearrange(fixture, date);
-  const fixtures = [...division.fixtures.filter(({ fixtureId }) => fixtureId !== fixture.fixtureId), moved].filter((other) => other.date === date);
+  const fixtures = [...activeFixtures(division.fixtures, teams).filter(({ fixtureId }) => fixtureId !== fixture.fixtureId), moved].filter((other) => other.date === date);
   const toCheck = isDate ? warnings({ date, fixtures, freeWeeks: freeWeeks.filter((week) => week.date === date) }, sides, season.startDate) : [];
 
   return (

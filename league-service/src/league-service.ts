@@ -30,6 +30,7 @@ import {
   PublicDivisionSchema,
   type PublicLeague,
   PublicLeagueSchema,
+  type RemoveTeamRequest,
   type RenameTeamRequest,
   type SaveFixturesRequest,
   type SavePlayOffRequest,
@@ -50,6 +51,7 @@ import {
   toSummary,
   viewFor,
 } from './league';
+import { isVoid } from './removal-rules';
 import { resultError } from './result-rules';
 
 /*
@@ -476,6 +478,7 @@ export class LeagueService {
     if (fixture === undefined) throw notFound(`No fixture ${fixtureId} in division ${division}`);
     const { result, expectedChangeId } = request;
     const existing = results.find((other) => other.fixtureId === fixtureId);
+    if (isVoid(fixture, stored.teams, existing !== undefined)) throw conflict(`Fixture ${fixtureId} is void: one of its teams was removed`);
     if ((existing?.changeId ?? null) !== expectedChangeId) throw stale(`Result ${fixtureId}`);
     const others = results.filter((other) => other !== existing);
 
@@ -583,7 +586,7 @@ export class LeagueService {
 
     const renamed = {
       ...stored,
-      teams: stored.teams.map((other) => (other === team ? { teamId, name } : other)),
+      teams: stored.teams.map((other) => (other === team ? { ...team, name } : other)),
       version: stored.version + 1,
     };
     const updated = changed(league, { setup: renameInSetup(league.setup, team.name, name) });
@@ -767,6 +770,27 @@ export class LeagueService {
 
   private async loadSeasonToChange(leagueId: string, seasonId: string, subject: string, expectedVersion: number) {
     return this.loadSeason(await this.loadToChange(leagueId, subject, expectedVersion), seasonId);
+  }
+
+  /** Removes a team part way through a season, or puts it back (D50). Its results are only marked, so nothing's lost. */
+  async removeTeam(
+    leagueId: string,
+    seasonId: string,
+    division: string,
+    teamId: string,
+    subject: string,
+    { removal, expectedVersion }: RemoveTeamRequest,
+  ): Promise<DivisionView> {
+    const loaded = await this.loadDivisionToChange(leagueId, seasonId, division, subject, expectedVersion);
+    const { season, stored, results, playOffs } = loaded;
+    if (season.status !== 'live') throw conflict(`Season ${seasonId} isn't live`);
+    const team = stored.teams.find((other) => other.teamId === teamId);
+    if (team === undefined) throw notFound(`No team ${teamId} in division ${division}`);
+    const changed = { teamId, name: team.name, ...(removal !== null && { removal }) };
+    const saved = { ...stored, teams: stored.teams.map((other) => (other === team ? changed : other)), version: stored.version + 1 };
+    // As a change to its fixtures is saved: only while the season is still live.
+    if (!(await this.repository.saveFixtures(saved, stored.version, season.status))) throw stale(`Division ${division}`);
+    return this.viewDivision(season, { division: saved, results }, playOffs);
   }
 
   private async loadDivisionToChange(

@@ -1,4 +1,5 @@
 import { decidersOf, involving, sideId, splitSide } from "../../../league-service/src/play-off-rules";
+import { isVoid, ranked, type Removal } from "../../../league-service/src/removal-rules";
 import { standings } from "../../../league-service/src/standings";
 import { divisionStats } from "../../../league-service/src/stats";
 import type { Administrator, Fixture, FreeWeek, Invitation, League, LeagueSummary, MatchResult, PlayedDivision, Rules, SeasonStatus } from "@/lib/league";
@@ -30,7 +31,7 @@ export interface FakeSeason {
   startDate: string;
   status: SeasonStatus;
   /** Each division's, Division 1 first. A team's ID is its place: t1, t2... Results are by fixture ID. */
-  divisions: { teams: string[]; fixtures: Fixture[]; freeWeeks?: FreeWeek[]; version: number; results?: Record<string, FakeResult> }[];
+  divisions: { teams: string[]; removed?: Record<string, Removal>; fixtures: Fixture[]; freeWeeks?: FreeWeek[]; version: number; results?: Record<string, FakeResult> }[];
   playOffs?: FakePlayOff[];
 }
 
@@ -193,12 +194,12 @@ function summary(league: FakeLeague): LeagueSummary {
 
 function divisionView(league: FakeLeague, season: FakeSeason, division: number, isAdministrator: boolean): PlayedDivision {
   const { seasonId, name, startDate, status } = season;
-  const { version, results = {}, ...stored } = season.divisions[division - 1]!;
-  const teams = stored.teams.map((team, index) => ({ teamId: `t${index + 1}`, name: team }));
+  const { version, results = {}, removed = {}, ...stored } = season.divisions[division - 1]!;
+  const teams = stored.teams.map((team, index) => ({ teamId: `t${index + 1}`, name: team, removal: removed[`t${index + 1}`] }));
   const fixtures = stored.fixtures.toSorted((a, b) => a.date.localeCompare(b.date));
   const played = fixtures.flatMap(({ fixtureId, homeId, awayId }) => {
     const result = results[fixtureId];
-    return result === undefined ? [] : [{ fixtureId, homeId, awayId, ...result }];
+    return result === undefined || isVoid({ homeId, awayId }, teams, true) ? [] : [{ fixtureId, homeId, awayId, ...result }];
   });
   const { rules } = league.setup;
   const playOffs = involving(season.playOffs ?? [], division);
@@ -230,7 +231,7 @@ function divisionView(league: FakeLeague, season: FakeSeason, division: number, 
       result,
       manage: isAdministrator ? { changeId, changedBy, changedAt } : null,
     })),
-    standings: standings(teams, played, rules, decidersOf(playOffs, division)),
+    standings: standings(ranked(teams), played, rules, decidersOf(playOffs, division)),
     stats: divisionStats(played),
     version,
   };
@@ -412,7 +413,12 @@ export function answerLeagues(leagues: FakeLeague[], codes: string[], caller: st
   const { expectedVersion } = body as { expectedVersion: number };
   if (expectedVersion !== division.version || season.status === "complete") return failed(409);
   division.version++;
-  if (segments[6] === "teams") {
+  if (segments[8] === "removal") {
+    const { removal } = body as { removal: Removal | null };
+    division.removed = { ...division.removed };
+    if (removal === null) delete division.removed[segments[7]!];
+    else division.removed[segments[7]!] = removal;
+  } else if (segments[6] === "teams") {
     const { name } = body as { name: string };
     division.teams = division.teams.map((team, index) => (segments[7] === `t${index + 1}` ? name : team));
     league.version++;

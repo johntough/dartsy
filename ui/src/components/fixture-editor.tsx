@@ -18,6 +18,8 @@ import { divisionNames, type EditedSeason, editedDivisions, scheduleOf, type Sav
 import { useToast } from "@/hooks/use-toast";
 import { type FixtureEdits, withEdit } from "@/lib/fixture-edits";
 import {
+  activeFixtures,
+  activeTeams,
   countsText,
   formatDate,
   type MatchDay,
@@ -74,6 +76,9 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
   const isLive = season.status === "live";
   const isDraft = season.status === "draft";
   const unsaved = editedDivisions(edits);
+  const active = activeTeams(teams);
+  /** Not to be played: one of its teams was removed (D50). */
+  const isOff = (fixture: Fixture) => activeFixtures([fixture], teams).length === 0;
   const nameOf = (teamId: string) => teams.find((team) => team.teamId === teamId)!.name;
   const nameFixture = ({ homeId, awayId }: FixtureInputs) => `${nameOf(homeId)} v ${nameOf(awayId)}`;
 
@@ -180,7 +185,7 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
             <AddToSchedule
               // Each division has its own next fixture.
               key={number}
-              division={division}
+              division={{ ...division, teams: active }}
               schedule={schedule}
               isLive={isLive}
               hasOthers={divisions.length > 1}
@@ -213,7 +218,7 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
                   </Button>
                 )}
               </div>
-              {warnings(day, teams, startDate).map((warning) => (
+              {warnings({ ...day, fixtures: activeFixtures(day.fixtures, teams) }, active, startDate).map((warning) => (
                 <p key={warning} className="flex items-center gap-2 text-sm text-amber-800 dark:text-amber-300">
                   <TriangleAlert aria-hidden className="h-4 w-4 shrink-0" />
                   {warning}
@@ -242,6 +247,7 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
                     <span className="min-w-0 flex-1 py-2 wrap-break-word">
                       {nameOf(fixture.homeId)} <span className="text-muted-foreground">v</span> {nameOf(fixture.awayId)}
                       {fixture.isPostponed && <> <PostponedTag /></>}
+                      {isOff(fixture) && <span className="text-sm text-muted-foreground"> · Team removed</span>}
                     </span>
                     {isDraft && (
                       <RowButton
@@ -250,7 +256,7 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
                         onClick={() => change(`${nameFixture(swapSides(fixture))}: sides swapped`, { fixtures: replaceFixture(fixtures, swapSides(fixture)) })}
                       />
                     )}
-                    {season.status !== "complete" && (
+                    {season.status !== "complete" && !isOff(fixture) && (
                       <RowButton label={`Change ${nameFixture(fixture)}`} icon={Pencil} onClick={() => setEditing(fixture)} />
                     )}
                     {isDraft && (
@@ -266,7 +272,7 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
                 ))}
               </ul>
               {season.status !== "complete" && freeWeeks.length < MAX_FREE_WEEKS && (
-                <LeftOver day={day} teams={teams} onAdd={(week) => addFreeWeek(week, false)} />
+                <LeftOver day={{ ...day, fixtures: activeFixtures(day.fixtures, teams) }} teams={active} onAdd={(week) => addFreeWeek(week, false)} />
               )}
             </section>
           ))}

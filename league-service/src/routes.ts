@@ -20,6 +20,7 @@ export const ROUTE_KEYS = [
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/fixtures',
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/fixtures/{fixtureId}/result',
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/teams/{teamId}',
+  'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/teams/{teamId}/removal',
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/play-offs/{playOffId}',
   'DELETE /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/play-offs/{playOffId}',
   'POST /leagues/{leagueId}/invitations',

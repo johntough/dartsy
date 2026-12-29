@@ -88,6 +88,10 @@ export default function RunALeaguePage() {
           If a match can&apos;t be played on its date, select the calendar beside it in <Ui>Fixtures</Ui>. Give it a new date, or{" "}
           <Ui>Postpone</Ui> it until you have one.
         </p>
+        <p>
+          If a team folds, open <Ui>Manage</Ui> and select <Ui>Remove a team</Ui>. Its results are void unless you choose to keep them, and you
+          can put it back.
+        </p>
         <p>Teams level on points are separated by games difference, then by the matches between them.</p>
       </Step>
       <Step number={7} title="Get some help">
