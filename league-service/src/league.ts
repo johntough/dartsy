@@ -1,6 +1,7 @@
 import { PRINTABLE, normaliseKey } from '@dartsy/shared/names';
 import { z } from 'zod';
 import type { Fixture, FreeWeek } from './fixture-rules';
+import { decidersOf, involving, sideId } from './play-off-rules';
 import { type MatchResult, isCheckout } from './result-rules';
 import { type StandingsRow, standings } from './standings';
 import { type DivisionStats, divisionStats } from './stats';
@@ -204,6 +205,29 @@ export const SaveResultRequestSchema = z
 
 export type SaveResultRequest = z.infer<typeof SaveResultRequestSchema>;
 
+const SideSchema = z.string().regex(/^\d\/\w+$/);
+
+const playOffFields = {
+  title: z.string().trim().min(1).max(40).regex(PRINTABLE),
+  date: DateSchema,
+  /** Odd, so that somebody wins. */
+  bestOf: z.number().int().min(1).max(31).refine((bestOf) => bestOf % 2 === 1, { message: "A play-off can't be drawn" }),
+  homeId: SideSchema,
+  awayId: SideSchema,
+  result: MatchResultSchema.nullable(),
+};
+
+/**
+ * PUT .../play-offs/{playOffId}: makes or changes a play-off, with its result once there is one (D48). `expectedChangeId`
+ * is that of the one the caller saw, or null for a new one.
+ */
+export const SavePlayOffRequestSchema = z.object({ ...playOffFields, expectedChangeId: z.string().nullable() });
+
+export type SavePlayOffRequest = z.infer<typeof SavePlayOffRequestSchema>;
+
+/** Made by the browser, as a fixture's is. */
+export const PlayOffIdSchema = z.string().regex(/^[\w-]{8}$/);
+
 /** POST /league-invitations/check and /accept. In the body, so that it's in no access log. */
 export const InvitationRequestSchema = z.object({ code: z.string() });
 
@@ -319,6 +343,20 @@ export const StoredResultSchema = MatchResultSchema.extend({
 });
 
 export type StoredResult = z.infer<typeof StoredResultSchema>;
+
+/** An extra match once the season has finished (D48). It's the season's, as its teams can be from two divisions. */
+export const StoredPlayOffSchema = z.object({
+  ...playOffFields,
+  leagueId: z.string(),
+  seasonId: z.string(),
+  playOffId: z.string(),
+  /** As a result's. */
+  changeId: z.string(),
+  changedBy: z.string(),
+  changedAt: z.string(),
+});
+
+export type StoredPlayOff = z.infer<typeof StoredPlayOffSchema>;
 
 /** A division and what's been played in it, in no particular order. */
 export interface PlayedDivision {
@@ -473,6 +511,8 @@ export const PublicLeagueSchema = z.object({
 
 export type PublicLeague = z.infer<typeof PublicLeagueSchema>;
 
+const PublicSideSchema = z.object({ teamId: z.string(), division: z.number(), name: z.string() });
+
 /** What they're shown of a division. */
 export const PublicDivisionSchema = z.object({
   season: z.object({
@@ -499,6 +539,24 @@ export const PublicDivisionSchema = z.object({
       oneEighties: z.array(z.object({ teamId: z.string(), player: z.string(), count: z.number() })),
       checkouts: z.array(z.object({ teamId: z.string(), player: z.string(), score: z.number() })),
       bestLegs: z.array(z.object({ teamId: z.string(), player: z.string(), darts: z.number() })),
+    }),
+  ),
+  playOffs: z.array(
+    z.object({
+      playOffId: z.string(),
+      title: z.string(),
+      date: z.string(),
+      bestOf: z.number(),
+      home: PublicSideSchema,
+      away: PublicSideSchema,
+      result: z
+        .object({
+          score: z.object({ home: z.number(), away: z.number() }),
+          oneEighties: z.array(z.object({ teamId: z.string(), player: z.string(), count: z.number() })),
+          checkouts: z.array(z.object({ teamId: z.string(), player: z.string(), score: z.number() })),
+          bestLegs: z.array(z.object({ teamId: z.string(), player: z.string(), darts: z.number() })),
+        })
+        .nullable(),
     }),
   ),
   standings: z.array(
@@ -531,6 +589,28 @@ export interface ResultView extends MatchResult {
   manage: { changeId: string; changedBy: string; changedAt: string } | null;
 }
 
+/** A play-off's team. */
+export interface Side {
+  /** With its division, as another's can have the same: "2/t3". */
+  teamId: string;
+  division: number;
+  name: string;
+}
+
+/** A play-off, in the view of each division with a team in it. */
+export interface PlayOffView {
+  playOffId: string;
+  title: string;
+  date: string;
+  bestOf: number;
+  home: Side;
+  away: Side;
+  /** Its players' `teamId` is a side's. */
+  result: MatchResult | null;
+  /** For administrators only, as a result's. */
+  manage: { changeId: string; changedBy: string; changedAt: string } | null;
+}
+
 /** One division of a season, as GET .../divisions/{division} returns it. */
 export interface DivisionView {
   season: { seasonId: string; name: string; startDate: string; status: SeasonStatus; rules: Rules; divisionCount: number };
@@ -542,12 +622,30 @@ export interface DivisionView {
   freeWeeks: FreeWeek[];
   /** In the order of their fixtures. */
   results: ResultView[];
+  /** Soonest first, played or not. They count in neither the matches nor the stats, only in the order of teams level on points (D48). */
+  playOffs: PlayOffView[];
   standings: StandingsRow[];
   stats: DivisionStats;
   version: number;
 }
 
-export function toDivisionView(season: StoredSeason, { division: stored, results }: PlayedDivision, isAdministrator: boolean): DivisionView {
+/** Some divisions' teams as play-offs know them, by their IDs there. */
+export function sidesIn(divisions: readonly StoredDivision[]): Map<string, Side> {
+  return new Map(
+    divisions.flatMap(({ division, teams }) =>
+      teams.map(({ teamId, name }) => [sideId(division, teamId), { teamId: sideId(division, teamId), division, name }] as const),
+    ),
+  );
+}
+
+/** `playOffs` are the season's, and `sides` has the teams of those with one from this division. */
+export function toDivisionView(
+  season: StoredSeason,
+  { division: stored, results }: PlayedDivision,
+  isAdministrator: boolean,
+  playOffs: readonly StoredPlayOff[],
+  sides: ReadonlyMap<string, Side>,
+): DivisionView {
   const { seasonId, name, startDate, status, rules, fixtureCounts } = season;
   const { division, teams, fixtures, freeWeeks, version } = stored;
   const byFixture = new Map(results.map((result) => [result.fixtureId, result]));
@@ -555,6 +653,7 @@ export function toDivisionView(season: StoredSeason, { division: stored, results
     const result = byFixture.get(fixtureId);
     return result === undefined ? [] : [{ homeId, awayId, ...result }];
   });
+  const shown = involving(playOffs, division);
   return {
     season: { seasonId, name, startDate, status, rules, divisionCount: fixtureCounts.length },
     division,
@@ -569,7 +668,17 @@ export function toDivisionView(season: StoredSeason, { division: stored, results
       bestLegs,
       manage: isAdministrator ? { changeId, changedBy, changedAt } : null,
     })),
-    standings: standings(teams, played, rules),
+    playOffs: shown.map(({ playOffId, title, date, bestOf, homeId, awayId, result, changeId, changedBy, changedAt }) => ({
+      playOffId,
+      title,
+      date,
+      bestOf,
+      home: sides.get(homeId)!,
+      away: sides.get(awayId)!,
+      result,
+      manage: isAdministrator ? { changeId, changedBy, changedAt } : null,
+    })),
+    standings: standings(teams, played, rules, decidersOf(shown, division)),
     stats: divisionStats(played),
     version,
   };

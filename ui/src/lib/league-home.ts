@@ -151,6 +151,8 @@ export interface ManageActions {
   editFixtures: boolean;
   renameTeams: boolean;
   finish: boolean;
+  /** Once it has finished (D48). */
+  addPlayOff: boolean;
   reopen: boolean;
   /** Only if there turn out to be no results in any division. */
   backToDraft: boolean;
@@ -166,6 +168,7 @@ export function manageActions({ seasons, role }: League, season: Season | null):
     editFixtures: status === "draft" || status === "live",
     renameTeams: status === "draft" || status === "live",
     finish: status === "live",
+    addPlayOff: status === "complete",
     reopen: status === "complete" && !has("live"),
     backToDraft: status === "live" && !has("draft"),
     deleteDraft: status === "draft",

@@ -55,6 +55,12 @@ it("makes a league under its creator's profile name, takes a season live, lists 
   expect(JSON.parse(shown.body!)).toMatchObject({ standings: entered.body.standings, stats: { highestCheckouts: [{ score: 121 }] } });
   expect((await call('PUT', `${season}/status`, { status: 'draft', expectedVersion: 3 })).status).toBe(409);
 
+  // A play-off once it has finished, in both its teams' divisions.
+  expect((await call('PUT', `${season}/status`, { status: 'complete', expectedVersion: 3 })).status).toBe(200);
+  const playOff = { title: 'Promotion', date: '2027-05-03', bestOf: 11, homeId: '1/t3', awayId: '2/t1', result: null, expectedChangeId: null };
+  expect((await call('PUT', `${season}/divisions/1/play-offs/playoff1`, playOff)).status).toBe(200);
+  expect((await call('GET', `${season}/divisions/2`)).body.playOffs).toMatchObject([{ home: { name: 'Plough' }, away: { name: 'Railway' } }]);
+
   // Two people open the same invitation at the same moment: one gets it.
   const { code } = (await call('POST', `/leagues/${LEAGUE_ID}/invitations`)).body;
   const accepted = await Promise.all(['bob', 'carol'].map((subject) => call('POST', '/league-invitations/accept', { code }, subject)));

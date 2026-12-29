@@ -99,18 +99,38 @@ export function TeamSelect({ label, value, onChange, choices, canBeFree = false,
       </option>
     ));
   return (
+    <Picker ref={ref} label={label} value={value} onChange={onChange}>
+      <option value="">{label.split(" ")[0]}</option>
+      {canBeFree && <option value={FREE_WEEK_SIDE}>Free week</option>}
+      {options(choices.free)}
+      {choices.playing.length > 0 && <optgroup label="Already playing that day">{options(choices.playing)}</optgroup>}
+    </Picker>
+  );
+}
+
+interface PickerProps {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  ref?: React.Ref<HTMLSelectElement>;
+  /** Its options. */
+  children: React.ReactNode;
+}
+
+/** The device's own picker. */
+export function Picker({ label, value, onChange, disabled, ref, children }: PickerProps) {
+  return (
     <div className="relative">
       <select
         ref={ref}
         aria-label={label}
         value={value}
+        disabled={disabled}
         onChange={(event) => onChange(event.target.value)}
         className="h-12 w-full appearance-none truncate rounded-md border border-input bg-background pl-3 pr-8 text-base focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background"
       >
-        <option value="">{label.split(" ")[0]}</option>
-        {canBeFree && <option value={FREE_WEEK_SIDE}>Free week</option>}
-        {options(choices.free)}
-        {choices.playing.length > 0 && <optgroup label="Already playing that day">{options(choices.playing)}</optgroup>}
+        {children}
       </select>
       <ChevronDown aria-hidden className="pointer-events-none absolute right-2.5 top-4 h-4 w-4 text-muted-foreground" />
     </div>

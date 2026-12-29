@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { StoredCode } from '@dartsy/shared/creation-codes';
 import type { StoredLeague } from '../src/league';
 import type { LeagueRepository } from '../src/league-service';
-import { LEAGUE_ID, SEASON_ID, fixture, freeWeek, listedSeason, storedCode, storedDivision, storedLeague, storedResult, storedSeason, uuid } from './fakes';
+import { LEAGUE_ID, SEASON_ID, fixture, freeWeek, listedSeason, storedCode, storedDivision, storedLeague, storedPlayOff, storedResult, storedSeason, uuid } from './fakes';
 
 const AT = '2026-12-27T12:00:00.000Z';
 
@@ -405,6 +405,67 @@ export function leagueRepositoryContract(name: string, setUp: SetUp): void {
         await repository.addInvitation(invited, 1, invitation);
         expect(await repository.delete(invited)).toBe(true);
         expect(await repository.findIdByInvitation('hash-1')).toBeUndefined();
+      });
+    });
+
+    describe('play-offs', () => {
+      async function withFinishedSeason(): Promise<void> {
+        await withSeason();
+        const listing = storedLeague({ seasons: [listedSeason('complete')], version: 3 });
+        await repository.replaceSeason(listing, 2, storedSeason({ status: 'complete', version: 2 }), 1);
+      }
+      const found = () => repository.findPlayOffs(LEAGUE_ID, SEASON_ID, true);
+      const version = async () => (await repository.findSeason(LEAGUE_ID, SEASON_ID, true))?.version;
+      const RESULT = { score: { home: 7, away: 5 }, oneEighties: [{ teamId: '1/t1', player: 'Dave', count: 2 }], checkouts: [], bestLegs: [] };
+
+      it("stores, replaces and deletes one, and the season's version goes up each time", async () => {
+        await withFinishedSeason();
+        expect(await repository.savePlayOff(storedPlayOff(1), null)).toBe(true);
+        expect(await found()).toEqual([storedPlayOff(1)]);
+        const played = storedPlayOff(1, { result: RESULT, changeId: 'change-2' });
+        expect(await repository.savePlayOff(played, 'change-1')).toBe(true);
+        expect(await repository.savePlayOff(storedPlayOff(2), null)).toBe(true);
+        expect((await found()).toSorted((a, b) => a.playOffId.localeCompare(b.playOffId))).toEqual([played, storedPlayOff(2)]);
+        expect(await repository.deletePlayOff(played)).toBe(true);
+        expect(await repository.findPlayOffs(LEAGUE_ID, SEASON_ID)).toHaveLength(1);
+        expect(await version()).toBe(6);
+        // In no division's results.
+        expect((await repository.findPlayedDivision(LEAGUE_ID, SEASON_ID, 1))!.results).toEqual([]);
+        expect(await repository.findPlayOffs(LEAGUE_ID, uuid(199))).toEqual([]);
+      });
+
+      it('changes nothing if the one stored is not the one expected', async () => {
+        await withFinishedSeason();
+        const other = storedPlayOff(1, { changeId: 'change-9' });
+        expect(await repository.savePlayOff(other, 'change-1')).toBe(false);
+        expect(await repository.deletePlayOff(other)).toBe(false);
+        await repository.savePlayOff(storedPlayOff(1), null);
+        expect(await repository.savePlayOff(other, null)).toBe(false);
+        expect(await repository.savePlayOff(other, 'change-8')).toBe(false);
+        expect(await repository.deletePlayOff(other)).toBe(false);
+        expect(await found()).toEqual([storedPlayOff(1)]);
+        expect(await version()).toBe(3);
+      });
+
+      it('changes nothing unless the season has finished', async () => {
+        await withFinishedSeason();
+        await repository.savePlayOff(storedPlayOff(1), null);
+        const listing = storedLeague({ seasons: [listedSeason('live')], version: 4 });
+        expect(await repository.replaceSeason(listing, 3, storedSeason({ status: 'live', version: 4 }), 3)).toBe(true);
+        expect(await repository.savePlayOff(storedPlayOff(2), null)).toBe(false);
+        expect(await repository.deletePlayOff(storedPlayOff(1))).toBe(false);
+        expect(await repository.savePlayOff(storedPlayOff(1, { seasonId: uuid(199) }), null)).toBe(false);
+        expect(await found()).toEqual([storedPlayOff(1)]);
+      });
+
+      it('lose the name of an administrator who has gone, and go with their league', async () => {
+        await withFinishedSeason();
+        await repository.savePlayOff(storedPlayOff(1), null);
+        await repository.savePlayOff(storedPlayOff(2, { changedBy: 'Bob' }), null);
+        await repository.replaceChangedBy(LEAGUE_ID, 'Alice', 'Deleted player');
+        expect((await found()).map(({ changedBy }) => changedBy).toSorted()).toEqual(['Bob', 'Deleted player']);
+        while (await repository.deleteSomeContents(LEAGUE_ID));
+        expect(await found()).toEqual([]);
       });
     });
 

@@ -11,6 +11,7 @@ import {
   type SeasonStatus,
   type StoredDivision,
   type StoredLeague,
+  type StoredPlayOff,
   type StoredResult,
   type StoredSeason,
   listingOf,
@@ -158,6 +159,25 @@ export function storedResult(n: number, change: Partial<StoredResult> = {}): Sto
   };
 }
 
+/** Test play-off `n`: Division 1's first two teams, unless changed, still to be played. */
+export function storedPlayOff(n: number, change: Partial<StoredPlayOff> = {}): StoredPlayOff {
+  return {
+    leagueId: LEAGUE_ID,
+    seasonId: SEASON_ID,
+    playOffId: `playoff${n}`,
+    title: 'Play-off',
+    date: '2027-05-03',
+    bestOf: 13,
+    homeId: '1/t1',
+    awayId: '1/t2',
+    result: null,
+    changeId: `change-${n}`,
+    changedBy: 'Alice',
+    changedAt: '2027-05-01T12:00:00.000Z',
+    ...change,
+  };
+}
+
 const seasonKey = (leagueId: string, seasonId: string) => `${leagueId}/${seasonId}`;
 const divisionKey = (leagueId: string, seasonId: string, division: number) => `${leagueId}/${seasonId}/${division}`;
 
@@ -173,10 +193,11 @@ export class FakeLeagueRepository implements LeagueRepository {
   readonly seasons = new Map<string, StoredSeason>();
   readonly divisions = new Map<string, StoredDivision>();
   readonly results = new Map<string, StoredResult>();
+  readonly playOffs = new Map<string, StoredPlayOff>();
   /** By their hashes. */
   readonly codes = new Map<string, StoredCode>();
   /** Which finds asked for a strongly consistent read: the fake is always consistent. */
-  readonly finds: { what: 'league' | 'season' | 'division'; consistent: boolean }[] = [];
+  readonly finds: { what: 'league' | 'season' | 'division' | 'playOffs'; consistent: boolean }[] = [];
   /** Run once, before the next write: another change getting in first. */
   beforeWrite: (() => void) | undefined;
 
@@ -331,6 +352,30 @@ export class FakeLeagueRepository implements LeagueRepository {
     return true;
   }
 
+  async findPlayOffs(leagueId: string, seasonId: string, consistent = false): Promise<StoredPlayOff[]> {
+    this.finds.push({ what: 'playOffs', consistent });
+    const prefix = `${seasonKey(leagueId, seasonId)}/`;
+    return [...this.playOffs].filter(([key]) => key.startsWith(prefix)).map(([, playOff]) => structuredClone(playOff));
+  }
+
+  async savePlayOff(playOff: StoredPlayOff, expectedChangeId: string | null): Promise<boolean> {
+    return this.changePlayOff(playOff, expectedChangeId, (key) => this.playOffs.set(key, structuredClone(playOff)));
+  }
+
+  async deletePlayOff(playOff: StoredPlayOff): Promise<boolean> {
+    return this.changePlayOff(playOff, playOff.changeId, (key) => this.playOffs.delete(key));
+  }
+
+  private changePlayOff(playOff: StoredPlayOff, expectedChangeId: string | null, change: (key: string) => void): boolean {
+    this.interrupt();
+    const key = `${seasonKey(playOff.leagueId, playOff.seasonId)}/${playOff.playOffId}`;
+    const season = this.storedSeason(playOff);
+    if (season?.status !== 'complete' || (this.playOffs.get(key)?.changeId ?? null) !== expectedChangeId) return false;
+    season.version++;
+    change(key);
+    return true;
+  }
+
   async replaceTeams(league: StoredLeague, expectedVersion: number, division: StoredDivision, expectedDivisionVersion: number): Promise<boolean> {
     this.interrupt();
     if (!this.isAt(league, expectedVersion) || this.storedDivision(division)?.version !== expectedDivisionVersion) return false;
@@ -365,7 +410,7 @@ export class FakeLeagueRepository implements LeagueRepository {
   }
 
   async replaceChangedBy(leagueId: string, name: string, replacement: string): Promise<void> {
-    for (const result of this.results.values()) {
+    for (const result of [...this.results.values(), ...this.playOffs.values()]) {
       if (result.leagueId === leagueId && result.changedBy === name) result.changedBy = replacement;
     }
   }
@@ -383,7 +428,7 @@ export class FakeLeagueRepository implements LeagueRepository {
   async deleteSomeContents(leagueId: string): Promise<boolean> {
     const under = (items: Map<string, unknown>) =>
       [...items.keys()].filter((key) => key.startsWith(leagueId)).map((key) => () => items.delete(key));
-    const deletes = [...under(this.seasons), ...under(this.divisions), ...under(this.results)];
+    const deletes = [...under(this.seasons), ...under(this.divisions), ...under(this.results), ...under(this.playOffs)];
     deletes.slice(0, FakeLeagueRepository.BATCH).forEach((run) => run());
     return deletes.length > FakeLeagueRepository.BATCH;
   }

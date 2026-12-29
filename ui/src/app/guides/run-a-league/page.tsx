@@ -100,6 +100,10 @@ export default function RunALeaguePage() {
             other season is live.
           </li>
           <li>
+            If teams are level, or two divisions have a promotion match, select <Ui>Add a play-off</Ui> in the finished season&apos;s{" "}
+            <Ui>Fixtures</Ui>. Between two teams level on points in one division, it decides which is higher in the table.
+          </li>
+          <li>
             Then <Ui>Create a season</Ui> with a new code. Last season&apos;s teams and rules are filled in, and you can move teams up or down
             a division.
           </li>

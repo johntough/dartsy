@@ -68,6 +68,7 @@
     "src/lib/league-results.ts",
     "src/lib/fixtures.ts",
     "src/lib/free-weeks.ts",
+    "src/lib/play-offs.ts",
     "src/lib/fixture-edits.ts",
     "src/lib/return-to.ts",
     "src/lib/tabs.ts",

@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { differenceText, placeText } from "@/lib/league-home";
 import type { PlayedDivision, Standing } from "@/lib/league";
+import { isDecidedByPlayOff } from "@/lib/play-offs";
 import { cn } from "@/lib/utils";
 
 interface LeagueTableProps {
@@ -85,6 +86,7 @@ export default function LeagueTable({ division, showsDetail, onShowDetail }: Lea
           </tbody>
         </table>
       </div>
+      {isDecidedByPlayOff(division) && <p className="mt-2 px-2 text-sm text-muted-foreground">Teams level on points are in order of their play-off.</p>}
       <div className="mt-2 flex justify-center">
         <Button variant="ghost" className="h-11 text-base text-primary" aria-expanded={showsDetail} onClick={() => onShowDetail(!showsDetail)}>
           {showsDetail ? "Hide detail" : "View detail"}

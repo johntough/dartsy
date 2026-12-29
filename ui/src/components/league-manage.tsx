@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useState } from "react";
-import { CalendarDays, CalendarPlus, Flag, type LucideIcon, Pencil, RotateCcw, Settings, ShieldCheck, Trash2, Undo2, Users } from "lucide-react";
+import { CalendarDays, CalendarPlus, Flag, type LucideIcon, Pencil, RotateCcw, Settings, ShieldCheck, Trash2, Trophy, Undo2, Users } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import LeagueDetailsDialog from "@/components/league-details-dialog";
 import {
@@ -30,6 +30,7 @@ interface LeagueManageProps {
   /** Whether Finish season is being asked about: the page suggests it too. */
   isFinishing: boolean;
   onFinishing: (isFinishing: boolean) => void;
+  onAddPlayOff: () => void;
   onLeague: (league: League) => void;
   onDivision: (division: PlayedDivision) => void;
   onReload: () => Promise<unknown>;
@@ -41,7 +42,7 @@ type Dialog = "season" | "teams" | "reopen" | "draft" | "deleteDraft" | "details
  * What a league's administrators can do besides entering results (spec: leagues, D46), in a menu so that the page stays
  * simple. Only what's possible for the season showing is offered; league-service refuses anyone else.
  */
-export default function LeagueManage({ league, season, division, isFinishing, onFinishing, onLeague, onDivision, onReload }: LeagueManageProps) {
+export default function LeagueManage({ league, season, division, isFinishing, onFinishing, onAddPlayOff, onLeague, onDivision, onReload }: LeagueManageProps) {
   const { open, swap } = useApp();
   const { toast } = useToast();
   const { isSaving, run } = useLeagueChange(onReload);
@@ -104,6 +105,11 @@ export default function LeagueManage({ league, season, division, isFinishing, on
               {can.finish && (
                 <Item icon={Flag} onClick={choose(() => onFinishing(true))}>
                   Finish season
+                </Item>
+              )}
+              {can.addPlayOff && division !== null && (
+                <Item icon={Trophy} onClick={choose(onAddPlayOff)}>
+                  Add a play-off
                 </Item>
               )}
               {can.reopen && (

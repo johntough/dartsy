@@ -28,6 +28,7 @@
     "src/fixture-rules.ts",
     "src/league.ts",
     "src/league-service.ts",
+    "src/play-off-rules.ts",
     "src/ranking.ts",
     "src/result-rules.ts",
     "src/standings.ts",

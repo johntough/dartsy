@@ -48,7 +48,7 @@ export function FinishSeasonDialog({ leagueId, season, ...ask }: AskProps & { le
     <ActionDialog
       {...ask}
       title={`Finish ${season.name}?`}
-      description={`${left} Its results are then fixed. You can reopen it if no other season is live.`}
+      description={`${left} Its results are then fixed, but you can add play-offs. You can reopen it if no other season is live.`}
       action="Finish Season"
       canAct={counts.kind !== "loading"}
     />

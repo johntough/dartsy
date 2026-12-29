@@ -26,6 +26,8 @@ import {
   StoredDivisionSchema,
   type StoredLeague,
   StoredLeagueSchema,
+  type StoredPlayOff,
+  StoredPlayOffSchema,
   type StoredResult,
   StoredResultSchema,
   type StoredSeason,
@@ -38,7 +40,7 @@ import type { CodeUse, LeagueRepository } from './league-service';
 
 /*
  * dartsy-leagues (spec: leagues, Data model): partition key leagueId, sort key itemKey. A league's own item, its
- * administrators, seasons, divisions and results are together under its ID. An address is under a partition key of its own, so that
+ * administrators, seasons, divisions, results and play-offs are together under its ID. An address is under a partition key of its own, so that
  * storing it only if it isn't there makes it unique. So is what finds an invitation's league, under its code's hash. The
  * codes to create a league or season with are all under one partition key (spec: creation-codes, D6).
  *
@@ -62,6 +64,10 @@ const seasonKey = (seasonId: string) => `${SEASON_PREFIX}${seasonId}#INFO`;
 const divisionPrefix = (seasonId: string, division: number) => `${SEASON_PREFIX}${seasonId}#D${division}#`;
 const divisionKey = (seasonId: string, division: number) => `${divisionPrefix(seasonId, division)}DIVISION`;
 const resultKey = ({ seasonId, division, fixtureId }: StoredResult) => `${divisionPrefix(seasonId, division)}RESULT#${fixtureId}`;
+
+/** Beside the divisions, as a play-off can be between two of them. */
+const playOffPrefix = (seasonId: string) => `${SEASON_PREFIX}${seasonId}#PLAYOFF#`;
+const playOffKey = ({ seasonId, playOffId }: StoredPlayOff) => `${playOffPrefix(seasonId)}${playOffId}`;
 
 /** The most BatchWriteItem takes, and BatchGetItem. */
 const WRITE_BATCH = 25;
@@ -258,6 +264,47 @@ export class DynamoDbLeagueRepository implements LeagueRepository {
     };
   }
 
+  async findPlayOffs(leagueId: string, seasonId: string, consistent = false): Promise<StoredPlayOff[]> {
+    const items = await this.queryAll({
+      KeyConditionExpression: 'leagueId = :leagueId AND begins_with(itemKey, :prefix)',
+      ExpressionAttributeValues: { ':leagueId': leagueId, ':prefix': playOffPrefix(seasonId) },
+      ConsistentRead: consistent,
+    });
+    return items.map((item) => StoredPlayOffSchema.parse(item));
+  }
+
+  async savePlayOff(playOff: StoredPlayOff, expectedChangeId: string | null): Promise<boolean> {
+    const Item = { ...playOff, itemKey: playOffKey(playOff) };
+    const lost = await this.transact([
+      expectedChangeId === null ? this.putNew(Item) : { Put: { TableName: this.tableName, Item, ...isChange(expectedChangeId) } },
+      this.whileFinished(playOff),
+    ]);
+    return lost === undefined;
+  }
+
+  async deletePlayOff(playOff: StoredPlayOff): Promise<boolean> {
+    const Key = { leagueId: playOff.leagueId, itemKey: playOffKey(playOff) };
+    const lost = await this.transact([
+      { Delete: { TableName: this.tableName, Key, ...isChange(playOff.changeId) } },
+      this.whileFinished(playOff),
+    ]);
+    return lost === undefined;
+  }
+
+  /** The season's version goes up, so that it can't be reopened at the same moment. */
+  private whileFinished({ leagueId, seasonId }: StoredPlayOff): Write {
+    return {
+      Update: {
+        TableName: this.tableName,
+        Key: { leagueId, itemKey: seasonKey(seasonId) },
+        UpdateExpression: 'ADD version :one',
+        ConditionExpression: '#status = :complete',
+        ExpressionAttributeNames: { '#status': 'status' },
+        ExpressionAttributeValues: { ':one': 1, ':complete': 'complete' },
+      },
+    };
+  }
+
   async replaceTeams(league: StoredLeague, expectedVersion: number, division: StoredDivision, expectedDivisionVersion: number): Promise<boolean> {
     const lost = await this.transact([
       this.putOver(toItem(league), expectedVersion),
@@ -304,7 +351,7 @@ export class DynamoDbLeagueRepository implements LeagueRepository {
     return (await this.transact([this.putOver(toItem(league), expectedVersion), ...writes])) === undefined;
   }
 
-  /** Only results have a changedBy. Their changeId stays, so a correction being made meanwhile is still accepted. */
+  /** Only results and play-offs have a changedBy. Their changeId stays, so a correction being made meanwhile is still accepted. */
   async replaceChangedBy(leagueId: string, name: string, replacement: string): Promise<void> {
     const results = await this.queryAll({
       KeyConditionExpression: 'leagueId = :leagueId AND begins_with(itemKey, :seasons)',

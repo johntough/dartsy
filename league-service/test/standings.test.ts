@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type PlayedMatch, standings } from '../src/standings';
+import { type Decider, type PlayedMatch, standings } from '../src/standings';
 
 const POINTS = { win: 3, draw: 1 };
 /** Teams with their ID for a name. */
@@ -11,8 +11,8 @@ const matches = (text: string): PlayedMatch[] =>
     return { homeId: homeId!, awayId: awayId!, score: { home: Number(home), away: Number(away) } };
   });
 /** "1 A, 2= B, 2= C" */
-const order = (ids: string, played: PlayedMatch[], points: { win: number; draw: number | null } = POINTS) =>
-  standings(teams(ids), played, points)
+const order = (ids: string, played: PlayedMatch[], points: { win: number; draw: number | null } = POINTS, playOffs: Decider[] = []) =>
+  standings(teams(ids), played, points, playOffs)
     .map(({ position, isShared, teamId }) => `${position}${isShared ? '=' : ''} ${teamId}`)
     .join(', ');
 
@@ -76,6 +76,42 @@ describe('standings', () => {
 
   it('gives teams that nothing separates the same position, and the next team the one after them all', () => {
     expect(order('CBAD', matches('A 7-5 B, B 7-5 C, C 7-5 A, D 5-7 A, D 5-7 B, D 5-7 C'))).toBe('1= A, 1= B, 1= C, 4 D');
+  });
+
+  describe('with play-offs (D48)', () => {
+    /** "A B" is A beating B. */
+    const decided = (ids: string, played: string, ...playOffs: string[]) =>
+      order(ids, matches(played), POINTS, playOffs.map((pair) => ({ winnerId: pair[0]!, loserId: pair[2]! })));
+    // Level on points: B first on games difference, then C, then A. D has none.
+    const LEVEL = 'B 10-2 D, C 9-3 D, A 7-5 D';
+
+    it('puts the winner just above the loser, ahead of games difference, and moves nobody else past another', () => {
+      expect(decided('ABCD', LEVEL)).toBe('1 B, 2 C, 3 A, 4 D');
+      expect(decided('ABCD', LEVEL, 'A B')).toBe('1 A, 2 B, 3 C, 4 D');
+      expect(decided('ABCD', LEVEL, 'A C')).toBe('1 B, 2 A, 3 C, 4 D');
+    });
+
+    it('changes nothing if the winner is above already, or the two are not level on points', () => {
+      expect(decided('ABCD', LEVEL, 'B A')).toBe('1 B, 2 C, 3 A, 4 D');
+      expect(decided('ABCD', LEVEL, 'D A')).toBe('1 B, 2 C, 3 A, 4 D');
+    });
+
+    it('separates teams that shared a position', () => {
+      expect(decided('ABC', 'A 7-5 C, B 7-5 C', 'B A')).toBe('1 B, 2 A, 3 C');
+      expect(decided('ABCD', 'A 7-5 D, B 7-5 D, C 7-5 D', 'C A')).toBe('1 C, 2= A, 2= B, 4 D');
+    });
+
+    it('takes them in turn, the later having the last word', () => {
+      expect(decided('ABCD', LEVEL, 'A B', 'C A')).toBe('1 C, 2 A, 3 B, 4 D');
+      expect(decided('ABCD', LEVEL, 'A B', 'B A')).toBe('1 B, 2 A, 3 C, 4 D');
+    });
+
+    it('leaves what each team has as it was', () => {
+      const played = matches(LEVEL);
+      const byTeam = (deciders: Decider[]) =>
+        standings(teams('ABCD'), played, POINTS, deciders).map(({ position: _, ...row }) => row).toSorted((a, b) => (a.teamId < b.teamId ? -1 : 1));
+      expect(byTeam([{ winnerId: 'A', loserId: 'B' }])).toEqual(byTeam([]));
+    });
   });
 
   it('is the same whatever order results come in', () => {

@@ -177,6 +177,33 @@ export async function saveResult(
   return readPlayedDivision(await response.json());
 }
 
+export interface SavePlayOffRequest {
+  title: string;
+  date: string;
+  bestOf: number;
+  /** With its division: "2/t3". */
+  homeId: string;
+  awayId: string;
+  result: MatchResult | null;
+  /** That of the one being changed, or null for a new one. */
+  expectedChangeId: string | null;
+}
+
+const playOffUrl = (leagueId: string, { season, division }: PlayedDivision, playOffId: string) =>
+  `${seasonUrl(leagueId, season.seasonId)}/divisions/${division}/play-offs/${encodeURIComponent(playOffId)}`;
+
+/** Makes or changes a play-off, with its result once there is one (D48). Returns `shown`, the division showing. */
+export async function savePlayOff(leagueId: string, shown: PlayedDivision, playOffId: string, request: SavePlayOffRequest): Promise<PlayedDivision> {
+  const response = await send(playOffUrl(leagueId, shown, playOffId), asJson("PUT", request), "save the play-off");
+  return readPlayedDivision(await response.json());
+}
+
+/** Deletes one, and returns the same. */
+export async function deletePlayOff(leagueId: string, shown: PlayedDivision, playOffId: string): Promise<PlayedDivision> {
+  const response = await send(playOffUrl(leagueId, shown, playOffId), { method: "DELETE" }, "delete the play-off");
+  return readPlayedDivision(await response.json());
+}
+
 /** Renames a team, from the division as it was read. Changes the league's version too. */
 export async function renameTeam(
   leagueId: string,

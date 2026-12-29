@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FreeWeek } from '../src/fixture-rules';
 import { logger } from '../src/config';
 import { MAX_ADMINISTRATORS, MAX_INVITATIONS, MAX_SEASONS, type SeasonStatus, type StoredLeague } from '../src/league';
+import { MAX_PLAY_OFFS } from '../src/play-off-rules';
 import { DELETE_BUDGET_MS, INVITATION_MS, LeagueService } from '../src/league-service';
 import {
   DIVISIONS,
@@ -21,6 +22,7 @@ import {
   storedCode,
   storedDivision,
   storedLeague,
+  storedPlayOff,
   storedResult,
   storedSeason,
   uuid,
@@ -581,6 +583,7 @@ describe('findDivision', () => {
       fixtures: [fixture(1)],
       freeWeeks: [],
       results: [],
+      playOffs: [],
       standings: [expect.objectContaining({ teamId: 't1', position: 1, isShared: true }), expect.objectContaining({ teamId: 't2' })],
       stats: { most180s: [], highestCheckouts: [], bestLegs: [] },
       version: 1,
@@ -722,6 +725,118 @@ describe('results', () => {
     expect(moved.results).toMatchObject([{ manage: { changedBy: 'Alice' } }]);
     const renamed = await service.renameTeam(LEAGUE_ID, SEASON_ID, '1', 't1', 'alice', { name: 'Bell', expectedVersion: 2 });
     expect(renamed.results).toEqual(moved.results);
+  });
+});
+
+describe('play-offs (D48)', () => {
+  const details = { title: 'Play-off', date: '2027-05-03', bestOf: 13, homeId: '1/t1', awayId: '1/t2' };
+  const won = (home: number, away: number, change = {}) => ({ score: { home, away }, oneEighties: [], checkouts: [], bestLegs: [], ...change });
+  const save = (n: number, change = {}, subject = 'alice', shown = '1') =>
+    service.savePlayOff(LEAGUE_ID, SEASON_ID, shown, `playoff${n}`, subject, { ...details, result: null, expectedChangeId: null, ...change });
+  const remove = (n: number, subject = 'alice') => service.deletePlayOff(LEAGUE_ID, SEASON_ID, '1', `playoff${n}`, subject);
+  const side = (id: string, name: string) => ({ teamId: id, division: Number(id[0]), name });
+  const find = (n: number, subject = 'carol') => service.findDivision(LEAGUE_ID, SEASON_ID, String(n), subject);
+
+  beforeEach(() => withSeason('complete'));
+
+  it('is made, given a result, corrected and deleted, by any administrator', async () => {
+    const made = await save(1, {}, 'bob');
+    const view = { playOffId: 'playoff1', title: 'Play-off', date: '2027-05-03', bestOf: 13, home: side('1/t1', 'Red Lion'), away: side('1/t2', 'Crown') };
+    const manage = { changeId: uuid(901), changedBy: 'Bob', changedAt: NOW };
+    expect(made).toMatchObject({ division: 1, playOffs: [{ ...view, result: null, manage }] });
+    // What it's based on is read as it is now.
+    expect(repository.finds.every(({ consistent }) => consistent)).toBe(true);
+    const result = won(5, 7, { oneEighties: [{ teamId: '1/t2', player: 'Dave', count: 2 }] });
+    const played = await save(1, { result, expectedChangeId: uuid(901) });
+    expect(played.playOffs).toEqual([{ ...view, result, manage: { ...manage, changedBy: 'Alice' } }]);
+    expect(await find(1)).toMatchObject({ playOffs: [{ ...view, result, manage: null }], results: [], stats: { most180s: [] } });
+    expect((await remove(1)).playOffs).toEqual([]);
+    expect(repository.playOffs.size).toBe(0);
+  });
+
+  it("puts its winner above its loser in the table, and counts in nothing else", async () => {
+    // All level with no points: A to Z.
+    expect((await find(1)).standings.map(({ teamId }) => teamId)).toEqual(['t2', 't3', 't1']);
+    const { standings } = await save(1, { result: won(7, 3) });
+    expect(standings).toMatchObject([
+      { teamId: 't1', position: 1, played: 0, points: 0, isShared: false },
+      { teamId: 't2', position: 2, isShared: true },
+      { teamId: 't3', position: 2, isShared: true },
+    ]);
+  });
+
+  it('can be between divisions, and is then in both, changing neither table', async () => {
+    const before = [(await find(1)).standings, (await find(2)).standings];
+    await save(1, { title: 'Promotion', homeId: '1/t3', awayId: '2/t2', result: won(2, 7) });
+    for (const n of [1, 2]) {
+      const { playOffs, standings } = await find(n);
+      expect(playOffs).toMatchObject([{ title: 'Promotion', home: side('1/t3', 'Plough'), away: side('2/t2', 'Swan') }]);
+      expect(standings).toEqual(before[n - 1]);
+    }
+  });
+
+  it("isn't in a division it has no team from, even the one it's made from", async () => {
+    expect((await save(1, { homeId: '2/t1', awayId: '2/t2' })).playOffs).toEqual([]);
+    expect((await find(2)).playOffs).toHaveLength(1);
+    expect((await save(2)).playOffs.map(({ playOffId }) => playOffId)).toEqual(['playoff2']);
+  });
+
+  it('is for its creator and administrators to change, and nobody else', async () => {
+    await save(1);
+    for (const change of [() => save(2, {}, 'carol'), () => remove(1, 'carol')]) expect(await statusOf(change())).toBe(403);
+    expect(await statusOf(remove(1, 'bob'))).toBe(200);
+  });
+
+  it('is only for a finished season, and stays, unchanged, if that is reopened', async () => {
+    await save(1);
+    await service.setStatus(LEAGUE_ID, SEASON_ID, 'alice', { status: 'live', expectedVersion: 2 });
+    expect(await statusOf(save(2, { homeId: '1/t9' }))).toBe(409);
+    expect(await statusOf(remove(1))).toBe(409);
+    expect(await statusOf(remove(9))).toBe(409);
+    const entered = { result: won(7, 5), expectedChangeId: null };
+    expect((await service.saveResult(LEAGUE_ID, SEASON_ID, '1', 'fixture1', 'alice', entered)).playOffs).toHaveLength(1);
+    const renamed = await service.renameTeam(LEAGUE_ID, SEASON_ID, '1', 't1', 'alice', { name: 'Lion', expectedVersion: 1 });
+    expect(renamed.playOffs[0]!.home.name).toBe('Lion');
+    const cleared = { result: null, expectedChangeId: uuid(901) };
+    expect((await service.saveResult(LEAGUE_ID, SEASON_ID, '1', 'fixture1', 'alice', cleared)).playOffs).toHaveLength(1);
+    const dated = await service.saveFixtures(LEAGUE_ID, SEASON_ID, '1', 'alice', { fixtures: [fixture(1)], expectedVersion: 2 });
+    expect(dated.playOffs).toHaveLength(1);
+  });
+
+  it('refuses a stale change, and one overtaken as it is saved', async () => {
+    // Whatever else is wrong with it.
+    expect(await statusOf(save(1, { expectedChangeId: 'other', homeId: '1/t9' }))).toBe(409);
+    await save(1);
+    expect(await statusOf(save(1))).toBe(409);
+    const reopenFirst = () => (repository.beforeWrite = () => (season().status = 'live'));
+    reopenFirst();
+    expect(await statusOf(save(2))).toBe(409);
+    season().status = 'complete';
+    reopenFirst();
+    expect(await statusOf(remove(1))).toBe(409);
+    expect(repository.playOffs.size).toBe(1);
+  });
+
+  it.each([
+    ['a team against itself', { awayId: '1/t1' }],
+    ['a home team not in the division', { homeId: '1/t9' }],
+    ['an away team in no division', { awayId: '3/t1' }],
+    ['a score that ends nothing', { result: won(6, 6) }],
+    ["a player from neither team", { result: won(7, 5, { oneEighties: [{ teamId: 't1', player: 'Dave', count: 1 }] }) }],
+  ])('refuses %s', async (_, change) => {
+    expect(await statusOf(save(1, change))).toBe(400);
+    expect(repository.playOffs.size).toBe(0);
+  });
+
+  it('has a limit, which leaves those there free to change', async () => {
+    for (let n = 1; n < MAX_PLAY_OFFS; n++) repository.playOffs.set(`${LEAGUE_ID}/${SEASON_ID}/${n}`, storedPlayOff(n));
+    await save(99);
+    expect(await statusOf(save(98))).toBe(400);
+    expect(await statusOf(save(99, { title: 'Final', expectedChangeId: uuid(901) }))).toBe(200);
+  });
+
+  it("is a 404 for one that isn't there", async () => {
+    expect(await statusOf(remove(1))).toBe(404);
   });
 });
 
@@ -994,6 +1109,9 @@ describe('viewing without signing in', () => {
     const by = { teamId: 't1', player: 'Dave' };
     const entries = { oneEighties: [{ ...by, count: 1 }], checkouts: [{ ...by, score: 100 }], bestLegs: [{ ...by, darts: 15 }] };
     await enter(1, entries);
+    const played = { score: { home: 7, away: 3 }, ...entries, oneEighties: [{ teamId: '2/t1', player: 'Bo', count: 1 }] };
+    repository.playOffs.set(`${LEAGUE_ID}/${SEASON_ID}/playoff1`, storedPlayOff(1, { awayId: '2/t1', result: played }));
+    repository.playOffs.set(`${LEAGUE_ID}/${SEASON_ID}/playoff2`, storedPlayOff(2));
     const first = { ...by, position: 1, isShared: false };
     const row = { drawn: 0, isShared: false };
     expect(await shown()).toEqual({
@@ -1003,6 +1121,26 @@ describe('viewing without signing in', () => {
       fixtures: [fixture(1)],
       freeWeeks: [freeWeek(1), freeWeek(2, '2027-01-18', 't3')],
       results: [{ fixtureId: 'fixture1', score: { home: 7, away: 5 }, ...entries }],
+      playOffs: [
+        {
+          playOffId: 'playoff1',
+          title: 'Play-off',
+          date: '2027-05-03',
+          bestOf: 13,
+          home: { teamId: '1/t1', division: 1, name: 'Red Lion' },
+          away: { teamId: '2/t1', division: 2, name: 'Railway' },
+          result: played,
+        },
+        {
+          playOffId: 'playoff2',
+          title: 'Play-off',
+          date: '2027-05-03',
+          bestOf: 13,
+          home: { teamId: '1/t1', division: 1, name: 'Red Lion' },
+          away: { teamId: '1/t2', division: 1, name: 'Crown' },
+          result: null,
+        },
+      ],
       standings: [
         { ...row, teamId: 't1', position: 1, played: 1, won: 1, lost: 0, gamesFor: 7, gamesAgainst: 5, gamesDifference: 2, points: 3 },
         { ...row, teamId: 't3', position: 2, played: 0, won: 0, lost: 0, gamesFor: 0, gamesAgainst: 0, gamesDifference: 0, points: 0 },

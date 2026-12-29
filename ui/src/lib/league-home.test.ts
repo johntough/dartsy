@@ -163,12 +163,12 @@ describe("manageActions", () => {
     expect(can(leagueWith([draft], viewer), draft)).toEqual(["editFixtures", "renameTeams", "deleteDraft"]);
     expect(can(leagueWith([live], viewer), live)).toEqual(["createSeason", "editFixtures", "renameTeams", "finish", "backToDraft"]);
     expect(can(leagueWith([live, draft], viewer), live)).toEqual(["editFixtures", "renameTeams", "finish"]);
-    expect(can(leagueWith([done], viewer), done)).toEqual(["createSeason", "reopen"]);
-    expect(can(leagueWith([done, live], viewer), done)).toEqual(["createSeason"]);
+    expect(can(leagueWith([done], viewer), done)).toEqual(["createSeason", "addPlayOff", "reopen"]);
+    expect(can(leagueWith([done, live], viewer), done)).toEqual(["createSeason", "addPlayOff"]);
   });
 
   it("lets only the creator delete the league, and stops at 50 seasons", () => {
-    expect(can(leagueWith([done, live]), done)).toEqual(["createSeason", "deleteLeague"]);
+    expect(can(leagueWith([done, live]), done)).toEqual(["createSeason", "addPlayOff", "deleteLeague"]);
     const many = (count: number) => leagueWith(Array.from({ length: count }, (_, index) => season(`s${index}`, "complete")));
     expect([49, 50].map((count) => manageActions(many(count), null).createSeason)).toEqual([true, false]);
   });

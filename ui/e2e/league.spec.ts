@@ -220,6 +220,34 @@ test("a season is finished, and an administrator invited", async ({ page, api })
   await page.screenshot({ path: test.info().outputPath("administrators.png") });
 });
 
+test("a finished season has a promotion play-off, between divisions", async ({ page, api }) => {
+  const season = liveSeason();
+  season.status = "complete";
+  api.leagues = [fakeLeague({ seasons: [season] })];
+  await page.goto(`${HOME}?tab=fixtures`);
+  await page.getByRole("button", { name: "Add a play-off" }).click();
+  await page.getByRole("textbox", { name: "Title" }).fill("Promotion play-off");
+  await page.getByLabel("Date").fill("2026-11-02");
+  await page.getByRole("combobox", { name: "Home team" }).selectOption("Bell");
+  await page.getByRole("combobox", { name: "Away team" }).selectOption("Eagle");
+  await page.screenshot({ path: test.info().outputPath("add-play-off.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "Add Play-Off" }).click();
+  const playOffs = page.getByRole("region", { name: "Play-offs" });
+  await expect(playOffs).toContainText("Division 1 v Division 2");
+  await page.screenshot({ path: test.info().outputPath("play-off.png") });
+
+  await page.getByRole("button", { name: "Enter result: Bell v Eagle" }).click();
+  await page.getByRole("textbox", { name: "Eagle's games" }).click();
+  await page.keyboard.type("7");
+  await page.getByRole("button", { name: "Save Result" }).click();
+  await expect(playOffs).toHaveCount(0);
+  await page.getByRole("tab", { name: "Division 2" }).click();
+  await page.getByRole("tab", { name: "Results" }).click();
+  await expect(page.getByRole("button", { name: "0 – 7, change result: Bell v Eagle" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("play-off-result.png") });
+  expect(await fits(page)).toBe(true);
+});
+
 test("an invitation is accepted from its link", async ({ page, api }) => {
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
   const invitations = [{ invitationId: "i1", code: INVITATION_CODE, createdAt: new Date().toISOString(), expiresAt }];
