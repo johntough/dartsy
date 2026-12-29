@@ -91,6 +91,11 @@ describe("reading responses", () => {
     expect(() => readPublicLeague({ ...PUBLIC_LEAGUE, leagueId: "" })).toThrow();
   });
 
+  it("reads which matches are postponed (D49)", () => {
+    const fixtures = [{ fixtureId: "f1", date: "2026-10-05", homeId: "t1", awayId: "t2", isPostponed: true as const }];
+    expect(readPublicDivision({ ...PUBLIC_DIVISION, fixtures }).fixtures).toEqual(fixtures);
+  });
+
   it("reads a division with its results, table and stats", () => {
     const manage = { changeId: "c1", changedBy: "Alice", changedAt: "2026-10-06T09:00:00.000Z" };
     const played = { ...PUBLIC_DIVISION, results: [{ ...RESULT, manage }], playOffs: [{ ...PUBLIC_DIVISION.playOffs[0]!, manage }], version: 3 };
