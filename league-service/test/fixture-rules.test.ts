@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_FIXTURES, byDate, fixtureError, onlyDatesDiffer } from '../src/fixture-rules';
-import { fixture } from './fakes';
+import { MAX_FIXTURES, MAX_FREE_WEEKS, byDate, fixtureError, freeWeekError, onlyDatesDiffer } from '../src/fixture-rules';
+import { fixture, freeWeek } from './fakes';
 
 const TEAMS = ['t1', 't2', 't3'];
 
@@ -49,5 +49,25 @@ describe('byDate', () => {
     const given = [fixture(1, 't1', 't2', '2027-02-01'), fixture(3), fixture(2)];
     expect(byDate(given).map((entry) => entry.fixtureId)).toEqual(['fixture3', 'fixture2', 'fixture1']);
     expect(given[0]!.fixtureId).toBe('fixture1');
+  });
+});
+
+describe('freeWeekError', () => {
+  const TEAMS = ['t1', 't2'];
+
+  it("accepts breaks, and the division's teams' free weeks", () => {
+    expect(freeWeekError([], TEAMS)).toBeUndefined();
+    expect(freeWeekError([freeWeek(1), freeWeek(2, '2027-01-11', 't2')], TEAMS)).toBeUndefined();
+  });
+
+  it('refuses a team not in the division, or an ID used twice', () => {
+    expect(freeWeekError([freeWeek(1), freeWeek(2, '2027-01-11', 't3')], TEAMS)).toBe('Free week freewee2 is for a team not in the division');
+    expect(freeWeekError([freeWeek(1), freeWeek(1, '2027-01-18')], TEAMS)).toBe('Two free weeks have the same ID');
+  });
+
+  it('refuses more than 80', () => {
+    const many = (count: number) => Array.from({ length: count }, (_, n) => ({ ...freeWeek(1), freeWeekId: `week-${100 + n}` }));
+    expect(freeWeekError(many(MAX_FREE_WEEKS), TEAMS)).toBeUndefined();
+    expect(freeWeekError(many(MAX_FREE_WEEKS + 1), TEAMS)).toBe('More than 80 free weeks');
   });
 });

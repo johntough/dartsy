@@ -42,6 +42,10 @@ const DIVISION = {
   division: 1,
   teams: [{ teamId: "t1", name: "Anchor" }],
   fixtures: [{ fixtureId: "f1", date: "2026-10-05", homeId: "t1", awayId: "t2" }],
+  freeWeeks: [
+    { kind: "break", freeWeekId: "w1", date: "2026-12-28", title: "Christmas", description: "" },
+    { kind: "team", freeWeekId: "w2", date: "2026-10-05", teamId: "t1" },
+  ],
   version: 1,
 };
 
@@ -51,6 +55,7 @@ const PUBLIC_DIVISION = {
   division: 1,
   teams: DIVISION.teams,
   fixtures: DIVISION.fixtures,
+  freeWeeks: DIVISION.freeWeeks,
   season: { ...DIVISION.season, rules: RULES },
   results: [RESULT],
   standings: [

@@ -8,6 +8,9 @@ import type { Fixture, Team } from "@/lib/league";
 /** A fixture being added or changed: each empty until it's chosen. */
 export type FixtureInputs = Omit<Fixture, "fixtureId">;
 
+/** The away team of a free week: what's chosen in its place (D47). */
+export const FREE_WEEK_SIDE = "free";
+
 /** Whether it's a fixture yet: a date it can have, and two different teams. */
 export const isFixture = ({ date, homeId, awayId }: FixtureInputs, startDate: string) =>
   dateProblem(date, startDate) === null && homeId !== "" && awayId !== "" && homeId !== awayId;
@@ -21,16 +24,19 @@ interface FixtureFieldsProps {
   startDate: string;
   /** Only the date: all that can change once a season is live. */
   dateOnly?: boolean;
+  /** Whether the home team can have a free week instead of an opponent (FREE_WEEK_SIDE). */
+  canBeFree?: boolean;
   homeRef?: React.Ref<HTMLSelectElement>;
 }
 
 /** A fixture's date, home team and away team (spec: leagues, D18): the device's own pickers, being the quickest to use. */
-export default function FixtureFields({ value, onChange, others, teams, startDate, dateOnly = false, homeRef }: FixtureFieldsProps) {
+export default function FixtureFields({ value, onChange, others, teams, startDate, dateOnly = false, canBeFree = false, homeRef }: FixtureFieldsProps) {
   const select = (label: string, side: "homeId" | "awayId", other: "homeId" | "awayId", ref?: React.Ref<HTMLSelectElement>) => (
     <TeamSelect
       ref={ref}
       label={label}
       value={value[side]}
+      canBeFree={canBeFree && side === "awayId"}
       onChange={(teamId) => onChange({ ...value, [side]: teamId })}
       // A team can't play itself.
       choices={teamChoices(
@@ -81,10 +87,11 @@ interface TeamSelectProps {
   value: string;
   onChange: (teamId: string) => void;
   choices: { free: Team[]; playing: Team[] };
+  canBeFree?: boolean;
   ref?: React.Ref<HTMLSelectElement>;
 }
 
-function TeamSelect({ label, value, onChange, choices, ref }: TeamSelectProps) {
+export function TeamSelect({ label, value, onChange, choices, canBeFree = false, ref }: TeamSelectProps) {
   const options = (teams: Team[]) =>
     teams.map((team) => (
       <option key={team.teamId} value={team.teamId}>
@@ -101,6 +108,7 @@ function TeamSelect({ label, value, onChange, choices, ref }: TeamSelectProps) {
         className="h-12 w-full appearance-none truncate rounded-md border border-input bg-background pl-3 pr-8 text-base focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background"
       >
         <option value="">{label.split(" ")[0]}</option>
+        {canBeFree && <option value={FREE_WEEK_SIDE}>Free week</option>}
         {options(choices.free)}
         {choices.playing.length > 0 && <optgroup label="Already playing that day">{options(choices.playing)}</optgroup>}
       </select>

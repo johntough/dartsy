@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { hasStatus } from "@/lib/api-request";
-import { type FixtureEdits, restoreEdits, storeEdits, withEdit, withoutEdit } from "@/lib/fixture-edits";
-import type { Division, Fixture, League } from "@/lib/league";
+import { type FixtureEdits, restoreEdits, storeEdits, withoutEdit } from "@/lib/fixture-edits";
+import type { Division, League, Schedule } from "@/lib/league";
 import { fetchDivision, fetchLeague, saveFixtures, setSeasonStatus } from "@/lib/league-requests";
 
 /** A season with its divisions, and the changes to their fixtures that aren't saved yet. */
@@ -33,9 +33,8 @@ export function divisionNames(numbers: readonly number[]): string {
 /** The numbers of the divisions with unsaved changes. */
 export const editedDivisions = (edits: FixtureEdits) => Object.keys(edits).map(Number);
 
-/** The fixtures to show for a division: as edited, or as saved. */
-export const fixturesOf = ({ edits }: Pick<EditedSeason, "edits">, { division, fixtures }: Division): readonly Fixture[] =>
-  edits[division] ?? fixtures;
+/** What to show for a division: as edited, or as saved. */
+export const scheduleOf = ({ edits }: Pick<EditedSeason, "edits">, division: Division): Schedule => edits[division.division] ?? division;
 
 /**
  * Editing a season's fixtures (spec: leagues, D18, D36). Every division is loaded at once, being few and small, so moving
@@ -109,9 +108,9 @@ export function useFixtureEditor(leagueId: string, seasonId: string, subject: st
   const saveEdits = async (season: EditedSeason): Promise<EditedSeason> => {
     let current = season;
     for (const division of season.divisions) {
-      const fixtures = season.edits[division.division];
-      if (fixtures === undefined) continue;
-      const saved = await saveFixtures(leagueId, seasonId, division.division, fixtures, division.version);
+      const edit = season.edits[division.division];
+      if (edit === undefined) continue;
+      const saved = await saveFixtures(leagueId, seasonId, division.division, edit, division.version);
       current = {
         ...current,
         divisions: current.divisions.map((other) => (other === division ? saved : other)),
@@ -139,8 +138,8 @@ export function useFixtureEditor(leagueId: string, seasonId: string, subject: st
     state,
     isSaving,
     retry,
-    edit: (division: Division, fixtures: readonly Fixture[]) => {
-      if (state.kind === "ready") show({ ...state, edits: withEdit(state.edits, division, fixtures) });
+    edit: (edits: FixtureEdits) => {
+      if (state.kind === "ready") show({ ...state, edits });
     },
     save: () =>
       run("Save the Fixtures", async (season) => {

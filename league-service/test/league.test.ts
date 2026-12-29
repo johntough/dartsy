@@ -7,6 +7,7 @@ import {
   RulesSchema,
   SaveFixturesRequestSchema,
   SaveResultRequestSchema,
+  StoredDivisionSchema,
   StoredLeagueSchema,
   currentSeason,
   listingOf,
@@ -14,7 +15,7 @@ import {
   toSummary,
   viewFor,
 } from '../src/league';
-import { DIVISIONS, RULES, SEASON_ID, createLeagueRequest, createSeasonRequest, fixture, listedSeason, storedLeague, uuid } from './fakes';
+import { DIVISIONS, RULES, SEASON_ID, createLeagueRequest, createSeasonRequest, fixture, freeWeek, listedSeason, storedDivision, storedLeague, uuid } from './fakes';
 
 const accepts = (schema: { safeParse(value: unknown): { success: boolean } }, value: unknown) => schema.safeParse(value).success;
 const league = (change: object) => accepts(CreateLeagueRequestSchema, { ...createLeagueRequest(), ...change });
@@ -113,6 +114,31 @@ describe('season, fixture and team requests', () => {
     ['an ID that is no UUID', { seasonId: '2027' }, false],
   ])('a season with %s: valid is %s', (_, change, valid) => {
     expect(season(change)).toBe(valid);
+  });
+
+  it.each([
+    ['a break', {}, true],
+    ['a title of 40', { title: 'x'.repeat(40) }, true],
+    ['a title of 41', { title: 'x'.repeat(41) }, false],
+    ['no title', { title: ' ' }, false],
+    ['an unprintable title', { title: 'a\tb' }, false],
+    ['a description of 200, on two lines', { description: `a\n${'x'.repeat(198)}` }, true],
+    ['a description of 201', { description: 'x'.repeat(201) }, false],
+    ['no description', { description: undefined }, false],
+    ['a short ID', { freeWeekId: 'freewee' }, false],
+    ['a long ID', { freeWeekId: 'freeweek1' }, false],
+    ['a date that does not exist', { date: '2027-04-31' }, false],
+    ['a team', { kind: 'team', teamId: 't1' }, true],
+    ['a team not said', { kind: 'team' }, false],
+    ['another kind', { kind: 'other' }, false],
+  ])('a free week with %s: %o is %s', (_, change, valid) => {
+    const freeWeeks = [{ ...freeWeek(1), ...change }];
+    expect(accepts(SaveFixturesRequestSchema, { fixtures: [], freeWeeks, expectedVersion: 1 })).toBe(valid);
+  });
+
+  it('a division stored before there were free weeks has none', () => {
+    const { freeWeeks, ...before } = storedDivision(1);
+    expect(StoredDivisionSchema.parse(before).freeWeeks).toEqual(freeWeeks);
   });
 
   it.each([

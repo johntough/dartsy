@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { newFixtureId, swapSides } from "@/lib/fixtures";
+import { newFixtureId, newFreeWeekId, swapSides } from "@/lib/fixtures";
+import { toFreeWeek } from "@/lib/free-weeks";
 import * as limits from "@/lib/league";
 import {
   type Fixture,
@@ -41,9 +42,9 @@ process.env.POWERTOOLS_LOG_LEVEL ??= "SILENT";
 const { createHandler } = await import("../../../league-service/src/handler");
 const { LeagueService } = await import("../../../league-service/src/league-service");
 const server = await import("../../../league-service/src/league");
-const { MAX_FIXTURES: SERVER_MAX_FIXTURES } = await import("../../../league-service/src/fixture-rules");
+const { MAX_FIXTURES: SERVER_MAX_FIXTURES, MAX_FREE_WEEKS: SERVER_MAX_FREE_WEEKS } = await import("../../../league-service/src/fixture-rules");
 const resultRules = await import("../../../league-service/src/result-rules");
-const { MAX_FIXTURES } = await import("@/lib/fixtures");
+const { MAX_FIXTURES, MAX_FREE_WEEKS } = await import("@/lib/fixtures");
 const { FakeCreatorNames, FakeLeagueRepository, codeOf, hashOf, storedCode } = await import("../../../league-service/test/fakes");
 const { apiEvent } = await import("../../../league-service/test/events");
 
@@ -125,7 +126,7 @@ describe("league-service's responses, read by the UI", () => {
     const saved = [];
     for (const division of [1, 2]) {
       const fixtures = [fixture("t1", "t2")];
-      saved.push(readDivision(await call("PUT", `${seasonUrl}/divisions/${division}/fixtures`, { fixtures, expectedVersion: 1 })));
+      saved.push(readDivision(await call("PUT", `${seasonUrl}/divisions/${division}/fixtures`, { fixtures, freeWeeks: [], expectedVersion: 1 })));
       expect(saved.at(-1)).toMatchObject({ fixtures, version: 2 });
     }
     // Saving fixtures leaves the league's version alone, so the editor can go live from the one it loaded.
@@ -139,6 +140,20 @@ describe("league-service's responses, read by the UI", () => {
 
     expect(readLeague(await call("GET", `/leagues/${LEAGUE_ID}`, undefined, "bob")).manage).toBeNull();
   });
+});
+
+it("free weeks, as the editor makes them, for anyone (D47)", async () => {
+  await call("POST", "/leagues", league);
+  await call("POST", `/leagues/${LEAGUE_ID}/seasons`, season);
+  const inputs = { kind: "break" as const, date: season.startDate, title: "x".repeat(limits.FREE_WEEK_TITLE_MAX_LENGTH), description: "x".repeat(limits.FREE_WEEK_DESCRIPTION_MAX_LENGTH) };
+  const freeWeeks = [toFreeWeek(newFreeWeekId([]), inputs), toFreeWeek(newFreeWeekId([]), { kind: "team", date: season.startDate, teamId: "t1" })];
+  for (const division of [1, 2]) {
+    const saved = await call("PUT", `${seasonUrl}/divisions/${division}/fixtures`, { fixtures: [fixture("t1", "t2")], freeWeeks, expectedVersion: 1 });
+    expect(readDivision(saved).freeWeeks).toEqual(freeWeeks);
+  }
+  await call("PUT", `${seasonUrl}/status`, { status: "live", expectedVersion: 2 });
+  expect(readPublicDivision(await call("GET", `/public${seasonUrl}/divisions/1`)).freeWeeks).toEqual(freeWeeks);
+  expect(MAX_FREE_WEEKS).toBe(SERVER_MAX_FREE_WEEKS);
 });
 
 describe("codes (creation-codes)", () => {

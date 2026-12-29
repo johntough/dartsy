@@ -1,6 +1,6 @@
 import { PRINTABLE, normaliseKey } from '@dartsy/shared/names';
 import { z } from 'zod';
-import type { Fixture } from './fixture-rules';
+import type { Fixture, FreeWeek } from './fixture-rules';
 import { type MatchResult, isCheckout } from './result-rules';
 import { type StandingsRow, standings } from './standings';
 import { type DivisionStats, divisionStats } from './stats';
@@ -41,11 +41,13 @@ const LeagueNameSchema = z
   .regex(PRINTABLE)
   .refine((name) => normaliseKey(name) !== '', { message: 'A league needs a letter or a digit' });
 
-const DescriptionSchema = z
+/** Lines of text. */
+const TextSchema = z
   .string()
   .trim()
-  .max(300)
   .refine((text) => text.split('\n').every((line) => line === '' || PRINTABLE.test(line)), { message: 'Unprintable characters' });
+
+const DescriptionSchema = TextSchema.max(300);
 
 const TeamNameSchema = z.string().trim().min(1).max(30).regex(PRINTABLE);
 
@@ -154,8 +156,21 @@ const FixtureSchema = z.object({
   awayId: z.string(),
 }) satisfies z.ZodType<Fixture>;
 
+const freeWeekFields = { freeWeekId: z.string().regex(/^[\w-]{8}$/), date: DateSchema };
+
+/** A break for the whole division, or one team's free week (D47). */
+const FreeWeekSchema = z.discriminatedUnion('kind', [
+  z.object({ ...freeWeekFields, kind: z.literal('break'), title: z.string().trim().min(1).max(40).regex(PRINTABLE), description: TextSchema.max(200) }),
+  z.object({ ...freeWeekFields, kind: z.literal('team'), teamId: z.string() }),
+]) satisfies z.ZodType<FreeWeek>;
+
 /** PUT .../divisions/{division}/fixtures: all of them, in place of what's there. The version is the division's. */
-export const SaveFixturesRequestSchema = z.object({ fixtures: z.array(FixtureSchema), expectedVersion: VersionSchema });
+export const SaveFixturesRequestSchema = z.object({
+  fixtures: z.array(FixtureSchema),
+  /** Left as they are if there's none, as from a page opened before there were any. */
+  freeWeeks: z.array(FreeWeekSchema).optional(),
+  expectedVersion: VersionSchema,
+});
 
 export type SaveFixturesRequest = z.infer<typeof SaveFixturesRequestSchema>;
 
@@ -281,6 +296,8 @@ export const StoredDivisionSchema = z.object({
   division: z.number().int(),
   teams: z.array(TeamSchema),
   fixtures: z.array(FixtureSchema),
+  /** Divisions made before there were any have none. */
+  freeWeeks: z.array(FreeWeekSchema).default([]),
   version: z.number().int(),
 });
 
@@ -469,6 +486,12 @@ export const PublicDivisionSchema = z.object({
   division: z.number(),
   teams: z.array(z.object({ teamId: z.string(), name: z.string() })),
   fixtures: z.array(z.object({ fixtureId: z.string(), date: z.string(), homeId: z.string(), awayId: z.string() })),
+  freeWeeks: z.array(
+    z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('break'), freeWeekId: z.string(), date: z.string(), title: z.string(), description: z.string() }),
+      z.object({ kind: z.literal('team'), freeWeekId: z.string(), date: z.string(), teamId: z.string() }),
+    ]),
+  ),
   results: z.array(
     z.object({
       fixtureId: z.string(),
@@ -515,6 +538,8 @@ export interface DivisionView {
   teams: Team[];
   /** Every one, played or not, soonest first. */
   fixtures: Fixture[];
+  /** Soonest first. */
+  freeWeeks: FreeWeek[];
   /** In the order of their fixtures. */
   results: ResultView[];
   standings: StandingsRow[];
@@ -524,7 +549,7 @@ export interface DivisionView {
 
 export function toDivisionView(season: StoredSeason, { division: stored, results }: PlayedDivision, isAdministrator: boolean): DivisionView {
   const { seasonId, name, startDate, status, rules, fixtureCounts } = season;
-  const { division, teams, fixtures, version } = stored;
+  const { division, teams, fixtures, freeWeeks, version } = stored;
   const byFixture = new Map(results.map((result) => [result.fixtureId, result]));
   const played = fixtures.flatMap(({ fixtureId, homeId, awayId }) => {
     const result = byFixture.get(fixtureId);
@@ -535,6 +560,7 @@ export function toDivisionView(season: StoredSeason, { division: stored, results
     division,
     teams,
     fixtures,
+    freeWeeks,
     results: played.map(({ fixtureId, score, oneEighties, checkouts, bestLegs, changeId, changedBy, changedAt }) => ({
       fixtureId,
       score,

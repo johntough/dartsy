@@ -94,11 +94,31 @@ test("creates a two-division league and a season, adds fixtures on two dates, mo
   await page.getByLabel("New date").fill(after(start, 14));
   await page.getByRole("button", { name: "Move 1 Fixture" }).click();
   await expect(page.getByRole("region", { name: formatDate(after(start, 14)) })).toContainText("Fox & Hounds v Crown A");
+  // Railway Arms and Black Horse have no match that day: one as an opponent, then the last from the shortcut.
+  await page.getByLabel("Date").fill(after(start, 14));
+  await page.getByRole("combobox", { name: "Home team" }).selectOption("Black Horse");
+  await page.getByRole("combobox", { name: "Away team" }).selectOption("Free week");
+  await page.screenshot({ path: test.info().outputPath("team-free-week.png") });
+  await page.getByRole("button", { name: "Add free week" }).click();
+  await page.getByRole("button", { name: "Add Railway Arms's free week" }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath("left-over.png") });
+  await page.getByRole("button", { name: "Add Railway Arms's free week" }).click();
+  await expect(page.getByRole("region", { name: formatDate(after(start, 14)) })).toContainText("Railway Arms · Free week");
+  // A break for every division.
+  await page.getByRole("tab", { name: "League break" }).click();
+  await page.getByLabel("Date").fill(after(start, 21));
+  await page.getByRole("textbox", { name: "Title" }).fill("Christmas break");
+  await page.getByRole("textbox", { name: /^Description/ }).fill("Back in January.");
+  await page.screenshot({ path: test.info().outputPath("free-week.png") });
+  await page.getByRole("button", { name: "Add break" }).click();
+  await expect(page.getByRole("region", { name: formatDate(after(start, 14)) })).toContainText("Black Horse · Free week");
+  await expect(page.getByRole("region", { name: formatDate(after(start, 21)) })).toContainText("Christmas break");
   await page.screenshot({ path: test.info().outputPath("editor.png") });
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByText("To go live, add fixtures to Division 2.")).toBeVisible();
 
   await page.getByRole("tab", { name: "Division 2" }).click();
+  await expect(page.getByText("Christmas break")).toBeVisible();
   await addFixture("The Anchor", "Star Inn");
   await page.getByRole("button", { name: "Go live" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Go Live" }).click();
@@ -107,6 +127,13 @@ test("creates a two-division league and a season, adds fixtures on two dates, mo
   await expect(page.getByRole("button", { name: "Share" })).toBeVisible();
   expect(api.leagues[0]).toMatchObject({ address: "eastwick", seasons: [{ status: "live" }] });
   expect(api.leagues[0]!.seasons[0]!.divisions.map(({ fixtures }) => fixtures.length)).toEqual([3, 1]);
+  expect(api.leagues[0]!.seasons[0]!.divisions.map(({ freeWeeks }) => freeWeeks!.length)).toEqual([3, 1]);
+
+  // Both dates have gone, so they're among the results.
+  await page.getByRole("tab", { name: "Results" }).click();
+  await expect(page.getByText("Christmas break")).toBeVisible();
+  await expect(page.getByText("Black Horse · Free week")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("free-weeks.png") });
 });
 
 test("fits a small phone, with the longest names and five divisions", async ({ page }) => {

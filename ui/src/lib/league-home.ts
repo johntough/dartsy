@@ -1,6 +1,7 @@
 import { formatDate, type MatchDay, matchDays } from "@/lib/fixtures";
 import {
   type Fixture,
+  type FreeWeek,
   type Invitation,
   type League,
   type LeagueSummary,
@@ -73,10 +74,16 @@ export function matchDate(date: string, today: string): string {
   return Math.abs(Date.parse(date) - Date.parse(today)) < RECENT_MS ? full.slice(0, -5) : full;
 }
 
-/** Fixtures without a result, soonest first, so that an overdue one stays at the top (D45). */
-export function unplayedDays({ fixtures, results }: PlayedDivision): MatchDay[] {
+/**
+ * Fixtures without a result, soonest first, so that an overdue one stays at the top (D45). With them, free weeks whose
+ * date hasn't gone: nothing's entered for one, so its date alone moves it to the results (D47).
+ */
+export function unplayedDays({ fixtures, freeWeeks, results }: PlayedDivision, today: string): MatchDay[] {
   const played = new Set(results.map((result) => result.fixtureId));
-  return matchDays(fixtures.filter((fixture) => !played.has(fixture.fixtureId)));
+  return matchDays({
+    fixtures: fixtures.filter((fixture) => !played.has(fixture.fixtureId)),
+    freeWeeks: freeWeeks.filter((week) => week.date >= today),
+  });
 }
 
 export interface PlayedMatch {
@@ -84,21 +91,34 @@ export interface PlayedMatch {
   result: PlayedResult;
 }
 
-/** Those with one, latest first. */
-export function playedDays({ fixtures, results }: PlayedDivision): { date: string; matches: PlayedMatch[] }[] {
+export interface PlayedDay {
+  date: string;
+  matches: PlayedMatch[];
+  freeWeeks: FreeWeek[];
+}
+
+/** Those with one, and free weeks that have gone, latest first. */
+export function playedDays({ fixtures, freeWeeks, results }: PlayedDivision, today: string): PlayedDay[] {
   const byFixture = new Map(results.map((result) => [result.fixtureId, result]));
-  return matchDays(fixtures.filter((fixture) => byFixture.has(fixture.fixtureId)))
+  return matchDays({
+    fixtures: fixtures.filter((fixture) => byFixture.has(fixture.fixtureId)),
+    freeWeeks: freeWeeks.filter((week) => week.date < today),
+  })
     .map((day) => ({
       date: day.date,
       matches: day.fixtures.map((fixture) => ({ fixture, result: byFixture.get(fixture.fixtureId)! })),
+      freeWeeks: day.freeWeeks,
     }))
     .reverse();
 }
 
-/** What's said beside a date in a live season's fixtures: that it's gone by without a score, or is the next to be played. */
+/**
+ * What's said beside a date in a live season's fixtures: that it's gone by without a score, or is the next to be played,
+ * which a date with only free weeks isn't.
+ */
 export function dayNote(date: string, days: readonly MatchDay[], today: string): "Overdue" | "Next" | null {
   if (date < today) return "Overdue";
-  return days.find((day) => day.date >= today)!.date === date ? "Next" : null;
+  return days.find((day) => day.date >= today && day.fixtures.length > 0)?.date === date ? "Next" : null;
 }
 
 /** "2", or "2=" when it's shared (D26). */
@@ -127,7 +147,7 @@ export function summaryText({ season, divisionCount, teamCount }: LeagueSummary)
 /** What an administrator can do now, for the season showing (D11-D14, D37, D46). */
 export interface ManageActions {
   createSeason: boolean;
-  /** Its fixtures: all of them in a draft, only dates once it's live. */
+  /** Its fixtures: all of them in a draft, only dates and free weeks once it's live. */
   editFixtures: boolean;
   renameTeams: boolean;
   finish: boolean;

@@ -323,6 +323,113 @@ describe("FixturesScreen", () => {
     await waitFor(() => expect(stored().fixtures).toHaveLength(2));
   });
 
+  it("adds a break for everyone, in every division or one", async () => {
+    season([[MONDAY, "Anchor", "Bell"]]);
+    await open();
+    await userEvent.click(screen.getByRole("tab", { name: "League break" }));
+    setDate(NEXT_MONDAY);
+    expect(button("Add break")).toBeDisabled();
+    await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "Christmas break");
+    await userEvent.type(screen.getByRole("textbox", { name: /^Description/ }), "Back in January");
+    await click("Add break");
+    expect(matches("Mon 12 Oct 2026")).toEqual(["Christmas breakFree weekBack in January"]);
+    expect(screen.getByText("Christmas break added to every division")).toBeInTheDocument();
+    expect(screen.getByText("Unsaved changes to Divisions 1 and 2.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveFocus();
+    // From both divisions.
+    await click("Undo");
+    expect(button("Save draft")).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("switch", { name: "Add to every division" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Title" }), "Singles");
+    await click("Add break");
+    await click("Save draft");
+    await waitFor(() =>
+      expect(stored().freeWeeks).toEqual([
+        { kind: "break", freeWeekId: expect.stringMatching(/^[\w-]{8}$/), date: NEXT_MONDAY, title: "Singles", description: "" },
+      ]),
+    );
+    expect(stored(2).freeWeeks).toBeUndefined();
+  });
+
+  it("adds a team's free week in place of its opponent", async () => {
+    season([[MONDAY, "Anchor", "Bell"]]);
+    await open();
+    await choose("Home team", "Crown");
+    await choose("Away team", "Free week");
+    await click("Add free week");
+    expect(matches("Mon 5 Oct 2026")).toEqual(["Crown · Free week", "Anchor v Bell"]);
+    // Ready for the next match.
+    expect(screen.getByRole("combobox", { name: "Home team" })).toHaveFocus();
+    expect(button("Add fixture")).toBeDisabled();
+    expect(screen.getByLabelText("Date")).toHaveValue(MONDAY);
+
+    await choose("Home team", "Crown");
+    await choose("Away team", "Free week");
+    expect(screen.getByText("Crown already has a free week on this date")).toBeInTheDocument();
+    expect(button("Add free week")).toBeDisabled();
+    // A fixture that's there can't become one.
+    await click("Change Anchor v Bell");
+    expect(within(screen.getByRole("alertdialog")).queryByRole("option", { name: "Free week" })).not.toBeInTheDocument();
+  });
+
+  it("offers a free week to the one team left without a match on a date", async () => {
+    season([[MONDAY, "Anchor", "Bell"], [NEXT_MONDAY, "Anchor", "Bell"], [NEXT_MONDAY, "Crown", "Anchor"]]);
+    await open();
+    // Two are left on the first date.
+    expect(screen.getAllByText("has no match")).toHaveLength(1);
+    await click("Add Dolphin's free week");
+    expect(matches("Mon 12 Oct 2026")).toEqual(["Dolphin · Free week", "Anchor v Bell", "Crown v Anchor"]);
+    expect(screen.queryByText("has no match")).not.toBeInTheDocument();
+    expect(screen.getByText("Unsaved changes to Division 1.")).toBeInTheDocument();
+    await click("Undo");
+    expect(button("Add Dolphin's free week")).toBeInTheDocument();
+  });
+
+  it("changes, moves and deletes free weeks, even once the season is live", async () => {
+    season([[MONDAY, "Anchor", "Bell"]], { status: "live" });
+    stored().freeWeeks = [
+      { kind: "break", freeWeekId: "week-001", date: NEXT_MONDAY, title: "Singles", description: "" },
+      { kind: "team", freeWeekId: "week-002", date: NEXT_MONDAY, teamId: "t3" },
+    ];
+    await open();
+    expect(screen.getByRole("form", { name: "Add a free week" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Date")).toHaveValue("");
+    expect(screen.queryByRole("tab", { name: "Match" })).not.toBeInTheDocument();
+    setDate(MONDAY);
+    await choose("Team", "Dolphin");
+    await click("Add free week");
+    expect(matches("Mon 5 Oct 2026")).toEqual(["Dolphin · Free week", "Anchor v Bell"]);
+    // Now only Crown is left.
+    await click("Add Crown's free week");
+    await click("Delete Dolphin's free week");
+    await userEvent.click(day("Mon 5 Oct 2026").getByRole("button", { name: "Change Crown's free week" }));
+    const team = within(screen.getByRole("alertdialog", { name: "Change Free Week" }));
+    await userEvent.selectOptions(team.getByRole("combobox", { name: "Team" }), "Dolphin");
+    await userEvent.click(team.getByRole("button", { name: "Change" }));
+    expect(matches("Mon 5 Oct 2026")).toEqual(["Dolphin · Free week", "Anchor v Bell"]);
+    await click("Delete Dolphin's free week");
+
+    await click("Change Singles");
+    const dialog = within(screen.getByRole("alertdialog", { name: "Change Break" }));
+    await userEvent.clear(dialog.getByRole("textbox", { name: "Title" }));
+    expect(dialog.getByRole("button", { name: "Change" })).toBeDisabled();
+    await userEvent.type(dialog.getByRole("textbox", { name: "Title" }), "Pairs");
+    await userEvent.click(dialog.getByRole("button", { name: "Change" }));
+    expect(matches("Mon 12 Oct 2026")).toEqual(["PairsFree week", "Crown · Free week"]);
+
+    await click("Move day: Mon 12 Oct 2026");
+    setDate("2026-10-19", "New date");
+    await click("Move 2 Free Weeks");
+    expect(matches("Mon 19 Oct 2026")).toHaveLength(2);
+    await click("Delete Crown's free week");
+    expect(screen.getByText("Crown's free week deleted")).toBeInTheDocument();
+    await click("Save changes");
+    await waitFor(() =>
+      expect(stored().freeWeeks).toEqual([{ kind: "break", freeWeekId: "week-001", date: "2026-10-19", title: "Pairs", description: "" }]),
+    );
+  });
+
   it("moves a match day, alone or with every later one", async () => {
     season([[MONDAY, "Anchor", "Bell"], [NEXT_MONDAY, "Bell", "Anchor"]]);
     await open();
@@ -362,7 +469,7 @@ describe("FixturesScreen", () => {
     expect([stored(1), stored(2)].map(({ fixtures }) => fixtures[0]!.homeId)).toEqual(["t2", "t2"]);
 
     act(() => router.push(PATH));
-    expect(await screen.findByText("This season is live, so only its dates can change.")).toBeInTheDocument();
+    expect(await screen.findByText("This season is live, so its matches can only change date. Free weeks can still be added and changed.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("tab", { name: /Division\s2/ }));
     expect(screen.queryByRole("form", { name: "Add a fixture" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^(Swap|Delete|Go live)/ })).not.toBeInTheDocument();
@@ -372,9 +479,9 @@ describe("FixturesScreen", () => {
     expect(change.queryByRole("combobox")).not.toBeInTheDocument();
     fireEvent.change(change.getByLabelText("Date"), { target: { value: NEXT_MONDAY } });
     await userEvent.click(change.getByRole("button", { name: "Change" }));
-    await click("Save dates");
+    await click("Save changes");
     await waitFor(() => expect(stored(2).fixtures[0]!.date).toBe(NEXT_MONDAY));
-    expect(toasts.at(-1)).toEqual({ title: "Dates Saved" });
+    expect(toasts.at(-1)).toEqual({ title: "Changes Saved" });
   });
 
   it("can't go live while another season is", async () => {

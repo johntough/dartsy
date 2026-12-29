@@ -4,8 +4,10 @@ import { useState } from "react";
 import ActionDialog from "@/components/action-dialog";
 import Choice from "@/components/choice";
 import FixtureFields, { DateField, isFixture } from "@/components/fixture-fields";
-import { formatDate, movedCount, moveDay, moveProblem } from "@/lib/fixtures";
-import type { Fixture, Team } from "@/lib/league";
+import FreeWeekFields from "@/components/free-week-fields";
+import { formatDate, movedText, moveDay, moveProblem } from "@/lib/fixtures";
+import { type FreeWeekInputs, isFreeWeek, toFreeWeek } from "@/lib/free-weeks";
+import type { Fixture, FreeWeek, Schedule, Team } from "@/lib/league";
 
 interface EditFixtureDialogProps {
   fixture: Fixture;
@@ -41,31 +43,63 @@ export function EditFixtureDialog({ fixture, fixtures, teams, startDate, isLive,
   );
 }
 
+interface EditFreeWeekDialogProps {
+  week: FreeWeek;
+  fixtures: readonly Fixture[];
+  teams: readonly Team[];
+  startDate: string;
+  onChange: (week: FreeWeek) => void;
+  onClose: () => void;
+}
+
+/** Changing anything about a free week, until the season finishes (spec: leagues, D47). */
+export function EditFreeWeekDialog({ week, fixtures, teams, startDate, onChange, onClose }: EditFreeWeekDialogProps) {
+  const [inputs, setInputs] = useState<FreeWeekInputs>(week);
+  return (
+    <ActionDialog
+      title={week.kind === "team" ? "Change Free Week" : "Change Break"}
+      description={week.kind === "team" ? "Change its date or team." : "Change its date or what it says."}
+      action="Change"
+      canAct={isFreeWeek(inputs, startDate)}
+      onAct={() => onChange(toFreeWeek(week.freeWeekId, inputs))}
+      onClose={onClose}
+    >
+      <FreeWeekFields
+        value={inputs}
+        onChange={setInputs}
+        fixtures={fixtures}
+        teams={teams}
+        startDate={startDate}
+      />
+    </ActionDialog>
+  );
+}
+
 const ONE_DAY = "This date only";
 const AND_LATER = "And all later dates";
 
 interface MoveDayDialogProps {
   date: string;
-  fixtures: readonly Fixture[];
+  schedule: Schedule;
   startDate: string;
-  /** With the list as it'd then be, and how many moved. */
-  onMove: (fixtures: Fixture[], count: number) => void;
+  /** With everything as it'd then be, and what moved: "2 fixtures". */
+  onMove: (schedule: Schedule, what: string) => void;
   onClose: () => void;
 }
 
 /** Moving a whole match day, alone or with every later one (spec: leagues, D19): a Christmas break in one change. */
-export function MoveDayDialog({ date, fixtures, startDate, onMove, onClose }: MoveDayDialogProps) {
+export function MoveDayDialog({ date, schedule, startDate, onMove, onClose }: MoveDayDialogProps) {
   const [to, setTo] = useState(date);
   const [scope, setScope] = useState(ONE_DAY);
   const andLater = scope === AND_LATER;
-  const count = movedCount(fixtures, date, andLater);
+  const what = movedText(schedule, date, andLater);
   return (
     <ActionDialog
       title="Move Match Day"
       description={`Move ${formatDate(date)} to another date. Later dates can move by the same number of days.`}
-      action={`Move ${count} ${count === 1 ? "Fixture" : "Fixtures"}`}
-      canAct={to !== date && moveProblem(fixtures, date, to, andLater, startDate) === null}
-      onAct={() => onMove(moveDay(fixtures, date, to, andLater), count)}
+      action={`Move ${what.replace(/\b[fw]/g, (letter) => letter.toUpperCase())}`}
+      canAct={to !== date && moveProblem(schedule, date, to, andLater, startDate) === null}
+      onAct={() => onMove(moveDay(schedule, date, to, andLater), what)}
       onClose={onClose}
     >
       <div className="space-y-4">
@@ -76,12 +110,12 @@ export function MoveDayDialog({ date, fixtures, startDate, onMove, onClose }: Mo
   );
 }
 
-/** Before a season goes live, which fixes everything but its dates (spec: leagues, D12). */
+/** Before a season goes live, which fixes everything but its dates and free weeks (spec: leagues, D12, D47). */
 export function GoLiveDialog({ seasonName, hasEdits, onGoLive, onClose }: { seasonName: string; hasEdits: boolean; onGoLive: () => void; onClose: () => void }) {
   return (
     <ActionDialog
       title={`Go Live with ${seasonName}?`}
-      description={`${hasEdits ? "Your changes will be saved. " : ""}Its teams, rules and list of fixtures are then fixed. You can still change dates, for a postponed match.`}
+      description={`${hasEdits ? "Your changes will be saved. " : ""}Its teams, rules and list of fixtures are then fixed. You can still change dates, for a postponed match, and add free weeks.`}
       action="Go Live"
       onAct={onGoLive}
       onClose={onClose}

@@ -1,6 +1,7 @@
 import { HttpError } from '@dartsy/shared/http';
 import { hashSecret } from '@dartsy/shared/secrets';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FreeWeek } from '../src/fixture-rules';
 import { logger } from '../src/config';
 import { MAX_ADMINISTRATORS, MAX_INVITATIONS, MAX_SEASONS, type SeasonStatus, type StoredLeague } from '../src/league';
 import { DELETE_BUDGET_MS, INVITATION_MS, LeagueService } from '../src/league-service';
@@ -14,6 +15,7 @@ import {
   createLeagueRequest,
   createSeasonRequest,
   fixture,
+  freeWeek,
   hashOf,
   listedSeason,
   storedCode,
@@ -577,6 +579,7 @@ describe('findDivision', () => {
       division: 2,
       teams: [{ teamId: 't1', name: 'Railway' }, { teamId: 't2', name: 'Swan' }],
       fixtures: [fixture(1)],
+      freeWeeks: [],
       results: [],
       standings: [expect.objectContaining({ teamId: 't1', position: 1, isShared: true }), expect.objectContaining({ teamId: 't2' })],
       stats: { most180s: [], highestCheckouts: [], bestLegs: [] },
@@ -987,6 +990,7 @@ describe('viewing without signing in', () => {
 
   it('shows a division with exactly these fields', async () => {
     await withSeason('live');
+    division(1).freeWeeks = [freeWeek(1), freeWeek(2, '2027-01-18', 't3')];
     const by = { teamId: 't1', player: 'Dave' };
     const entries = { oneEighties: [{ ...by, count: 1 }], checkouts: [{ ...by, score: 100 }], bestLegs: [{ ...by, darts: 15 }] };
     await enter(1, entries);
@@ -997,6 +1001,7 @@ describe('viewing without signing in', () => {
       division: 1,
       teams: [{ teamId: 't1', name: 'Red Lion' }, { teamId: 't2', name: 'Crown' }, { teamId: 't3', name: 'Plough' }],
       fixtures: [fixture(1)],
+      freeWeeks: [freeWeek(1), freeWeek(2, '2027-01-18', 't3')],
       results: [{ fixtureId: 'fixture1', score: { home: 7, away: 5 }, ...entries }],
       standings: [
         { ...row, teamId: 't1', position: 1, played: 1, won: 1, lost: 0, gamesFor: 7, gamesAgainst: 5, gamesDifference: 2, points: 3 },
@@ -1079,6 +1084,25 @@ describe('saveFixtures', () => {
     expect(division(1).fixtures[0]!.date).toBe('2027-03-01');
     season().status = 'complete';
     expect(await statusOf(save([fixture(1)], 2))).toBe(409);
+  });
+
+  it('saves free weeks with them, soonest first, in a draft or once live, but not once finished', async () => {
+    await withSeason('draft');
+    const saveAll = (freeWeeks: FreeWeek[] | undefined, expectedVersion: number) =>
+      service.saveFixtures(LEAGUE_ID, SEASON_ID, '1', 'alice', { fixtures: [fixture(1)], freeWeeks, expectedVersion });
+    const [later, sooner] = [freeWeek(1, '2027-02-01'), freeWeek(2, '2027-01-11', 't3')];
+    expect((await saveAll([later, sooner], 1)).freeWeeks).toEqual([sooner, later]);
+    expect(division(1).freeWeeks).toEqual([sooner, later]);
+    // They're no fixtures: the season still needs one.
+    expect(season().fixtureCounts).toEqual([1, 1]);
+    // From a page that knows of none.
+    expect((await saveAll(undefined, 2)).freeWeeks).toEqual([sooner, later]);
+    expect(await statusOf(saveAll([freeWeek(1, '2027-01-11', 't4')], 3))).toBe(400);
+
+    season().status = 'live';
+    expect((await saveAll([later], 3)).freeWeeks).toEqual([later]);
+    season().status = 'complete';
+    expect(await statusOf(saveAll([], 4))).toBe(409);
   });
 
   it('refuses an unknown season or division', async () => {

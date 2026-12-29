@@ -90,7 +90,7 @@ export default function LeagueManage({ league, season, division, isFinishing, on
             <Group title={season.name}>
               {can.editFixtures && (
                 <Item icon={CalendarDays} onClick={choose(() => open(fixturesPath(leagueId, season.seasonId)))}>
-                  {season.status === "draft" ? "Edit fixtures" : "Change dates"}
+                  {season.status === "draft" ? "Edit fixtures" : "Dates and free weeks"}
                 </Item>
               )}
               {can.renameTeams && division !== null && (
