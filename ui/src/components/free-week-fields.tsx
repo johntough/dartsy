@@ -6,43 +6,39 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { teamChoices } from "@/lib/fixtures";
 import type { FreeWeekInputs } from "@/lib/free-weeks";
-import { FREE_WEEK_DESCRIPTION_MAX_LENGTH, FREE_WEEK_TITLE_MAX_LENGTH, type Schedule, type Team } from "@/lib/league";
+import { type Fixture, FREE_WEEK_DESCRIPTION_MAX_LENGTH, FREE_WEEK_TITLE_MAX_LENGTH, type Team } from "@/lib/league";
 
 interface FreeWeekFieldsProps {
   value: FreeWeekInputs;
   onChange: (value: FreeWeekInputs) => void;
-  /** The division's fixtures and other free weeks, which say who's playing, or free already. */
-  others: Schedule;
+  /** The division's fixtures, which say who's playing. */
+  fixtures: readonly Fixture[];
   teams: readonly Team[];
   startDate: string;
-  whoRef?: React.Ref<HTMLSelectElement>;
+  teamRef?: React.Ref<HTMLSelectElement>;
+  titleRef?: React.Ref<HTMLInputElement>;
 }
 
-/** A free week's date, who it's for, and for everyone's, what's on (spec: leagues, D47). */
-export default function FreeWeekFields({ value, onChange, others, teams, startDate, whoRef }: FreeWeekFieldsProps) {
+/** A free week's date, and whose it is, or for a break, what it says (spec: leagues, D47). */
+export default function FreeWeekFields({ value, onChange, fixtures, teams, startDate, teamRef, titleRef }: FreeWeekFieldsProps) {
   const id = useId();
-  const isFree = (team: Team) =>
-    others.freeWeeks.some((week) => week.kind === "team" && week.teamId === team.teamId && week.date === value.date);
   return (
     <div className="space-y-2">
       <DateField label="Date" value={value.date} onChange={(date) => onChange({ ...value, date })} startDate={startDate} />
-      <TeamSelect
-        ref={whoRef}
-        label="Who's free"
-        none="Everyone"
-        value={value.teamId}
-        onChange={(teamId) => onChange({ ...value, teamId })}
-        choices={teamChoices(
-          teams.filter((team) => team.teamId === value.teamId || !isFree(team)),
-          others.fixtures,
-          value.date,
-        )}
-      />
-      {value.teamId === "" && (
+      {value.kind === "team" ? (
+        <TeamSelect
+          ref={teamRef}
+          label="Team"
+          value={value.teamId}
+          onChange={(teamId) => onChange({ ...value, teamId })}
+          choices={teamChoices(teams, fixtures, value.date)}
+        />
+      ) : (
         <>
           <div className="space-y-1">
             <Label htmlFor={`${id}title`}>Title</Label>
             <Input
+              ref={titleRef}
               id={`${id}title`}
               value={value.title}
               onChange={(event) => onChange({ ...value, title: event.target.value })}

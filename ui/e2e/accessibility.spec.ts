@@ -677,12 +677,12 @@ test("the screens for setting up a league", async ({ page, api }) => {
   await page.getByRole("button", { name: "Swap home and away: Crown v Dolphin" }).click();
   await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
   await expectNoViolations(page, "the fixture editor");
-  await page.getByRole("tab", { name: "Free week" }).click();
+  await page.getByRole("tab", { name: "League break" }).click();
   await page.getByRole("textbox", { name: "Title" }).fill("Christmas break");
-  await expectNoViolations(page, "adding a free week");
-  await page.getByRole("button", { name: "Add free week" }).click();
+  await expectNoViolations(page, "adding a break");
+  await page.getByRole("button", { name: "Add break" }).click();
   await page.getByRole("button", { name: "Change Christmas break" }).click();
-  await expectNoViolations(page, "changing a free week");
+  await expectNoViolations(page, "changing a break");
   await page.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Change Anchor v Bell" }).click();
   await expectNoViolations(page, "changing a fixture");

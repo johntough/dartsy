@@ -145,8 +145,8 @@ describe("league-service's responses, read by the UI", () => {
 it("free weeks, as the editor makes them, for anyone (D47)", async () => {
   await call("POST", "/leagues", league);
   await call("POST", `/leagues/${LEAGUE_ID}/seasons`, season);
-  const inputs = { date: season.startDate, teamId: "", title: "x".repeat(limits.FREE_WEEK_TITLE_MAX_LENGTH), description: "x".repeat(limits.FREE_WEEK_DESCRIPTION_MAX_LENGTH) };
-  const freeWeeks = [toFreeWeek(newFreeWeekId([]), inputs), toFreeWeek(newFreeWeekId([]), { ...inputs, teamId: "t1" })];
+  const inputs = { kind: "break" as const, date: season.startDate, title: "x".repeat(limits.FREE_WEEK_TITLE_MAX_LENGTH), description: "x".repeat(limits.FREE_WEEK_DESCRIPTION_MAX_LENGTH) };
+  const freeWeeks = [toFreeWeek(newFreeWeekId([]), inputs), toFreeWeek(newFreeWeekId([]), { kind: "team", date: season.startDate, teamId: "t1" })];
   for (const division of [1, 2]) {
     const saved = await call("PUT", `${seasonUrl}/divisions/${division}/fixtures`, { fixtures: [fixture("t1", "t2")], freeWeeks, expectedVersion: 1 });
     expect(readDivision(saved).freeWeeks).toEqual(freeWeeks);

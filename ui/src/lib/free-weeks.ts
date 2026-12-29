@@ -1,4 +1,4 @@
-import { dateProblem } from "@/lib/fixtures";
+import { dateProblem, type MatchDay, teamChoices } from "@/lib/fixtures";
 import { FREE_WEEK_TITLE_MAX_LENGTH, type FreeWeek, type Team } from "@/lib/league";
 import { cleanDescription } from "@/lib/league-setup";
 import { PRINTABLE } from "@/lib/tournament-names";
@@ -8,33 +8,38 @@ import { PRINTABLE } from "@/lib/tournament-names";
  * description, or one team's week off.
  */
 
-/** Everything the form asks for, whichever kind it is: what doesn't apply is kept in case it's changed back. */
-export interface FreeWeekInputs {
-  date: string;
-  /** Empty for everyone. */
-  teamId: string;
-  title: string;
-  description: string;
+/** One without its ID. A team's is empty until it's chosen. */
+export type FreeWeekInputs =
+  | { kind: "break"; date: string; title: string; description: string }
+  | { kind: "team"; date: string; teamId: string };
+
+/** Whether it can be saved yet: a date it can have, and a title or a team. */
+export function isFreeWeek(inputs: FreeWeekInputs, startDate: string): boolean {
+  if (dateProblem(inputs.date, startDate) !== null) return false;
+  if (inputs.kind === "team") return inputs.teamId !== "";
+  const title = inputs.title.trim();
+  return title.length <= FREE_WEEK_TITLE_MAX_LENGTH && PRINTABLE.test(title);
 }
 
-export function inputsFrom(week: FreeWeek): FreeWeekInputs {
-  const { date } = week;
-  return week.kind === "team"
-    ? { date, teamId: week.teamId, title: "", description: "" }
-    : { date, teamId: "", title: week.title, description: week.description };
+export function toFreeWeek(freeWeekId: string, inputs: FreeWeekInputs): FreeWeek {
+  if (inputs.kind === "team") return { ...inputs, freeWeekId };
+  return { ...inputs, freeWeekId, title: inputs.title.trim(), description: cleanDescription(inputs.description) };
 }
 
-/** Whether it can be saved yet: a date it can have, and for a break, a title. */
-export function isFreeWeek({ date, teamId, title }: FreeWeekInputs, startDate: string): boolean {
-  if (dateProblem(date, startDate) !== null) return false;
-  const trimmed = title.trim();
-  return teamId !== "" || (trimmed.length <= FREE_WEEK_TITLE_MAX_LENGTH && PRINTABLE.test(trimmed));
+/** Whether a team has a free week on a date already. */
+export function isFreeOn(freeWeeks: readonly FreeWeek[], teamId: string, date: string): boolean {
+  // Stryker disable next-line ConditionalExpression: a break has no team to match, so the kind is only checked for its type.
+  return freeWeeks.some((week) => week.kind === "team" && week.teamId === teamId && week.date === date);
 }
 
-export function toFreeWeek(freeWeekId: string, { date, teamId, title, description }: FreeWeekInputs): FreeWeek {
-  return teamId === ""
-    ? { kind: "break", freeWeekId, date, title: title.trim(), description: cleanDescription(description) }
-    : { kind: "team", freeWeekId, date, teamId };
+/**
+ * The one team without a match on a date, as an odd number of them leaves, whose free week can then be added at once.
+ * None while more are still to be entered, or once it's been added.
+ */
+export function teamLeftOver({ date, fixtures, freeWeeks }: MatchDay, teams: readonly Team[]): Team | undefined {
+  const { free } = teamChoices(teams, fixtures, date);
+  const [team, ...others] = free.filter(({ teamId }) => !isFreeOn(freeWeeks, teamId, date));
+  return others.length === 0 && fixtures.length > 0 ? team : undefined;
 }
 
 /** "Christmas break", or "Crown's free week". */

@@ -6,7 +6,7 @@ import Choice from "@/components/choice";
 import FixtureFields, { DateField, isFixture } from "@/components/fixture-fields";
 import FreeWeekFields from "@/components/free-week-fields";
 import { formatDate, movedText, moveDay, moveProblem } from "@/lib/fixtures";
-import { inputsFrom, isFreeWeek, toFreeWeek } from "@/lib/free-weeks";
+import { type FreeWeekInputs, isFreeWeek, toFreeWeek } from "@/lib/free-weeks";
 import type { Fixture, FreeWeek, Schedule, Team } from "@/lib/league";
 
 interface EditFixtureDialogProps {
@@ -45,7 +45,7 @@ export function EditFixtureDialog({ fixture, fixtures, teams, startDate, isLive,
 
 interface EditFreeWeekDialogProps {
   week: FreeWeek;
-  schedule: Schedule;
+  fixtures: readonly Fixture[];
   teams: readonly Team[];
   startDate: string;
   onChange: (week: FreeWeek) => void;
@@ -53,12 +53,12 @@ interface EditFreeWeekDialogProps {
 }
 
 /** Changing anything about a free week, until the season finishes (spec: leagues, D47). */
-export function EditFreeWeekDialog({ week, schedule, teams, startDate, onChange, onClose }: EditFreeWeekDialogProps) {
-  const [inputs, setInputs] = useState(() => inputsFrom(week));
+export function EditFreeWeekDialog({ week, fixtures, teams, startDate, onChange, onClose }: EditFreeWeekDialogProps) {
+  const [inputs, setInputs] = useState<FreeWeekInputs>(week);
   return (
     <ActionDialog
-      title="Change Free Week"
-      description="Change its date, who it's for or what it says."
+      title={week.kind === "team" ? "Change Free Week" : "Change Break"}
+      description={week.kind === "team" ? "Change its date or team." : "Change its date or what it says."}
       action="Change"
       canAct={isFreeWeek(inputs, startDate)}
       onAct={() => onChange(toFreeWeek(week.freeWeekId, inputs))}
@@ -67,7 +67,7 @@ export function EditFreeWeekDialog({ week, schedule, teams, startDate, onChange,
       <FreeWeekFields
         value={inputs}
         onChange={setInputs}
-        others={{ ...schedule, freeWeeks: schedule.freeWeeks.filter((other) => other !== week) }}
+        fixtures={fixtures}
         teams={teams}
         startDate={startDate}
       />
