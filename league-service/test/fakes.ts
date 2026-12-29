@@ -17,6 +17,7 @@ import {
   nameOrder,
   toSummary,
 } from '../src/league';
+import type { FreeWeek } from '../src/fixture-rules';
 import type { CodeUse, LeagueRepository } from '../src/league-service';
 
 /** Players' names by subject. */
@@ -122,6 +123,7 @@ export function storedDivision(division: number, change: Partial<StoredDivision>
     division,
     teams: DIVISIONS[division - 1]!.map((name, index) => ({ teamId: `t${index + 1}`, name })),
     fixtures: [],
+    freeWeeks: [],
     version: 1,
     ...change,
   };
@@ -130,6 +132,12 @@ export function storedDivision(division: number, change: Partial<StoredDivision>
 /** Test fixture `n`, home against away. */
 export function fixture(n: number, home = 't1', away = 't2', date = '2027-01-04') {
   return { fixtureId: `fixture${n}`, date, homeId: home, awayId: away };
+}
+
+/** Test free week `n`: a break, or a team's. */
+export function freeWeek(n: number, date = '2027-01-11', teamId?: string): FreeWeek {
+  const common = { freeWeekId: `freewee${n}`, date };
+  return teamId === undefined ? { ...common, kind: 'break', title: 'Christmas break', description: '' } : { ...common, kind: 'team', teamId };
 }
 
 /** Test fixture `n`'s result: 7-5 to the home team unless changed. */

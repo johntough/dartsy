@@ -15,6 +15,8 @@ export const DESCRIPTION_MAX_LENGTH = 300;
 export const TEAM_NAME_MAX_LENGTH = 30;
 export const SEASON_NAME_MAX_LENGTH = 30;
 export const ADDRESS_MAX_LENGTH = 30;
+export const FREE_WEEK_TITLE_MAX_LENGTH = 40;
+export const FREE_WEEK_DESCRIPTION_MAX_LENGTH = 200;
 export const MAX_BEST_OF = 31;
 export const MAX_WIN_POINTS = 10;
 /** The most addresses a league can have had besides its own: each keeps working (D40). */
@@ -110,6 +112,24 @@ export type Fixture = z.infer<typeof FixtureSchema>;
 /** The list of fixtures, as it's also kept in the browser until it's saved (lib/fixture-edits.ts). */
 export const FixturesSchema = z.array(FixtureSchema);
 
+const freeWeekFields = { freeWeekId: z.string(), date: z.string() };
+
+const FreeWeekSchema = z.discriminatedUnion("kind", [
+  z.object({ ...freeWeekFields, kind: z.literal("break"), title: z.string(), description: z.string() }),
+  z.object({ ...freeWeekFields, kind: z.literal("team"), teamId: z.string() }),
+]);
+
+/** A date with no match (D47): a break for the whole division, such as Christmas, or one team's week off. */
+export type FreeWeek = z.infer<typeof FreeWeekSchema>;
+
+export const FreeWeeksSchema = z.array(FreeWeekSchema);
+
+/** All that's edited of a division together. */
+export interface Schedule {
+  fixtures: readonly Fixture[];
+  freeWeeks: readonly FreeWeek[];
+}
+
 const DivisionSchema = z.object({
   season: z.object({ seasonId: z.string(), name: z.string(), startDate: z.string(), status: StatusSchema }),
   /** 1 is the top. */
@@ -117,6 +137,8 @@ const DivisionSchema = z.object({
   teams: z.array(TeamSchema),
   /** Soonest first. */
   fixtures: FixturesSchema,
+  /** Soonest first. */
+  freeWeeks: FreeWeeksSchema,
   version: z.number(),
 });
 

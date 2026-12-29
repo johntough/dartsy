@@ -2,30 +2,40 @@
 
 import { useRef, useState } from "react";
 import { ArrowLeftRight, CalendarDays, Pencil, Plus, Trash2, TriangleAlert, X } from "lucide-react";
+import Choice from "@/components/choice";
 import DivisionTabs from "@/components/division-tabs";
-import { EditFixtureDialog, GoLiveDialog, MoveDayDialog } from "@/components/fixture-dialogs";
+import { EditFixtureDialog, EditFreeWeekDialog, GoLiveDialog, MoveDayDialog } from "@/components/fixture-dialogs";
 import FixtureFields, { type FixtureInputs, isFixture } from "@/components/fixture-fields";
+import FreeWeekFields from "@/components/free-week-fields";
+import FreeWeekLine from "@/components/free-week-line";
 import ScreenHeading from "@/components/screen-heading";
 import TaskCard, { TASK_BUTTON } from "@/components/task-card";
 import { Button } from "@/components/ui/button";
-import { divisionNames, type EditedSeason, editedDivisions, fixturesOf, type SaveOutcome } from "@/hooks/use-fixture-editor";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { divisionNames, type EditedSeason, editedDivisions, scheduleOf, type SaveOutcome } from "@/hooks/use-fixture-editor";
 import { useToast } from "@/hooks/use-toast";
+import { type FixtureEdits, withEdit } from "@/lib/fixture-edits";
 import {
   countsText,
   formatDate,
   matchDays,
   MAX_FIXTURES,
+  MAX_FREE_WEEKS,
   newFixtureId,
+  newFreeWeekId,
   replaceFixture,
+  replaceFreeWeek,
   swapSides,
   warnings,
 } from "@/lib/fixtures";
-import type { Division, Fixture } from "@/lib/league";
+import { type FreeWeekInputs, freeWeekName, isFreeWeek, toFreeWeek } from "@/lib/free-weeks";
+import type { Division, Fixture, FreeWeek, Schedule } from "@/lib/league";
 
 interface FixtureEditorProps {
   season: EditedSeason;
   isSaving: boolean;
-  onEdit: (division: Division, fixtures: readonly Fixture[]) => void;
+  onEdit: (edits: FixtureEdits) => void;
   onSave: () => Promise<SaveOutcome>;
   onGoLive: () => Promise<SaveOutcome>;
   onClose: () => void;
@@ -35,12 +45,13 @@ interface FixtureEditorProps {
 interface LastChange {
   division: number;
   text: string;
-  before: readonly Fixture[];
+  /** Every division's: a free week can be added to them all. */
+  before: FixtureEdits;
 }
 
 /**
  * A season's fixtures, by date, one division at a time (spec: leagues, D12, D18-D20). Everything can change in a draft;
- * only dates once it's live. Changes stay on the device until they're saved, so leaving loses nothing.
+ * only dates and free weeks (D47) once it's live. Changes stay on the device until they're saved, so leaving loses nothing.
  */
 export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave, onGoLive, onClose }: FixtureEditorProps) {
   const { toast } = useToast();
@@ -48,31 +59,43 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
   const [number, setNumber] = useState(1);
   const [lastChange, setLastChange] = useState<LastChange | null>(null);
   const [editing, setEditing] = useState<Fixture | null>(null);
+  const [editingWeek, setEditingWeek] = useState<FreeWeek | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [isGoingLive, setIsGoingLive] = useState(false);
 
   const division = divisions[number - 1]!;
   const { teams } = division;
   const { startDate } = division.season;
-  const fixtures = fixturesOf(edited, division);
+  const schedule = scheduleOf(edited, division);
+  const { fixtures, freeWeeks } = schedule;
   const isLive = season.status === "live";
   const isDraft = season.status === "draft";
   const unsaved = editedDivisions(edits);
   const nameOf = (teamId: string) => teams.find((team) => team.teamId === teamId)!.name;
   const nameFixture = ({ homeId, awayId }: FixtureInputs) => `${nameOf(homeId)} v ${nameOf(awayId)}`;
 
-  const change = (text: string, next: readonly Fixture[]) => {
-    setLastChange({ division: number, text, before: fixtures });
-    onEdit(division, next);
+  const changeTo = (text: string, next: FixtureEdits) => {
+    setLastChange({ division: number, text, before: edits });
+    onEdit(next);
+  };
+  const change = (text: string, next: Partial<Schedule>) => changeTo(text, withEdit(edits, division, { ...schedule, ...next }));
+
+  const addFreeWeek = (inputs: FreeWeekInputs, inEvery: boolean) => {
+    const added = (inEvery ? divisions : [division]).reduce((all, other) => {
+      const current = scheduleOf(edited, other);
+      const week = toFreeWeek(newFreeWeekId(current.freeWeeks), inputs);
+      return withEdit(all, other, { ...current, freeWeeks: [...current.freeWeeks, week] });
+    }, edits);
+    changeTo(`${freeWeekName(toFreeWeek("", inputs), teams)} added${inEvery ? " to every division" : ""}`, added);
   };
   const undo = ({ before }: LastChange) => {
     setLastChange(null);
-    onEdit(division, before);
+    onEdit(before);
   };
 
   const save = async () => {
     setLastChange(null);
-    if ((await onSave()) === "saved") toast({ title: isLive ? "Dates Saved" : "Draft Saved" });
+    if ((await onSave()) === "saved") toast({ title: isLive ? "Changes Saved" : "Draft Saved" });
   };
   const goLive = async () => {
     setIsGoingLive(false);
@@ -83,7 +106,7 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
     onClose();
   };
 
-  const empty = divisions.filter((other) => fixturesOf(edited, other).length === 0).map((other) => other.division);
+  const empty = divisions.filter((other) => scheduleOf(edited, other).fixtures.length === 0).map((other) => other.division);
   const otherLive = league.seasons.find((other) => other.status === "live");
   const notReady =
     empty.length > 0
@@ -135,7 +158,7 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
           ) : (
             <>
               <Button variant={isLive ? "default" : "outline"} className={TASK_BUTTON} disabled={unsaved.length === 0 || isSaving} onClick={save}>
-                {isSaving ? "Saving…" : isLive ? "Save dates" : "Save draft"}
+                {isSaving ? "Saving…" : isLive ? "Save changes" : "Save draft"}
               </Button>
               {isDraft && (
                 <Button className={TASK_BUTTON} disabled={notReady !== null || isSaving} onClick={() => setIsGoingLive(true)}>
@@ -148,15 +171,20 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
       >
         <div className="space-y-5">
           <DivisionTabs count={divisions.length} division={number} onChange={setNumber} />
-          {isLive && <p className="text-muted-foreground">This season is live, so only its dates can change.</p>}
+          {isLive && <p className="text-muted-foreground">This season is live, so its matches can only change date. Free weeks can still be added and changed.</p>}
           {season.status === "complete" && <p className="text-muted-foreground">This season has finished, so its fixtures can&apos;t change.</p>}
-          {isDraft && (
-            <AddFixture
+          {season.status !== "complete" && (
+            <AddToSchedule
               // Each division has its own next fixture.
               key={number}
               division={division}
-              fixtures={fixtures}
-              onAdd={(added) => change(`${nameFixture(added)} added`, [...fixtures, { fixtureId: newFixtureId(fixtures), ...added }])}
+              schedule={schedule}
+              isLive={isLive}
+              hasOthers={divisions.length > 1}
+              onAddFixture={(added) =>
+                change(`${nameFixture(added)} added`, { fixtures: [...fixtures, { fixtureId: newFixtureId(fixtures), ...added }] })
+              }
+              onAddFreeWeek={addFreeWeek}
             />
           )}
           {fixtures.length === 0 ? (
@@ -164,7 +192,7 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
           ) : (
             <p className="text-sm text-muted-foreground">Fixtures per team: {countsText(teams, fixtures)}.</p>
           )}
-          {matchDays(fixtures).map((day) => (
+          {matchDays(schedule).map((day) => (
             <section key={day.date} aria-label={formatDate(day.date)} className="space-y-1">
               <div className="flex min-h-11 items-center justify-between">
                 <h2 className="flex items-center gap-2 text-lg font-semibold">
@@ -189,6 +217,23 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
                 </p>
               ))}
               <ul className="divide-y rounded-md border">
+                {day.freeWeeks.map((week) => (
+                  <li key={week.freeWeekId} className="flex items-center bg-primary/5 py-0.5 pl-3 pr-1">
+                    <FreeWeekLine week={week} teams={teams} />
+                    {season.status !== "complete" && (
+                      <>
+                        <RowButton label={`Change ${freeWeekName(week, teams)}`} icon={Pencil} onClick={() => setEditingWeek(week)} />
+                        <RowButton
+                          label={`Delete ${freeWeekName(week, teams)}`}
+                          icon={Trash2}
+                          onClick={() =>
+                            change(`${freeWeekName(week, teams)} deleted`, { freeWeeks: freeWeeks.filter((other) => other !== week) })
+                          }
+                        />
+                      </>
+                    )}
+                  </li>
+                ))}
                 {day.fixtures.map((fixture) => (
                   <li key={fixture.fixtureId} className="flex items-center py-0.5 pl-3 pr-1">
                     <span className="min-w-0 flex-1 py-2 wrap-break-word">
@@ -198,7 +243,7 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
                       <RowButton
                         label={`Swap home and away: ${nameFixture(fixture)}`}
                         icon={ArrowLeftRight}
-                        onClick={() => change(`${nameFixture(swapSides(fixture))}: sides swapped`, replaceFixture(fixtures, swapSides(fixture)))}
+                        onClick={() => change(`${nameFixture(swapSides(fixture))}: sides swapped`, { fixtures: replaceFixture(fixtures, swapSides(fixture)) })}
                       />
                     )}
                     {season.status !== "complete" && (
@@ -209,10 +254,7 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
                         label={`Delete ${nameFixture(fixture)}`}
                         icon={Trash2}
                         onClick={() =>
-                          change(
-                            `${nameFixture(fixture)} deleted`,
-                            fixtures.filter((other) => other !== fixture),
-                          )
+                          change(`${nameFixture(fixture)} deleted`, { fixtures: fixtures.filter((other) => other !== fixture) })
                         }
                       />
                     )}
@@ -232,19 +274,32 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
           isLive={isLive}
           onChange={(changed) => {
             setEditing(null);
-            change(`${nameFixture(changed)} changed`, replaceFixture(fixtures, changed));
+            change(`${nameFixture(changed)} changed`, { fixtures: replaceFixture(fixtures, changed) });
           }}
           onClose={() => setEditing(null)}
+        />
+      )}
+      {editingWeek !== null && (
+        <EditFreeWeekDialog
+          week={editingWeek}
+          schedule={schedule}
+          teams={teams}
+          startDate={startDate}
+          onChange={(changed) => {
+            setEditingWeek(null);
+            change(`${freeWeekName(changed, teams)} changed`, { freeWeeks: replaceFreeWeek(freeWeeks, changed) });
+          }}
+          onClose={() => setEditingWeek(null)}
         />
       )}
       {moving !== null && (
         <MoveDayDialog
           date={moving}
-          fixtures={fixtures}
+          schedule={schedule}
           startDate={startDate}
-          onMove={(moved, count) => {
+          onMove={(moved, what) => {
             setMoving(null);
-            change(`${count} ${count === 1 ? "fixture" : "fixtures"} moved`, moved);
+            change(`${what} moved`, moved);
           }}
           onClose={() => setMoving(null)}
         />
@@ -264,40 +319,99 @@ function RowButton({ label, icon: Icon, onClick }: { label: string; icon: typeof
   );
 }
 
-interface AddFixtureProps {
+const MATCH = "Match";
+const FREE_WEEK = "Free week";
+
+interface AddToScheduleProps {
   division: Division;
-  fixtures: readonly Fixture[];
-  onAdd: (fixture: FixtureInputs) => void;
+  schedule: Schedule;
+  isLive: boolean;
+  /** Whether the season has other divisions, which a break can be added to as well. */
+  hasOthers: boolean;
+  onAddFixture: (fixture: FixtureInputs) => void;
+  onAddFreeWeek: (week: FreeWeekInputs, inEvery: boolean) => void;
 }
 
-/** Adding fixtures, built for speed (D18): the date stays set, and the next one starts at the home team. */
-function AddFixture({ division, fixtures, onAdd }: AddFixtureProps) {
+/**
+ * Adding fixtures, built for speed (D18): the date stays set, and the next one starts at the home team. Or free weeks,
+ * for everyone or one team (D47): all that can be added once the season is live.
+ */
+function AddToSchedule({ division, schedule, isLive, hasOthers, onAddFixture, onAddFreeWeek }: AddToScheduleProps) {
   const { startDate } = division.season;
-  // Carries on from the last match day.
-  const [inputs, setInputs] = useState<FixtureInputs>(() => ({
-    date: matchDays(fixtures).at(-1)?.date ?? startDate,
-    homeId: "",
-    awayId: "",
-  }));
+  const [adding, setAdding] = useState(isLive ? FREE_WEEK : MATCH);
+  // Carries on from the last match day; a free week added to a live season could be any time.
+  const [date, setDate] = useState(() => (isLive ? "" : (matchDays(schedule).at(-1)?.date ?? startDate)));
+  const [sides, setSides] = useState({ homeId: "", awayId: "" });
+  const [week, setWeek] = useState({ teamId: "", title: "", description: "" });
+  const [inEvery, setInEvery] = useState(true);
   const homeSelect = useRef<HTMLSelectElement>(null);
-  const isFull = fixtures.length >= MAX_FIXTURES;
+  const whoSelect = useRef<HTMLSelectElement>(null);
+  const isMatch = adding === MATCH;
+  const fixture = { date, ...sides };
+  const freeWeek = { date, ...week };
+  const isFull = isMatch ? schedule.fixtures.length >= MAX_FIXTURES : schedule.freeWeeks.length >= MAX_FREE_WEEKS;
+  const isReady = isMatch ? isFixture(fixture, startDate) : isFreeWeek(freeWeek, startDate);
+  const isForAll = week.teamId === "" && hasOthers;
   return (
     <form
-      aria-label="Add a fixture"
+      aria-label={isMatch ? "Add a fixture" : "Add a free week"}
       className="space-y-2 rounded-md border-2 border-primary/30 p-3"
       onSubmit={(event) => {
         event.preventDefault();
-        onAdd(inputs);
-        setInputs({ ...inputs, homeId: "", awayId: "" });
-        homeSelect.current?.focus();
+        if (isMatch) {
+          onAddFixture(fixture);
+          setSides({ homeId: "", awayId: "" });
+          homeSelect.current?.focus();
+        } else {
+          onAddFreeWeek(freeWeek, isForAll && inEvery);
+          setWeek({ teamId: "", title: "", description: "" });
+          whoSelect.current?.focus();
+        }
       }}
     >
-      <FixtureFields value={inputs} onChange={setInputs} others={fixtures} teams={division.teams} startDate={startDate} homeRef={homeSelect} />
-      <Button type="submit" className="h-12 w-full text-base" disabled={!isFixture(inputs, startDate) || isFull}>
+      {!isLive && <Choice label="What to add" options={[MATCH, FREE_WEEK]} value={adding} onChange={setAdding} className="grid-cols-2" />}
+      {isMatch ? (
+        <FixtureFields
+          value={fixture}
+          onChange={({ date: chosen, ...teams }) => {
+            setDate(chosen);
+            setSides(teams);
+          }}
+          others={schedule.fixtures}
+          teams={division.teams}
+          startDate={startDate}
+          homeRef={homeSelect}
+        />
+      ) : (
+        <FreeWeekFields
+          value={freeWeek}
+          onChange={({ date: chosen, ...rest }) => {
+            setDate(chosen);
+            setWeek(rest);
+          }}
+          others={schedule}
+          teams={division.teams}
+          startDate={startDate}
+          whoRef={whoSelect}
+        />
+      )}
+      {!isMatch && isForAll && (
+        <div className="flex min-h-11 items-center justify-between gap-4">
+          <Label htmlFor="inEvery" className="text-base">
+            Add to every division
+          </Label>
+          <Switch id="inEvery" checked={inEvery} onCheckedChange={setInEvery} />
+        </div>
+      )}
+      <Button type="submit" className="h-12 w-full text-base" disabled={!isReady || isFull}>
         <Plus />
-        Add fixture
+        {isMatch ? "Add fixture" : "Add free week"}
       </Button>
-      {isFull && <p className="text-sm text-muted-foreground">A division can have at most {MAX_FIXTURES} fixtures.</p>}
+      {isFull && (
+        <p className="text-sm text-muted-foreground">
+          A division can have at most {isMatch ? `${MAX_FIXTURES} fixtures` : `${MAX_FREE_WEEKS} free weeks`}.
+        </p>
+      )}
     </form>
   );
 }

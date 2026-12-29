@@ -1,4 +1,4 @@
-import type { Fixture, Team } from "@/lib/league";
+import type { Fixture, FreeWeek, Schedule, Team } from "@/lib/league";
 
 /*
  * Editing a division's fixtures (spec: leagues, D18-D20). Dates are calendar dates ("2027-01-04"), added to and compared
@@ -7,6 +7,9 @@ import type { Fixture, Team } from "@/lib/league";
 
 /** The most fixtures in a division: 15 teams meeting 4 times. */
 export const MAX_FIXTURES = 420;
+
+/** The most free weeks in one, as league-service allows. */
+export const MAX_FREE_WEEKS = 80;
 
 /** How far from the season's start a fixture can be: further is a slip in typing the year. */
 const MAX_DAYS_FROM_START = 731;
@@ -35,38 +38,56 @@ export function dateProblem(date: string, startDate: string): string | null {
   return Math.abs(daysBetween(startDate, date)) > MAX_DAYS_FROM_START ? "Choose a date within two years of the season's start" : null;
 }
 
+const randomBytes = () => crypto.getRandomValues(new Uint8Array(6));
+
 /** An ID for a new fixture: 8 characters, as league-service keeps up to 420 in one item. */
-export function newFixtureId(fixtures: readonly Fixture[], random: () => Uint8Array = () => crypto.getRandomValues(new Uint8Array(6))): string {
+export function newFixtureId(fixtures: readonly Fixture[], random: () => Uint8Array = randomBytes): string {
+  return newId(fixtures.map(({ fixtureId }) => fixtureId), random);
+}
+
+/** One for a new free week. */
+export function newFreeWeekId(freeWeeks: readonly FreeWeek[], random: () => Uint8Array = randomBytes): string {
+  return newId(freeWeeks.map(({ freeWeekId }) => freeWeekId), random);
+}
+
+function newId(taken: readonly string[], random: () => Uint8Array): string {
   for (;;) {
     const id = btoa(String.fromCharCode(...random())).replaceAll("+", "-").replaceAll("/", "_");
-    if (!fixtures.some((fixture) => fixture.fixtureId === id)) return id;
+    if (!taken.includes(id)) return id;
   }
 }
 
 export interface MatchDay {
   date: string;
   fixtures: Fixture[];
+  freeWeeks: FreeWeek[];
 }
 
-/** The fixtures by date, soonest first, and within a date in the order they were added. */
-export function matchDays(fixtures: readonly Fixture[]): MatchDay[] {
-  const days = new Map<string, Fixture[]>();
-  for (const fixture of fixtures) days.set(fixture.date, [...(days.get(fixture.date) ?? []), fixture]);
-  return [...days]
-    .map(([date, onDate]) => ({ date, fixtures: onDate }))
-    .sort((a, b) => a.date.localeCompare(b.date));
+/** The fixtures and free weeks by date, soonest first, and within a date in the order they were added. */
+export function matchDays({ fixtures, freeWeeks }: Schedule): MatchDay[] {
+  const dates = new Set([...fixtures, ...freeWeeks].map(({ date }) => date));
+  return [...dates].sort().map((date) => ({
+    date,
+    fixtures: fixtures.filter((fixture) => fixture.date === date),
+    freeWeeks: freeWeeks.filter((week) => week.date === date),
+  }));
 }
 
 const timesPlaying = (teamId: string, fixtures: readonly Fixture[]) =>
   fixtures.filter(({ homeId, awayId }) => homeId === teamId || awayId === teamId).length;
 
 /** What to check about a match day, though it can be saved (D20). */
-export function warnings({ date, fixtures }: MatchDay, teams: readonly Team[], startDate: string): string[] {
+export function warnings({ date, fixtures, freeWeeks }: MatchDay, teams: readonly Team[], startDate: string): string[] {
   const busy = teams.flatMap((team) => {
     const times = timesPlaying(team.teamId, fixtures);
     return times > 1 ? [`${team.name} plays ${times === 2 ? "twice" : `${times} times`} on this date`] : [];
   });
-  return [...(date < startDate ? [`Before the season starts, on ${formatDate(startDate)}`] : []), ...busy];
+  // Stryker disable next-line ConditionalExpression: a break has no team to match, so the kind is only checked for its type.
+  const isFree = (team: Team) => freeWeeks.some((week) => week.kind === "team" && week.teamId === team.teamId);
+  const notFree = teams
+    .filter((team) => timesPlaying(team.teamId, fixtures) > 0 && isFree(team))
+    .map((team) => `${team.name} has a free week, but plays on this date`);
+  return [...(date < startDate ? [`Before the season starts, on ${formatDate(startDate)}`] : []), ...busy, ...notFree];
 }
 
 /** The teams to choose from for a fixture on a date: those free that day, then those already playing (D18). */
@@ -80,30 +101,37 @@ export function replaceFixture(fixtures: readonly Fixture[], changed: Fixture): 
   return fixtures.map((fixture) => (fixture.fixtureId === changed.fixtureId ? changed : fixture));
 }
 
+export function replaceFreeWeek(freeWeeks: readonly FreeWeek[], changed: FreeWeek): FreeWeek[] {
+  return freeWeeks.map((week) => (week.freeWeekId === changed.freeWeekId ? changed : week));
+}
+
 export function swapSides(fixture: Fixture): Fixture {
   return { ...fixture, homeId: fixture.awayId, awayId: fixture.homeId };
 }
 
-const isMoved = (from: string, andLater: boolean) => (fixture: Fixture) =>
-  andLater ? fixture.date >= from : fixture.date === from;
+const isMoved = (from: string, andLater: boolean) => (dated: { date: string }) => (andLater ? dated.date >= from : dated.date === from);
 
-/** How many fixtures moveDay would move. */
-export function movedCount(fixtures: readonly Fixture[], from: string, andLater: boolean): number {
-  return fixtures.filter(isMoved(from, andLater)).length;
+const counted = (count: number, one: string) => (count === 0 ? [] : [`${count} ${one}${count === 1 ? "" : "s"}`]);
+
+/** What moveDay would move: "2 fixtures and 1 free week". */
+export function movedText({ fixtures, freeWeeks }: Schedule, from: string, andLater: boolean): string {
+  const moves = isMoved(from, andLater);
+  return [...counted(fixtures.filter(moves).length, "fixture"), ...counted(freeWeeks.filter(moves).length, "free week")].join(" and ");
 }
 
-/** Moves a match day to another date, and, with `andLater`, every later one by the same number of days (D19). */
-export function moveDay(fixtures: readonly Fixture[], from: string, to: string, andLater: boolean): Fixture[] {
+/** Moves a match day, free weeks too, to another date, and, with `andLater`, every later one by the same number of days (D19). */
+export function moveDay({ fixtures, freeWeeks }: Schedule, from: string, to: string, andLater: boolean): Schedule {
   const days = daysBetween(from, to);
   const moves = isMoved(from, andLater);
-  return fixtures.map((fixture) => (moves(fixture) ? { ...fixture, date: addDays(fixture.date, days) } : fixture));
+  const move = <T extends { date: string }>(dated: T): T => (moves(dated) ? { ...dated, date: addDays(dated.date, days) } : dated);
+  return { fixtures: fixtures.map(move), freeWeeks: freeWeeks.map(move) };
 }
 
 /** Why a match day can't be moved to a date, or null if it can: one it would take with it may end up too far away. */
-export function moveProblem(fixtures: readonly Fixture[], from: string, to: string, andLater: boolean, startDate: string): string | null {
+export function moveProblem(schedule: Schedule, from: string, to: string, andLater: boolean, startDate: string): string | null {
   const problem = dateProblem(to, startDate);
   if (problem !== null) return problem;
-  const latest = matchDays(moveDay(fixtures, from, to, andLater)).at(-1)!;
+  const latest = matchDays(moveDay(schedule, from, to, andLater)).at(-1)!;
   return dateProblem(latest.date, startDate);
 }
 
@@ -127,6 +155,16 @@ export function sameFixtures(a: readonly Fixture[], b: readonly Fixture[]): bool
   const all = (fixtures: readonly Fixture[]) =>
     fixtures.map(({ fixtureId, date, homeId, awayId }) => [fixtureId, date, homeId, awayId].join()).sort().join("\n");
   return all(a) === all(b);
+}
+
+/** Whether two have the same fixtures and free weeks, in any order. */
+export function sameSchedule(a: Schedule, b: Schedule): boolean {
+  const all = ({ freeWeeks }: Schedule) =>
+    freeWeeks
+      .map((week) => JSON.stringify([week.freeWeekId, week.date, ...(week.kind === "break" ? [week.title, week.description] : [week.teamId])]))
+      .sort()
+      .join();
+  return sameFixtures(a.fixtures, b.fixtures) && all(a) === all(b);
 }
 
 /** The same, but for their dates: all that can differ once a season is live (D12). */

@@ -1,7 +1,6 @@
 import { asJson, send } from "@/lib/api-request";
 import {
   type Division,
-  type Fixture,
   type InvitedTo,
   type League,
   type LeagueSummary,
@@ -17,6 +16,7 @@ import {
   readPublicDivision,
   readPublicLeague,
   type Rules,
+  type Schedule,
   type SeasonStatus,
 } from "@/lib/league";
 
@@ -197,12 +197,12 @@ export async function saveFixtures(
   leagueId: string,
   seasonId: string,
   division: number,
-  fixtures: readonly Fixture[],
+  { fixtures, freeWeeks }: Schedule,
   version: number,
 ): Promise<Division> {
   const response = await send(
     `${seasonUrl(leagueId, seasonId)}/divisions/${division}/fixtures`,
-    asJson("PUT", { fixtures, expectedVersion: version }),
+    asJson("PUT", { fixtures, freeWeeks, expectedVersion: version }),
     "save the fixtures",
   );
   return readDivision(await response.json());

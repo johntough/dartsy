@@ -56,13 +56,17 @@ export default function RunALeaguePage() {
           you like, for a break at Christmas.
         </p>
         <p>
+          For a week with no matches, such as a Christmas break or a singles tournament, choose <Ui>Free week</Ui> and give it a title. If you
+          have an odd number of teams, use it to show which team is free: choose the team in place of <Ui>Everyone</Ui>.
+        </p>
+        <p>
           <Ui>Save draft</Ui> keeps your work. Only people who run the league can see a draft.
         </p>
       </Step>
       <Step number={5} title="Go live and share it" picture={PICTURES.league}>
         <p>
-          When every division has its fixtures, select <Ui>Go live</Ui>. After that you can still change dates, for a postponed match, but
-          you can&apos;t add or remove fixtures.
+          When every division has its fixtures, select <Ui>Go live</Ui>. After that you can still change dates, for a postponed match, and add
+          free weeks, but you can&apos;t add or remove fixtures.
         </p>
         <p>
           Then select <Ui>Share</Ui> on the league&apos;s page to send its link to your teams. It stays the same every season.

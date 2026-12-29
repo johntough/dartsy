@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { StoredCode } from '@dartsy/shared/creation-codes';
 import type { StoredLeague } from '../src/league';
 import type { LeagueRepository } from '../src/league-service';
-import { LEAGUE_ID, SEASON_ID, fixture, listedSeason, storedCode, storedDivision, storedLeague, storedResult, storedSeason, uuid } from './fakes';
+import { LEAGUE_ID, SEASON_ID, fixture, freeWeek, listedSeason, storedCode, storedDivision, storedLeague, storedResult, storedSeason, uuid } from './fakes';
 
 const AT = '2026-12-27T12:00:00.000Z';
 
@@ -231,7 +231,7 @@ export function leagueRepositoryContract(name: string, setUp: SetUp): void {
     });
 
     describe('divisions', () => {
-      const saved = storedDivision(2, { fixtures: [fixture(1), fixture(2, 't2', 't1')], version: 2 });
+      const saved = storedDivision(2, { fixtures: [fixture(1), fixture(2, 't2', 't1')], freeWeeks: [freeWeek(1), freeWeek(2, '2027-01-18', 't1')], version: 2 });
 
       it("saves a division's fixtures, and their number on its season", async () => {
         await withSeason();

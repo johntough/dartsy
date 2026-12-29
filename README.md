@@ -402,7 +402,7 @@ Mutation tests (`npm run test:mutation`, config in `stryker.config.json`), as in
 code that decides the score, what's stored and what's saved (`visit`, `score-edit`, `match-storage`, `match-store`,
 `match-sync`, `match-requests`, `match-responses`, the checkout rules in `bot/strategy.ts`, `practice-storage`, Bob's 27's `bobs-27` and `bobs-27-storage`, 121 Finish's `finish-121` and `finish-121-storage`, Cricket's `cricket`, `cricket-storage` and the bot's `bot/cricket-strategy.ts`, Round the Board's `round-the-board`,
 `round-the-board-storage` and `dartboard`, tournaments' `tournament`, `tournament-boards`, `pairing-code`, `board-device`, `board-client`, `tournament-names`, `tournament-time`, `venues`,
-`bracket-layout` and `return-to`, leagues' `league`, `league-setup`, `league-home`, `league-results`, `fixtures` and `fixture-edits`, and the bottom bar's `tabs` and screens' Back,
+`bracket-layout` and `return-to`, leagues' `league`, `league-setup`, `league-home`, `league-results`, `fixtures`, `free-weeks` and `fixture-edits`, and the bottom bar's `tabs` and screens' Back,
 `trail`), and every change must fail a unit test: the score must be 100%, in CI too. Survivors get a test, or a `// Stryker disable next-line` comment saying why
 the change can't alter behaviour. The rest of the bot is left out: its tests are statistical (the calibration in
 `bot/calibration.test.ts`), so a small change barely moves them. So are the hooks and components, whose decisions are

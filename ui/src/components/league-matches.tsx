@@ -2,9 +2,10 @@
 
 import type { ReactNode } from "react";
 import { CalendarDays } from "lucide-react";
+import FreeWeekLine from "@/components/free-week-line";
 import { Button } from "@/components/ui/button";
 import { calendarDate, dayNote, matchDate, playedDays, unplayedDays } from "@/lib/league-home";
-import type { Fixture, PlayedDivision } from "@/lib/league";
+import type { Fixture, FreeWeek, PlayedDivision } from "@/lib/league";
 import { cn } from "@/lib/utils";
 
 interface LeagueMatchesProps {
@@ -13,17 +14,17 @@ interface LeagueMatchesProps {
   onEnter?: (fixture: Fixture) => void;
 }
 
-/** Matches still to be played, soonest first (spec: leagues, D45). An overdue one stays at the top until it's scored. */
+/** Matches still to be played, and free weeks, soonest first (spec: leagues, D45, D47). An overdue match stays at the top until it's scored. */
 export function LeagueFixtures({ division, onEnter }: LeagueMatchesProps) {
   const { status } = division.season;
-  const days = unplayedDays(division);
   const today = calendarDate(new Date());
+  const days = unplayedDays(division, today);
   if (days.length === 0) return <Empty>{division.fixtures.length === 0 ? "No fixtures yet." : "Every match has been played."}</Empty>;
   return (
     <div className="space-y-4">
-      {status === "complete" && <p className="px-1 text-muted-foreground">These matches weren&apos;t played.</p>}
-      {days.map(({ date, fixtures }) => (
-        <Day key={date} date={date} today={today} note={status === "live" ? dayNote(date, days, today) : null}>
+      {status === "complete" && days.some(({ fixtures }) => fixtures.length > 0) && <p className="px-1 text-muted-foreground">These matches weren&apos;t played.</p>}
+      {days.map(({ date, fixtures, freeWeeks }) => (
+        <Day key={date} division={division} freeWeeks={freeWeeks} date={date} today={today} note={status === "live" ? dayNote(date, days, today) : null}>
           {fixtures.map((fixture) => (
             <Match key={fixture.fixtureId} division={division} fixture={fixture}>
               {(match) =>
@@ -43,16 +44,16 @@ export function LeagueFixtures({ division, onEnter }: LeagueMatchesProps) {
   );
 }
 
-/** Matches with a score, latest first. An administrator selects one to correct it. */
+/** Matches with a score, and free weeks that have gone, latest first. An administrator selects one to correct it. */
 export function LeagueResults({ division, onEnter }: LeagueMatchesProps) {
-  const days = playedDays(division);
   const today = calendarDate(new Date());
+  const days = playedDays(division, today);
   if (days.length === 0) return <Empty>No results yet.</Empty>;
   return (
     <div className="space-y-4">
-      {onEnter !== undefined && <p className="px-1 text-sm text-muted-foreground">Select a score to correct it.</p>}
-      {days.map(({ date, matches }) => (
-        <Day key={date} date={date} today={today}>
+      {onEnter !== undefined && days.some(({ matches }) => matches.length > 0) && <p className="px-1 text-sm text-muted-foreground">Select a score to correct it.</p>}
+      {days.map(({ date, matches, freeWeeks }) => (
+        <Day key={date} division={division} freeWeeks={freeWeeks} date={date} today={today}>
           {matches.map(({ fixture, result: { score } }) => (
             <Match key={fixture.fixtureId} division={division} fixture={fixture} winner={Math.sign(score.home - score.away)}>
               {(match) => {
@@ -83,7 +84,20 @@ function Empty({ children }: { children: ReactNode }) {
   return <p className="py-8 text-center text-lg text-muted-foreground">{children}</p>;
 }
 
-function Day({ date, today, note = null, children }: { date: string; today: string; note?: "Overdue" | "Next" | null; children: ReactNode }) {
+interface DayProps {
+  division: PlayedDivision;
+  date: string;
+  today: string;
+  note?: "Overdue" | "Next" | null;
+  freeWeeks: FreeWeek[];
+  /** Its matches. */
+  children: ReactNode[];
+}
+
+/** A date: a card for each break, then its matches, and last the teams without one. */
+function Day({ division, date, today, note = null, freeWeeks, children }: DayProps) {
+  const breaks = freeWeeks.filter((week) => week.kind === "break");
+  const teams = freeWeeks.filter((week) => week.kind === "team");
   const text = matchDate(date, today);
   return (
     <section aria-label={text}>
@@ -101,7 +115,23 @@ function Day({ date, today, note = null, children }: { date: string; today: stri
           </span>
         )}
       </h2>
-      <ul className="divide-y rounded-md border">{children}</ul>
+      <div className="space-y-2">
+        {breaks.map((week) => (
+          <div key={week.freeWeekId} className="flex rounded-md border bg-primary/5 px-3 py-1">
+            <FreeWeekLine week={week} teams={division.teams} />
+          </div>
+        ))}
+        {children.length + teams.length > 0 && (
+          <ul className="divide-y rounded-md border">
+            {children}
+            {teams.map((week) => (
+              <li key={week.freeWeekId} className="flex min-h-14 items-center px-2 py-1 text-center">
+                <FreeWeekLine week={week} teams={division.teams} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }

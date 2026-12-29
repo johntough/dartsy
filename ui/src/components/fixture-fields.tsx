@@ -81,10 +81,12 @@ interface TeamSelectProps {
   value: string;
   onChange: (teamId: string) => void;
   choices: { free: Team[]; playing: Team[] };
+  /** What choosing no team is called: the label's first word if it's only a prompt. */
+  none?: string;
   ref?: React.Ref<HTMLSelectElement>;
 }
 
-function TeamSelect({ label, value, onChange, choices, ref }: TeamSelectProps) {
+export function TeamSelect({ label, value, onChange, choices, none = label.split(" ")[0], ref }: TeamSelectProps) {
   const options = (teams: Team[]) =>
     teams.map((team) => (
       <option key={team.teamId} value={team.teamId}>
@@ -100,7 +102,7 @@ function TeamSelect({ label, value, onChange, choices, ref }: TeamSelectProps) {
         onChange={(event) => onChange(event.target.value)}
         className="h-12 w-full appearance-none truncate rounded-md border border-input bg-background pl-3 pr-8 text-base focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background"
       >
-        <option value="">{label.split(" ")[0]}</option>
+        <option value="">{none}</option>
         {options(choices.free)}
         {choices.playing.length > 0 && <optgroup label="Already playing that day">{options(choices.playing)}</optgroup>}
       </select>

@@ -106,6 +106,30 @@ describe("a league's page", () => {
     expect(screen.queryByRole("button", { name: /result|Manage|Enter/ })).not.toBeInTheDocument();
   });
 
+  it("shows free weeks in the fixtures until their date has gone, then in the results", async () => {
+    season().divisions[0]!.freeWeeks = [
+      { kind: "break", freeWeekId: "week-001", date: "2026-10-08", title: "League singles", description: "At the Anchor" },
+      { kind: "team", freeWeekId: "week-002", date: "2026-10-12", teamId: "t1" },
+    ];
+    await openHome(`${HOME}?tab=fixtures`);
+    expect(day("Thu 8 Oct").getByText("League singles")).toBeInTheDocument();
+    expect(day("Thu 8 Oct").getByText("At the Anchor")).toBeInTheDocument();
+    expect(day("Thu 8 Oct").queryByText(/Next|Overdue/)).not.toBeInTheDocument();
+    expect(matches("Mon 12 Oct")).toEqual(["BellEnterCrown", "Anchor · Free week"]);
+    await chooseTab("Results");
+    expect(screen.queryByText("League singles")).not.toBeInTheDocument();
+
+    vi.setSystemTime(new Date("2026-10-13T12:00:00Z"));
+    await chooseTab("Fixtures");
+    expect(screen.queryByText("League singles")).not.toBeInTheDocument();
+    // The match is still to be scored, but the free week has been.
+    expect(matches("Mon 12 Oct")).toEqual(["BellEnterCrown"]);
+    await chooseTab("Results");
+    expect(screen.getAllByRole("region").map((region) => region.getAttribute("aria-label"))).toEqual(expect.arrayContaining(["Mon 12 Oct", "Thu 8 Oct", "Mon 5 Oct"]));
+    expect(matches("Mon 12 Oct")).toEqual(["Anchor · Free week"]);
+    expect(day("Thu 8 Oct").getByText("League singles")).toBeInTheDocument();
+  });
+
   it("keeps an overdue match at the top", async () => {
     vi.setSystemTime(new Date("2026-10-13T12:00:00Z"));
     await openHome(`${HOME}?tab=fixtures`);
@@ -480,7 +504,7 @@ describe("managing a league", () => {
 
   it("opens the fixtures, a new season and the administrators", async () => {
     await openHome();
-    await manage("Change dates");
+    await manage("Dates and free weeks");
     expect(await screen.findByRole("heading", { name: "Winter Fixtures" })).toBeInTheDocument();
     await click("Close");
     await screen.findByRole("heading", { name: "Eastwick Darts" });

@@ -1,6 +1,6 @@
 import { standings } from "../../../league-service/src/standings";
 import { divisionStats } from "../../../league-service/src/stats";
-import type { Administrator, Fixture, Invitation, League, LeagueSummary, MatchResult, PlayedDivision, Rules, SeasonStatus } from "@/lib/league";
+import type { Administrator, Fixture, FreeWeek, Invitation, League, LeagueSummary, MatchResult, PlayedDivision, Rules, SeasonStatus } from "@/lib/league";
 import type { CreateLeagueRequest, CreateSeasonRequest, EditLeagueRequest } from "@/lib/league-requests";
 import { addressProblem } from "@/lib/league-setup";
 
@@ -22,7 +22,7 @@ export interface FakeSeason {
   startDate: string;
   status: SeasonStatus;
   /** Each division's, Division 1 first. A team's ID is its place: t1, t2... Results are by fixture ID. */
-  divisions: { teams: string[]; fixtures: Fixture[]; version: number; results?: Record<string, FakeResult> }[];
+  divisions: { teams: string[]; fixtures: Fixture[]; freeWeeks?: FreeWeek[]; version: number; results?: Record<string, FakeResult> }[];
 }
 
 export interface FakeLeague {
@@ -191,6 +191,7 @@ function divisionView(league: FakeLeague, season: FakeSeason, division: number, 
     division,
     teams,
     fixtures,
+    freeWeeks: (stored.freeWeeks ?? []).toSorted((a, b) => a.date.localeCompare(b.date)),
     results: played.map(({ fixtureId, score, oneEighties, checkouts, bestLegs, changeId, changedBy, changedAt }) => ({
       fixtureId,
       score,
@@ -371,7 +372,8 @@ export function answerLeagues(leagues: FakeLeague[], codes: string[], caller: st
     division.teams = division.teams.map((team, index) => (segments[7] === `t${index + 1}` ? name : team));
     league.version++;
   } else {
-    division.fixtures = (body as { fixtures: Fixture[] }).fixtures;
+    const { fixtures, freeWeeks } = body as { fixtures: Fixture[]; freeWeeks: FreeWeek[] };
+    Object.assign(division, { fixtures, freeWeeks });
   }
   return show();
 }

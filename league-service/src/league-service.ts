@@ -4,7 +4,7 @@ import { badRequest, conflict, forbidden, notFound } from '@dartsy/shared/http';
 import { hashSecret, newSecret } from '@dartsy/shared/secrets';
 import { z } from 'zod';
 import { logger } from './config';
-import { byDate, fixtureError, onlyDatesDiffer } from './fixture-rules';
+import { byDate, fixtureError, freeWeekError, onlyDatesDiffer } from './fixture-rules';
 import {
   type Administrator,
   AddressSchema,
@@ -313,6 +313,7 @@ export class LeagueService {
         division: index + 1,
         teams: teams.map((team, place) => ({ teamId: `t${place + 1}`, name: team })),
         fixtures: [],
+        freeWeeks: [],
         version: 1,
       }),
     );
@@ -406,7 +407,7 @@ export class LeagueService {
     return toDivisionView(season, played, administratorFor(league, subject) !== undefined);
   }
 
-  /** All of a division's fixtures while its season is a draft, and only their dates once it's live (D12). */
+  /** All of a division's fixtures while its season is a draft, and only their dates once it's live (D12). Its free weeks in either (D47). */
   async saveFixtures(
     leagueId: string,
     seasonId: string,
@@ -416,13 +417,14 @@ export class LeagueService {
   ): Promise<DivisionView> {
     const loaded = await this.loadDivisionToChange(leagueId, seasonId, division, subject, request.expectedVersion);
     const { season, stored, results } = loaded;
-    const { fixtures } = request;
-    const error = fixtureError(fixtures, stored.teams.map((team) => team.teamId));
+    const { fixtures, freeWeeks = stored.freeWeeks } = request;
+    const teamIds = stored.teams.map((team) => team.teamId);
+    const error = fixtureError(fixtures, teamIds) ?? freeWeekError(freeWeeks, teamIds);
     if (error !== undefined) throw badRequest(error);
     if (season.status === 'live' && !onlyDatesDiffer(stored.fixtures, fixtures)) {
       throw conflict(`Season ${seasonId} is live: only its fixtures' dates can change`);
     }
-    const saved = { ...stored, fixtures: byDate(fixtures), version: stored.version + 1 };
+    const saved = { ...stored, fixtures: byDate(fixtures), freeWeeks: byDate(freeWeeks), version: stored.version + 1 };
     if (!(await this.repository.saveFixtures(saved, stored.version, season.status))) throw stale(`Division ${division}`);
     return toDivisionView(season, { division: saved, results }, true);
   }

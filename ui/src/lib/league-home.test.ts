@@ -68,15 +68,16 @@ describe("matches", () => {
   const fixture = (fixtureId: string, date: string) => ({ fixtureId, date, homeId: "t1", awayId: "t2" });
   const division = {
     fixtures: [fixture("a", "2026-10-05"), fixture("b", "2026-10-05"), fixture("c", "2026-10-12"), fixture("d", "2026-10-19"), fixture("e", "2026-10-26")],
+    freeWeeks: [],
     results: [{ fixtureId: "b" }, { fixtureId: "d" }, { fixtureId: "a" }],
-  } as PlayedDivision;
+  } as unknown as PlayedDivision;
 
   it("are fixtures until they've a result: soonest first, then latest first", () => {
-    expect(unplayedDays(division).map(({ date, fixtures }) => [date, fixtures.map(({ fixtureId }) => fixtureId)])).toEqual([
+    expect(unplayedDays(division, "2026-10-01").map(({ date, fixtures }) => [date, fixtures.map(({ fixtureId }) => fixtureId)])).toEqual([
       ["2026-10-12", ["c"]],
       ["2026-10-26", ["e"]],
     ]);
-    const played = playedDays(division);
+    const played = playedDays(division, "2026-10-01");
     expect(played.map(({ date, matches }) => [date, matches.map((match) => match.fixture.fixtureId)])).toEqual([
       ["2026-10-19", ["d"]],
       ["2026-10-05", ["a", "b"]],
@@ -86,8 +87,31 @@ describe("matches", () => {
   });
 
   it("are overdue once their date has gone, and the first from today is next", () => {
-    const days = unplayedDays({ ...division, results: [] });
+    const days = unplayedDays({ ...division, results: [] }, "2026-10-12");
     expect(days.map(({ date }) => dayNote(date, days, "2026-10-12"))).toEqual(["Overdue", "Next", null, null]);
+  });
+
+  it("have free weeks among them, which become results once their date has gone", () => {
+    const week = (date: string) => ({ kind: "break" as const, freeWeekId: date, date, title: "Break", description: "" });
+    const both = { ...division, freeWeeks: [week("2026-10-13"), week("2026-10-19")] };
+    const split = (today: string) => [unplayedDays(both, today), playedDays(both, today)].map((days) => days.flatMap(({ freeWeeks }) => freeWeeks.map(({ date }) => date)));
+    expect(split("2026-10-13")).toEqual([["2026-10-13", "2026-10-19"], []]);
+    expect(split("2026-10-14")).toEqual([["2026-10-19"], ["2026-10-13"]]);
+    expect(playedDays(both, "2026-10-20").map(({ date, matches, freeWeeks }) => [date, matches.length, freeWeeks.length])).toEqual([
+      ["2026-10-19", 1, 1],
+      ["2026-10-13", 0, 1],
+      ["2026-10-05", 2, 0],
+    ]);
+    // A break isn't what's played next, even if there's nothing else to come.
+    const days = unplayedDays(both, "2026-10-13");
+    expect(days.map(({ date }) => [date, dayNote(date, days, "2026-10-13")])).toEqual([
+      ["2026-10-12", "Overdue"],
+      ["2026-10-13", null],
+      ["2026-10-19", null],
+      ["2026-10-26", "Next"],
+    ]);
+    const breaks = days.filter(({ fixtures }) => fixtures.length === 0);
+    expect(dayNote("2026-10-13", breaks, "2026-10-13")).toBeNull();
   });
 });
 

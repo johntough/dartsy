@@ -677,6 +677,13 @@ test("the screens for setting up a league", async ({ page, api }) => {
   await page.getByRole("button", { name: "Swap home and away: Crown v Dolphin" }).click();
   await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
   await expectNoViolations(page, "the fixture editor");
+  await page.getByRole("tab", { name: "Free week" }).click();
+  await page.getByRole("textbox", { name: "Title" }).fill("Christmas break");
+  await expectNoViolations(page, "adding a free week");
+  await page.getByRole("button", { name: "Add free week" }).click();
+  await page.getByRole("button", { name: "Change Christmas break" }).click();
+  await expectNoViolations(page, "changing a free week");
+  await page.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Change Anchor v Bell" }).click();
   await expectNoViolations(page, "changing a fixture");
   await page.getByRole("button", { name: "Cancel" }).click();
@@ -688,7 +695,7 @@ test("the screens for setting up a league", async ({ page, api }) => {
   await page.getByRole("button", { name: "Go Live" }).click();
   await expect(page.getByRole("button", { name: "Manage" })).toBeVisible();
   await page.goto(`/leagues/season/fixtures?id=${LEAGUE_ID}&season=${SEASON_ID}`);
-  await expect(page.getByText("This season is live, so only its dates can change.")).toBeVisible();
+  await expect(page.getByText(/^This season is live, so its matches can only change date/)).toBeVisible();
   await expectNoViolations(page, "a live season's fixtures");
 
   // The next season needs a code of its own.
@@ -705,6 +712,11 @@ test("the screens for setting up a league", async ({ page, api }) => {
 function leagueToFollow(change: Parameters<typeof fakeLeague>[0] = {}) {
   const season = draftSeason([["2026-10-05", "Anchor", "Bell"], ["2026-10-12", "Bell", "Crown"], ["2099-10-19", "Dolphin", "Anchor"]], { status: "live" });
   const who = { teamId: "t1", player: "Dave S" };
+  season.divisions[0]!.freeWeeks = [
+    { kind: "break", freeWeekId: "week-001", date: "2099-12-28", title: "Christmas break", description: "Back in January." },
+    { kind: "team", freeWeekId: "week-002", date: "2099-10-19", teamId: "t2" },
+    { kind: "break", freeWeekId: "week-003", date: "2026-10-06", title: "League singles", description: "" },
+  ];
   season.divisions[0]!.results = {
     fixture1: fakeResult(7, 4, { oneEighties: [{ ...who, count: 2 }], checkouts: [{ ...who, score: 121 }], bestLegs: [{ ...who, darts: 15 }] }),
   };
