@@ -8,6 +8,9 @@ import { PRINTABLE } from "@/lib/tournament-names";
  * never refuses one. league.contract.test.ts checks they agree.
  */
 
+/** What entering a result needs of a division: a play-off has its own (lib/play-offs.ts). */
+export type ResultDivision = Pick<PlayedDivision, "teams" | "results"> & { season: { rules: { bestOf: number } } };
+
 /** The most 180s, checkouts and best legs in one match, together. */
 export const MAX_ENTRIES = 40;
 
@@ -116,7 +119,7 @@ const MAX_SUGGESTIONS = 6;
  * Names a team's players already have this season, in this result too, that contain what's typed (D29): so that one player
  * isn't entered under two names. A to Z, those starting with it first; none once it's one of them.
  */
-export function suggestPlayers(division: PlayedDivision, draft: ResultDraft, teamId: string, typed: string): string[] {
+export function suggestPlayers(division: ResultDivision, draft: ResultDraft, teamId: string, typed: string): string[] {
   const entries = [...division.results.flatMap((result) => [...result.oneEighties, ...result.checkouts, ...result.bestLegs]), ...Object.values(draft.stats).flat()];
   const names = new Map<string, string>();
   for (const entry of entries) {

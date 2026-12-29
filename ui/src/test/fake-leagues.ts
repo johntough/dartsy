@@ -1,7 +1,8 @@
+import { decidersOf, involving, sideId, splitSide } from "../../../league-service/src/play-off-rules";
 import { standings } from "../../../league-service/src/standings";
 import { divisionStats } from "../../../league-service/src/stats";
 import type { Administrator, Fixture, FreeWeek, Invitation, League, LeagueSummary, MatchResult, PlayedDivision, Rules, SeasonStatus } from "@/lib/league";
-import type { CreateLeagueRequest, CreateSeasonRequest, EditLeagueRequest } from "@/lib/league-requests";
+import type { CreateLeagueRequest, CreateSeasonRequest, EditLeagueRequest, SavePlayOffRequest } from "@/lib/league-requests";
 import { addressProblem } from "@/lib/league-setup";
 
 /*
@@ -16,6 +17,13 @@ interface FakeResult extends MatchResult {
   changedAt: string;
 }
 
+interface FakePlayOff extends Omit<SavePlayOffRequest, "expectedChangeId"> {
+  playOffId: string;
+  changeId: string;
+  changedBy: string;
+  changedAt: string;
+}
+
 export interface FakeSeason {
   seasonId: string;
   name: string;
@@ -23,6 +31,7 @@ export interface FakeSeason {
   status: SeasonStatus;
   /** Each division's, Division 1 first. A team's ID is its place: t1, t2... Results are by fixture ID. */
   divisions: { teams: string[]; fixtures: Fixture[]; freeWeeks?: FreeWeek[]; version: number; results?: Record<string, FakeResult> }[];
+  playOffs?: FakePlayOff[];
 }
 
 export interface FakeLeague {
@@ -60,6 +69,12 @@ export function fakeResult(home: number, away: number, stats: Partial<FakeResult
     changedAt: "2026-10-06T09:00:00.000Z",
     ...stats,
   };
+}
+
+/** A stored play-off, still to be played. Its teams are with their divisions: "1/t1". */
+export function fakePlayOff(homeId: string, awayId: string, change: Partial<FakePlayOff> = {}): FakePlayOff {
+  const { changeId, changedBy, changedAt } = fakeResult(0, 0);
+  return { playOffId: "playoff1", title: "Play-off", date: "2026-11-02", bestOf: 13, homeId, awayId, result: null, changeId, changedBy, changedAt, ...change };
 }
 
 /** Alice's league of two divisions, with no season yet: once it has one, the next needs a code. */
@@ -186,6 +201,11 @@ function divisionView(league: FakeLeague, season: FakeSeason, division: number, 
     return result === undefined ? [] : [{ fixtureId, homeId, awayId, ...result }];
   });
   const { rules } = league.setup;
+  const playOffs = involving(season.playOffs ?? [], division);
+  const sideOf = (id: string) => {
+    const side = splitSide(id);
+    return { teamId: id, division: side.division, name: season.divisions[side.division - 1]!.teams.find((_, index) => sideId(side.division, `t${index + 1}`) === id)! };
+  };
   return {
     season: { seasonId, name, startDate, status, rules },
     division,
@@ -200,7 +220,17 @@ function divisionView(league: FakeLeague, season: FakeSeason, division: number, 
       bestLegs,
       manage: isAdministrator ? { changeId, changedBy, changedAt } : null,
     })),
-    standings: standings(teams, played, rules),
+    playOffs: playOffs.map(({ playOffId, title, date, bestOf, homeId, awayId, result, changeId, changedBy, changedAt }) => ({
+      playOffId,
+      title,
+      date,
+      bestOf,
+      home: sideOf(homeId),
+      away: sideOf(awayId),
+      result,
+      manage: isAdministrator ? { changeId, changedBy, changedAt } : null,
+    })),
+    standings: standings(teams, played, rules, decidersOf(playOffs, division)),
     stats: divisionStats(played),
     version,
   };
@@ -221,7 +251,7 @@ function answerPublic(leagues: FakeLeague[], segments: string[]): Answer {
   if (season === undefined) return failed(404);
   const division: Partial<PlayedDivision> = divisionView(league, season, Number(segments[5]), false);
   delete division.version;
-  return { status: 200, body: { ...division, results: division.results!.map((result) => ({ ...result, manage: undefined })) } };
+  return { status: 200, body: { ...division, results: division.results!.map((result) => ({ ...result, manage: undefined })), playOffs: division.playOffs!.map((playOff) => ({ ...playOff, manage: undefined })) } };
 }
 
 function answerInvitations(leagues: FakeLeague[], caller: string, action: string, code: string): Answer {
@@ -332,6 +362,21 @@ export function answerLeagues(leagues: FakeLeague[], codes: string[], caller: st
   }
 
   if (season === undefined) return failed(404);
+  if (segments[6] === "play-offs") {
+    const playOffId = segments[7]!;
+    const playOffs = season.playOffs ?? [];
+    const existing = playOffs.find((other) => other.playOffId === playOffId);
+    const others = playOffs.filter((other) => other !== existing);
+    if (season.status !== "complete") return failed(409);
+    if (method === "DELETE") {
+      season.playOffs = others;
+    } else {
+      const { expectedChangeId, ...playOff } = body as SavePlayOffRequest;
+      if ((existing?.changeId ?? null) !== expectedChangeId) return failed(409);
+      season.playOffs = [...others, { ...playOff, playOffId, changeId: `change${++changes}`, changedBy: you.name, changedAt: new Date().toISOString() }];
+    }
+    return { status: 200, body: divisionView(league, season, Number(segments[5]), true) };
+  }
   if (method === "DELETE") {
     if (season.status !== "draft") return failed(409);
     league.seasons = league.seasons.filter((other) => other !== season);

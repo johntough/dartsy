@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { newFixtureId, newFreeWeekId, swapSides } from "@/lib/fixtures";
 import { toFreeWeek } from "@/lib/free-weeks";
 import * as limits from "@/lib/league";
+import { newPlayOff, PLAY_OFF_FORMATS, PLAY_OFF_TITLE_MAX_LENGTH, playOffInputs } from "@/lib/play-offs";
 import {
   type Fixture,
   readDivision,
@@ -227,6 +228,26 @@ describe("following and running a league", () => {
 
     const { changeId } = saved.results[0]!.manage!;
     expect(readPlayedDivision(await byCreator("PUT", resultUrl, { result: null, expectedChangeId: changeId })).results).toEqual([]);
+  });
+
+  it("adds a play-off across divisions once it has finished, with a result, for anyone (D48)", async () => {
+    await goLive();
+    await byCreator("PUT", `${seasonUrl}/status`, { status: "complete", expectedVersion: 3 });
+    const url = `${seasonUrl}/divisions/1/play-offs/${newFixtureId([])}`;
+    const inputs = { ...newPlayOff(12, "2026-11-02"), title: "x".repeat(PLAY_OFF_TITLE_MAX_LENGTH), homeId: "1/t2", awayId: "2/t1", bestOf: 11 };
+    const made = readPlayedDivision(await byCreator("PUT", url, { ...inputs, result: null, expectedChangeId: null })).playOffs[0]!;
+    expect(playOffInputs(made)).toEqual(inputs);
+    const theirs = { ...result, oneEighties: [{ teamId: "2/t1", player: "Ann", count: 2 }], checkouts: [], bestLegs: [] };
+    const request = { ...inputs, result: theirs, expectedChangeId: made.manage!.changeId };
+    expect(readPlayedDivision(await byCreator("PUT", url, request)).playOffs[0]!.result).toEqual(theirs);
+    for (const division of [1, 2]) {
+      const { playOffs } = readPublicDivision(await call("GET", `/public${seasonUrl}/divisions/${division}`));
+      expect(playOffs).toMatchObject([{ home: { name: "Bell", division: 1 }, away: { name: "Crown", division: 2 }, result: theirs, manage: null }]);
+    }
+    expect(readPlayedDivision(await byCreator("DELETE", url)).playOffs).toEqual([]);
+
+    const accepts = (bestOf: number) => server.SavePlayOffRequestSchema.safeParse({ ...inputs, bestOf, result: null, expectedChangeId: null }).success;
+    expect(Array.from({ length: limits.MAX_BEST_OF + 3 }, (_, bestOf) => bestOf).filter(accepts)).toEqual(PLAY_OFF_FORMATS);
   });
 
   it("changes a season and the league, and deletes them", async () => {

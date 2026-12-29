@@ -132,6 +132,24 @@ describe('leagues', () => {
     expect((await ok('PUT', RESULT, { body: { result: null, expectedChangeId: changeId } })).results).toEqual([]);
   });
 
+  it('makes a play-off between divisions once a season has finished, shows it to anyone, and deletes it', async () => {
+    await ok('POST', '/leagues', { body: createLeagueRequest() }, 201);
+    await ok('POST', `${LEAGUE}/seasons`, { body: createSeasonRequest() }, 201);
+    for (const division of [1, 2]) {
+      await ok('PUT', `${SEASON}/divisions/${division}/fixtures`, { body: { fixtures: [fixture(1)], expectedVersion: 1 } });
+    }
+    await ok('PUT', `${SEASON}/status`, { body: { status: 'live', expectedVersion: 2 } });
+    const body = { title: 'Promotion', date: '2027-05-03', bestOf: 11, homeId: '1/t3', awayId: '2/t1', result: null, expectedChangeId: null };
+    const PLAY_OFF = `${SEASON}/divisions/1/play-offs/playoff1`;
+    await ok('PUT', PLAY_OFF, { body }, 409);
+    await ok('PUT', `${SEASON}/status`, { body: { status: 'complete', expectedVersion: 3 } });
+    await ok('PUT', PLAY_OFF, { subject: null, body }, 401);
+    await ok('PUT', `${SEASON}/divisions/1/play-offs/too-long-an-id`, { body }, 400);
+    expect((await ok('PUT', PLAY_OFF, { body })).playOffs).toMatchObject([{ title: 'Promotion', away: { name: 'Railway' } }]);
+    expect((await ok('GET', `/public${SEASON}/divisions/2`, { subject: null })).playOffs).toHaveLength(1);
+    expect((await ok('DELETE', PLAY_OFF)).playOffs).toEqual([]);
+  });
+
   it('answers a private, a draft and an unknown league the same, to someone not signed in', async () => {
     const bodies: HttpResponse[] = [];
     await ok('POST', '/leagues', { body: createLeagueRequest() }, 201);
@@ -200,6 +218,7 @@ describe('leagues', () => {
     ['PUT', `${SEASON}/divisions/1/fixtures`],
     ['PUT', `${SEASON}/divisions/1/fixtures/fixture1/result`],
     ['PUT', `${SEASON}/divisions/1/teams/t1`],
+    ['PUT', `${SEASON}/divisions/1/play-offs/playoff1`],
     ['POST', '/league-invitations/check'],
     ['POST', '/league-invitations/accept'],
   ])('returns 400 for %s %s with a body that makes no sense', async (method, path) => {

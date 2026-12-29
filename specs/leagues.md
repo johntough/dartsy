@@ -64,6 +64,7 @@ One table, `dartsy-leagues`: partition key `leagueId`, sort key `itemKey`. Invit
 | `SEASON#<seasonId>#INFO` | Name, status, rules, start date, division count, `resultCount`, `version` | < 1 KB |
 | `SEASON#<seasonId>#D<n>#DIVISION` | One division's teams, **all** its fixtures and its free weeks (D47), `version` | ≈ 5 KB; ≈ 50 KB at most |
 | `SEASON#<seasonId>#D<n>#RESULT#<fixtureId>` | One match's score, 180s, checkouts and best legs, who last changed it, `changeId` | ≈ 0.4 KB |
+| `SEASON#<seasonId>#PLAYOFF#<playOffId>` | One play-off (D48): its title, date, format and two teams, each with its division, and its result once played; who last changed it, `changeId` | ≈ 0.5 KB |
 
 These decisions matter most:
 
@@ -148,6 +149,7 @@ D15–D17 and D21 were the generator's: see [Later](#later-generating-fixtures).
 | D24 | **Columns.** By default: position, team, **P, W, D, L, Pts**. **View detail**, below the table, adds **GF, GA and GD** and a key to the letters; **Hide detail** takes them away again. D is left out when best of is odd. Teams that haven't played are listed with zeros. | The default stays easy to read on a phone. The choice is kept while switching division or season, and starts hidden on each visit. With detail shown on narrow phones, the numbers scroll sideways if they don't fit, and the team name stays put. |
 | D25 | **Order: points, then games difference, then head to head.** | |
 | D26 | **Head to head, exactly.** Take the teams level on points and games difference. Rank them by points from **only their matches against each other**, then by games difference in those matches. If that separates some but not all, repeat among those still level. Teams that still can't be separated **share the position** (`2=`) and are listed A to Z. | Sharing the position was agreed with the user. Repeating matters with three or more teams level. |
+| D48 | **Play-offs** can be added once a season has finished: a title (1–40 characters), a date, a format and **any two of its teams, from one division or two**, for a promotion or relegation match. Each is shown apart from the season's matches, in Fixtures until it has a result and then in Results, **in both teams' divisions**. **If the teams are in one division and level on points, the winner goes just above the loser in its table**, ahead of games difference and head to head. Nothing else changes: not points, games or matches played, and its 180s, checkouts and best legs are shown with it but **aren't in the season's stats**. | Added 2026-12-29; the table and stats agreed with the user. Best of an odd number, so that somebody wins: the season's own, or one more if that's even. At most 20 in a season. With several, each is applied in date order, so the last has the final word. Its teams and format are fixed while it has a result. Reopening the season keeps them, shown but unchangeable until it finishes again. Teams still move division by hand, when making the next season (D9). |
 
 ### Stats
 
@@ -219,6 +221,8 @@ All need a signed-in caller, except the two under `/public`. Those marked * are 
 | `PUT …/divisions/{division}/fixtures` * | Saves the fixtures and free weeks; only fixtures' dates may differ once live |
 | `PUT …/divisions/{division}/fixtures/{fixtureId}/result` * | Enters, edits or clears (`null`) a result, given the `changeId` the caller saw; returns the updated division |
 | `PUT …/divisions/{division}/teams/{teamId}` * | Renames a team, until the season finishes. The next season starts from the new name too |
+| `PUT …/divisions/{division}/play-offs/{playOffId}` * | Makes or changes a play-off, with its result once there is one (D48), given the `changeId` the caller saw. Its teams can be any two of the season's; returns the division in the path |
+| `DELETE …/divisions/{division}/play-offs/{playOffId}` * | Deletes one, and returns the same |
 | `POST /leagues/{leagueId}/invitations` ** | Makes an invitation, returning its code this once |
 | `DELETE /leagues/{leagueId}/invitations/{invitationId}` ** | Cancels one |
 | `DELETE /leagues/{leagueId}/administrators/{adminId}` ** | Removes an administrator, or lets one leave (their own `adminId`) |
@@ -290,7 +294,8 @@ Deploy order in CI: `DartsyLeagueService`, then `DartsyMatchEngine` (whose throt
 - Player accounts, registered squads and individual averages.
 - Automatic promotion and relegation: an administrator moves teams when making the next season (D9).
 - Venues and start times for fixtures, reminders, and calendar export.
-- Bonus points, points deductions, points per game, and play-offs.
+- Bonus points, points deductions and points per game.
+- Play-offs over two legs, or that make themselves from the table: an administrator adds each one (D48).
 - A team withdrawing mid-season. For now an administrator enters whatever scores the league awards.
 - All-time stats across seasons.
 - Custom division names.
@@ -319,7 +324,7 @@ For comparison, tournaments were 79 and tournament board scoring 93. This was 85
 
 **What drives it up**
 
-- **Size.** 21 routes, seven screens, a new service and stack, and a change to nearly every layer.
+- **Size.** 23 routes, seven screens, a new service and stack, and a change to nearly every layer.
 - **Three levels of data** (league, season, division), each with its own rules about who can see and change what, and when.
 - **The fixture editor**, the hardest screen: up to 420 fixtures entered by hand, match-day moves, warnings, and usable on a phone.
 - **The app's first pages for people without an account**, where a mistake would show data that shouldn't be public.

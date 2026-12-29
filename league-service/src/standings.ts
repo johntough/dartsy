@@ -34,11 +34,36 @@ interface TeamRecord {
 
 export type StandingsRow = TeamRecord & Place;
 
-/** Every team, best first: one that hasn't played has zeros. */
-export function standings(teams: readonly Team[], matches: readonly PlayedMatch[], points: Points): StandingsRow[] {
+/** A play-off that's been won. */
+export interface Decider {
+  winnerId: string;
+  loserId: string;
+}
+
+/**
+ * Every team, best first: one that hasn't played has zeros. `deciders`, in the order they were played, only change the
+ * order of teams level on points (D48).
+ */
+export function standings(
+  teams: readonly Team[],
+  matches: readonly PlayedMatch[],
+  points: Points,
+  deciders: readonly Decider[] = [],
+): StandingsRow[] {
   const records = new Map(teams.map(({ teamId }) => [teamId, recordOf(teamId, matches, points)]));
-  const groups = separate(teams, matches, points);
+  const isLevel = ({ winnerId, loserId }: Decider) => records.get(winnerId)!.points === records.get(loserId)!.points;
+  const groups = deciders.filter(isLevel).reduce(promote, separate(teams, matches, points));
   return placeGroups(groups.map((group) => group.map(({ teamId }) => records.get(teamId)!)));
+}
+
+/** Moves a play-off's winner to just above its loser, in a position of its own, unless it's above already. */
+function promote(groups: Team[][], { winnerId, loserId }: Decider): Team[][] {
+  const placeOf = (teamId: string, among: Team[][]) => among.findIndex((group) => group.some((team) => team.teamId === teamId));
+  const place = placeOf(winnerId, groups);
+  if (place < placeOf(loserId, groups)) return groups;
+  const winner = groups[place]!.filter((team) => team.teamId === winnerId);
+  const others = groups.map((group) => group.filter((team) => team.teamId !== winnerId));
+  return others.toSpliced(placeOf(loserId, others), 0, winner);
 }
 
 /**

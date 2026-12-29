@@ -4,7 +4,7 @@ import { bobs27HistoryGame, cricketHistoryGame, finish121HistoryGame, historyMat
 import { HOME_TITLE } from "../src/lib/site";
 import { GUIDES } from "../src/lib/guides";
 import { dateLimits } from "../src/lib/tournament-time";
-import { draftSeason, fakeLeague, fakeResult, INVITATION_CODE, LEAGUE_ID, SEASON_ID } from "../src/test/fake-leagues";
+import { draftSeason, fakeLeague, fakePlayOff, fakeResult, INVITATION_CODE, LEAGUE_ID, SEASON_ID } from "../src/test/fake-leagues";
 import { fakeTournament, saveVisits, startOnBoard, undrawnTournament } from "../src/test/fake-tournaments";
 import { enter, enterCode, expect, openHome, openTab, startMatch, test, winLegAsPlayer1 } from "./fixtures";
 
@@ -749,6 +749,29 @@ test("following a league, and entering a result", async ({ page, api }) => {
   await expectNoViolations(page, "a checkout it can't have");
   await page.getByRole("button", { name: "Clear this result" }).click();
   await expectNoViolations(page, "clearing a result");
+});
+
+test("play-offs in a finished season", async ({ page, api }) => {
+  const league = leagueToFollow();
+  league.seasons[0]!.status = "complete";
+  league.seasons[0]!.playOffs = [
+    fakePlayOff("1/t1", "2/t1", { title: "Promotion" }),
+    fakePlayOff("1/t2", "1/t3", { playOffId: "playoff2", result: fakeResult(7, 5) }),
+  ];
+  api.leagues = [league];
+  await page.goto("/leagues/eastwick?tab=fixtures");
+  await expect(page.getByRole("heading", { name: "Promotion" })).toBeVisible();
+  await expectNoViolations(page, "a play-off to play");
+  await page.getByRole("button", { name: "Add a play-off" }).click();
+  await expect(page.getByRole("combobox", { name: "Home team" })).toBeEnabled();
+  await expectNoViolations(page, "adding a play-off");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("tab", { name: "Results" }).click();
+  await expect(page.getByRole("button", { name: /^7 – 5/ })).toBeVisible();
+  await expectNoViolations(page, "a play-off's result");
+  await page.getByRole("button", { name: /^Change Play-off/ }).click();
+  await page.getByRole("button", { name: "Delete this play-off" }).click();
+  await expectNoViolations(page, "deleting a play-off");
 });
 
 test("running a league", async ({ page, api }) => {

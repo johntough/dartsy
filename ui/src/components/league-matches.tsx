@@ -1,42 +1,50 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { CalendarDays } from "lucide-react";
+import { CalendarDays, Pencil, Plus, Trophy } from "lucide-react";
 import FreeWeekLine from "@/components/free-week-line";
 import { Button } from "@/components/ui/button";
 import { calendarDate, dayNote, matchDate, playedDays, unplayedDays } from "@/lib/league-home";
-import type { Fixture, FreeWeek, PlayedDivision } from "@/lib/league";
+import type { Fixture, FreeWeek, MatchResult, PlayedDivision, PlayOff } from "@/lib/league";
+import { playOffText, splitPlayOffs } from "@/lib/play-offs";
 import { cn } from "@/lib/utils";
 
 interface LeagueMatchesProps {
   division: PlayedDivision;
   /** Opens a match to enter or correct its result: for administrators, while the season is live. */
   onEnter?: (fixture: Fixture) => void;
+  /** For administrators, once the season has finished. */
+  playOffs?: PlayOffActions;
+}
+
+/** What can be done with play-offs (spec: leagues, D48). */
+interface PlayOffActions {
+  onAdd: () => void;
+  onEnter: (playOff: PlayOff) => void;
+  onEdit: (playOff: PlayOff) => void;
 }
 
 /** Matches still to be played, and free weeks, soonest first (spec: leagues, D45, D47). An overdue match stays at the top until it's scored. */
-export function LeagueFixtures({ division, onEnter }: LeagueMatchesProps) {
+export function LeagueFixtures({ division, onEnter, playOffs }: LeagueMatchesProps) {
   const { status } = division.season;
   const today = calendarDate(new Date());
   const days = unplayedDays(division, today);
-  if (days.length === 0) return <Empty>{division.fixtures.length === 0 ? "No fixtures yet." : "Every match has been played."}</Empty>;
+  const { unplayed } = splitPlayOffs(division);
   return (
     <div className="space-y-4">
+      {playOffs !== undefined && (
+        <Button variant="outline" className="mt-2 h-12 w-full text-base" onClick={playOffs.onAdd}>
+          <Plus aria-hidden />
+          Add a play-off
+        </Button>
+      )}
+      <PlayOffs playOffs={unplayed} today={today} actions={playOffs} />
+      {days.length + unplayed.length === 0 && <Empty>{division.fixtures.length === 0 ? "No fixtures yet." : "Every match has been played."}</Empty>}
       {status === "complete" && days.some(({ fixtures }) => fixtures.length > 0) && <p className="px-1 text-muted-foreground">These matches weren&apos;t played.</p>}
       {days.map(({ date, fixtures, freeWeeks }) => (
         <Day key={date} division={division} freeWeeks={freeWeeks} date={date} today={today} note={status === "live" ? dayNote(date, days, today) : null}>
           {fixtures.map((fixture) => (
-            <Match key={fixture.fixtureId} division={division} fixture={fixture}>
-              {(match) =>
-                onEnter === undefined ? (
-                  <span className="text-center text-muted-foreground">v</span>
-                ) : (
-                  <Button variant="outline" className="h-11 w-16 px-0 text-sm" aria-label={`Enter result: ${match}`} onClick={() => onEnter(fixture)}>
-                    Enter
-                  </Button>
-                )
-              }
-            </Match>
+            <Match key={fixture.fixtureId} {...namesIn(division, fixture)} result={null} onEnter={onEnter && (() => onEnter(fixture))} />
           ))}
         </Day>
       ))}
@@ -45,34 +53,20 @@ export function LeagueFixtures({ division, onEnter }: LeagueMatchesProps) {
 }
 
 /** Matches with a score, and free weeks that have gone, latest first. An administrator selects one to correct it. */
-export function LeagueResults({ division, onEnter }: LeagueMatchesProps) {
+export function LeagueResults({ division, onEnter, playOffs }: LeagueMatchesProps) {
   const today = calendarDate(new Date());
   const days = playedDays(division, today);
-  if (days.length === 0) return <Empty>No results yet.</Empty>;
+  const { played } = splitPlayOffs(division);
+  if (days.length + played.length === 0) return <Empty>No results yet.</Empty>;
+  const canCorrect = (onEnter !== undefined && days.some(({ matches }) => matches.length > 0)) || (playOffs !== undefined && played.length > 0);
   return (
     <div className="space-y-4">
-      {onEnter !== undefined && days.some(({ matches }) => matches.length > 0) && <p className="px-1 text-sm text-muted-foreground">Select a score to correct it.</p>}
+      {canCorrect && <p className="px-1 text-sm text-muted-foreground">Select a {playOffs !== undefined && "play-off's "}score to correct it.</p>}
+      <PlayOffs playOffs={played} today={today} actions={playOffs} />
       {days.map(({ date, matches, freeWeeks }) => (
         <Day key={date} division={division} freeWeeks={freeWeeks} date={date} today={today}>
-          {matches.map(({ fixture, result: { score } }) => (
-            <Match key={fixture.fixtureId} division={division} fixture={fixture} winner={Math.sign(score.home - score.away)}>
-              {(match) => {
-                const text = `${score.home} – ${score.away}`;
-                const look = "w-18 rounded-md bg-muted text-center text-base font-bold tabular-nums";
-                return onEnter === undefined ? (
-                  <span className={cn(look, "py-1.5")}>{text}</span>
-                ) : (
-                  <Button
-                    variant="outline"
-                    className={cn(look, "h-11 border-transparent px-0 hover:border-border")}
-                    aria-label={`${text}, change result: ${match}`}
-                    onClick={() => onEnter(fixture)}
-                  >
-                    {text}
-                  </Button>
-                );
-              }}
-            </Match>
+          {matches.map(({ fixture, result }) => (
+            <Match key={fixture.fixtureId} {...namesIn(division, fixture)} result={result} onEnter={onEnter && (() => onEnter(fixture))} />
           ))}
         </Day>
       ))}
@@ -136,24 +130,89 @@ function Day({ division, date, today, note = null, freeWeeks, children }: DayPro
   );
 }
 
-interface MatchProps {
-  division: PlayedDivision;
-  fixture: Fixture;
-  /** Whose name is bold: 1 for the home team, -1 for the away team, 0 for neither. */
-  winner?: number;
-  /** Between the teams, given the match's name. */
-  children: (match: string) => ReactNode;
+/** Apart from the season's own matches, as they came after it. */
+function PlayOffs({ playOffs, today, actions }: { playOffs: PlayOff[]; today: string; actions?: PlayOffActions }) {
+  if (playOffs.length === 0) return null;
+  return (
+    <section aria-label="Play-offs">
+      <h2 className="flex items-center gap-2 px-1 pb-1 font-semibold">
+        <Trophy aria-hidden className="h-4 w-4 text-primary" />
+        Play-offs
+      </h2>
+      <ul className="space-y-2">
+        {playOffs.map((playOff) => (
+          <li key={playOff.playOffId} className="rounded-md border-2 border-primary/30">
+            <div className="flex items-center gap-2 border-b bg-primary/5 py-1 pl-3 pr-1">
+              <div className="min-w-0 flex-1 py-1">
+                <h3 className="font-semibold leading-snug wrap-break-word">{playOff.title}</h3>
+                <p className="text-sm text-muted-foreground">
+                  {matchDate(playOff.date, today)} · {playOffText(playOff)}
+                </p>
+              </div>
+              {actions !== undefined && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-11 w-11 shrink-0 text-muted-foreground"
+                  aria-label={`Change ${playOff.title}: ${playOff.home.name} v ${playOff.away.name}`}
+                  onClick={() => actions.onEdit(playOff)}
+                >
+                  <Pencil className="size-5!" />
+                </Button>
+              )}
+            </div>
+            <Match as="div" home={playOff.home.name} away={playOff.away.name} result={playOff.result} onEnter={actions && (() => actions.onEnter(playOff))} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
-function Match({ division, fixture, winner = 0, children }: MatchProps) {
-  const nameOf = (teamId: string) => division.teams.find((team) => team.teamId === teamId)!.name;
-  const home = nameOf(fixture.homeId);
-  const away = nameOf(fixture.awayId);
+function namesIn({ teams }: PlayedDivision, { homeId, awayId }: Fixture): { home: string; away: string } {
+  const nameOf = (id: string) => teams.find(({ teamId }) => teamId === id)!.name;
+  return { home: nameOf(homeId), away: nameOf(awayId) };
+}
+
+interface MatchProps {
+  as?: "li" | "div";
+  home: string;
+  away: string;
+  /** Null if it hasn't been played. */
+  result: Pick<MatchResult, "score"> | null;
+  /** Enters or corrects its result, for those who can. */
+  onEnter?: () => void;
+}
+
+/** The two teams, the winner's name bold, with the score or what enters it between them. */
+function Match({ as: Row = "li", home, away, result, onEnter }: MatchProps) {
+  const match = `${home} v ${away}`;
+  const winner = result === null ? 0 : Math.sign(result.score.home - result.score.away);
   return (
-    <li className="grid min-h-14 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-2 py-1">
+    <Row className="grid min-h-14 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-2 py-1">
       <span className={cn("text-right wrap-break-word", winner > 0 && "font-bold")}>{home}</span>
-      {children(`${home} v ${away}`)}
+      {result === null ? <Enter match={match} onEnter={onEnter} /> : <Score score={result.score} match={match} onEnter={onEnter} />}
       <span className={cn("wrap-break-word", winner < 0 && "font-bold")}>{away}</span>
-    </li>
+    </Row>
+  );
+}
+
+function Enter({ match, onEnter }: { match: string; onEnter?: () => void }) {
+  if (onEnter === undefined) return <span className="text-center text-muted-foreground">v</span>;
+  return (
+    <Button variant="outline" className="h-11 w-16 px-0 text-sm" aria-label={`Enter result: ${match}`} onClick={onEnter}>
+      Enter
+    </Button>
+  );
+}
+
+function Score({ score, match, onEnter }: { score: MatchResult["score"]; match: string; onEnter?: () => void }) {
+  const text = `${score.home} – ${score.away}`;
+  const look = "w-18 rounded-md bg-muted text-center text-base font-bold tabular-nums";
+  if (onEnter === undefined) return <span className={cn(look, "py-1.5")}>{text}</span>;
+  return (
+    <Button variant="outline" className={cn(look, "h-11 border-transparent px-0 hover:border-border")} aria-label={`${text}, change result: ${match}`} onClick={onEnter}>
+      {text}
+    </Button>
   );
 }

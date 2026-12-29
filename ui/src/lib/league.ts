@@ -180,9 +180,33 @@ const StandingSchema = z.object({
 /** A team's row in the table. */
 export type Standing = z.infer<typeof StandingSchema>;
 
+/** With its division, as another's can have the same: "2/t3". */
+const SideSchema = TeamSchema.extend({ division: z.number() });
+
+const PublicPlayOffSchema = z.object({
+  playOffId: z.string(),
+  title: z.string(),
+  date: z.string(),
+  bestOf: z.number(),
+  home: SideSchema,
+  away: SideSchema,
+  /** Null until it's played. */
+  result: z.object(matchResultFields).nullable(),
+});
+
+/** What to send to change something, and who last did: null for anyone who doesn't run the league (D23). */
+const ChangeSchema = z.object({ changeId: z.string(), changedBy: z.string(), changedAt: z.string() }).nullable();
+
+const PlayOffSchema = PublicPlayOffSchema.extend({ manage: ChangeSchema });
+
+/** An extra match once a season has finished, between any two of its teams (D48). */
+export type PlayOff = z.infer<typeof PlayOffSchema>;
+
 const PublicDivisionSchema = DivisionSchema.omit({ version: true }).extend({
   season: DivisionSchema.shape.season.extend({ rules: RulesSchema }),
   results: z.array(PublicResultSchema),
+  /** Those with a team from this division, soonest first. */
+  playOffs: z.array(PublicPlayOffSchema),
   /** Best first. */
   standings: z.array(StandingSchema),
   /** Each best first. */
@@ -194,12 +218,8 @@ const PublicDivisionSchema = DivisionSchema.omit({ version: true }).extend({
 });
 
 const PlayedDivisionSchema = PublicDivisionSchema.extend({
-  results: z.array(
-    PublicResultSchema.extend({
-      /** What to send to change it, and who last did: null for anyone who doesn't run the league (D23). */
-      manage: z.object({ changeId: z.string(), changedBy: z.string(), changedAt: z.string() }).nullable(),
-    }),
-  ),
+  results: z.array(PublicResultSchema.extend({ manage: ChangeSchema })),
+  playOffs: z.array(PlayOffSchema),
   version: z.number(),
 });
 
@@ -249,7 +269,8 @@ export function readPlayedDivision(json: unknown): PlayedDivision {
 /** The same without signing in, which says nothing of who entered what. Throws if it isn't one. */
 export function readPublicDivision(json: unknown): PlayedDivision {
   const division = PublicDivisionSchema.parse(json);
-  return { ...division, results: division.results.map((result) => ({ ...result, manage: null })), version: 0 };
+  const unmanaged = <T extends object>(entries: T[]) => entries.map((entry) => ({ ...entry, manage: null }));
+  return { ...division, results: unmanaged(division.results), playOffs: unmanaged(division.playOffs), version: 0 };
 }
 
 /** GET /leagues?list=…. Throws if it isn't a list. */

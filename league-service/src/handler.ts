@@ -3,7 +3,7 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { type ApiRequest, type DeviceRouteHandler, type RouteHandler, createApiHandler, parseBody } from '@dartsy/shared/api-handler';
 import { type CreatorNames, DynamoDbCreatorNames, UNNAMED_CREATOR } from '@dartsy/shared/creator-names';
-import { type HttpResponse, empty, json } from '@dartsy/shared/http';
+import { type HttpResponse, badRequest, empty, json } from '@dartsy/shared/http';
 import { loadConfig, logger } from './config';
 import {
   CheckCodeRequestSchema,
@@ -12,8 +12,10 @@ import {
   EditLeagueRequestSchema,
   EditSeasonRequestSchema,
   InvitationRequestSchema,
+  PlayOffIdSchema,
   RenameTeamRequestSchema,
   SaveFixturesRequestSchema,
+  SavePlayOffRequestSchema,
   SaveResultRequestSchema,
   SeasonStatusRequestSchema,
 } from './league';
@@ -51,6 +53,8 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/fixtures': saveFixtures,
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/fixtures/{fixtureId}/result': saveResult,
   'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/teams/{teamId}': renameTeam,
+  'PUT /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/play-offs/{playOffId}': savePlayOff,
+  'DELETE /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}/play-offs/{playOffId}': deletePlayOff,
   'POST /leagues/{leagueId}/invitations': invite,
   'DELETE /leagues/{leagueId}/invitations/{invitationId}': cancelInvitation,
   'DELETE /leagues/{leagueId}/administrators/{adminId}': removeAdministrator,
@@ -150,6 +154,20 @@ async function renameTeam({ event, caller, params }: ApiRequest, { leagueService
   const request = parseBody(event, RenameTeamRequestSchema);
   const { leagueId, seasonId, division, teamId } = params;
   return json(200, await leagueService.renameTeam(leagueId!, seasonId!, division!, teamId!, caller.subject, request));
+}
+
+/** Returns the division in the path, whether or not it's one of the play-off's. */
+async function savePlayOff({ event, caller, params }: ApiRequest, { leagueService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, SavePlayOffRequestSchema);
+  const { leagueId, seasonId, division, playOffId } = params;
+  if (!PlayOffIdSchema.safeParse(playOffId).success) throw badRequest('Not a play-off ID');
+  return json(200, await leagueService.savePlayOff(leagueId!, seasonId!, division!, playOffId!, caller.subject, request));
+}
+
+/** As savePlayOff. */
+async function deletePlayOff({ caller, params }: ApiRequest, { leagueService }: Services): Promise<HttpResponse> {
+  const { leagueId, seasonId, division, playOffId } = params;
+  return json(200, await leagueService.deletePlayOff(leagueId!, seasonId!, division!, playOffId!, caller.subject));
 }
 
 /** The only response that ever has the invitation's code. */

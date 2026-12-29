@@ -5,6 +5,7 @@ import { hashSecret, newSecret } from '@dartsy/shared/secrets';
 import { z } from 'zod';
 import { logger } from './config';
 import { byDate, fixtureError, freeWeekError, onlyDatesDiffer } from './fixture-rules';
+import { MAX_PLAY_OFFS, involving, splitSide } from './play-off-rules';
 import {
   type Administrator,
   AddressSchema,
@@ -31,17 +32,20 @@ import {
   PublicLeagueSchema,
   type RenameTeamRequest,
   type SaveFixturesRequest,
+  type SavePlayOffRequest,
   type SaveResultRequest,
   type SeasonStatus,
   type SeasonStatusRequest,
   type StoredDivision,
   type StoredLeague,
+  type StoredPlayOff,
   type StoredResult,
   type StoredSeason,
   administratorFor,
   listingOf,
   nameOrder,
   sameName,
+  sidesIn,
   toDivisionView,
   toSummary,
   viewFor,
@@ -123,6 +127,12 @@ export interface LeagueRepository {
   saveResult(result: StoredResult, expectedChangeId: string | null): Promise<boolean>;
   /** Deletes a result, on the same terms. */
   clearResult(result: StoredResult): Promise<boolean>;
+  /** A season's, in no particular order. */
+  findPlayOffs(leagueId: string, seasonId: string, consistent?: boolean): Promise<StoredPlayOff[]>;
+  /** Stores a play-off, if the one stored is still `expectedChangeId`'s (null for none) and the season has finished. */
+  savePlayOff(playOff: StoredPlayOff, expectedChangeId: string | null): Promise<boolean>;
+  /** Deletes one, on the same terms. */
+  deletePlayOff(playOff: StoredPlayOff): Promise<boolean>;
   /** Replaces a division and its league. False if either has changed. */
   replaceTeams(league: StoredLeague, expectedVersion: number, division: StoredDivision, expectedDivisionVersion: number): Promise<boolean>;
   /** The ID of the league an invitation is to, whether or not it can still be used. Always strongly consistent. */
@@ -134,7 +144,7 @@ export interface LeagueRepository {
   addAdministrator(league: StoredLeague, expectedVersion: number, administrator: Administrator): Promise<boolean>;
   /** Replaces a league that one no longer runs, which leaves their own list. */
   removeAdministrator(league: StoredLeague, expectedVersion: number, administrator: Administrator): Promise<boolean>;
-  /** Changes who's named as having last changed a league's results, wherever it's `name`. */
+  /** Changes who's named as having last changed a league's results and play-offs, wherever it's `name`. */
   replaceChangedBy(leagueId: string, name: string, replacement: string): Promise<void>;
   /** Deletes some of what a league holds besides itself. True if there may be more. */
   deleteSomeContents(leagueId: string): Promise<boolean>;
@@ -399,12 +409,32 @@ export class LeagueService {
   ): Promise<DivisionView> {
     const isVisible = league && viewFor(league, subject)?.seasons.some((season) => season.seasonId === seasonId);
     if (!isVisible) throw notFound(`No season ${seasonId} in league ${leagueId}`);
-    const [season, played] = await Promise.all([
+    const [season, played, playOffs] = await Promise.all([
       this.repository.findSeason(leagueId, seasonId),
       this.repository.findPlayedDivision(leagueId, seasonId, Number(division)),
+      this.repository.findPlayOffs(leagueId, seasonId),
     ]);
     if (season === undefined || played === undefined) throw notFound(`No division ${division} in season ${seasonId}`);
-    return toDivisionView(season, played, administratorFor(league, subject) !== undefined);
+    return this.viewDivision(season, played, playOffs, administratorFor(league, subject) !== undefined);
+  }
+
+  /** With the names of its play-offs' teams, which can be another division's. */
+  private async viewDivision(
+    season: StoredSeason,
+    played: PlayedDivision,
+    playOffs: StoredPlayOff[],
+    isAdministrator = true,
+  ): Promise<DivisionView> {
+    const sides = await this.findSides(played.division, involving(playOffs, played.division.division));
+    return toDivisionView(season, played, isAdministrator, playOffs, sides);
+  }
+
+  /** The teams of a division, and of any others the play-offs are between. */
+  private async findSides(division: StoredDivision, playOffs: { homeId: string; awayId: string }[]) {
+    const numbers = new Set(playOffs.flatMap(({ homeId, awayId }) => [splitSide(homeId).division, splitSide(awayId).division]));
+    numbers.delete(division.division);
+    const others = await Promise.all([...numbers].map((number) => this.repository.findDivision(division.leagueId, division.seasonId, number)));
+    return sidesIn([division, ...others.filter((other) => other !== undefined)]);
   }
 
   /** All of a division's fixtures while its season is a draft, and only their dates once it's live (D12). Its free weeks in either (D47). */
@@ -416,7 +446,7 @@ export class LeagueService {
     request: SaveFixturesRequest,
   ): Promise<DivisionView> {
     const loaded = await this.loadDivisionToChange(leagueId, seasonId, division, subject, request.expectedVersion);
-    const { season, stored, results } = loaded;
+    const { season, stored, results, playOffs } = loaded;
     const { fixtures, freeWeeks = stored.freeWeeks } = request;
     const teamIds = stored.teams.map((team) => team.teamId);
     const error = fixtureError(fixtures, teamIds) ?? freeWeekError(freeWeeks, teamIds);
@@ -426,7 +456,7 @@ export class LeagueService {
     }
     const saved = { ...stored, fixtures: byDate(fixtures), freeWeeks: byDate(freeWeeks), version: stored.version + 1 };
     if (!(await this.repository.saveFixtures(saved, stored.version, season.status))) throw stale(`Division ${division}`);
-    return toDivisionView(season, { division: saved, results }, true);
+    return this.viewDivision(season, { division: saved, results }, playOffs);
   }
 
   /** Enters, edits or clears a match's result while the season is live (D23). */
@@ -438,7 +468,7 @@ export class LeagueService {
     subject: string,
     request: SaveResultRequest,
   ): Promise<DivisionView> {
-    const { league, season, stored, results } = await this.loadUnfinishedDivision(leagueId, seasonId, division, subject);
+    const { league, season, stored, results, playOffs } = await this.loadUnfinishedDivision(leagueId, seasonId, division, subject);
     if (season.status !== 'live') throw conflict(`Season ${seasonId} isn't live`);
     const fixture = stored.fixtures.find((other) => other.fixtureId === fixtureId);
     if (fixture === undefined) throw notFound(`No fixture ${fixtureId} in division ${division}`);
@@ -450,7 +480,7 @@ export class LeagueService {
     if (result === null) {
       // There is one: the request can't expect none.
       if (!(await this.repository.clearResult(existing!))) throw stale(`Result ${fixtureId}`);
-      return toDivisionView(season, { division: stored, results: others }, true);
+      return this.viewDivision(season, { division: stored, results: others }, playOffs);
     }
     const error = resultError(result, fixture, season.rules.bestOf);
     if (error !== undefined) throw badRequest(error);
@@ -465,7 +495,61 @@ export class LeagueService {
       changedAt: this.clock().toISOString(),
     };
     if (!(await this.repository.saveResult(saved, expectedChangeId))) throw stale(`Result ${fixtureId}`);
-    return toDivisionView(season, { division: stored, results: [...others, saved] }, true);
+    return this.viewDivision(season, { division: stored, results: [...others, saved] }, playOffs);
+  }
+
+  /**
+   * Makes or changes a play-off, with or without its result, once the season has finished (D48). Its teams can be any two
+   * of the season's: `division` is only the one to return.
+   */
+  async savePlayOff(
+    leagueId: string,
+    seasonId: string,
+    division: string,
+    playOffId: string,
+    subject: string,
+    request: SavePlayOffRequest,
+  ): Promise<DivisionView> {
+    const loaded = await this.loadPlayOff(leagueId, seasonId, division, playOffId, subject);
+    const { league, season, stored, results, existing, others } = loaded;
+    const { expectedChangeId, ...playOff } = request;
+    if ((existing?.changeId ?? null) !== expectedChangeId) throw stale(`Play-off ${playOffId}`);
+    // One that's being changed is there already.
+    if (others.length >= MAX_PLAY_OFFS) throw badRequest(`A season can have ${MAX_PLAY_OFFS} play-offs`);
+    const { homeId, awayId, result, bestOf } = playOff;
+    if (homeId === awayId) throw badRequest('A team against itself');
+    const sides = await this.findSides(stored, [...involving(others, stored.division), playOff]);
+    if (!sides.has(homeId) || !sides.has(awayId)) throw badRequest(`A team that isn't in season ${seasonId}`);
+    const error = result === null ? undefined : resultError(result, playOff, bestOf);
+    if (error !== undefined) throw badRequest(error);
+    const saved: StoredPlayOff = {
+      ...playOff,
+      leagueId,
+      seasonId,
+      playOffId,
+      changeId: this.newId(),
+      changedBy: administratorFor(league, subject)!.name,
+      changedAt: this.clock().toISOString(),
+    };
+    if (!(await this.repository.savePlayOff(saved, expectedChangeId))) throw stale(`Play-off ${playOffId}`);
+    return toDivisionView(season, { division: stored, results }, true, [...others, saved], sides);
+  }
+
+  /** Deletes a play-off, and its result if it has one. Returns `division` without it. */
+  async deletePlayOff(leagueId: string, seasonId: string, division: string, playOffId: string, subject: string): Promise<DivisionView> {
+    const loaded = await this.loadPlayOff(leagueId, seasonId, division, playOffId, subject);
+    const { season, stored, results, existing, others } = loaded;
+    if (existing === undefined) throw notFound(`No play-off ${playOffId} in season ${seasonId}`);
+    if (!(await this.repository.deletePlayOff(existing))) throw stale(`Play-off ${playOffId}`);
+    return this.viewDivision(season, { division: stored, results }, others);
+  }
+
+  /** A finished season's division, with the play-off to change apart from the others: undefined for a new one. */
+  private async loadPlayOff(leagueId: string, seasonId: string, division: string, playOffId: string, subject: string) {
+    const loaded = await this.loadDivision(leagueId, seasonId, division, subject);
+    if (loaded.season.status !== 'complete') throw conflict(`Season ${seasonId} hasn't finished`);
+    const existing = loaded.playOffs.find((other) => other.playOffId === playOffId);
+    return { ...loaded, existing, others: loaded.playOffs.filter((other) => other !== existing) };
   }
 
   /**
@@ -481,7 +565,7 @@ export class LeagueService {
     request: RenameTeamRequest,
   ): Promise<DivisionView> {
     const loaded = await this.loadDivisionToChange(leagueId, seasonId, division, subject, request.expectedVersion);
-    const { league, season, stored, results } = loaded;
+    const { league, season, stored, results, playOffs } = loaded;
     const { name } = request;
     const team = stored.teams.find((other) => other.teamId === teamId);
     if (team === undefined) throw notFound(`No team ${teamId} in division ${division}`);
@@ -503,7 +587,7 @@ export class LeagueService {
     if (!(await this.repository.replaceTeams(updated, league.version, renamed, stored.version))) {
       throw stale(`Division ${division}`);
     }
-    return toDivisionView(season, { division: renamed, results }, true);
+    return this.viewDivision(season, { division: renamed, results }, playOffs);
   }
 
   /** Makes an invitation to run the league (D42). The code is returned this once, and only its hash is stored. */
@@ -695,11 +779,20 @@ export class LeagueService {
   }
 
   private async loadUnfinishedDivision(leagueId: string, seasonId: string, division: string, subject: string) {
+    const loaded = await this.loadDivision(leagueId, seasonId, division, subject);
+    if (loaded.season.status === 'complete') throw conflict(`Season ${seasonId} has finished`);
+    return loaded;
+  }
+
+  /** A division as it is now, with its results and the season's play-offs, for an administrator to change. */
+  private async loadDivision(leagueId: string, seasonId: string, division: string, subject: string) {
     const { league, season } = await this.loadSeason(await this.loadAsAdministrator(leagueId, subject), seasonId);
-    const played = await this.repository.findPlayedDivision(leagueId, seasonId, Number(division), true);
+    const [played, playOffs] = await Promise.all([
+      this.repository.findPlayedDivision(leagueId, seasonId, Number(division), true),
+      this.repository.findPlayOffs(leagueId, seasonId, true),
+    ]);
     if (played === undefined) throw notFound(`No division ${division} in season ${seasonId}`);
-    if (season.status === 'complete') throw conflict(`Season ${seasonId} has finished`);
-    return { league, season, stored: played.division, results: played.results };
+    return { league, season, stored: played.division, results: played.results, playOffs };
   }
 
   private requireStartInRange(startDate: string): void {

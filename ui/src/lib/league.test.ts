@@ -58,6 +58,17 @@ const PUBLIC_DIVISION = {
   freeWeeks: DIVISION.freeWeeks,
   season: { ...DIVISION.season, rules: RULES },
   results: [RESULT],
+  playOffs: [
+    {
+      playOffId: "p1",
+      title: "Play-off",
+      date: "2026-11-02",
+      bestOf: 13,
+      home: { teamId: "1/t1", division: 1, name: "Anchor" },
+      away: { teamId: "2/t1", division: 2, name: "Eagle" },
+      result: null,
+    },
+  ],
   standings: [
     { teamId: "t1", position: 1, isShared: false, played: 1, won: 1, drawn: 0, lost: 0, gamesFor: 6, gamesAgainst: 2, gamesDifference: 4, points: 3 },
   ],
@@ -82,10 +93,11 @@ describe("reading responses", () => {
 
   it("reads a division with its results, table and stats", () => {
     const manage = { changeId: "c1", changedBy: "Alice", changedAt: "2026-10-06T09:00:00.000Z" };
-    const played = { ...PUBLIC_DIVISION, results: [{ ...RESULT, manage }], version: 3 };
+    const played = { ...PUBLIC_DIVISION, results: [{ ...RESULT, manage }], playOffs: [{ ...PUBLIC_DIVISION.playOffs[0]!, manage }], version: 3 };
     expect(readPlayedDivision(played)).toEqual(played);
     expect(() => readPlayedDivision(PUBLIC_DIVISION)).toThrow();
-    expect(readPublicDivision(PUBLIC_DIVISION)).toEqual({ ...PUBLIC_DIVISION, results: [{ ...RESULT, manage: null }], version: 0 });
+    const playOffs = [{ ...PUBLIC_DIVISION.playOffs[0]!, manage: null }];
+    expect(readPublicDivision(PUBLIC_DIVISION)).toEqual({ ...PUBLIC_DIVISION, results: [{ ...RESULT, manage: null }], playOffs, version: 0 });
   });
 
   it("reads the lists and invitations", () => {

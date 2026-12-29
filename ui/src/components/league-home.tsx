@@ -13,6 +13,7 @@ import LeagueResultDialog from "@/components/league-result-dialog";
 import LeagueStats from "@/components/league-stats";
 import LeagueTable from "@/components/league-table";
 import { Loading, LoadFailed } from "@/components/load-state";
+import PlayOffDialog from "@/components/play-off-dialog";
 import PrivacyLink from "@/components/privacy-link";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -20,9 +21,12 @@ import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import { useDivision, useLeague, useLeagueChange } from "@/hooks/use-league";
 import { useReloadOnReturn } from "@/hooks/use-reloadable";
 import { useShare } from "@/hooks/use-share";
-import { fixturesPath, type League, leaguePath, newSeasonPath, type Season } from "@/lib/league";
+import { useToast } from "@/hooks/use-toast";
+import { newFixtureId } from "@/lib/fixtures";
+import { fixturesPath, type League, leaguePath, newSeasonPath, type PlayedDivision, type PlayOff, type Season } from "@/lib/league";
 import { type LeagueTab, type LeagueView, matchCounts, STATUS_LABELS, viewFrom, viewPath, withSeason } from "@/lib/league-home";
-import { saveResult } from "@/lib/league-requests";
+import { deletePlayOff, savePlayOff, saveResult, type SavePlayOffRequest } from "@/lib/league-requests";
+import { playOffInputs, resultDivision } from "@/lib/play-offs";
 
 interface LeagueHomeProps {
   /** From the URL: an old address, or the league's ID, works too. */
@@ -135,17 +139,37 @@ interface HomeProps {
 
 function Home({ address, league, view, division, onLeague, onReload, children }: HomeProps) {
   const { adjust, open, swap } = useApp();
+  const { toast } = useToast();
   const share = useShare();
   const { isSaving, run } = useLeagueChange(onReload);
   // Kept while moving between divisions and seasons, and hidden again on the next visit (D24).
   const [showsDetail, setShowsDetail] = useState(false);
   const [enteringId, setEnteringId] = useState<string | null>(null);
   const [isFinishing, setIsFinishing] = useState(false);
+  /** The play-off whose result is being entered, or which is being made (a new ID) or changed. */
+  const [playOffAsk, setPlayOffAsk] = useState<{ playOffId: string; isResult: boolean } | null>(null);
 
   const isAdministrator = league.manage !== null;
   const isLive = view?.season.status === "live";
   const played = division.state.kind === "ready" ? division.state.value : null;
   const entering = isLive && played?.fixtures.find((fixture) => fixture.fixtureId === enteringId);
+  const isFinished = isAdministrator && view?.season.status === "complete";
+  const playOff = played?.playOffs.find(({ playOffId }) => playOffId === playOffAsk?.playOffId) ?? null;
+  const askPlayOff = (playOffId: string, isResult: boolean) => setPlayOffAsk({ playOffId, isResult });
+  const addPlayOff = () => askPlayOff(newFixtureId([]), false);
+  const playOffActions = isFinished
+    ? { onAdd: addPlayOff, onEnter: ({ playOffId }: PlayOff) => askPlayOff(playOffId, true), onEdit: ({ playOffId }: PlayOff) => askPlayOff(playOffId, false) }
+    : undefined;
+  const changePlayOff = (what: string, send: (playOffId: string) => Promise<PlayedDivision>) =>
+    run(what, async () => {
+      const saved = await send(playOffAsk!.playOffId);
+      setPlayOffAsk(null);
+      division.show(saved);
+    });
+  const putPlayOff = (what: string, request: Omit<SavePlayOffRequest, "expectedChangeId">) =>
+    changePlayOff(what, (playOffId) =>
+      savePlayOff(league.leagueId, played!, playOffId, { ...request, expectedChangeId: playOff?.manage?.changeId ?? null }),
+    );
   const go = (next: LeagueView) => adjust(viewPath(address, league, next));
 
   const shareLeague = () =>
@@ -182,6 +206,7 @@ function Home({ address, league, view, division, onLeague, onReload, children }:
               division={played}
               isFinishing={isFinishing}
               onFinishing={setIsFinishing}
+              onAddPlayOff={addPlayOff}
               onLeague={(changed) => {
                 onLeague(changed);
                 // Its own page is at its new address now.
@@ -236,12 +261,14 @@ function Home({ address, league, view, division, onLeague, onReload, children }:
                       <LeagueFixtures
                         division={played}
                         onEnter={isAdministrator && isLive ? (fixture) => setEnteringId(fixture.fixtureId) : undefined}
+                        playOffs={playOffActions}
                       />
                     )}
                     {view.tab === "results" && (
                       <LeagueResults
                         division={played}
                         onEnter={isAdministrator && isLive ? (fixture) => setEnteringId(fixture.fixtureId) : undefined}
+                        playOffs={playOffActions}
                       />
                     )}
                     {view.tab === "stats" && <LeagueStats key={`${view.season.seasonId}/${view.division}`} division={played} />}
@@ -270,6 +297,37 @@ function Home({ address, league, view, division, onLeague, onReload, children }:
             })
           }
           onClose={() => setEnteringId(null)}
+        />
+      )}
+      {isFinished && played !== null && playOffAsk !== null && !playOffAsk.isResult && (
+        <PlayOffDialog
+          key={`${playOffAsk.playOffId}/${playOff?.manage?.changeId}`}
+          leagueId={league.leagueId}
+          season={view!.season}
+          division={played}
+          playOff={playOff}
+          isBusy={isSaving}
+          onSave={async (inputs) => {
+            const outcome = await putPlayOff(playOff === null ? "Add the Play-Off" : "Save the Play-Off", { ...inputs, result: playOff?.result ?? null });
+            if (outcome !== "saved" || playOff !== null) return;
+            toast({ title: "Play-Off Added" });
+            // Where it can be seen, if neither team is in the division showing.
+            const divisions = [inputs.homeId, inputs.awayId].map((side) => Number(side.split("/")[0]));
+            go({ ...view!, tab: "fixtures", division: divisions.includes(view!.division) ? view!.division : divisions[0]! });
+          }}
+          onDelete={() => changePlayOff("Delete the Play-Off", (playOffId) => deletePlayOff(league.leagueId, played, playOffId))}
+          onClose={() => setPlayOffAsk(null)}
+        />
+      )}
+      {isFinished && playOff !== null && playOffAsk!.isResult && (
+        <LeagueResultDialog
+          key={`${playOff.playOffId}/${playOff.manage?.changeId}`}
+          division={resultDivision(played!, playOff)}
+          fixture={{ fixtureId: playOff.playOffId, date: playOff.date, homeId: playOff.home.teamId, awayId: playOff.away.teamId }}
+          isPublic={league.isPublic}
+          isSaving={isSaving}
+          onSave={(result) => putPlayOff(result === null ? "Clear the Result" : "Save the Result", { ...playOffInputs(playOff), result })}
+          onClose={() => setPlayOffAsk(null)}
         />
       )}
     </CardScreen>

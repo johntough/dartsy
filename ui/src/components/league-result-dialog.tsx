@@ -9,7 +9,7 @@ import TaskDialog from "@/components/task-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ChangeOutcome } from "@/hooks/use-league";
-import type { Fixture, MatchResult, PlayedDivision, Team } from "@/lib/league";
+import type { Fixture, MatchResult, Team } from "@/lib/league";
 import { calendarDate, matchDate } from "@/lib/league-home";
 import {
   addEntry,
@@ -18,6 +18,7 @@ import {
   MAX_ENTRIES,
   playerProblem,
   removeEntry,
+  type ResultDivision,
   type ResultDraft,
   scoreProblem,
   type StatEntry,
@@ -30,7 +31,7 @@ import {
 import { NAME_INPUT_PROPS } from "@/lib/name-input";
 
 interface LeagueResultDialogProps {
-  division: PlayedDivision;
+  division: ResultDivision;
   fixture: Fixture;
   isPublic: boolean;
   isSaving: boolean;
@@ -237,7 +238,7 @@ interface AddEntryProps {
   hint: string;
   /** Home, then away. */
   teams: [Team, Team];
-  division: PlayedDivision;
+  division: ResultDivision;
   draft: ResultDraft;
   onAdd: (entry: StatEntry) => void;
   onCancel: () => void;

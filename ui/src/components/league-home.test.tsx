@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RETURN_TO_KEY } from "@/lib/return-to";
 import { App } from "@/test/app";
-import { amplifyAuthModule, api, draftSeason, fakeLeague, fakeResult, LEAGUE_ID, resetFakes, router, SEASON_ID, session, toasts } from "@/test/fakes";
+import { amplifyAuthModule, api, draftSeason, fakeLeague, fakePlayOff, fakeResult, LEAGUE_ID, resetFakes, router, SEASON_ID, session, toasts } from "@/test/fakes";
 
 vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
 vi.mock("@/hooks/use-toast", async () => (await import("@/test/fakes")).toastModule);
@@ -350,6 +350,136 @@ describe("entering a result", () => {
     expect(games("Bell")).toHaveValue("7");
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("play-offs (D48)", () => {
+  const dialog = () => within(screen.getByRole("alertdialog"));
+  const choose = async (label: string, option: string) => {
+    const picker = dialog().getByRole("combobox", { name: label });
+    await waitFor(() => expect(picker).toBeEnabled());
+    await userEvent.selectOptions(picker, option);
+  };
+  const act = (name: string) => userEvent.click(dialog().getByRole("button", { name }));
+  const playOffs = () => within(screen.getByRole("region", { name: "Play-offs" }));
+
+  /** Division 1's Crown and Dolphin are level on points and games. */
+  beforeEach(() => {
+    season().status = "complete";
+  });
+
+  it("is added for two level teams, and its result settles the table", async () => {
+    await openHome();
+    expect(rows().map((cells) => cells.slice(0, 2))).toEqual([["1", "Anchor"], ["2=", "Crown"], ["2=", "Dolphin"], ["4", "Bell"]]);
+    await chooseTab("Fixtures");
+    await click("Add a play-off");
+    expect(dialog().getByRole("button", { name: "Add Play-Off" })).toBeDisabled();
+    await choose("Home team", "Crown");
+    expect(dialog().getByRole("combobox", { name: "Away team" })).not.toHaveTextContent("Crown");
+    await choose("Away team", "Dolphin");
+    expect(dialog().getByRole("combobox", { name: "Format" })).toHaveValue("13");
+    await act("Add Play-Off");
+    await waitFor(() => expect(playOffs().getByText("Thu 8 Oct · Best of 13")).toBeInTheDocument());
+    expect(toasts.at(-1)).toEqual({ title: "Play-Off Added" });
+
+    await click("Enter result: Crown v Dolphin");
+    // A season's name for one of its players.
+    await click("Add 180s");
+    expect(button("Cy")).toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole("form", { name: "Add 180s" })).getByRole("button", { name: "Cancel" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Dolphin's games" }), "7");
+    await click("Save Result");
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Play-offs" })).not.toBeInTheDocument());
+    await chooseTab("Results");
+    expect(button("0 – 7, change result: Crown v Dolphin")).toBeInTheDocument();
+    expect(screen.getByText("Select a play-off's score to correct it.")).toBeInTheDocument();
+    // The season's own are fixed.
+    expect(screen.queryByRole("button", { name: /change result: Anchor/ })).not.toBeInTheDocument();
+    await chooseTab("Table");
+    expect(rows().map((cells) => cells.slice(0, 2))).toEqual([["1", "Anchor"], ["2", "Dolphin"], ["3", "Crown"], ["4", "Bell"]]);
+    expect(screen.getByText("Teams level on points are in order of their play-off.")).toBeInTheDocument();
+
+    await chooseTab("Results");
+    await click("0 – 7, change result: Crown v Dolphin");
+    await click("Clear this result");
+    await click("Clear Result");
+    await waitFor(() => expect(season().playOffs![0]!.result).toBeNull());
+  });
+
+  it("is added across divisions, from Manage, and shown in both", async () => {
+    await openHome();
+    await manage("Add a play-off");
+    await userEvent.clear(dialog().getByRole("textbox", { name: "Title" }));
+    await userEvent.type(dialog().getByRole("textbox", { name: "Title" }), "Promotion");
+    await choose("Home team", "Bell");
+    await choose("Away team", "Fox");
+    await userEvent.selectOptions(dialog().getByRole("combobox", { name: "Format" }), "Best of 15");
+    await act("Add Play-Off");
+    await waitFor(() => expect(playOffs().getByText("Thu 8 Oct · Best of 15 · Division 1 v Division 2")).toBeInTheDocument());
+    await chooseTab("Division 2");
+    await waitFor(() => expect(playOffs().getByText("Promotion")).toBeInTheDocument());
+  });
+
+  it("opens the division of its teams, if it has none from the one showing", async () => {
+    await openHome();
+    await manage("Add a play-off");
+    await choose("Home team", "Eagle");
+    await choose("Away team", "Fox");
+    await act("Add Play-Off");
+    await waitFor(() => expect(playOffs().getByText("Eagle")).toBeInTheDocument());
+    expect(screen.getByRole("tab", { name: "Division 2" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("is changed, but not its teams once it has a result, and deleted", async () => {
+    season().playOffs = [fakePlayOff("1/t1", "1/t2", { title: "Decider", result: { ...fakeResult(7, 2) } }), fakePlayOff("1/t3", "2/t1", { playOffId: "playoff2" })];
+    await openHome(`${HOME}?tab=fixtures`);
+    await click("Change Play-off: Crown v Eagle");
+    await choose("Away team", "Fox");
+    await act("Save");
+    await waitFor(() => expect(playOffs().getByText("Fox")).toBeInTheDocument());
+
+    await chooseTab("Results");
+    await click("Change Decider: Anchor v Bell");
+    expect(dialog().queryByRole("combobox")).not.toBeInTheDocument();
+    await act("Delete this play-off");
+    expect(dialog().getByText(/^Its result goes too/)).toBeInTheDocument();
+    await act("Cancel");
+    await act("Delete this play-off");
+    await act("Delete Play-Off");
+    await waitFor(() => expect(season().playOffs).toHaveLength(1));
+    expect(screen.queryByRole("region", { name: "Play-offs" })).not.toBeInTheDocument();
+  });
+
+  it("can be tried again if the teams, or saving it, fail", async () => {
+    await openHome();
+    api.fail("GET", /divisions\/2$/, 500);
+    await manage("Add a play-off");
+    expect(await screen.findByText("The teams couldn't be loaded.")).toBeInTheDocument();
+    await act("Try again");
+    await choose("Home team", "Bell");
+    await choose("Away team", "Fox");
+    api.fail("PUT", /play-offs/, 500);
+    await act("Add Play-Off");
+    await waitFor(() => expect(toasts.at(-1)).toMatchObject({ title: "Couldn't Add the Play-Off" }));
+    await act("Add Play-Off");
+    await waitFor(() => expect(season().playOffs).toHaveLength(1));
+  });
+
+  it("is only shown to anyone else, and once its season is reopened", async () => {
+    season().playOffs = [fakePlayOff("1/t1", "1/t2")];
+    asBob();
+    await openHome(`${HOME}?tab=fixtures`);
+    expect(playOffs().getByText("Anchor")).toBeInTheDocument();
+    expect(playOffs().queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add a play-off" })).not.toBeInTheDocument();
+  });
+
+  it("can't be changed while its season is live again", async () => {
+    season().playOffs = [fakePlayOff("1/t1", "1/t2")];
+    season().status = "live";
+    await openHome(`${HOME}?tab=fixtures`);
+    expect(playOffs().queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add a play-off" })).not.toBeInTheDocument();
   });
 });
 

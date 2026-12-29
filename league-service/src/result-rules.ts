@@ -38,7 +38,7 @@ export function isFinalScore({ home, away }: Score, bestOf: number): boolean {
 }
 
 /** What's wrong with a fixture's result, or undefined if it can be saved. */
-export function resultError(result: MatchResult, fixture: Fixture, bestOf: number): string | undefined {
+export function resultError(result: MatchResult, fixture: Pick<Fixture, 'homeId' | 'awayId'>, bestOf: number): string | undefined {
   if (!isFinalScore(result.score, bestOf)) return `${result.score.home}-${result.score.away} can't end a best of ${bestOf}`;
   const entries = [...result.oneEighties, ...result.checkouts, ...result.bestLegs];
   if (entries.length > MAX_ENTRIES) return `More than ${MAX_ENTRIES} entries`;
