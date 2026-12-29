@@ -754,14 +754,18 @@ test("following a league, and entering a result", async ({ page, api }) => {
 test("rearranging and postponing a match", async ({ page, api }) => {
   const league = leagueToFollow();
   league.seasons[0]!.divisions[0]!.fixtures[1]!.isPostponed = true;
+  league.seasons[0]!.divisions[0]!.fixtures[2]!.venue = "Town Hall";
   api.leagues = [league];
   await page.goto("/leagues/eastwick?tab=fixtures");
   await expect(page.getByText("Postponed", { exact: true })).toBeVisible();
   await expectNoViolations(page, "a postponed match");
-  await page.getByRole("button", { name: "Rearrange or postpone: Dolphin v Anchor" }).click();
+  await page.getByRole("button", { name: "Change date or venue: Dolphin v Anchor" }).click();
   await expectNoViolations(page, "rearranging a match");
   await page.getByRole("tab", { name: "Postpone" }).click();
   await expectNoViolations(page, "postponing a match");
+  await page.getByRole("tab", { name: "Venue", exact: true }).click();
+  await page.getByRole("tab", { name: "Neutral venue" }).click();
+  await expectNoViolations(page, "moving a match to a neutral venue");
 });
 
 test("removing a team", async ({ page, api }) => {

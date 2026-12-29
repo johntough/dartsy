@@ -151,12 +151,16 @@ export const SeasonStatusRequestSchema = z.object({ status: StatusSchema, expect
 export type SeasonStatusRequest = z.infer<typeof SeasonStatusRequestSchema>;
 
 /** The ID is short, as a division keeps up to 420 in one item. */
+/** A neutral venue's name (D51), as long as a tournament's can be. */
+const VenueSchema = z.string().trim().min(1).max(40).regex(PRINTABLE);
+
 const FixtureSchema = z.object({
   fixtureId: z.string().regex(/^[\w-]{8}$/),
   date: DateSchema,
   homeId: z.string(),
   awayId: z.string(),
   isPostponed: z.literal(true).optional(),
+  venue: VenueSchema.optional(),
 }) satisfies z.ZodType<Fixture>;
 
 const freeWeekFields = { freeWeekId: z.string().regex(/^[\w-]{8}$/), date: DateSchema };
@@ -223,6 +227,8 @@ const playOffFields = {
   bestOf: z.number().int().min(1).max(31).refine((bestOf) => bestOf % 2 === 1, { message: "A play-off can't be drawn" }),
   homeId: SideSchema,
   awayId: SideSchema,
+  /** Null at the home team's, as is one from before there was a choice. */
+  venue: VenueSchema.nullable().default(null),
   result: MatchResultSchema.nullable(),
 };
 
@@ -536,7 +542,14 @@ export const PublicDivisionSchema = z.object({
   division: z.number(),
   teams: z.array(z.object({ teamId: z.string(), name: z.string(), removal: RemovalSchema.optional() })),
   fixtures: z.array(
-    z.object({ fixtureId: z.string(), date: z.string(), homeId: z.string(), awayId: z.string(), isPostponed: z.literal(true).optional() }),
+    z.object({
+      fixtureId: z.string(),
+      date: z.string(),
+      homeId: z.string(),
+      awayId: z.string(),
+      isPostponed: z.literal(true).optional(),
+      venue: z.string().optional(),
+    }),
   ),
   freeWeeks: z.array(
     z.discriminatedUnion('kind', [
@@ -561,6 +574,7 @@ export const PublicDivisionSchema = z.object({
       bestOf: z.number(),
       home: PublicSideSchema,
       away: PublicSideSchema,
+      venue: z.string().nullable(),
       result: z
         .object({
           score: z.object({ home: z.number(), away: z.number() }),
@@ -617,6 +631,8 @@ export interface PlayOffView {
   bestOf: number;
   home: Side;
   away: Side;
+  /** A neutral venue's name, or null at the home team's (D51). */
+  venue: string | null;
   /** Its players' `teamId` is a side's. */
   result: MatchResult | null;
   /** For administrators only, as a result's. */
@@ -680,13 +696,14 @@ export function toDivisionView(
       bestLegs,
       manage: isAdministrator ? { changeId, changedBy, changedAt } : null,
     })),
-    playOffs: shown.map(({ playOffId, title, date, bestOf, homeId, awayId, result, changeId, changedBy, changedAt }) => ({
+    playOffs: shown.map(({ playOffId, title, date, bestOf, homeId, awayId, venue, result, changeId, changedBy, changedAt }) => ({
       playOffId,
       title,
       date,
       bestOf,
       home: sides.get(homeId)!,
       away: sides.get(awayId)!,
+      venue,
       result,
       manage: isAdministrator ? { changeId, changedBy, changedAt } : null,
     })),

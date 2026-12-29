@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   activeFixtures,
   activeTeams,
+  atVenue,
   countsText,
   dateProblem,
   daysBetween,
@@ -186,6 +187,15 @@ describe("moving a match day", () => {
     expect(moveProblem(list, "2026-10-19", "2029-10-19", false, START)).toBe(tooFar);
     expect(moveProblem(list, "2026-10-19", "", true, START)).toBe("Choose a date");
   });
+});
+
+it("moves a match to a neutral venue and back, which is a change to be saved, though the season is live (D51)", () => {
+  const match = fixture(1, START, 1, 2);
+  const moved = atVenue(match, " Town Hall ");
+  expect(moved).toEqual({ ...match, venue: "Town Hall" });
+  expect(sameFixtures([match], [moved])).toBe(false);
+  expect(onlyDatesDiffer([match], [moved])).toBe(true);
+  expect(sameFixtures([match], [atVenue(moved, null)])).toBe(true);
 });
 
 describe("postponing a match (D49)", () => {

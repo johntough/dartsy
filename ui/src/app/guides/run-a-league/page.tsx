@@ -86,7 +86,7 @@ export default function RunALeaguePage() {
         </p>
         <p>
           If a match can&apos;t be played on its date, select the calendar beside it in <Ui>Fixtures</Ui>. Give it a new date, or{" "}
-          <Ui>Postpone</Ui> it until you have one.
+          <Ui>Postpone</Ui> it until you have one. If it isn&apos;t at the home team&apos;s, set a neutral <Ui>Venue</Ui> there too.
         </p>
         <p>
           If a team folds, open <Ui>Manage</Ui> and select <Ui>Remove a team</Ui>. Its results are void unless you choose to keep them, and you
@@ -109,7 +109,7 @@ export default function RunALeaguePage() {
           </li>
           <li>
             If teams are level, or two divisions have a promotion match, select <Ui>Add a play-off</Ui> in the finished season&apos;s{" "}
-            <Ui>Fixtures</Ui>. Between two teams level on points in one division, it decides which is higher in the table.
+            <Ui>Fixtures</Ui>. Between two teams level on points in one division, it decides which is higher in the table. You&apos;re asked whether it&apos;s at the home team&apos;s or a neutral venue.
           </li>
           <li>
             Then <Ui>Create a season</Ui> with a new code. Last season&apos;s teams and rules are filled in, and you can move teams up or down

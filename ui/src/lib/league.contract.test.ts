@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { newFixtureId, newFreeWeekId, postpone, rearrange, replaceFixture, swapSides } from "@/lib/fixtures";
+import { atVenue, newFixtureId, newFreeWeekId, postpone, rearrange, replaceFixture, swapSides } from "@/lib/fixtures";
 import { toFreeWeek } from "@/lib/free-weeks";
 import * as limits from "@/lib/league";
+import { VENUE_NAME_MAX_LENGTH } from "@/lib/venues";
 import { voidMatches } from "@/lib/league-home";
 import { newPlayOff, PLAY_OFF_FORMATS, PLAY_OFF_TITLE_MAX_LENGTH, playOffInputs } from "@/lib/play-offs";
 import {
@@ -232,7 +233,7 @@ describe("following and running a league", () => {
     expect(readPlayedDivision(await byCreator("PUT", resultUrl, { result: null, expectedChangeId: changeId })).results).toEqual([]);
   });
 
-  it("postpones a match, for anyone to see, then rearranges it (D49)", async () => {
+  it("postpones a match, for anyone to see, then rearranges it, at a neutral venue (D49, D51)", async () => {
     await goLive();
     const url = `${seasonUrl}/divisions/1`;
     const before = readPlayedDivision(await byCreator("GET", url));
@@ -242,8 +243,8 @@ describe("following and running a league", () => {
     const postponed = await put(postpone(first), before.version);
     expect(postponed.fixtures).toContainEqual({ ...first, isPostponed: true });
     expect(readPublicDivision(await call("GET", `/public${url}`)).fixtures).toEqual(postponed.fixtures);
-    const { fixtures } = await put(rearrange(first, "2026-11-30"), postponed.version);
-    expect(fixtures).toContainEqual({ ...first, date: "2026-11-30" });
+    const { fixtures } = await put(atVenue(rearrange(first, "2026-11-30"), "x".repeat(VENUE_NAME_MAX_LENGTH)), postponed.version);
+    expect(fixtures).toContainEqual({ ...first, date: "2026-11-30", venue: "x".repeat(VENUE_NAME_MAX_LENGTH) });
     expect(fixtures.some(({ isPostponed }) => isPostponed)).toBe(false);
   });
 
@@ -267,7 +268,7 @@ describe("following and running a league", () => {
     await goLive();
     await byCreator("PUT", `${seasonUrl}/status`, { status: "complete", expectedVersion: 3 });
     const url = `${seasonUrl}/divisions/1/play-offs/${newFixtureId([])}`;
-    const inputs = { ...newPlayOff(12, "2026-11-02"), title: "x".repeat(PLAY_OFF_TITLE_MAX_LENGTH), homeId: "1/t2", awayId: "2/t1", bestOf: 11 };
+    const inputs = { ...newPlayOff(12, "2026-11-02"), title: "x".repeat(PLAY_OFF_TITLE_MAX_LENGTH), homeId: "1/t2", awayId: "2/t1", bestOf: 11, venue: "x".repeat(VENUE_NAME_MAX_LENGTH) };
     const made = readPlayedDivision(await byCreator("PUT", url, { ...inputs, result: null, expectedChangeId: null })).playOffs[0]!;
     expect(playOffInputs(made)).toEqual(inputs);
     const theirs = { ...result, oneEighties: [{ teamId: "2/t1", player: "Ann", count: 2 }], checkouts: [], bestLegs: [] };

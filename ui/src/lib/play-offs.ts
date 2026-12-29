@@ -4,6 +4,7 @@ import type { SavePlayOffRequest } from "@/lib/league-requests";
 import type { ResultDivision } from "@/lib/league-results";
 import { canDraw } from "@/lib/league-setup";
 import { PRINTABLE } from "@/lib/tournament-names";
+import { isVenue } from "@/lib/venues";
 
 /*
  * Play-offs (spec: leagues, D48): extra matches once a season has finished, between any two of its teams. A team's ID is
@@ -12,7 +13,7 @@ import { PRINTABLE } from "@/lib/tournament-names";
 
 export const PLAY_OFF_TITLE_MAX_LENGTH = 40;
 
-/** A play-off being made or changed: its teams are empty until they're chosen. */
+/** A play-off being made or changed: its teams are empty, and its venue undefined, until they're chosen. */
 export type PlayOffInputs = Omit<SavePlayOffRequest, "result" | "expectedChangeId">;
 
 /** Odd, so that somebody wins. */
@@ -20,18 +21,19 @@ export const PLAY_OFF_FORMATS = Array.from({ length: MAX_BEST_OF }, (_, index) =
 
 /** A new one, today, with the season's format, or one more game if that could be drawn. */
 export function newPlayOff(bestOf: number, today: string): PlayOffInputs {
-  return { title: "Play-off", date: today, bestOf: canDraw(bestOf) ? bestOf + 1 : bestOf, homeId: "", awayId: "" };
+  return { title: "Play-off", date: today, bestOf: canDraw(bestOf) ? bestOf + 1 : bestOf, homeId: "", awayId: "", venue: undefined };
 }
 
-export function playOffInputs({ title, date, bestOf, home, away }: PlayOff): PlayOffInputs {
-  return { title, date, bestOf, homeId: home.teamId, awayId: away.teamId };
+export function playOffInputs({ title, date, bestOf, home, away, venue }: PlayOff): PlayOffInputs {
+  return { title, date, bestOf, homeId: home.teamId, awayId: away.teamId, venue };
 }
 
-/** Whether it can be saved yet. */
-export function isPlayOff({ title, date, homeId, awayId }: PlayOffInputs, startDate: string): boolean {
+/** Whether it can be saved yet. Where it's played has to be chosen, as it's often somewhere neutral (D51). */
+export function isPlayOff({ title, date, homeId, awayId, venue }: PlayOffInputs, startDate: string): boolean {
   const trimmed = title.trim();
   const hasTitle = trimmed.length <= PLAY_OFF_TITLE_MAX_LENGTH && PRINTABLE.test(trimmed);
-  return hasTitle && dateProblem(date, startDate) === null && homeId !== "" && awayId !== "" && homeId !== awayId;
+  const hasVenue = venue !== undefined && isVenue(venue);
+  return hasTitle && hasVenue && dateProblem(date, startDate) === null && homeId !== "" && awayId !== "" && homeId !== awayId;
 }
 
 /** Each division's teams, as a play-off knows them: not one that was removed (D50). */

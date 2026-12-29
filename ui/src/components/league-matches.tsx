@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { CalendarClock, CalendarDays, Pencil, Plus, Trophy } from "lucide-react";
 import FreeWeekLine from "@/components/free-week-line";
 import PostponedTag from "@/components/postponed-tag";
+import { NeutralVenue } from "@/components/venue-field";
 import { Button } from "@/components/ui/button";
 import { calendarDate, dayNote, matchDate, playedDays, unplayedDays, voidMatches } from "@/lib/league-home";
 import type { Fixture, FreeWeek, MatchResult, PlayedDivision, PlayOff } from "@/lib/league";
@@ -14,7 +15,7 @@ interface LeagueMatchesProps {
   division: PlayedDivision;
   /** Opens a match to enter or correct its result: for administrators, while the season is live. */
   onEnter?: (fixture: Fixture) => void;
-  /** Opens a match to give it another date, or postpone it (D49): for them too. */
+  /** Opens a match to give it another date or venue, or postpone it (D49, D51): for them too. */
   onRearrange?: (fixture: Fixture) => void;
   /** For administrators, once the season has finished. */
   playOffs?: PlayOffActions;
@@ -53,6 +54,7 @@ export function LeagueFixtures({ division, onEnter, onRearrange, playOffs }: Lea
               {...namesIn(division, fixture)}
               result={null}
               isPostponed={fixture.isPostponed}
+              venue={fixture.venue}
               isVoid={isVoid.has(fixture.fixtureId)}
               onEnter={onEnter && (() => onEnter(fixture))}
               onRearrange={onRearrange && (() => onRearrange(fixture))}
@@ -83,6 +85,7 @@ export function LeagueResults({ division, onEnter, playOffs }: LeagueMatchesProp
               key={fixture.fixtureId}
               {...namesIn(division, fixture)}
               result={result}
+              venue={fixture.venue}
               isVoid={isVoid.has(fixture.fixtureId)}
               onEnter={onEnter && (() => onEnter(fixture))}
             />
@@ -180,7 +183,7 @@ function PlayOffs({ playOffs, today, actions }: { playOffs: PlayOff[]; today: st
                 </Button>
               )}
             </div>
-            <Match as="div" home={playOff.home.name} away={playOff.away.name} result={playOff.result} onEnter={actions && (() => actions.onEnter(playOff))} />
+            <Match as="div" home={playOff.home.name} away={playOff.away.name} result={playOff.result} venue={playOff.venue} onEnter={actions && (() => actions.onEnter(playOff))} />
           </li>
         ))}
       </ul>
@@ -201,6 +204,8 @@ interface MatchProps {
   result: Pick<MatchResult, "score"> | null;
   /** It needs a new date before a result can be entered. */
   isPostponed?: boolean;
+  /** A neutral one's name, if it isn't at the home team's (D51). */
+  venue?: string | null;
   /** One of its teams was removed (D50): there's nothing to do with it. */
   isVoid?: boolean;
   /** Enters or corrects its result, for those who can. */
@@ -209,7 +214,7 @@ interface MatchProps {
 }
 
 /** The two teams, the winner's name bold, with the score or what enters it between them. */
-function Match({ as: Row = "li", home, away, result, isPostponed = false, isVoid = false, onEnter, onRearrange }: MatchProps) {
+function Match({ as: Row = "li", home, away, result, isPostponed = false, isVoid = false, venue = null, onEnter, onRearrange }: MatchProps) {
   const match = `${home} v ${away}`;
   const winner = result === null ? 0 : Math.sign(result.score.home - result.score.away);
   return (
@@ -227,13 +232,14 @@ function Match({ as: Row = "li", home, away, result, isPostponed = false, isVoid
           variant="ghost"
           size="icon"
           className="h-11 w-10 text-muted-foreground"
-          aria-label={`Rearrange or postpone: ${match}`}
-          title="Rearrange or postpone"
+          aria-label={`Change date or venue: ${match}`}
+          title="Change date or venue"
           onClick={onRearrange}
         >
           <CalendarClock className="size-5!" />
         </Button>
       )}
+      {venue !== null && !isVoid && <NeutralVenue venue={venue} className="col-span-full -mt-2 pb-1 text-center" />}
     </Row>
   );
 }

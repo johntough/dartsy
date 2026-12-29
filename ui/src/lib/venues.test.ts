@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Venue } from "@/lib/tournament";
-import { canAddVenue, exactVenue, matchVenues, MAX_SUGGESTIONS, normaliseKey, VENUE_NAME_MAX_LENGTH } from "@/lib/venues";
+import { canAddVenue, exactVenue, matchVenues, MAX_SUGGESTIONS, normaliseKey, VENUE_NAME_MAX_LENGTH, isVenue, mergeVenues, savedSpelling } from "@/lib/venues";
 
 const venue = (displayName: string): Venue => ({
   venueKey: normaliseKey(displayName),
@@ -66,5 +66,23 @@ describe("exactVenue and canAddVenue", () => {
     expect(canAddVenue([], "?!")).toBe(false);
     expect(canAddVenue([], "x".repeat(41))).toBe(false);
     expect(canAddVenue([], "The\u0000Bell")).toBe(false);
+  });
+});
+
+describe("isVenue", () => {
+  it("takes the home team's, or a neutral venue with a name league-service accepts", () => {
+    expect([null, "Town Hall", ` ${"x".repeat(40)} `].map(isVenue)).toEqual([true, true, true]);
+    expect(["", " ", "x".repeat(41), "a\u0007", "?!"].map(isVenue)).toEqual([false, false, false, false, false]);
+  });
+});
+
+describe("choosing a neutral venue", () => {
+  it("lists each venue once, A to Z, by its first spelling", () => {
+    expect(mergeVenues(["The Crown", "Anchor", "", "the crown!", "Town Hall"])).toEqual(["Anchor", "The Crown", "Town Hall"]);
+  });
+
+  it("uses a listed venue's own spelling for one typed another way", () => {
+    expect(savedSpelling(["Anchor", "The Crown"], "the crown ")).toBe("The Crown");
+    expect(savedSpelling(["Anchor", "The Crown"], "Crown")).toBe("Crown");
   });
 });

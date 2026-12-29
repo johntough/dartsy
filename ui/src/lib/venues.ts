@@ -1,4 +1,5 @@
 import type { Venue } from "@/lib/tournament";
+import { PRINTABLE } from "@/lib/tournament-names";
 
 /*
  * Choosing a venue as it's typed, and finding one in the list's search (spec: tournaments, D24, D27). The venues are
@@ -44,6 +45,25 @@ export function matchVenues(venues: readonly Venue[], typed: string, limit = MAX
 export function exactVenue(venues: readonly Venue[], typed: string): Venue | undefined {
   const key = normaliseKey(typed);
   return venues.find((venue) => venue.venueKey === key);
+}
+
+/** Whether a match can be played there (spec: leagues, D51): null is the home team's, and a neutral venue needs a name. */
+export function isVenue(venue: string | null): boolean {
+  if (venue === null) return true;
+  const name = venue.trim();
+  return name.length <= VENUE_NAME_MAX_LENGTH && PRINTABLE.test(name) && normaliseKey(name) !== "";
+}
+
+/** Venues' names to choose from, A to Z: each venue once, by the first of its spellings. Those with no name yet are left out. */
+export function mergeVenues(names: readonly string[]): string[] {
+  const byKey = new Map(names.toReversed().map((name) => [normaliseKey(name), name]));
+  byKey.delete("");
+  return [...byKey.values()].sort((a, b) => a.localeCompare(b));
+}
+
+/** What's typed, or, if it's one of these venues spelt another way, that venue's name. */
+export function savedSpelling(names: readonly string[], typed: string): string {
+  return names.find((name) => normaliseKey(name) === normaliseKey(typed)) ?? typed;
 }
 
 /** Whether what's typed can be added as a new venue: a name match-engine will accept, and not one already saved. */

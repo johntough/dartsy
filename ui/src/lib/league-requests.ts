@@ -187,6 +187,8 @@ export interface SavePlayOffRequest {
   /** With its division: "2/t3". */
   homeId: string;
   awayId: string;
+  /** A neutral venue's name, or null at the home team's (D51). */
+  venue?: string | null | undefined;
   result: MatchResult | null;
   /** That of the one being changed, or null for a new one. */
   expectedChangeId: string | null;

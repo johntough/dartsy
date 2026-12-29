@@ -5,6 +5,7 @@ import { draftSeason, fakeLeague, fakeResult, INVITATION_CODE } from "../src/tes
 import { LEAGUE_CODE } from "../src/test/fake-match-engine";
 import { answer, CORS, enterCode, expect, openHome, openTab, test, tokens } from "./fixtures";
 import { APP_URL, COGNITO } from "./settings";
+import { fakeTournament } from "../src/test/fake-tournaments";
 
 /*
  * Leagues, on each device: setting one up as its creator does, following and running it, and what a visitor sees without
@@ -238,10 +239,30 @@ test("a team that has folded is removed, voiding its results", async ({ page, ap
   await page.screenshot({ path: test.info().outputPath("void-results.png"), animations: "disabled" });
 });
 
+test("a match is moved to a neutral venue", async ({ page, api }) => {
+  api.tournaments = [fakeTournament({ venueName: "The Plough" })];
+  api.leagues = [fakeLeague({ seasons: [liveSeason()] })];
+  await page.goto(`${HOME}?tab=fixtures`);
+  await page.getByRole("button", { name: "Change date or venue: Bell v Crown" }).click();
+  await page.getByRole("tab", { name: "Venue", exact: true }).click();
+  await page.getByRole("tab", { name: "Neutral venue" }).click();
+  await expect(page.getByRole("combobox", { name: "Neutral venue" })).toBeEnabled();
+  await page.getByRole("combobox", { name: "Neutral venue" }).selectOption("The Plough");
+  await page.screenshot({ path: test.info().outputPath("choose-venue.png"), animations: "disabled" });
+  await page.getByRole("combobox", { name: "Neutral venue" }).selectOption("Add new venue…");
+  await page.getByRole("textbox", { name: "New venue's name" }).fill("Eastwick Town Hall");
+  await page.screenshot({ path: test.info().outputPath("change-venue.png"), animations: "disabled" });
+  await page.getByRole("button", { name: "Change Venue" }).click();
+  await expect(page.getByText("Neutral venue: Eastwick Town Hall")).toBeVisible();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  expect(await fits(page)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("neutral-venue.png"), animations: "disabled" });
+});
+
 test("a match is postponed, then rearranged once there's a date", async ({ page, api }) => {
   api.leagues = [fakeLeague({ seasons: [liveSeason()] })];
   await page.goto(`${HOME}?tab=fixtures`);
-  await page.getByRole("button", { name: "Rearrange or postpone: Bell v Crown" }).click();
+  await page.getByRole("button", { name: "Change date or venue: Bell v Crown" }).click();
   await page.screenshot({ path: test.info().outputPath("rearrange.png"), animations: "disabled" });
   await page.getByRole("tab", { name: "Postpone" }).click();
   await page.screenshot({ path: test.info().outputPath("postpone.png"), animations: "disabled" });
@@ -251,7 +272,7 @@ test("a match is postponed, then rearranged once there's a date", async ({ page,
   expect(await fits(page)).toBe(true);
   await page.screenshot({ path: test.info().outputPath("postponed.png"), animations: "disabled" });
 
-  await page.getByRole("button", { name: "Rearrange or postpone: Bell v Crown" }).click();
+  await page.getByRole("button", { name: "Change date or venue: Bell v Crown" }).click();
   await page.getByLabel("New date").fill("2026-11-02");
   await page.getByRole("button", { name: "Rearrange", exact: true }).click();
   await expect(page.getByRole("region", { name: /^Mon 2 Nov/ })).toContainText("Bell");
@@ -268,10 +289,14 @@ test("a finished season has a promotion play-off, between divisions", async ({ p
   await page.getByLabel("Date").fill("2026-11-02");
   await page.getByRole("combobox", { name: "Home team" }).selectOption("Bell");
   await page.getByRole("combobox", { name: "Away team" }).selectOption("Eagle");
+  await expect(page.getByRole("button", { name: "Add Play-Off" })).toBeDisabled();
+  await page.getByRole("tab", { name: "Neutral venue" }).click();
+  await page.getByRole("textbox", { name: "New venue's name" }).fill("Eastwick Town Hall");
   await page.screenshot({ path: test.info().outputPath("add-play-off.png"), animations: "disabled" });
   await page.getByRole("button", { name: "Add Play-Off" }).click();
   const playOffs = page.getByRole("region", { name: "Play-offs" });
   await expect(playOffs).toContainText("Division 1 v Division 2");
+  await expect(playOffs).toContainText("Neutral venue: Eastwick Town Hall");
   await page.screenshot({ path: test.info().outputPath("play-off.png") });
 
   await page.getByRole("button", { name: "Enter result: Bell v Eagle" }).click();
