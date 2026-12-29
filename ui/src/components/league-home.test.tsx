@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RETURN_TO_KEY } from "@/lib/return-to";
 import { App } from "@/test/app";
-import { amplifyAuthModule, api, draftSeason, fakeLeague, fakePlayOff, fakeResult, LEAGUE_ID, resetFakes, router, SEASON_ID, session, toasts } from "@/test/fakes";
+import { amplifyAuthModule, api, draftSeason, fakeLeague, fakePlayOff, fakeResult, fakeTournament, LEAGUE_ID, resetFakes, router, SEASON_ID, session, toasts } from "@/test/fakes";
 
 vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
 vi.mock("@/hooks/use-toast", async () => (await import("@/test/fakes")).toastModule);
@@ -354,11 +354,11 @@ describe("entering a result", () => {
 });
 
 describe("a match that can't be played on its date (D49)", () => {
-  const dialog = () => within(screen.getByRole("alertdialog", { name: "Rearrange Match" }));
+  const dialog = () => within(screen.getByRole("alertdialog", { name: "Change Match" }));
   const press = (name: string) => userEvent.click(dialog().getByRole("button", { name }));
   const setDate = (value: string) => fireEvent.change(dialog().getByLabelText("New date"), { target: { value } });
   const stored = () => season().divisions[0]!.fixtures.find(({ fixtureId }) => fixtureId === "fixture3");
-  const BELL_CROWN = "Rearrange or postpone: Bell v Crown";
+  const BELL_CROWN = "Change date or venue: Bell v Crown";
 
   it("is postponed, shown as such to everyone, then rearranged once there's a date", async () => {
     await openHome(`${HOME}?tab=fixtures`);
@@ -375,7 +375,7 @@ describe("a match that can't be played on its date (D49)", () => {
 
     await click(BELL_CROWN);
     expect(dialog().getByText("Bell v Crown, postponed from Mon 12 Oct 2026.")).toBeInTheDocument();
-    expect(dialog().queryByRole("tab")).not.toBeInTheDocument();
+    expect(dialog().queryByRole("tab", { name: "Postpone" })).not.toBeInTheDocument();
     expect(dialog().getByRole("button", { name: "Rearrange" })).toBeDisabled();
     setDate("2026-11-02");
     await press("Rearrange");
@@ -402,6 +402,28 @@ describe("a match that can't be played on its date (D49)", () => {
     await waitFor(() => expect(matches("Mon 19 Oct")).toHaveLength(2));
   });
 
+  it("is moved to a neutral venue, which everyone's told, and back (D51)", async () => {
+    await openHome(`${HOME}?tab=fixtures`);
+    await click(BELL_CROWN);
+    const pick = (name: string) => userEvent.click(dialog().getByRole("tab", { name }));
+    await pick("Venue");
+    expect(dialog().getByRole("tab", { name: "Home team's" })).toHaveAttribute("aria-selected", "true");
+    expect(dialog().getByRole("button", { name: "Change Venue" })).toBeDisabled();
+    await pick("Neutral venue");
+    expect(dialog().getByRole("button", { name: "Change Venue" })).toBeDisabled();
+    await userEvent.type(await dialog().findByRole("textbox", { name: "New venue's name" }), "Town Hall ");
+    await press("Change Venue");
+    await waitFor(() => expect(matches("Mon 12 Oct")).toEqual(["BellEnterCrownNeutral venue: Town Hall"]));
+    expect(toasts.at(-1)).toEqual({ title: "Venue Changed" });
+
+    await click(BELL_CROWN);
+    await pick("Venue");
+    await waitFor(() => expect(dialog().getByRole("combobox", { name: "Neutral venue" })).toHaveValue("Town Hall"));
+    await pick("Home team's");
+    await press("Change Venue");
+    await waitFor(() => expect(matches("Mon 12 Oct")).toEqual(["BellEnterCrown"]));
+  });
+
   it("can be left as it is", async () => {
     await openHome(`${HOME}?tab=fixtures`);
     await click(BELL_CROWN);
@@ -415,6 +437,61 @@ describe("a match that can't be played on its date (D49)", () => {
     await openHome(`${HOME}?tab=fixtures`);
     expect(matches("Mon 12 Oct")).toEqual(["BellPostponedCrown"]);
     expect(screen.queryByRole("button", { name: /^Rearrange/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("choosing a neutral venue (D51)", () => {
+  const dialog = () => within(screen.getByRole("alertdialog"));
+  const pick = (name: string) => userEvent.click(dialog().getByRole("tab", { name }));
+  const list = () => dialog().getByRole("combobox", { name: "Neutral venue" });
+  const options = () => within(list()).getAllByRole("option").map((option) => option.textContent);
+  const venueOf = (index: number) => season().divisions[0]!.fixtures[index]!.venue;
+  const openVenue = async () => {
+    await openHome(`${HOME}?tab=fixtures`);
+    await click("Change date or venue: Bell v Crown");
+    await pick("Venue");
+    await pick("Neutral venue");
+  };
+
+  beforeEach(() => {
+    api.tournaments = [fakeTournament({ venueName: "The Plough" })];
+    season().divisions[1]!.fixtures[0]!.venue = "Town Hall";
+    season().playOffs = [fakePlayOff("1/t1", "1/t2", { venue: "the plough" }), fakePlayOff("1/t1", "1/t3", { playOffId: "playoff2", venue: "Annexe" })];
+  });
+
+  it("lists those tournaments and the season's matches have been at, to choose one", async () => {
+    await openVenue();
+    await waitFor(() => expect(list()).toBeEnabled());
+    expect(options()).toEqual(["Choose a venue", "Annexe", "The Plough", "Town Hall", "Add new venue…"]);
+    expect(dialog().queryByRole("textbox")).not.toBeInTheDocument();
+    expect(dialog().getByRole("button", { name: "Change Venue" })).toBeDisabled();
+    await userEvent.selectOptions(list(), "The Plough");
+    await userEvent.click(dialog().getByRole("button", { name: "Change Venue" }));
+    await waitFor(() => expect(venueOf(2)).toBe("The Plough"));
+  });
+
+  it("adds a new one, unless it's in the list by another spelling", async () => {
+    await openVenue();
+    await waitFor(() => expect(list()).toBeEnabled());
+    await userEvent.selectOptions(list(), "Add new venue…");
+    const name = dialog().getByRole("textbox", { name: "New venue's name" });
+    expect(name).toHaveFocus();
+    expect(dialog().getByRole("button", { name: "Change Venue" })).toBeDisabled();
+    await userEvent.type(name, "Sports Club");
+    // Back to the list, then to another.
+    await userEvent.selectOptions(list(), "Annexe");
+    expect(dialog().queryByRole("textbox")).not.toBeInTheDocument();
+    await userEvent.selectOptions(list(), "Add new venue…");
+    await userEvent.type(dialog().getByRole("textbox"), "town hall");
+    expect(dialog().getByRole("textbox")).toHaveValue("town hall");
+    await userEvent.click(dialog().getByRole("button", { name: "Change Venue" }));
+    await waitFor(() => expect(venueOf(2)).toBe("Town Hall"));
+  });
+
+  it("can still add one if they can't be loaded", async () => {
+    api.fail("GET", /^\/venues/, 500);
+    await openVenue();
+    await waitFor(() => expect(options()).toEqual(["Choose a venue", "Annexe", "the plough", "Town Hall", "Add new venue…"]));
   });
 });
 
@@ -502,6 +579,7 @@ describe("play-offs (D48)", () => {
     await userEvent.selectOptions(picker, option);
   };
   const act = (name: string) => userEvent.click(dialog().getByRole("button", { name }));
+  const pick = (name: string) => userEvent.click(dialog().getByRole("tab", { name }));
   const playOffs = () => within(screen.getByRole("region", { name: "Play-offs" }));
 
   /** Division 1's Crown and Dolphin are level on points and games. */
@@ -519,6 +597,8 @@ describe("play-offs (D48)", () => {
     expect(dialog().getByRole("combobox", { name: "Away team" })).not.toHaveTextContent("Crown");
     await choose("Away team", "Dolphin");
     expect(dialog().getByRole("combobox", { name: "Format" })).toHaveValue("13");
+    expect(dialog().getByRole("button", { name: "Add Play-Off" })).toBeDisabled();
+    await pick("Home team's");
     await act("Add Play-Off");
     await waitFor(() => expect(playOffs().getByText("Thu 8 Oct · Best of 13")).toBeInTheDocument());
     expect(toasts.at(-1)).toEqual({ title: "Play-Off Added" });
@@ -555,10 +635,14 @@ describe("play-offs (D48)", () => {
     await choose("Home team", "Bell");
     await choose("Away team", "Fox");
     await userEvent.selectOptions(dialog().getByRole("combobox", { name: "Format" }), "Best of 15");
+    await pick("Neutral venue");
+    expect(dialog().getByRole("button", { name: "Add Play-Off" })).toBeDisabled();
+    await userEvent.type(await dialog().findByRole("textbox", { name: "New venue's name" }), "Town Hall");
     await act("Add Play-Off");
     await waitFor(() => expect(playOffs().getByText("Thu 8 Oct · Best of 15 · Division 1 v Division 2")).toBeInTheDocument());
     await chooseTab("Division 2");
     await waitFor(() => expect(playOffs().getByText("Promotion")).toBeInTheDocument());
+    expect(playOffs().getByText("Neutral venue: Town Hall")).toBeInTheDocument();
   });
 
   it("opens the division of its teams, if it has none from the one showing", async () => {
@@ -566,6 +650,7 @@ describe("play-offs (D48)", () => {
     await manage("Add a play-off");
     await choose("Home team", "Eagle");
     await choose("Away team", "Fox");
+    await pick("Home team's");
     await act("Add Play-Off");
     await waitFor(() => expect(playOffs().getByText("Eagle")).toBeInTheDocument());
     expect(screen.getByRole("tab", { name: "Division 2" })).toHaveAttribute("aria-selected", "true");
@@ -599,6 +684,7 @@ describe("play-offs (D48)", () => {
     await act("Try again");
     await choose("Home team", "Bell");
     await choose("Away team", "Fox");
+    await pick("Home team's");
     api.fail("PUT", /play-offs/, 500);
     await act("Add Play-Off");
     await waitFor(() => expect(toasts.at(-1)).toMatchObject({ title: "Couldn't Add the Play-Off" }));

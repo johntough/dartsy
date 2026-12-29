@@ -120,6 +120,11 @@ export function rearrange(fixture: Fixture, date: string): Fixture {
   return { ...fixture, date, isPostponed: undefined };
 }
 
+/** At a neutral venue (D51), or, with null, the home team's. */
+export function atVenue<T extends Pick<Fixture, "venue">>(fixture: T, venue: string | null): T {
+  return { ...fixture, venue: venue?.trim() };
+}
+
 /** Without a date to be played on, though it keeps its place among the others. */
 export function postpone(fixture: Fixture): Fixture {
   return { ...fixture, isPostponed: true };
@@ -175,7 +180,7 @@ export function countsText(teams: readonly Team[], fixtures: readonly Fixture[])
 /** Whether two lists have the same fixtures, in any order. */
 export function sameFixtures(a: readonly Fixture[], b: readonly Fixture[]): boolean {
   const all = (fixtures: readonly Fixture[]) =>
-    fixtures.map(({ fixtureId, date, homeId, awayId, isPostponed }) => [fixtureId, date, homeId, awayId, isPostponed].join()).sort().join("\n");
+    fixtures.map(({ fixtureId, date, homeId, awayId, isPostponed, venue }) => [fixtureId, date, homeId, awayId, isPostponed, venue].join()).sort().join("\n");
   return all(a) === all(b);
 }
 
@@ -189,8 +194,8 @@ export function sameSchedule(a: Schedule, b: Schedule): boolean {
   return sameFixtures(a.fixtures, b.fixtures) && all(a) === all(b);
 }
 
-/** The same, but for their dates, and whether they're postponed: all that can differ once a season is live (D12). */
+/** The same, but for their dates and venues, and whether they're postponed: all that can differ once a season is live (D12). */
 export function onlyDatesDiffer(a: readonly Fixture[], b: readonly Fixture[]): boolean {
-  const undated = (fixtures: readonly Fixture[]) => fixtures.map((fixture) => rearrange(fixture, ""));
+  const undated = (fixtures: readonly Fixture[]) => fixtures.map((fixture) => atVenue(rearrange(fixture, ""), null));
   return sameFixtures(undated(a), undated(b));
 }

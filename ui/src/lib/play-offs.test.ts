@@ -23,6 +23,7 @@ const playOff = (change: Partial<PlayOff> = {}): PlayOff => ({
   bestOf: 13,
   home: side("1/t1"),
   away: side("1/t2"),
+  venue: null,
   result: null,
   manage: null,
   ...change,
@@ -32,16 +33,17 @@ const division = (playOffs: PlayOff[], change: Partial<PlayedDivision> = {}) =>
   ({ division: 1, playOffs, standings: [row("t1", 9), row("t2", 9), row("t3", 3)], results: [], ...change }) as unknown as PlayedDivision;
 
 describe("a play-off's inputs", () => {
-  const INPUTS: PlayOffInputs = { title: "Play-off", date: "2026-11-02", bestOf: 13, homeId: "1/t1", awayId: "2/t1" };
+  const INPUTS: PlayOffInputs = { title: "Play-off", date: "2026-11-02", bestOf: 13, homeId: "1/t1", awayId: "2/t1", venue: null };
 
   it("start with the season's format, made odd so that somebody wins", () => {
-    expect(newPlayOff(12, "2026-11-02")).toEqual({ ...INPUTS, homeId: "", awayId: "" });
+    expect(newPlayOff(12, "2026-11-02")).toStrictEqual({ ...INPUTS, homeId: "", awayId: "", venue: undefined });
     expect(newPlayOff(11, "2026-11-02").bestOf).toBe(11);
     expect([PLAY_OFF_FORMATS.slice(0, 3), PLAY_OFF_FORMATS.at(-1)]).toEqual([[1, 3, 5], 31]);
   });
 
   it("are read back from one to change", () => {
     expect(playOffInputs(playOff({ away: side("2/t1") }))).toEqual(INPUTS);
+    expect(playOffInputs(playOff({ venue: "Hall" })).venue).toBe("Hall");
   });
 
   it.each([
@@ -54,6 +56,9 @@ describe("a play-off's inputs", () => {
     [{ homeId: "" }, false],
     [{ awayId: "" }, false],
     [{ awayId: "1/t1" }, false],
+    [{ venue: "Hall" }, true],
+    [{ venue: "" }, false],
+    [{ venue: undefined }, false],
   ])("with %j can be saved: %s", (change, isReady) => {
     expect(isPlayOff({ ...INPUTS, ...change }, "2026-10-05")).toBe(isReady);
   });

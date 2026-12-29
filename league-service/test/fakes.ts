@@ -170,6 +170,7 @@ export function storedPlayOff(n: number, change: Partial<StoredPlayOff> = {}): S
     bestOf: 13,
     homeId: '1/t1',
     awayId: '1/t2',
+    venue: null,
     result: null,
     changeId: `change-${n}`,
     changedBy: 'Alice',

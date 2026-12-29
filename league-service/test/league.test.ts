@@ -9,13 +9,14 @@ import {
   SaveResultRequestSchema,
   StoredDivisionSchema,
   StoredLeagueSchema,
+  StoredPlayOffSchema,
   currentSeason,
   listingOf,
   nameOrder,
   toSummary,
   viewFor,
 } from '../src/league';
-import { DIVISIONS, RULES, SEASON_ID, createLeagueRequest, createSeasonRequest, fixture, freeWeek, listedSeason, storedDivision, storedLeague, uuid } from './fakes';
+import { DIVISIONS, RULES, SEASON_ID, createLeagueRequest, createSeasonRequest, fixture, freeWeek, listedSeason, storedDivision, storedLeague, storedPlayOff, uuid } from './fakes';
 
 const accepts = (schema: { safeParse(value: unknown): { success: boolean } }, value: unknown) => schema.safeParse(value).success;
 const league = (change: object) => accepts(CreateLeagueRequestSchema, { ...createLeagueRequest(), ...change });
@@ -136,6 +137,12 @@ describe('season, fixture and team requests', () => {
     expect(accepts(SaveFixturesRequestSchema, { fixtures: [], freeWeeks, expectedVersion: 1 })).toBe(valid);
   });
 
+  it('a play-off from before there were venues is at the home team, and any other is as chosen (D51)', () => {
+    const { venue, ...before } = storedPlayOff(1);
+    expect(StoredPlayOffSchema.parse(before).venue).toBe(venue);
+    expect(StoredPlayOffSchema.parse({ ...before, venue: 'Hall' }).venue).toBe('Hall');
+  });
+
   it('a division stored before there were free weeks has none', () => {
     const { freeWeeks, ...before } = storedDivision(1);
     expect(StoredDivisionSchema.parse(before).freeWeeks).toEqual(freeWeeks);
@@ -143,6 +150,10 @@ describe('season, fixture and team requests', () => {
 
   it.each([
     ['one', {}, true],
+    ['a venue', { venue: 'x'.repeat(40) }, true],
+    ['a venue with no name', { venue: ' ' }, false],
+    ['a venue with too long a name', { venue: 'x'.repeat(41) }, false],
+    ['a venue with a control character', { venue: 'a\u0007' }, false],
     ['a postponement', { isPostponed: true }, true],
     ['a postponement that is off', { isPostponed: false }, false],
     ['a short ID', { fixtureId: 'fixture' }, false],

@@ -307,16 +307,18 @@ function Home({ address, league, view, division, onLeague, onReload, children }:
         <RearrangeDialog
           // As it is now, if it was changed elsewhere meanwhile.
           key={`${rearranging.fixtureId}/${played!.version}`}
+          leagueId={league.leagueId}
+          season={view!.season}
           division={played!}
           fixture={rearranging}
           isBusy={isSaving}
-          onSave={async (changed) => {
-            const outcome = await run(changed.isPostponed ? "Postpone the Match" : "Rearrange the Match", async () => {
+          onSave={async (changed, what, done) => {
+            const outcome = await run(what, async () => {
               const saved = await saveFixture(league.leagueId, played!, changed);
               setRearrangingId(null);
               division.show(saved);
             });
-            if (outcome === "saved") toast({ title: changed.isPostponed ? "Match Postponed" : "Match Rearranged" });
+            if (outcome === "saved") toast({ title: done });
           }}
           onClose={() => setRearrangingId(null)}
         />

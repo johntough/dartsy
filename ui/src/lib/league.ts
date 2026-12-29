@@ -114,6 +114,8 @@ const FixtureSchema = z.object({
   awayId: z.string(),
   /** It won't be played on its date, and has no other yet (D49). */
   isPostponed: z.literal(true).optional(),
+  /** A neutral venue's name (D51): none for the home team's. */
+  venue: z.string().optional(),
 });
 
 export type Fixture = z.infer<typeof FixtureSchema>;
@@ -199,6 +201,8 @@ const PublicPlayOffSchema = z.object({
   bestOf: z.number(),
   home: SideSchema,
   away: SideSchema,
+  /** A neutral venue's name, or null at the home team's (D51). */
+  venue: z.string().nullable(),
   /** Null until it's played. */
   result: z.object(matchResultFields).nullable(),
 });

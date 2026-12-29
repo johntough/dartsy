@@ -5,11 +5,17 @@ import ActionDialog from "@/components/action-dialog";
 import Choice from "@/components/choice";
 import FixtureFields, { DateField, isFixture } from "@/components/fixture-fields";
 import FreeWeekFields from "@/components/free-week-fields";
-import { formatDate, movedText, moveDay, moveProblem, rearrange } from "@/lib/fixtures";
+import VenueField from "@/components/venue-field";
+import { atVenue, formatDate, movedText, moveDay, moveProblem, rearrange } from "@/lib/fixtures";
 import { type FreeWeekInputs, isFreeWeek, toFreeWeek } from "@/lib/free-weeks";
-import type { Fixture, FreeWeek, Schedule, Team } from "@/lib/league";
+import { isVenue } from "@/lib/venues";
+import type { Fixture, FreeWeek, Schedule, Season, Team } from "@/lib/league";
 
 interface EditFixtureDialogProps {
+  leagueId: string;
+  season: Season;
+  /** Every division's neutral venues, saved or not. */
+  venues: readonly string[];
   fixture: Fixture;
   fixtures: readonly Fixture[];
   teams: readonly Team[];
@@ -19,17 +25,17 @@ interface EditFixtureDialogProps {
   onClose: () => void;
 }
 
-/** Changing a fixture's date or teams; only its date once the season is live (spec: leagues, D12, D18). */
-export function EditFixtureDialog({ fixture, fixtures, teams, startDate, isLive, onChange, onClose }: EditFixtureDialogProps) {
+/** Changing a fixture's date, teams or venue; not its teams once the season is live (spec: leagues, D12, D18, D51). */
+export function EditFixtureDialog({ leagueId, season, venues, fixture, fixtures, teams, startDate, isLive, onChange, onClose }: EditFixtureDialogProps) {
   // One that was postponed needs a new date, which it then has (D49).
   const [inputs, setInputs] = useState(() => rearrange(fixture, fixture.isPostponed ? "" : fixture.date));
   return (
     <ActionDialog
-      title={isLive ? "Change Date" : "Change Fixture"}
-      description={isLive ? "The season is live, so only the date can change." : "Change its date or either team."}
+      title={isLive ? "Change Date or Venue" : "Change Fixture"}
+      description={isLive ? "The season is live, so its teams can't change." : "Change its date, either team, or where it's played."}
       action="Change"
-      canAct={isFixture(inputs, startDate)}
-      onAct={() => onChange(inputs)}
+      canAct={isFixture(inputs, startDate) && isVenue(inputs.venue ?? null)}
+      onAct={() => onChange(atVenue(inputs, inputs.venue ?? null))}
       onClose={onClose}
     >
       <FixtureFields
@@ -40,6 +46,12 @@ export function EditFixtureDialog({ fixture, fixtures, teams, startDate, isLive,
         startDate={startDate}
         dateOnly={isLive}
       />
+      <VenueField
+        leagueId={leagueId}
+        season={season}
+        unsaved={venues}
+        value={inputs.venue ?? null}
+        onChange={(venue) => setInputs({ ...inputs, venue: venue ?? undefined })} />
     </ActionDialog>
   );
 }

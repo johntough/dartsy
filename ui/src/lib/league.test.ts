@@ -66,6 +66,7 @@ const PUBLIC_DIVISION = {
       bestOf: 13,
       home: { teamId: "1/t1", division: 1, name: "Anchor" },
       away: { teamId: "2/t1", division: 2, name: "Eagle" },
+      venue: null,
       result: null,
     },
   ],
@@ -91,8 +92,8 @@ describe("reading responses", () => {
     expect(() => readPublicLeague({ ...PUBLIC_LEAGUE, leagueId: "" })).toThrow();
   });
 
-  it("reads which matches are postponed (D49)", () => {
-    const fixtures = [{ fixtureId: "f1", date: "2026-10-05", homeId: "t1", awayId: "t2", isPostponed: true as const }];
+  it("reads which matches are postponed (D49), or at a neutral venue (D51)", () => {
+    const fixtures = [{ fixtureId: "f1", date: "2026-10-05", homeId: "t1", awayId: "t2", isPostponed: true as const, venue: "Town Hall" }];
     expect(readPublicDivision({ ...PUBLIC_DIVISION, fixtures }).fixtures).toEqual(fixtures);
   });
 

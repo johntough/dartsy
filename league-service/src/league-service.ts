@@ -454,7 +454,7 @@ export class LeagueService {
     const error = fixtureError(fixtures, teamIds) ?? freeWeekError(freeWeeks, teamIds);
     if (error !== undefined) throw badRequest(error);
     if (season.status === 'live' && !onlyDatesDiffer(stored.fixtures, fixtures)) {
-      throw conflict(`Season ${seasonId} is live: only its fixtures' dates can change`);
+      throw conflict(`Season ${seasonId} is live: only its fixtures' dates and venues can change`);
     }
     const played = playedPostponement(stored.fixtures, fixtures, results.map((result) => result.fixtureId));
     if (played !== undefined) throw conflict(`Fixture ${played} has been played, so it can't be postponed`);

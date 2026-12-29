@@ -730,7 +730,7 @@ describe('results', () => {
 });
 
 describe('play-offs (D48)', () => {
-  const details = { title: 'Play-off', date: '2027-05-03', bestOf: 13, homeId: '1/t1', awayId: '1/t2' };
+  const details = { title: 'Play-off', date: '2027-05-03', bestOf: 13, homeId: '1/t1', awayId: '1/t2', venue: null };
   const won = (home: number, away: number, change = {}) => ({ score: { home, away }, oneEighties: [], checkouts: [], bestLegs: [], ...change });
   const save = (n: number, change = {}, subject = 'alice', shown = '1') =>
     service.savePlayOff(LEAGUE_ID, SEASON_ID, shown, `playoff${n}`, subject, { ...details, result: null, expectedChangeId: null, ...change });
@@ -742,7 +742,7 @@ describe('play-offs (D48)', () => {
 
   it('is made, given a result, corrected and deleted, by any administrator', async () => {
     const made = await save(1, {}, 'bob');
-    const view = { playOffId: 'playoff1', title: 'Play-off', date: '2027-05-03', bestOf: 13, home: side('1/t1', 'Red Lion'), away: side('1/t2', 'Crown') };
+    const view = { playOffId: 'playoff1', title: 'Play-off', date: '2027-05-03', bestOf: 13, home: side('1/t1', 'Red Lion'), away: side('1/t2', 'Crown'), venue: null };
     const manage = { changeId: uuid(901), changedBy: 'Bob', changedAt: NOW };
     expect(made).toMatchObject({ division: 1, playOffs: [{ ...view, result: null, manage }] });
     // What it's based on is read as it is now.
@@ -1104,6 +1104,13 @@ describe('viewing without signing in', () => {
     expect(await league(LEAGUE_ID)).toEqual(expected);
   });
 
+  it('shows a neutral venue (D51), which can be changed once live', async () => {
+    await withSeason('live');
+    const moved = { ...fixture(1), venue: 'Town Hall' };
+    await service.saveFixtures(LEAGUE_ID, SEASON_ID, '1', 'alice', { fixtures: [moved], expectedVersion: 1 });
+    expect((await shown()).fixtures).toEqual([moved]);
+  });
+
   it('shows which matches are postponed (D49)', async () => {
     await withSeason('live');
     division(1).fixtures = [{ ...fixture(1), isPostponed: true }];
@@ -1117,7 +1124,7 @@ describe('viewing without signing in', () => {
     const entries = { oneEighties: [{ ...by, count: 1 }], checkouts: [{ ...by, score: 100 }], bestLegs: [{ ...by, darts: 15 }] };
     await enter(1, entries);
     const played = { score: { home: 7, away: 3 }, ...entries, oneEighties: [{ teamId: '2/t1', player: 'Bo', count: 1 }] };
-    repository.playOffs.set(`${LEAGUE_ID}/${SEASON_ID}/playoff1`, storedPlayOff(1, { awayId: '2/t1', result: played }));
+    repository.playOffs.set(`${LEAGUE_ID}/${SEASON_ID}/playoff1`, storedPlayOff(1, { awayId: '2/t1', venue: 'Town Hall', result: played }));
     repository.playOffs.set(`${LEAGUE_ID}/${SEASON_ID}/playoff2`, storedPlayOff(2));
     const first = { ...by, position: 1, isShared: false };
     const row = { drawn: 0, isShared: false };
@@ -1136,6 +1143,7 @@ describe('viewing without signing in', () => {
           bestOf: 13,
           home: { teamId: '1/t1', division: 1, name: 'Red Lion' },
           away: { teamId: '2/t1', division: 2, name: 'Railway' },
+          venue: 'Town Hall',
           result: played,
         },
         {
@@ -1145,6 +1153,7 @@ describe('viewing without signing in', () => {
           bestOf: 13,
           home: { teamId: '1/t1', division: 1, name: 'Red Lion' },
           away: { teamId: '1/t2', division: 1, name: 'Crown' },
+          venue: null,
           result: null,
         },
       ],

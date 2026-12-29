@@ -11,6 +11,7 @@ import FreeWeekLine from "@/components/free-week-line";
 import PostponedTag from "@/components/postponed-tag";
 import ScreenHeading from "@/components/screen-heading";
 import TaskCard, { TASK_BUTTON } from "@/components/task-card";
+import { NeutralVenue } from "@/components/venue-field";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -179,7 +180,7 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
       >
         <div className="space-y-5">
           <DivisionTabs count={divisions.length} division={number} onChange={setNumber} />
-          {isLive && <p className="text-muted-foreground">This season is live, so its matches can only change date. To postpone one with no new date yet, use the league&apos;s Fixtures. Free weeks can still be added and changed.</p>}
+          {isLive && <p className="text-muted-foreground">This season is live, so its matches can only change date or venue. To postpone one with no new date yet, use the league&apos;s Fixtures. Free weeks can still be added and changed.</p>}
           {season.status === "complete" && <p className="text-muted-foreground">This season has finished, so its fixtures can&apos;t change.</p>}
           {season.status !== "complete" && (
             <AddToSchedule
@@ -248,6 +249,7 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
                       {nameOf(fixture.homeId)} <span className="text-muted-foreground">v</span> {nameOf(fixture.awayId)}
                       {fixture.isPostponed && <> <PostponedTag /></>}
                       {isOff(fixture) && <span className="text-sm text-muted-foreground"> · Team removed</span>}
+                      {fixture.venue !== undefined && <NeutralVenue venue={fixture.venue} className="block" />}
                     </span>
                     {isDraft && (
                       <RowButton
@@ -280,6 +282,9 @@ export default function FixtureEditor({ season: edited, isSaving, onEdit, onSave
       </TaskCard>
       {editing !== null && (
         <EditFixtureDialog
+          leagueId={league.leagueId}
+          season={season}
+          venues={divisions.flatMap((other) => scheduleOf(edited, other).fixtures).flatMap(({ venue }) => venue ?? [])}
           fixture={editing}
           fixtures={fixtures}
           teams={teams}

@@ -469,19 +469,40 @@ describe("FixturesScreen", () => {
     expect([stored(1), stored(2)].map(({ fixtures }) => fixtures[0]!.homeId)).toEqual(["t2", "t2"]);
 
     act(() => router.push(PATH));
-    expect(await screen.findByText("This season is live, so its matches can only change date. To postpone one with no new date yet, use the league's Fixtures. Free weeks can still be added and changed.")).toBeInTheDocument();
+    expect(await screen.findByText("This season is live, so its matches can only change date or venue. To postpone one with no new date yet, use the league's Fixtures. Free weeks can still be added and changed.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("tab", { name: /Division\s2/ }));
     expect(screen.queryByRole("form", { name: "Add a fixture" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^(Swap|Delete|Go live)/ })).not.toBeInTheDocument();
 
     await click("Change Fox v Eagle");
-    const change = within(screen.getByRole("alertdialog", { name: "Change Date" }));
+    const change = within(screen.getByRole("alertdialog", { name: "Change Date or Venue" }));
     expect(change.queryByRole("combobox")).not.toBeInTheDocument();
     fireEvent.change(change.getByLabelText("Date"), { target: { value: NEXT_MONDAY } });
     await userEvent.click(change.getByRole("button", { name: "Change" }));
     await click("Save changes");
     await waitFor(() => expect(stored(2).fixtures[0]!.date).toBe(NEXT_MONDAY));
     expect(toasts.at(-1)).toEqual({ title: "Changes Saved" });
+  });
+
+  it("puts a draft's match at a neutral venue (D51)", async () => {
+    season([[MONDAY, "Anchor", "Bell"], [MONDAY, "Crown", "Dolphin"]]);
+    await open();
+    await click("Change Anchor v Bell");
+    const dialog = within(screen.getByRole("alertdialog", { name: "Change Fixture" }));
+    await userEvent.click(dialog.getByRole("tab", { name: "Neutral venue" }));
+    expect(dialog.getByRole("button", { name: "Change" })).toBeDisabled();
+    await userEvent.type(await dialog.findByRole("textbox", { name: "New venue's name" }), "Town Hall");
+    await userEvent.click(dialog.getByRole("button", { name: "Change" }));
+    expect(matches("Mon 5 Oct 2026")).toEqual(["Anchor v BellNeutral venue: Town Hall", "Crown v Dolphin"]);
+    // Another match can be there too, before it's saved.
+    await click("Change Crown v Dolphin");
+    const other = within(screen.getByRole("alertdialog", { name: "Change Fixture" }));
+    await userEvent.click(other.getByRole("tab", { name: "Neutral venue" }));
+    await waitFor(() => expect(other.getByRole("combobox", { name: "Neutral venue" })).toBeEnabled());
+    await userEvent.selectOptions(other.getByRole("combobox", { name: "Neutral venue" }), "Town Hall");
+    await userEvent.click(other.getByRole("button", { name: "Change" }));
+    await click("Save draft");
+    await waitFor(() => expect(stored().fixtures.map(({ venue }) => venue)).toEqual(["Town Hall", "Town Hall"]));
   });
 
   it("leaves out a removed team, whose matches can't change (D50)", async () => {
@@ -503,7 +524,7 @@ describe("FixturesScreen", () => {
     expect(matches("Mon 5 Oct 2026")).toEqual(["Anchor v Bell Postponed"]);
     expect(screen.queryByRole("button", { name: /^Move day/ })).not.toBeInTheDocument();
     await click("Change Anchor v Bell");
-    const dialog = within(screen.getByRole("alertdialog", { name: "Change Date" }));
+    const dialog = within(screen.getByRole("alertdialog", { name: "Change Date or Venue" }));
     expect(dialog.getByRole("button", { name: "Change" })).toBeDisabled();
     fireEvent.change(dialog.getByLabelText("Date"), { target: { value: NEXT_MONDAY } });
     await userEvent.click(dialog.getByRole("button", { name: "Change" }));
