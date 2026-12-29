@@ -5,7 +5,7 @@ import ActionDialog from "@/components/action-dialog";
 import Choice from "@/components/choice";
 import FixtureFields, { DateField, isFixture } from "@/components/fixture-fields";
 import FreeWeekFields from "@/components/free-week-fields";
-import { formatDate, movedText, moveDay, moveProblem } from "@/lib/fixtures";
+import { formatDate, movedText, moveDay, moveProblem, rearrange } from "@/lib/fixtures";
 import { type FreeWeekInputs, isFreeWeek, toFreeWeek } from "@/lib/free-weeks";
 import type { Fixture, FreeWeek, Schedule, Team } from "@/lib/league";
 
@@ -21,7 +21,8 @@ interface EditFixtureDialogProps {
 
 /** Changing a fixture's date or teams; only its date once the season is live (spec: leagues, D12, D18). */
 export function EditFixtureDialog({ fixture, fixtures, teams, startDate, isLive, onChange, onClose }: EditFixtureDialogProps) {
-  const [inputs, setInputs] = useState(fixture);
+  // One that was postponed needs a new date, which it then has (D49).
+  const [inputs, setInputs] = useState(() => rearrange(fixture, fixture.isPostponed ? "" : fixture.date));
   return (
     <ActionDialog
       title={isLive ? "Change Date" : "Change Fixture"}
@@ -33,7 +34,7 @@ export function EditFixtureDialog({ fixture, fixtures, teams, startDate, isLive,
     >
       <FixtureFields
         value={inputs}
-        onChange={(next) => setInputs({ ...fixture, ...next })}
+        onChange={(next) => setInputs({ ...inputs, ...next })}
         others={fixtures.filter((other) => other.fixtureId !== fixture.fixtureId)}
         teams={teams}
         startDate={startDate}

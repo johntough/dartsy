@@ -69,7 +69,7 @@ export default function RunALeaguePage() {
       </Step>
       <Step number={5} title="Go live and share it" picture={PICTURES.league}>
         <p>
-          When every division has its fixtures, select <Ui>Go live</Ui>. After that you can still change dates, for a postponed match, and add
+          When every division has its fixtures, select <Ui>Go live</Ui>. After that you can still rearrange matches and add
           free weeks, but you can&apos;t add or remove fixtures.
         </p>
         <p>
@@ -83,6 +83,10 @@ export default function RunALeaguePage() {
         </p>
         <p>
           To correct one, select it in <Ui>Results</Ui>. If a team doesn&apos;t turn up, enter the score your league&apos;s rules award.
+        </p>
+        <p>
+          If a match can&apos;t be played on its date, select the calendar beside it in <Ui>Fixtures</Ui>. Give it a new date, or{" "}
+          <Ui>Postpone</Ui> it until you have one.
         </p>
         <p>Teams level on points are separated by games difference, then by the matches between them.</p>
       </Step>

@@ -751,6 +751,19 @@ test("following a league, and entering a result", async ({ page, api }) => {
   await expectNoViolations(page, "clearing a result");
 });
 
+test("rearranging and postponing a match", async ({ page, api }) => {
+  const league = leagueToFollow();
+  league.seasons[0]!.divisions[0]!.fixtures[1]!.isPostponed = true;
+  api.leagues = [league];
+  await page.goto("/leagues/eastwick?tab=fixtures");
+  await expect(page.getByText("Postponed", { exact: true })).toBeVisible();
+  await expectNoViolations(page, "a postponed match");
+  await page.getByRole("button", { name: "Rearrange or postpone: Dolphin v Anchor" }).click();
+  await expectNoViolations(page, "rearranging a match");
+  await page.getByRole("tab", { name: "Postpone" }).click();
+  await expectNoViolations(page, "postponing a match");
+});
+
 test("play-offs in a finished season", async ({ page, api }) => {
   const league = leagueToFollow();
   league.seasons[0]!.status = "complete";

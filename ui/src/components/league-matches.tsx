@@ -1,8 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { CalendarDays, Pencil, Plus, Trophy } from "lucide-react";
+import { CalendarClock, CalendarDays, Pencil, Plus, Trophy } from "lucide-react";
 import FreeWeekLine from "@/components/free-week-line";
+import PostponedTag from "@/components/postponed-tag";
 import { Button } from "@/components/ui/button";
 import { calendarDate, dayNote, matchDate, playedDays, unplayedDays } from "@/lib/league-home";
 import type { Fixture, FreeWeek, MatchResult, PlayedDivision, PlayOff } from "@/lib/league";
@@ -13,6 +14,8 @@ interface LeagueMatchesProps {
   division: PlayedDivision;
   /** Opens a match to enter or correct its result: for administrators, while the season is live. */
   onEnter?: (fixture: Fixture) => void;
+  /** Opens a match to give it another date, or postpone it (D49): for them too. */
+  onRearrange?: (fixture: Fixture) => void;
   /** For administrators, once the season has finished. */
   playOffs?: PlayOffActions;
 }
@@ -25,7 +28,7 @@ interface PlayOffActions {
 }
 
 /** Matches still to be played, and free weeks, soonest first (spec: leagues, D45, D47). An overdue match stays at the top until it's scored. */
-export function LeagueFixtures({ division, onEnter, playOffs }: LeagueMatchesProps) {
+export function LeagueFixtures({ division, onEnter, onRearrange, playOffs }: LeagueMatchesProps) {
   const { status } = division.season;
   const today = calendarDate(new Date());
   const days = unplayedDays(division, today);
@@ -44,7 +47,14 @@ export function LeagueFixtures({ division, onEnter, playOffs }: LeagueMatchesPro
       {days.map(({ date, fixtures, freeWeeks }) => (
         <Day key={date} division={division} freeWeeks={freeWeeks} date={date} today={today} note={status === "live" ? dayNote(date, days, today) : null}>
           {fixtures.map((fixture) => (
-            <Match key={fixture.fixtureId} {...namesIn(division, fixture)} result={null} onEnter={onEnter && (() => onEnter(fixture))} />
+            <Match
+              key={fixture.fixtureId}
+              {...namesIn(division, fixture)}
+              result={null}
+              isPostponed={fixture.isPostponed}
+              onEnter={onEnter && (() => onEnter(fixture))}
+              onRearrange={onRearrange && (() => onRearrange(fixture))}
+            />
           ))}
         </Day>
       ))}
@@ -180,19 +190,39 @@ interface MatchProps {
   away: string;
   /** Null if it hasn't been played. */
   result: Pick<MatchResult, "score"> | null;
+  /** It needs a new date before a result can be entered. */
+  isPostponed?: boolean;
   /** Enters or corrects its result, for those who can. */
   onEnter?: () => void;
+  onRearrange?: () => void;
 }
 
 /** The two teams, the winner's name bold, with the score or what enters it between them. */
-function Match({ as: Row = "li", home, away, result, onEnter }: MatchProps) {
+function Match({ as: Row = "li", home, away, result, isPostponed = false, onEnter, onRearrange }: MatchProps) {
   const match = `${home} v ${away}`;
   const winner = result === null ? 0 : Math.sign(result.score.home - result.score.away);
   return (
-    <Row className="grid min-h-14 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-2 py-1">
+    <Row
+      className={cn(
+        "grid min-h-14 items-center gap-3 px-2 py-1",
+        onRearrange === undefined ? "grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] pr-0",
+      )}
+    >
       <span className={cn("text-right wrap-break-word", winner > 0 && "font-bold")}>{home}</span>
-      {result === null ? <Enter match={match} onEnter={onEnter} /> : <Score score={result.score} match={match} onEnter={onEnter} />}
+      {result !== null ? <Score score={result.score} match={match} onEnter={onEnter} /> : isPostponed ? <PostponedTag /> : <Enter match={match} onEnter={onEnter} />}
       <span className={cn("wrap-break-word", winner < 0 && "font-bold")}>{away}</span>
+      {onRearrange !== undefined && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-11 w-10 text-muted-foreground"
+          aria-label={`Rearrange or postpone: ${match}`}
+          title="Rearrange or postpone"
+          onClick={onRearrange}
+        >
+          <CalendarClock className="size-5!" />
+        </Button>
+      )}
     </Row>
   );
 }

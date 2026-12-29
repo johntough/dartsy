@@ -353,6 +353,71 @@ describe("entering a result", () => {
   });
 });
 
+describe("a match that can't be played on its date (D49)", () => {
+  const dialog = () => within(screen.getByRole("alertdialog", { name: "Rearrange Match" }));
+  const press = (name: string) => userEvent.click(dialog().getByRole("button", { name }));
+  const setDate = (value: string) => fireEvent.change(dialog().getByLabelText("New date"), { target: { value } });
+  const stored = () => season().divisions[0]!.fixtures.find(({ fixtureId }) => fixtureId === "fixture3");
+  const BELL_CROWN = "Rearrange or postpone: Bell v Crown";
+
+  it("is postponed, shown as such to everyone, then rearranged once there's a date", async () => {
+    await openHome(`${HOME}?tab=fixtures`);
+    await click(BELL_CROWN);
+    expect(dialog().getByText("Bell v Crown, on Mon 12 Oct 2026.")).toBeInTheDocument();
+    await userEvent.click(dialog().getByRole("tab", { name: "Postpone" }));
+    api.fail("PUT", /fixtures$/, 500);
+    await press("Postpone");
+    await waitFor(() => expect(toasts.at(-1)).toMatchObject({ title: "Couldn't Postpone the Match" }));
+    await press("Postpone");
+    await waitFor(() => expect(matches("Mon 12 Oct")).toEqual(["BellPostponedCrown"]));
+    expect(toasts.at(-1)).toEqual({ title: "Match Postponed" });
+    expect(day("Mon 19 Oct").getByText("Next")).toBeInTheDocument();
+
+    await click(BELL_CROWN);
+    expect(dialog().getByText("Bell v Crown, postponed from Mon 12 Oct 2026.")).toBeInTheDocument();
+    expect(dialog().queryByRole("tab")).not.toBeInTheDocument();
+    expect(dialog().getByRole("button", { name: "Rearrange" })).toBeDisabled();
+    setDate("2026-11-02");
+    await press("Rearrange");
+    await waitFor(() => expect(matches("Mon 2 Nov")).toEqual(["BellEnterCrown"]));
+    expect(toasts.at(-1)).toEqual({ title: "Match Rearranged" });
+    expect(screen.queryByText("Postponed")).not.toBeInTheDocument();
+    expect(stored()).toEqual({ fixtureId: "fixture3", date: "2026-11-02", homeId: "t2", awayId: "t3" });
+  });
+
+  it("is rearranged at once if the date's known, saying what to check", async () => {
+    season().divisions[0]!.freeWeeks = [{ kind: "team", freeWeekId: "week-001", date: "2026-10-26", teamId: "t2" }];
+    await openHome(`${HOME}?tab=fixtures`);
+    await click(BELL_CROWN);
+    setDate("2026-10-12");
+    expect(dialog().getByRole("button", { name: "Rearrange" })).toBeDisabled();
+    setDate("2026-10-05");
+    expect(dialog().getByText("Bell plays twice on this date")).toBeInTheDocument();
+    expect(dialog().getByText("Crown plays twice on this date")).toBeInTheDocument();
+    setDate("2026-10-26");
+    expect(dialog().getByText("Bell has a free week, but plays on this date")).toBeInTheDocument();
+    setDate("2026-10-19");
+    expect(dialog().queryByText(/twice/)).not.toBeInTheDocument();
+    await press("Rearrange");
+    await waitFor(() => expect(matches("Mon 19 Oct")).toHaveLength(2));
+  });
+
+  it("can be left as it is", async () => {
+    await openHome(`${HOME}?tab=fixtures`);
+    await click(BELL_CROWN);
+    await press("Cancel");
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("is only shown as postponed to anyone else", async () => {
+    asBob();
+    season().divisions[0]!.fixtures = season().divisions[0]!.fixtures.map((match) => ({ ...match, isPostponed: true as const }));
+    await openHome(`${HOME}?tab=fixtures`);
+    expect(matches("Mon 12 Oct")).toEqual(["BellPostponedCrown"]);
+    expect(screen.queryByRole("button", { name: /^Rearrange/ })).not.toBeInTheDocument();
+  });
+});
+
 describe("play-offs (D48)", () => {
   const dialog = () => within(screen.getByRole("alertdialog"));
   const choose = async (label: string, option: string) => {

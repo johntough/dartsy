@@ -155,6 +155,7 @@ const FixtureSchema = z.object({
   date: DateSchema,
   homeId: z.string(),
   awayId: z.string(),
+  isPostponed: z.literal(true).optional(),
 }) satisfies z.ZodType<Fixture>;
 
 const freeWeekFields = { freeWeekId: z.string().regex(/^[\w-]{8}$/), date: DateSchema };
@@ -525,7 +526,9 @@ export const PublicDivisionSchema = z.object({
   }),
   division: z.number(),
   teams: z.array(z.object({ teamId: z.string(), name: z.string() })),
-  fixtures: z.array(z.object({ fixtureId: z.string(), date: z.string(), homeId: z.string(), awayId: z.string() })),
+  fixtures: z.array(
+    z.object({ fixtureId: z.string(), date: z.string(), homeId: z.string(), awayId: z.string(), isPostponed: z.literal(true).optional() }),
+  ),
   freeWeeks: z.array(
     z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('break'), freeWeekId: z.string(), date: z.string(), title: z.string(), description: z.string() }),

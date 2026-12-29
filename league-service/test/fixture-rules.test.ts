@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_FIXTURES, MAX_FREE_WEEKS, byDate, fixtureError, freeWeekError, onlyDatesDiffer } from '../src/fixture-rules';
+import { MAX_FIXTURES, MAX_FREE_WEEKS, byDate, fixtureError, freeWeekError, onlyDatesDiffer, playedPostponement } from '../src/fixture-rules';
 import { fixture, freeWeek } from './fakes';
 
 const TEAMS = ['t1', 't2', 't3'];
@@ -27,11 +27,25 @@ describe('fixtureError', () => {
   });
 });
 
+describe('playedPostponement', () => {
+  const postponed = (n: number) => ({ ...fixture(n), isPostponed: true as const });
+
+  it('finds a match postponed after it was played, but not one that was already', () => {
+    const after = [fixture(1), postponed(2), postponed(3)];
+    const before = [fixture(1), fixture(2), fixture(3)];
+    expect(playedPostponement(before, after, [])).toBeUndefined();
+    expect(playedPostponement(before, after, ['fixture1'])).toBeUndefined();
+    expect(playedPostponement(before, after, ['fixture1', 'fixture3'])).toBe('fixture3');
+    expect(playedPostponement([fixture(1), fixture(2), postponed(3)], after, ['fixture3'])).toBeUndefined();
+  });
+});
+
 describe('onlyDatesDiffer', () => {
   const before = [fixture(1), fixture(2, 't2', 't3')];
 
   it('is true for new dates, in any order', () => {
     expect(onlyDatesDiffer(before, [fixture(2, 't2', 't3', '2027-02-01'), fixture(1)])).toBe(true);
+    expect(onlyDatesDiffer(before, [before[0]!, { ...before[1]!, isPostponed: true }])).toBe(true);
   });
 
   it.each([

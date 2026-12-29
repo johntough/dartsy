@@ -469,7 +469,7 @@ describe("FixturesScreen", () => {
     expect([stored(1), stored(2)].map(({ fixtures }) => fixtures[0]!.homeId)).toEqual(["t2", "t2"]);
 
     act(() => router.push(PATH));
-    expect(await screen.findByText("This season is live, so its matches can only change date. Free weeks can still be added and changed.")).toBeInTheDocument();
+    expect(await screen.findByText("This season is live, so its matches can only change date. To postpone one with no new date yet, use the league's Fixtures. Free weeks can still be added and changed.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("tab", { name: /Division\s2/ }));
     expect(screen.queryByRole("form", { name: "Add a fixture" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^(Swap|Delete|Go live)/ })).not.toBeInTheDocument();
@@ -482,6 +482,22 @@ describe("FixturesScreen", () => {
     await click("Save changes");
     await waitFor(() => expect(stored(2).fixtures[0]!.date).toBe(NEXT_MONDAY));
     expect(toasts.at(-1)).toEqual({ title: "Changes Saved" });
+  });
+
+  it("shows a postponed match, which a new date puts back among the others (D49)", async () => {
+    season([[MONDAY, "Anchor", "Bell"]], { status: "live" });
+    stored().fixtures[0]!.isPostponed = true;
+    await open();
+    expect(matches("Mon 5 Oct 2026")).toEqual(["Anchor v Bell Postponed"]);
+    expect(screen.queryByRole("button", { name: /^Move day/ })).not.toBeInTheDocument();
+    await click("Change Anchor v Bell");
+    const dialog = within(screen.getByRole("alertdialog", { name: "Change Date" }));
+    expect(dialog.getByRole("button", { name: "Change" })).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText("Date"), { target: { value: NEXT_MONDAY } });
+    await userEvent.click(dialog.getByRole("button", { name: "Change" }));
+    expect(matches("Mon 12 Oct 2026")).toEqual(["Anchor v Bell"]);
+    await click("Save changes");
+    await waitFor(() => expect(stored().fixtures[0]).toEqual({ fixtureId: "fixture1", date: NEXT_MONDAY, homeId: "t1", awayId: "t2" }));
   });
 
   it("can't go live while another season is", async () => {

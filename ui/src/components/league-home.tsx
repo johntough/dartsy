@@ -15,6 +15,7 @@ import LeagueTable from "@/components/league-table";
 import { Loading, LoadFailed } from "@/components/load-state";
 import PlayOffDialog from "@/components/play-off-dialog";
 import PrivacyLink from "@/components/privacy-link";
+import RearrangeDialog from "@/components/rearrange-dialog";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useHeadingFocus } from "@/hooks/use-heading-focus";
@@ -25,7 +26,7 @@ import { useToast } from "@/hooks/use-toast";
 import { newFixtureId } from "@/lib/fixtures";
 import { fixturesPath, type League, leaguePath, newSeasonPath, type PlayedDivision, type PlayOff, type Season } from "@/lib/league";
 import { type LeagueTab, type LeagueView, matchCounts, STATUS_LABELS, viewFrom, viewPath, withSeason } from "@/lib/league-home";
-import { deletePlayOff, savePlayOff, saveResult, type SavePlayOffRequest } from "@/lib/league-requests";
+import { deletePlayOff, saveFixture, savePlayOff, saveResult, type SavePlayOffRequest } from "@/lib/league-requests";
 import { playOffInputs, resultDivision } from "@/lib/play-offs";
 
 interface LeagueHomeProps {
@@ -145,6 +146,7 @@ function Home({ address, league, view, division, onLeague, onReload, children }:
   // Kept while moving between divisions and seasons, and hidden again on the next visit (D24).
   const [showsDetail, setShowsDetail] = useState(false);
   const [enteringId, setEnteringId] = useState<string | null>(null);
+  const [rearrangingId, setRearrangingId] = useState<string | null>(null);
   const [isFinishing, setIsFinishing] = useState(false);
   /** The play-off whose result is being entered, or which is being made (a new ID) or changed. */
   const [playOffAsk, setPlayOffAsk] = useState<{ playOffId: string; isResult: boolean } | null>(null);
@@ -153,6 +155,7 @@ function Home({ address, league, view, division, onLeague, onReload, children }:
   const isLive = view?.season.status === "live";
   const played = division.state.kind === "ready" ? division.state.value : null;
   const entering = isLive && played?.fixtures.find((fixture) => fixture.fixtureId === enteringId);
+  const rearranging = isLive && played?.fixtures.find((fixture) => fixture.fixtureId === rearrangingId);
   const isFinished = isAdministrator && view?.season.status === "complete";
   const playOff = played?.playOffs.find(({ playOffId }) => playOffId === playOffAsk?.playOffId) ?? null;
   const askPlayOff = (playOffId: string, isResult: boolean) => setPlayOffAsk({ playOffId, isResult });
@@ -261,6 +264,7 @@ function Home({ address, league, view, division, onLeague, onReload, children }:
                       <LeagueFixtures
                         division={played}
                         onEnter={isAdministrator && isLive ? (fixture) => setEnteringId(fixture.fixtureId) : undefined}
+                        onRearrange={isAdministrator && isLive ? (fixture) => setRearrangingId(fixture.fixtureId) : undefined}
                         playOffs={playOffActions}
                       />
                     )}
@@ -297,6 +301,24 @@ function Home({ address, league, view, division, onLeague, onReload, children }:
             })
           }
           onClose={() => setEnteringId(null)}
+        />
+      )}
+      {rearranging && (
+        <RearrangeDialog
+          // As it is now, if it was changed elsewhere meanwhile.
+          key={`${rearranging.fixtureId}/${played!.version}`}
+          division={played!}
+          fixture={rearranging}
+          isBusy={isSaving}
+          onSave={async (changed) => {
+            const outcome = await run(changed.isPostponed ? "Postpone the Match" : "Rearrange the Match", async () => {
+              const saved = await saveFixture(league.leagueId, played!, changed);
+              setRearrangingId(null);
+              division.show(saved);
+            });
+            if (outcome === "saved") toast({ title: changed.isPostponed ? "Match Postponed" : "Match Rearranged" });
+          }}
+          onClose={() => setRearrangingId(null)}
         />
       )}
       {isFinished && played !== null && playOffAsk !== null && !playOffAsk.isResult && (

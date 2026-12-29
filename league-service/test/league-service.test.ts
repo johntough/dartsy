@@ -1103,6 +1103,12 @@ describe('viewing without signing in', () => {
     expect(await league(LEAGUE_ID)).toEqual(expected);
   });
 
+  it('shows which matches are postponed (D49)', async () => {
+    await withSeason('live');
+    division(1).fixtures = [{ ...fixture(1), isPostponed: true }];
+    expect((await shown()).fixtures).toEqual([{ ...fixture(1), isPostponed: true }]);
+  });
+
   it('shows a division with exactly these fields', async () => {
     await withSeason('live');
     division(1).freeWeeks = [freeWeek(1), freeWeek(2, '2027-01-18', 't3')];
@@ -1222,6 +1228,18 @@ describe('saveFixtures', () => {
     expect(division(1).fixtures[0]!.date).toBe('2027-03-01');
     season().status = 'complete';
     expect(await statusOf(save([fixture(1)], 2))).toBe(409);
+  });
+
+  it('postpones a live match, which needs a new date before a result, unless it has been played (D49)', async () => {
+    await withSeason('live');
+    const postponed = { ...fixture(1), isPostponed: true as const };
+    const enterFirst = () =>
+      service.saveResult(LEAGUE_ID, SEASON_ID, '1', 'fixture1', 'alice', { result: { score: { home: 7, away: 5 }, oneEighties: [], checkouts: [], bestLegs: [] }, expectedChangeId: null });
+    expect((await save([postponed])).fixtures).toEqual([postponed]);
+    expect(await statusOf(enterFirst())).toBe(409);
+    expect((await save([fixture(1, 't1', 't2', '2027-03-01')], 2)).fixtures).toEqual([fixture(1, 't1', 't2', '2027-03-01')]);
+    expect(await statusOf(enterFirst())).toBe(200);
+    expect(await statusOf(save([postponed], 3))).toBe(409);
   });
 
   it('saves free weeks with them, soonest first, in a draft or once live, but not once finished', async () => {

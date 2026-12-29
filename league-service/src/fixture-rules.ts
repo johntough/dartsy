@@ -13,6 +13,8 @@ export interface Fixture {
   date: string;
   homeId: string;
   awayId: string;
+  /** It won't be played on its date, and has no other yet (D49). */
+  isPostponed?: true | undefined;
 }
 
 /** The most free weeks in a division: one a week for 15 teams meeting 4 times, and 20 breaks. */
@@ -43,7 +45,13 @@ export function fixtureError(fixtures: readonly Fixture[], teamIds: readonly str
   return undefined;
 }
 
-/** Whether two lists have the same fixtures, in any order, with only their dates different: all a live season allows. */
+/** The first match postponed by a change that has been played already: one that has can't be (D49). */
+export function playedPostponement(before: readonly Fixture[], after: readonly Fixture[], played: readonly string[]): string | undefined {
+  const already = before.filter((fixture) => fixture.isPostponed).map((fixture) => fixture.fixtureId);
+  return after.find(({ fixtureId, isPostponed }) => isPostponed && played.includes(fixtureId) && !already.includes(fixtureId))?.fixtureId;
+}
+
+/** Whether two lists have the same fixtures, in any order, with only when they're played different: all a live season allows. */
 export function onlyDatesDiffer(before: readonly Fixture[], after: readonly Fixture[]): boolean {
   const pairings = (fixtures: readonly Fixture[]) =>
     fixtures.map(({ fixtureId, homeId, awayId }) => JSON.stringify([fixtureId, homeId, awayId])).sort().join();
