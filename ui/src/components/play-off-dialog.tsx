@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useLoaded } from "@/hooks/use-loaded";
+import { divisionName } from "@/lib/division-names";
 import type { PlayedDivision, PlayOff, Season } from "@/lib/league";
 import { calendarDate } from "@/lib/league-home";
 import { fetchDivision } from "@/lib/league-requests";
@@ -72,7 +73,7 @@ export default function PlayOffDialog({ leagueId, season, division, playOff, isB
         return divisionCount === 1 ? (
           options
         ) : (
-          <optgroup key={each.division} label={`Division ${each.division}`}>
+          <optgroup key={each.division} label={divisionName(season.divisionNames, each.division)}>
             {options}
           </optgroup>
         );

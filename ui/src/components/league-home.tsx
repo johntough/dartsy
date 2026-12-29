@@ -239,7 +239,7 @@ function Home({ address, league, view, division, onLeague, onReload, children }:
             {isAdministrator && isLive && played !== null && played.season.seasonId === view.season.seasonId && matchCounts([played]).unplayed === 0 && (
               <LeagueFinishPrompt leagueId={league.leagueId} season={view.season} division={played.division} onFinish={() => setIsFinishing(true)} />
             )}
-            <DivisionTabs count={view.season.divisionCount} division={view.division} onChange={(number) => go({ ...view, division: number })} />
+            <DivisionTabs count={view.season.divisionCount} names={view.season.divisionNames} division={view.division} onChange={(number) => go({ ...view, division: number })} />
             <Tabs value={view.tab} onValueChange={(tab) => go({ ...view, tab: tab as LeagueTab })} className="-mx-1">
               <TabsList className="mx-1 flex h-auto rounded-none border-b bg-transparent p-0">
                 {Object.entries(TAB_LABELS).map(([tab, label]) => (
@@ -263,6 +263,7 @@ function Home({ address, league, view, division, onLeague, onReload, children }:
                     {view.tab === "fixtures" && (
                       <LeagueFixtures
                         division={played}
+                        divisionNames={view.season.divisionNames}
                         onEnter={isAdministrator && isLive ? (fixture) => setEnteringId(fixture.fixtureId) : undefined}
                         onRearrange={isAdministrator && isLive ? (fixture) => setRearrangingId(fixture.fixtureId) : undefined}
                         playOffs={playOffActions}
@@ -271,6 +272,7 @@ function Home({ address, league, view, division, onLeague, onReload, children }:
                     {view.tab === "results" && (
                       <LeagueResults
                         division={played}
+                        divisionNames={view.season.divisionNames}
                         onEnter={isAdministrator && isLive ? (fixture) => setEnteringId(fixture.fixtureId) : undefined}
                         playOffs={playOffActions}
                       />

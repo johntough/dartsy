@@ -6,12 +6,14 @@ import {
   canDraw,
   canMoveTo,
   chosenDivisions,
+  chosenNames,
   cleanDescription,
   DEFAULT_RULES,
   divisionsProblem,
   formatText,
   isLeagueName,
   moveTeam,
+  nameDivision,
   removeTeam,
   renameProblem,
   rulesFrom,
@@ -113,7 +115,7 @@ describe("the divisions", () => {
   const two = setupFrom([["Anchor", "Bell"], ["Crown"]]);
 
   it("have a list for each there could be, of which the first are chosen", () => {
-    expect(two).toEqual({ count: 2, divisions: [["Anchor", "Bell"], ["Crown"], [], [], []] });
+    expect(two).toEqual({ count: 2, divisions: [["Anchor", "Bell"], ["Crown"], [], [], []], names: ["", "", "", "", ""] });
     expect(chosenDivisions(two)).toEqual([["Anchor", "Bell"], ["Crown"]]);
     expect(chosenDivisions({ ...two, count: 1 })).toEqual([["Anchor", "Bell"]]);
     // And come back when more are chosen again.
@@ -227,4 +229,26 @@ it("says why a team can't be renamed", () => {
   expect(renameProblem("a\tb", [])).toBe("Names can't contain special characters");
   expect(renameProblem(" bell ", ["Crown", "Bell"])).toBe("bell is already in this division");
   expect(renameProblem("Anchor", ["Bell"])).toBeNull();
+});
+
+describe("naming the divisions being set up (D52)", () => {
+  const two = setupFrom([["Anchor", "Bell"], ["Crown", "Dolphin"]], ["Gold"]);
+
+  it("starts from the last season's, and sends one for each division, if any has one", () => {
+    expect(two.names).toEqual(["Gold", "", "", "", ""]);
+    expect(chosenNames(two)).toEqual(["Gold", ""]);
+    expect(chosenNames(nameDivision(two, 1, " Silver "))).toEqual(["Gold", "Silver"]);
+    expect(chosenNames(nameDivision(two, 0, " "))).toBeUndefined();
+    // Kept, in case there are more divisions again.
+    expect(chosenNames({ ...two, count: 1 })).toBeUndefined();
+    expect(chosenNames(setupFrom([[], []]))).toBeUndefined();
+  });
+
+  it("uses them to say what's wrong, and checks them too", () => {
+    expect(addTeams(two, 1, "bell").refused).toEqual(["bell is already in Gold"]);
+    expect(divisionsProblem(removeTeam(two, 0, "Anchor"))).toBe("Gold needs at least 2 teams");
+    expect(divisionsProblem(two)).toBeNull();
+    expect(divisionsProblem(setupFrom([["Anchor", "Bell"], ["Crown", "Dolphin"]]))).toBeNull();
+    expect(divisionsProblem(nameDivision(two, 1, "gold"))).toBe("Two divisions are called gold");
+  });
 });

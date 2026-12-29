@@ -7,12 +7,15 @@ import PostponedTag from "@/components/postponed-tag";
 import { NeutralVenue } from "@/components/venue-field";
 import { Button } from "@/components/ui/button";
 import { calendarDate, dayNote, matchDate, playedDays, unplayedDays, voidMatches } from "@/lib/league-home";
+import type { DivisionNames } from "@/lib/division-names";
 import type { Fixture, FreeWeek, MatchResult, PlayedDivision, PlayOff } from "@/lib/league";
 import { playOffText, splitPlayOffs } from "@/lib/play-offs";
 import { cn } from "@/lib/utils";
 
 interface LeagueMatchesProps {
   division: PlayedDivision;
+  /** The season's. */
+  divisionNames: DivisionNames;
   /** Opens a match to enter or correct its result: for administrators, while the season is live. */
   onEnter?: (fixture: Fixture) => void;
   /** Opens a match to give it another date or venue, or postpone it (D49, D51): for them too. */
@@ -29,7 +32,7 @@ interface PlayOffActions {
 }
 
 /** Matches still to be played, and free weeks, soonest first (spec: leagues, D45, D47). An overdue match stays at the top until it's scored. */
-export function LeagueFixtures({ division, onEnter, onRearrange, playOffs }: LeagueMatchesProps) {
+export function LeagueFixtures({ division, divisionNames, onEnter, onRearrange, playOffs }: LeagueMatchesProps) {
   const { status } = division.season;
   const today = calendarDate(new Date());
   const days = unplayedDays(division, today);
@@ -43,7 +46,7 @@ export function LeagueFixtures({ division, onEnter, onRearrange, playOffs }: Lea
           Add a play-off
         </Button>
       )}
-      <PlayOffs playOffs={unplayed} today={today} actions={playOffs} />
+      <PlayOffs divisionNames={divisionNames} playOffs={unplayed} today={today} actions={playOffs} />
       {days.length + unplayed.length === 0 && <Empty>{division.fixtures.length === 0 ? "No fixtures yet." : "Every match has been played."}</Empty>}
       {status === "complete" && days.some(({ fixtures }) => fixtures.length > 0) && <p className="px-1 text-muted-foreground">These matches weren&apos;t played.</p>}
       {days.map(({ date, fixtures, freeWeeks }) => (
@@ -67,7 +70,7 @@ export function LeagueFixtures({ division, onEnter, onRearrange, playOffs }: Lea
 }
 
 /** Matches with a score, and free weeks that have gone, latest first. An administrator selects one to correct it. */
-export function LeagueResults({ division, onEnter, playOffs }: LeagueMatchesProps) {
+export function LeagueResults({ division, divisionNames, onEnter, playOffs }: LeagueMatchesProps) {
   const today = calendarDate(new Date());
   const days = playedDays(division, today);
   const { played } = splitPlayOffs(division);
@@ -77,7 +80,7 @@ export function LeagueResults({ division, onEnter, playOffs }: LeagueMatchesProp
   return (
     <div className="space-y-4">
       {canCorrect && <p className="px-1 text-sm text-muted-foreground">Select a {playOffs !== undefined && "play-off's "}score to correct it.</p>}
-      <PlayOffs playOffs={played} today={today} actions={playOffs} />
+      <PlayOffs divisionNames={divisionNames} playOffs={played} today={today} actions={playOffs} />
       {days.map(({ date, matches, freeWeeks }) => (
         <Day key={date} division={division} freeWeeks={freeWeeks} date={date} today={today}>
           {matches.map(({ fixture, result }) => (
@@ -153,7 +156,7 @@ function Day({ division, date, today, note = null, freeWeeks, children }: DayPro
 }
 
 /** Apart from the season's own matches, as they came after it. */
-function PlayOffs({ playOffs, today, actions }: { playOffs: PlayOff[]; today: string; actions?: PlayOffActions }) {
+function PlayOffs({ divisionNames, playOffs, today, actions }: { divisionNames: DivisionNames; playOffs: PlayOff[]; today: string; actions?: PlayOffActions }) {
   if (playOffs.length === 0) return null;
   return (
     <section aria-label="Play-offs">
@@ -168,7 +171,7 @@ function PlayOffs({ playOffs, today, actions }: { playOffs: PlayOff[]; today: st
               <div className="min-w-0 flex-1 py-1">
                 <h3 className="font-semibold leading-snug wrap-break-word">{playOff.title}</h3>
                 <p className="text-sm text-muted-foreground">
-                  {matchDate(playOff.date, today)} · {playOffText(playOff)}
+                  {matchDate(playOff.date, today)} · {playOffText(playOff, divisionNames)}
                 </p>
               </div>
               {actions !== undefined && (

@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useState } from "react";
-import { CalendarDays, CalendarPlus, Flag, type LucideIcon, Pencil, RotateCcw, Settings, ShieldCheck, Trash2, Trophy, Undo2, UserMinus, UserPlus, Users } from "lucide-react";
+import { CalendarDays, CalendarPlus, Flag, Layers, type LucideIcon, Pencil, RotateCcw, Settings, ShieldCheck, Trash2, Trophy, Undo2, UserMinus, UserPlus, Users } from "lucide-react";
 import { useApp } from "@/components/app-provider";
 import LeagueDetailsDialog from "@/components/league-details-dialog";
 import {
@@ -10,6 +10,7 @@ import {
   DeleteLeagueDialog,
   EditSeasonDialog,
   FinishSeasonDialog,
+  NameDivisionsDialog,
   PutBackDialog,
   RemoveTeamDialog,
   RenameTeamDialog,
@@ -38,7 +39,7 @@ interface LeagueManageProps {
   onReload: () => Promise<unknown>;
 }
 
-type Dialog = "season" | "teams" | "remove" | "putBack" | "reopen" | "draft" | "deleteDraft" | "details" | "deleteLeague";
+type Dialog = "season" | "divisions" | "teams" | "remove" | "putBack" | "reopen" | "draft" | "deleteDraft" | "details" | "deleteLeague";
 
 /**
  * What a league's administrators can do besides entering results (spec: leagues, D46), in a menu so that the page stays
@@ -122,6 +123,11 @@ export default function LeagueManage({ league, season, division, isFinishing, on
               <Item icon={Pencil} onClick={ask("season")}>
                 {season.status === "draft" ? "Name and start date" : "Rename season"}
               </Item>
+              {season.divisionCount > 1 && (
+                <Item icon={Layers} onClick={ask("divisions")}>
+                  Division names
+                </Item>
+              )}
               {can.finish && (
                 <Item icon={Flag} onClick={choose(() => onFinishing(true))}>
                   Finish season
@@ -192,8 +198,21 @@ export default function LeagueManage({ league, season, division, isFinishing, on
               onSave={(edit) => change("Save the Season", () => editSeason(leagueId, season.seasonId, edit, version), "Season Saved")}
             />
           )}
+          {dialog === "divisions" && (
+            <NameDivisionsDialog
+              {...shared}
+              season={season}
+              onSave={(divisionNames) =>
+                change(
+                  "Save the Names",
+                  () => editSeason(leagueId, season.seasonId, { name: season.name, startDate: season.startDate, divisionNames }, version),
+                  "Division Names Saved",
+                )
+              }
+            />
+          )}
           {dialog === "remove" && division !== null && can.removeTeam && (
-            <RemoveTeamDialog {...shared} division={division} onSave={setRemoval} />
+            <RemoveTeamDialog {...shared} divisionNames={season.divisionNames} division={division} onSave={setRemoval} />
           )}
           {dialog === "putBack" && division?.teams.some(({ removal }) => removal !== undefined) && can.removeTeam && (
             <PutBackDialog {...shared} division={division} onSave={(team) => setRemoval(team, null)} />
@@ -201,6 +220,7 @@ export default function LeagueManage({ league, season, division, isFinishing, on
           {dialog === "teams" && division !== null && can.renameTeams && (
             <RenameTeamDialog
               {...shared}
+              divisionNames={season.divisionNames}
               division={division}
               onSave={async (teamId, name) => {
                 const outcome = await run("Rename the Team", async () => {

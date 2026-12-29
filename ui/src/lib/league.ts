@@ -45,6 +45,8 @@ const SeasonSchema = z.object({
   startDate: z.string(),
   status: StatusSchema,
   divisionCount: z.number(),
+  /** What they're called (lib/division-names.ts): none until one is named (D52). */
+  divisionNames: z.array(z.string()).optional(),
 });
 
 /** A season, as its league lists it. */
@@ -85,7 +87,7 @@ const LeagueSchema = z.object({
       /** Null for anyone but the creator. */
       invitations: z.array(InvitationSchema).nullable(),
       /** What the next season starts from: the last one's divisions and rules, or the league's own (D9). */
-      setup: z.object({ divisions: z.array(z.array(z.string())), rules: RulesSchema }),
+      setup: z.object({ divisions: z.array(z.array(z.string())), divisionNames: z.array(z.string()).optional(), rules: RulesSchema }),
       /** How many seasons can be created without another code (creation-codes, D22). */
       seasonsAllowed: z.number(),
     })

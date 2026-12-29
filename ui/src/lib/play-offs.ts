@@ -1,4 +1,5 @@
 import { activeTeams, dateProblem } from "@/lib/fixtures";
+import { divisionName, type DivisionNames } from "@/lib/division-names";
 import { type Division, MAX_BEST_OF, type PlayedDivision, type PlayOff } from "@/lib/league";
 import type { SavePlayOffRequest } from "@/lib/league-requests";
 import type { ResultDivision } from "@/lib/league-results";
@@ -47,9 +48,9 @@ export function splitPlayOffs({ playOffs }: PlayedDivision): { unplayed: PlayOff
 }
 
 /** "Best of 13", with the divisions if they're two: "Best of 13 · Division 1 v Division 2". */
-export function playOffText({ bestOf, home, away }: PlayOff): string {
+export function playOffText({ bestOf, home, away }: PlayOff, names: DivisionNames): string {
   const format = `Best of ${bestOf}`;
-  return home.division === away.division ? format : `${format} · Division ${home.division} v Division ${away.division}`;
+  return home.division === away.division ? format : `${format} · ${divisionName(names, home.division)} v ${divisionName(names, away.division)}`;
 }
 
 /** Whether a play-off has decided the order of any of a division's teams: those it was between are level on points. */

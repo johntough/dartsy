@@ -1,3 +1,4 @@
+import { divisionName, type DivisionNames, divisionNamesProblem } from "@/lib/division-names";
 import {
   ADDRESS_MAX_LENGTH,
   LEAGUE_NAME_MAX_LENGTH,
@@ -95,15 +96,28 @@ const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 export interface DivisionSetup {
   count: number;
   divisions: readonly (readonly string[])[];
+  /** As typed, empty for one with none (D52). As many as there are divisions there could be. */
+  names: readonly string[];
 }
 
-export function setupFrom(divisions: readonly (readonly string[])[]): DivisionSetup {
-  return { count: divisions.length, divisions: Array.from({ length: MAX_DIVISIONS }, (_, index) => divisions[index] ?? []) };
+export function setupFrom(divisions: readonly (readonly string[])[], names?: DivisionNames): DivisionSetup {
+  const each = <T,>(from: (index: number) => T) => Array.from({ length: MAX_DIVISIONS }, (_, index) => from(index));
+  return { count: divisions.length, divisions: each((index) => divisions[index] ?? []), names: each((index) => names?.[index] ?? "") };
 }
 
 /** The league's own divisions, to send. */
 export function chosenDivisions({ count, divisions }: DivisionSetup): string[][] {
   return divisions.slice(0, count).map((teams) => [...teams]);
+}
+
+/** The chosen divisions' names, to send: undefined if none has one. A division on its own doesn't need one. */
+export function chosenNames({ count, names }: DivisionSetup): string[] | undefined {
+  const chosen = names.slice(0, count).map((name) => name.trim());
+  return count > 1 && chosen.some((name) => name !== "") ? chosen : undefined;
+}
+
+export function nameDivision(setup: DivisionSetup, index: number, name: string): DivisionSetup {
+  return { ...setup, names: setup.names.with(index, name) };
 }
 
 const withTeams = (setup: DivisionSetup, index: number, teams: readonly string[]): DivisionSetup => ({
@@ -115,7 +129,7 @@ function teamProblem(name: string, setup: DivisionSetup, index: number): string 
   if (name.length > TEAM_NAME_MAX_LENGTH) return `${name.slice(0, TEAM_NAME_MAX_LENGTH)}… is over ${TEAM_NAME_MAX_LENGTH} characters`;
   if (!PRINTABLE.test(name)) return "Names can't contain special characters";
   const already = chosenDivisions(setup).findIndex((teams) => teams.some((team) => sameName(team, name)));
-  if (already !== -1) return `${name} is already in Division ${already + 1}`;
+  if (already !== -1) return `${name} is already in ${divisionName(setup.names, already + 1)}`;
   if (setup.divisions[index]!.length >= MAX_TEAMS) return `${name} wasn't added: a division can have at most ${MAX_TEAMS} teams`;
   return null;
 }
@@ -167,8 +181,10 @@ export function renameProblem(name: string, others: readonly string[]): string |
 
 /** What's still to do before the divisions can be used, or null if they can. */
 export function divisionsProblem(setup: DivisionSetup): string | null {
+  const names = chosenNames(setup);
   const short = chosenDivisions(setup).findIndex((teams) => teams.length < MIN_TEAMS);
-  return short === -1 ? null : `Division ${short + 1} needs at least ${MIN_TEAMS} teams`;
+  if (short !== -1) return `${divisionName(names, short + 1)} needs at least ${MIN_TEAMS} teams`;
+  return names === undefined ? null : divisionNamesProblem(names);
 }
 
 /** The rules being chosen. The points for a draw are kept while best of is odd, for when it's even again. */

@@ -37,6 +37,7 @@ export interface CreateLeagueRequest {
   isPublic: boolean;
   /** Each division's teams, Division 1 first. */
   divisions: string[][];
+  divisionNames?: string[] | undefined;
   rules: Rules;
   /** What lets them create it and its first season (creation-codes, D20). A 403 if it can't be used. */
   code: string;
@@ -48,6 +49,7 @@ export interface CreateSeasonRequest {
   name: string;
   startDate: string;
   divisions: string[][];
+  divisionNames?: string[] | undefined;
   rules: Rules;
   /** The league's. */
   expectedVersion: number;
@@ -124,10 +126,10 @@ export async function createSeason(leagueId: string, request: CreateSeasonReques
 export async function editSeason(
   leagueId: string,
   seasonId: string,
-  { name, startDate }: { name: string; startDate: string },
+  edit: { name: string; startDate: string; divisionNames?: string[] },
   version: number,
 ): Promise<League> {
-  const response = await send(seasonUrl(leagueId, seasonId), asJson("PUT", { name, startDate, expectedVersion: version }), "save the season");
+  const response = await send(seasonUrl(leagueId, seasonId), asJson("PUT", { ...edit, expectedVersion: version }), "save the season");
   return readLeague(await response.json());
 }
 

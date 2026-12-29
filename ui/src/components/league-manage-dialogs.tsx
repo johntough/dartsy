@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import ActionDialog from "@/components/action-dialog";
 import { Picker } from "@/components/fixture-fields";
@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useLoaded } from "@/hooks/use-loaded";
+import { DIVISION_NAME_MAX_LENGTH, divisionName, type DivisionNames, divisionNamesProblem } from "@/lib/division-names";
 import { activeTeams } from "@/lib/fixtures";
 import { type PlayedDivision, type Removal, type Season, SEASON_NAME_MAX_LENGTH, type Team, TEAM_NAME_MAX_LENGTH } from "@/lib/league";
 import { matchCounts } from "@/lib/league-home";
@@ -169,7 +170,51 @@ export function EditSeasonDialog({ season, others, isBusy, onSave, onClose }: Ed
   );
 }
 
+interface NameDivisionsDialogProps {
+  season: Season;
+  isBusy: boolean;
+  onSave: (names: string[]) => void;
+  onClose: () => void;
+}
+
+/** What a season's divisions are called, at any time (D52). */
+export function NameDivisionsDialog({ season: { divisionCount, divisionNames }, isBusy, onSave, onClose }: NameDivisionsDialogProps) {
+  const id = useId();
+  const before = Array.from({ length: divisionCount }, (_, index) => divisionNames?.[index] ?? "");
+  const [names, setNames] = useState(before);
+  const problem = divisionNamesProblem(names);
+  return (
+    <ActionDialog
+      title="Division Names"
+      description="Call them what you like, such as Gold and Silver. One left empty goes by its number. The next season starts with the same names."
+      action="Save"
+      isBusy={isBusy}
+      canAct={names.some((name, index) => name.trim() !== before[index]) && problem === null}
+      onAct={() => onSave(names.map((name) => name.trim()))}
+      onClose={onClose}
+    >
+      {names.map((name, index) => (
+        <div key={index} className="space-y-1">
+          <Label htmlFor={`${id}${index}`}>Division {index + 1}</Label>
+          <Input
+            id={`${id}${index}`}
+            value={name}
+            placeholder={`Division ${index + 1}`}
+            onChange={(event) => setNames(names.with(index, event.target.value))}
+            maxLength={DIVISION_NAME_MAX_LENGTH}
+            autoComplete="off"
+            autoCapitalize="words"
+            className="h-12 text-base"
+          />
+        </div>
+      ))}
+      <Problem text={problem} />
+    </ActionDialog>
+  );
+}
+
 interface RenameTeamDialogProps {
+  divisionNames: DivisionNames;
   division: PlayedDivision;
   isBusy: boolean;
   onSave: (teamId: string, name: string) => void;
@@ -177,7 +222,7 @@ interface RenameTeamDialogProps {
 }
 
 /** Renaming one of a division's teams (D12): its fixtures and results stay, and the next season starts from the new name. */
-export function RenameTeamDialog({ division: { division, teams }, isBusy, onSave, onClose }: RenameTeamDialogProps) {
+export function RenameTeamDialog({ divisionNames, division: { division, teams }, isBusy, onSave, onClose }: RenameTeamDialogProps) {
   const [teamId, setTeamId] = useState(teams[0]!.teamId);
   const team = teams.find((other) => other.teamId === teamId)!;
   const [name, setName] = useState(team.name);
@@ -186,7 +231,7 @@ export function RenameTeamDialog({ division: { division, teams }, isBusy, onSave
   return (
     <ActionDialog
       title="Rename a Team"
-      description={`Division ${division}. Its fixtures and results stay as they are. No two teams in the season can have the same name.`}
+      description={`${divisionName(divisionNames, division)}. Its fixtures and results stay as they are. No two teams in the season can have the same name.`}
       action="Rename"
       isBusy={isBusy}
       canAct={isChanged && problem === null}
@@ -224,6 +269,7 @@ export function RenameTeamDialog({ division: { division, teams }, isBusy, onSave
 }
 
 interface RemoveTeamDialogProps {
+  divisionNames: DivisionNames;
   division: PlayedDivision;
   isBusy: boolean;
   onSave: (team: Team, removal: Removal) => void;
@@ -231,7 +277,7 @@ interface RemoveTeamDialogProps {
 }
 
 /** Removing a team that has left part way through the season (D50): its results are void too, unless they're kept. */
-export function RemoveTeamDialog({ division, isBusy, onSave, onClose }: RemoveTeamDialogProps) {
+export function RemoveTeamDialog({ divisionNames, division, isBusy, onSave, onClose }: RemoveTeamDialogProps) {
   const [teamId, setTeamId] = useState("");
   const [isVoid, setIsVoid] = useState(true);
   const team = division.teams.find((other) => other.teamId === teamId);
@@ -240,7 +286,7 @@ export function RemoveTeamDialog({ division, isBusy, onSave, onClose }: RemoveTe
   return (
     <ActionDialog
       title="Remove a Team"
-      description={`From Division ${division.division}, for the rest of the season. Its matches still to be played will be void. You can put it back later.`}
+      description={`From ${divisionName(divisionNames, division.division)}, for the rest of the season. Its matches still to be played will be void. You can put it back later.`}
       action="Remove Team"
       isDangerous
       isBusy={isBusy}

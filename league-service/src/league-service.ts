@@ -189,7 +189,7 @@ export class LeagueService {
 
   /** A resend of the same create returns the league it made. A 409 otherwise means the address has just been taken. */
   async create(subject: string, creatorName: string, request: CreateLeagueRequest): Promise<LeagueView> {
-    const { leagueId, name, description, address, isPublic, divisions, rules } = request;
+    const { leagueId, name, description, address, isPublic, divisions, divisionNames, rules } = request;
     const code = this.codeUse(request.code);
     const league: StoredLeague = {
       leagueId,
@@ -199,7 +199,7 @@ export class LeagueService {
       isPublic,
       administrators: [{ adminId: this.newId(), subject, name: creatorName, isCreator: true }],
       invitations: [],
-      setup: { divisions, rules },
+      setup: { divisions, rules, ...(divisionNames && { divisionNames }) },
       seasons: [],
       seasonsAllowed: 1,
       createdAt: code.usedAt,
@@ -296,7 +296,7 @@ export class LeagueService {
    * if the league has no season left to create (spec: creation-codes, D21, D22).
    */
   async createSeason(leagueId: string, subject: string, request: CreateSeasonRequest): Promise<LeagueView> {
-    const { seasonId, name, startDate, divisions, rules, expectedVersion } = request;
+    const { seasonId, name, startDate, divisions, divisionNames, rules, expectedVersion } = request;
     const league = await this.loadAsAdministrator(leagueId, subject);
     // A resend of the create that made it.
     if (league.seasons.some((season) => season.seasonId === seasonId)) return viewFor(league, subject)!;
@@ -336,9 +336,10 @@ export class LeagueService {
       status: 'draft',
       divisionCount: divisions.length,
       teamCount: divisions.flat().length,
+      ...(divisionNames && { divisionNames }),
     };
     const updated = changed(league, {
-      setup: { divisions, rules },
+      setup: { divisions, rules, ...(divisionNames && { divisionNames }) },
       seasons: [...league.seasons, listed],
       seasonsAllowed: code === undefined ? league.seasonsAllowed - 1 : 0,
     });
@@ -348,16 +349,18 @@ export class LeagueService {
     return viewFor(updated, subject)!;
   }
 
-  /** Its name, at any time, and its start date while it's a draft. */
+  /** Its name and its divisions' (D52), at any time, and its start date while it's a draft. */
   async editSeason(leagueId: string, seasonId: string, subject: string, request: EditSeasonRequest): Promise<LeagueView> {
     const { league, season } = await this.loadSeasonToChange(leagueId, seasonId, subject, request.expectedVersion);
-    const { name, startDate } = request;
+    const { name, startDate, divisionNames } = request;
     if (startDate !== season.startDate) {
       if (season.status !== 'draft') throw conflict(`Season ${seasonId} has started`);
       this.requireStartInRange(startDate);
     }
     requireNameFree(league.seasons.filter((other) => other.seasonId !== seasonId), name);
-    return this.saveSeason(league, season, { name, startDate }, subject);
+    if (divisionNames === undefined) return this.saveSeason(league, season, { name, startDate }, subject);
+    if (divisionNames.length !== season.fixtureCounts.length) throw badRequest(`Season ${seasonId} has ${season.fixtureCounts.length} divisions`);
+    return this.saveSeason(nameDivisions(league, seasonId, divisionNames), season, { name, startDate }, subject);
   }
 
   /** Goes live, back to draft, finishes or reopens (D11-D14). */
@@ -861,6 +864,16 @@ function requireNoOther(league: StoredLeague, status: SeasonStatus): void {
 
 function requireNameFree(others: { name: string }[], name: string): void {
   if (others.some((other) => sameName(other.name, name))) throw badRequest(`There's already one called ${name}`);
+}
+
+/** The next season starts from the new names too, if these are the latest season's divisions. */
+function nameDivisions(league: StoredLeague, seasonId: string, divisionNames: string[]): StoredLeague {
+  const isLatest = league.seasons.at(-1)!.seasonId === seasonId && league.setup.divisions.length === divisionNames.length;
+  return {
+    ...league,
+    seasons: league.seasons.map((season) => (season.seasonId === seasonId ? { ...season, divisionNames } : season)),
+    setup: isLatest ? { ...league.setup, divisionNames } : league.setup,
+  };
 }
 
 /** The old name replaced wherever it is, unless the new one is there already. */

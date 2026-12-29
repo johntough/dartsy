@@ -24,6 +24,34 @@ const season = (change: object) => accepts(CreateSeasonRequestSchema, { ...creat
 /** `count` different team names, from `first`. */
 const teams = (count: number, first = 1) => Array.from({ length: count }, (_, index) => `Team ${first + index}`);
 
+describe("divisions' names (D52)", () => {
+  const two = [teams(2), teams(2, 3)];
+
+  it.each([
+    [undefined, true],
+    [['Gold', 'Silver'], true],
+    [['Gold', ''], true],
+    [['x'.repeat(20), ''], true],
+    [['x'.repeat(21), ''], false],
+    [['a\u0007', ''], false],
+    [['Gold', ' GOLD '], false],
+    [['Division 2', ''], false],
+    [['Division 1', ''], true],
+    [['Gold'], false],
+    [['Gold', 'Silver', 'Bronze'], false],
+  ])('%j: %s', (divisionNames, isAccepted) => {
+    expect([league, season].map((accepted) => accepted({ divisions: two, divisionNames }))).toEqual([isAccepted, isAccepted]);
+  });
+
+  it('says what is wrong with them', () => {
+    const problems = (divisionNames: string[]) =>
+      CreateSeasonRequestSchema.safeParse({ ...createSeasonRequest(), divisions: two, divisionNames }).error?.issues.map(({ message }) => message);
+    expect(problems(['Gold', 'gold'])).toEqual(['Division names must all be different']);
+    expect(problems(['Gold'])).toEqual(['There must be a name for each division']);
+    expect(problems(['a\u0007', ''])).toEqual(['Unprintable characters']);
+  });
+});
+
 describe('AddressSchema', () => {
   it.each(['ewdl', 'abc', '123', 'east-leeds-2', 'x'.repeat(30), 'news', 'seasons'])('accepts %s', (address) => {
     expect(AddressSchema.parse(address)).toBe(address);

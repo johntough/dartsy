@@ -655,6 +655,9 @@ test("the screens for setting up a league", async ({ page, api }) => {
   }
   await expect(page.getByText("Bell 4 is already in Division 4")).toBeVisible();
   await expectNoViolations(page, "new league: teams");
+  await page.getByRole("textbox", { name: "Division name (optional)" }).fill("Bronze");
+  await expect(page.getByRole("tab", { name: "Bronze" })).toBeVisible();
+  await expectNoViolations(page, "new league: a named division");
   await page.getByRole("button", { name: "Next" }).click();
   await expectNoViolations(page, "new league: format and points");
   await page.getByRole("button", { name: "Create League" }).click();
