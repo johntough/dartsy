@@ -48,6 +48,7 @@ describe("the Leagues tab", () => {
     openAt("/leagues");
     await waitFor(() => expect(names()).toEqual(["Eastwick Darts Winter · 2 divisions · 6 teams"]));
     expect(screen.getByRole("link", { name: "Leagues" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Ask for a code" })).toHaveAttribute("href", "mailto:info@dartsy.co.uk?subject=A%20code%20for%20Dartsy");
     await userEvent.click(screen.getByRole("tab", { name: "Finished" }));
     await waitFor(() => expect(names()).toEqual([expect.stringMatching(/^Harbour 2025/)]));
     await userEvent.click(screen.getByRole("tab", { name: "Mine" }));

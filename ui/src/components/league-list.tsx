@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { ChevronRight, ListOrdered, Plus, Search } from "lucide-react";
+import AskForCode from "@/components/ask-for-code";
 import CardScreen from "@/components/card-screen";
 import { Loading, LoadFailed } from "@/components/load-state";
 import { Button } from "@/components/ui/button";
@@ -42,6 +43,7 @@ export default function LeagueList({ list, onList, onOpen, onCreate }: LeagueLis
         </Button>
       }
     >
+      <AskForCode compact />
       <div className="relative mb-4">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
         <Input

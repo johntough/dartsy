@@ -36,7 +36,7 @@ A code's item: `kind`, `note`, `createdAt`, `validUntil`, then `usedAt` and `use
 
 | # | Decision | Why |
 |---|---|---|
-| D11 | **Create is still shown to everyone, and starts with the code:** "Creating a tournament needs a code while Dartsy is being tested. It's free." The code is the wizard's first step, and is checked there without being used up. | Nobody fills in a wizard and is then refused. |
+| D11 | **Create is still shown to everyone, and starts with the code:** "Creating a tournament needs a code while Dartsy is being tested. It's free." The code is the wizard's first step, and is checked there without being used up. How to ask for a code is under Create on both tabs, as on the welcome page. | Nobody fills in a wizard and is then refused. |
 | D12 | **The services enforce it.** Hiding a button isn't enough, as anyone can call the API. | |
 | D13 | **Creating and using the code are one transaction:** both happen or neither does. The code must be the right kind, unused, not cancelled and still valid. | A failed attempt never costs a code, and two people can't use one. |
 | D14 | **A resent create needs nothing new.** The browser makes the ID, so the services already return what the first attempt made. | A dropped connection doesn't cost a second code. |
