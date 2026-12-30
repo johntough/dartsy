@@ -18,7 +18,9 @@ import * as cricket from "@/lib/cricket";
 import * as finish121 from "@/lib/finish-121";
 import { DOUBLES, hit, miss, newGame, roundTheBoardRequest, totalDarts } from "@/lib/round-the-board";
 import { applyVisit } from "@/lib/visit";
-import { groupByVenue, lineOf, readTournament, readTournamentPage, readVenues, type Result, type Tournament } from "@/lib/tournament";
+import { MAX_ADMINISTRATORS, MAX_INVITATIONS } from "@/lib/administrators";
+import { saveReturnTo, takeReturnTo } from "@/lib/return-to";
+import { groupByVenue, invitationPath, lineOf, readInvitedTo, readNewInvitation, readTournament, readTournamentPage, readVenues, type Result, type Tournament } from "@/lib/tournament";
 import {
   boardChoices,
   type Destination,
@@ -77,6 +79,8 @@ const {
 // tournament-service has the API's tournament and venue routes.
 const { createHandler: createTournamentHandler } = await import("../../../tournament-service/src/handler");
 const { TournamentService } = await import("../../../tournament-service/src/tournament");
+const { AdministratorService } = await import("../../../tournament-service/src/administrator-service");
+const administratorLimits = await import("../../../tournament-service/src/tournament-administrators");
 const { BoardService } = await import("../../../tournament-service/src/board-service");
 const { TournamentStatsService } = await import("../../../tournament-service/src/tournament-stats");
 const { LiveMatchService } = await import("../../../tournament-service/src/tournament-live");
@@ -145,6 +149,7 @@ beforeEach(() => {
   tournamentHandler = createTournamentHandler({
     // Keeps the names in the order given, so the draw is known.
     tournamentService: new TournamentService(tournaments, (max: number) => max - 1),
+    administratorService: new AdministratorService(tournaments),
     boardService: new BoardService(tournaments, boards, async () => {}),
     statsService: new TournamentStatsService(tournaments, boards),
     liveService: new LiveMatchService(tournaments, boards),
@@ -153,10 +158,10 @@ beforeEach(() => {
 });
 
 /** Calls the API as the signed-in player; returns the body of a successful response, parsed if it's JSON. */
-async function call(method: string, url: string, body?: unknown): Promise<unknown> {
+async function call(method: string, url: string, body?: unknown, subject = profile.idpSubject): Promise<unknown> {
   const [path, query] = url.split("?") as [string, string?];
-  const options = { subject: profile.idpSubject, body, ...(query && { query: Object.fromEntries(new URLSearchParams(query)) }) };
-  const response = /^\/(tournaments|tournament-codes|venues)/.test(path)
+  const options = { subject, body, ...(query && { query: Object.fromEntries(new URLSearchParams(query)) }) };
+  const response = /^\/(tournaments|tournament-codes|tournament-invitations|venues)/.test(path)
     ? await tournamentHandler(tournamentEvent(method, path, options))
     : await handler(apiEvent(method, path, options));
   expect(response.statusCode, `${method} ${url}`).toBeLessThan(300);
@@ -453,6 +458,30 @@ describe("tournament-service's responses, read by the UI", () => {
     const edit: TournamentEdit = { startsAt: startsAt(48), players: ["Ann", "Bob", "Cat", "Fay"] };
     const edited = readTournament(await call("PUT", `/tournaments/${ID}`, { ...edit, expectedVersion: created.version }));
     expect(edited).toMatchObject({ ...edit, playerCount: 4, version: 2 });
+  });
+
+  it("invites an administrator, who accepts, makes the draw and leaves", async () => {
+    await create();
+    const { code, tournament } = readNewInvitation(await call("POST", `/tournaments/${ID}/invitations`));
+    expect(tournament.manage!.invitations).toHaveLength(1);
+    // Kept while they sign in.
+    const storage = { path: "", setItem: (_key: string, path: string) => (storage.path = path), getItem: () => storage.path, removeItem: () => {} };
+    saveReturnTo(invitationPath(code), storage as unknown as Storage);
+    expect(takeReturnTo(storage as unknown as Storage)).toBe(invitationPath(code));
+
+    const as = (subject: string, method: string, path: string, body?: unknown) => call(method, path, body, subject);
+    expect(readInvitedTo(await as("bob", "POST", "/tournament-invitations/check", { code }))).toEqual({ tournamentId: ID, name: "Friday Knockout", isAdministrator: false });
+    const accepted = readTournament(await as("bob", "POST", "/tournament-invitations/accept", { code }));
+    expect(accepted).toMatchObject({ isCreator: false, manage: { invitations: null } });
+    const drawn = readTournament(await as("bob", "POST", `/tournaments/${ID}/draw`, { expectedVersion: accepted.version }));
+    expect(drawn.status).toBe("inProgress");
+    const { adminId } = accepted.manage!.administrators.find(({ isYou }) => isYou)!;
+    expect(readTournament(await as("bob", "DELETE", `/tournaments/${ID}/administrators/${adminId}`)).manage).toBeNull();
+
+    const again = readNewInvitation(await call("POST", `/tournaments/${ID}/invitations`));
+    const { invitationId } = again.tournament.manage!.invitations![0]!;
+    expect(readTournament(await call("DELETE", `/tournaments/${ID}/invitations/${invitationId}`)).manage!.invitations).toEqual([]);
+    expect([MAX_ADMINISTRATORS, MAX_INVITATIONS]).toEqual([administratorLimits.MAX_ADMINISTRATORS, administratorLimits.MAX_INVITATIONS]);
   });
 
   it("POST .../draw: the draw, with byes and rounds", async () => {

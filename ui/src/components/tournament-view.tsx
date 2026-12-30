@@ -26,14 +26,16 @@ interface TournamentViewProps {
   onBack: () => void;
   /** Opens a match to watch it as it's played (spec: tournament-live-viewing, D15). */
   onWatch?: (matchIndex: number) => void;
+  /** Opens who runs it (spec: group-tournaments, D52). */
+  onAdministrators?: () => void;
 }
 
 /**
  * A tournament, for anyone signed in, kept up to date (spec: tournaments, D16, D18, D19, D21): a summary until its draw
- * is made, then its bracket (tournament-board-scoring, D29). Its creator has a panel to manage it, and can enter results
- * and rename players; everyone else sees it read-only. If it's scored on boards, anyone can open a match and its stats.
+ * is made, then its bracket (tournament-board-scoring, D29). Whoever runs it has a panel to manage it, and can enter
+ * results and rename players; everyone else sees it read-only. If it's scored on boards, anyone can open a match and its stats.
  */
-export default function TournamentView({ tournamentId, onBack, onWatch = () => {} }: TournamentViewProps) {
+export default function TournamentView({ tournamentId, onBack, onWatch = () => {}, onAdministrators = () => {} }: TournamentViewProps) {
   const { state, isSaving, retry, refresh, makeDraw, edit, saveResult, rename, remove, setBoardCount, moveMatch, unpair } =
     useTournament(tournamentId);
   /** The match whose stats have taken the bracket's place. */
@@ -101,6 +103,7 @@ export default function TournamentView({ tournamentId, onBack, onWatch = () => {
           onRefresh={refresh}
           onViewStats={viewStats}
           onWatch={onWatch}
+          onAdministrators={onAdministrators}
         />
       </div>
     </>
@@ -124,6 +127,7 @@ interface DetailsProps {
   onRefresh: () => void;
   onViewStats: (matchIndex: number) => void;
   onWatch: (matchIndex: number) => void;
+  onAdministrators: () => void;
 }
 
 const STATUS: Record<Phase, { label: string; className: string }> = {
@@ -148,6 +152,7 @@ function Details({
   onRefresh,
   onViewStats,
   onWatch,
+  onAdministrators,
 }: DetailsProps) {
   const shareLink = useShare();
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
@@ -155,8 +160,10 @@ function Details({
   const [showsChampion, setShowsChampion] = useState(false);
 
   const isScored = tournament.scoring !== null;
-  // A live match of a tournament with live viewing is watched, but by its organiser, whose sheet has the way to it.
-  const isWatched = (match: BracketMatch) => !tournament.isCreator && isWatchable(tournament, match);
+  // Its creator, or someone they invited (spec: group-tournaments, D51).
+  const isAdministrator = tournament.manage !== null;
+  // A live match of a tournament with live viewing is watched, but by whoever runs it, whose sheet has the way to it.
+  const isWatched = (match: BracketMatch) => !isAdministrator && isWatchable(tournament, match);
   // As last loaded, so what's open keeps up with the boards. A match whose player was taken back out of it closes.
   const found = selectedIndex === null ? undefined : findMatch(tournament.rounds, selectedIndex);
   const selected = found?.match.state === "ready" || found?.match.state === "played" ? found : undefined;
@@ -203,7 +210,7 @@ function Details({
             Share
           </Button>
         </div>
-        {tournament.isCreator && (
+        {isAdministrator && (
           <TournamentManagePanel
             tournament={tournament}
             isSaving={isSaving}
@@ -213,6 +220,7 @@ function Details({
             onSetBoardCount={onSetBoardCount}
             onUnpair={onUnpair}
             onRefresh={onRefresh}
+            onAdministrators={onAdministrators}
           />
         )}
         {tournament.champion !== null && (
@@ -232,11 +240,11 @@ function Details({
             </span>
           </button>
         )}
-        {tournament.status === "inProgress" && (isScored || tournament.isCreator) && (
+        {tournament.status === "inProgress" && (isScored || isAdministrator) && (
           <p className="text-sm text-muted-foreground">
             {!isScored
               ? "Select a match to enter its result."
-              : tournament.isCreator
+              : isAdministrator
                 ? "Select a match to enter its result, move it to another board or put it on hold."
                 : "Select a match to see more about it."}
           </p>
@@ -247,7 +255,7 @@ function Details({
         <TournamentBracket
           rounds={tournament.rounds}
           onSelectMatch={
-            isScored || tournament.isCreator
+            isScored || isAdministrator
               ? (match) => (isWatched(match) ? onWatch(match.index) : setSelectedIndex(match.index))
               : undefined
           }

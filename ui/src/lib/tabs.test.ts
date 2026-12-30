@@ -24,6 +24,7 @@ describe("tabs", () => {
     ["/tournaments", "tournaments"],
     ["/tournaments/venue", "tournaments"],
     ["/tournament", "tournaments"],
+    ["/tournament/administrators", "tournaments"],
     ["/leagues", "leagues"],
     ["/leagues/eastwick", "leagues"],
     ["/leagues/eastwick/administrators", "leagues"],
@@ -40,7 +41,7 @@ describe("tabs", () => {
   });
 
   it("knows the full-screen tasks", () => {
-    expect(["/match", "/new-match", "/practice/round-the-board", "/practice/bobs-27", "/practice/121-finish", "/practice/cricket", "/tournaments/new", "/leagues/new", "/leagues/join", "/leagues/season/new", "/leagues/season/fixtures", "/profile"].every(isTask)).toBe(true);
+    expect(["/match", "/new-match", "/practice/round-the-board", "/practice/bobs-27", "/practice/121-finish", "/practice/cricket", "/tournaments/new", "/tournaments/join", "/leagues/new", "/leagues/join", "/leagues/season/new", "/leagues/season/fixtures", "/profile"].every(isTask)).toBe(true);
     expect(["/", "/practice", "/tournaments", "/tournament", "/leagues", "/leagues/eastwick", "/stats/matches", "/match/x"].some(isTask)).toBe(false);
   });
 

@@ -34,7 +34,7 @@ interface TournamentMatchSheetProps {
 
 /**
  * A match of a tournament scored on boards (spec: tournament-board-scoring, D16): who's in it and how it stands, and
- * its stats if a board scored it, for anyone. Its organiser can also enter or correct its result, put it on hold or
+ * its stats if a board scored it, for anyone. Whoever runs it can also enter or correct its result, put it on hold or
  * back in the queue, move it to another board, and abandon it while it's being played. Only what's possible now is
  * offered; the match is the latest one loaded, so that changes while the sheet is open.
  */
@@ -138,7 +138,7 @@ export default function TournamentMatchSheet({
             )}
           >
             <span className="min-w-0 truncate">{match[side]}</span>
-            {tournament.isCreator && (
+            {tournament.manage !== null && (
               <Button
                 variant="ghost"
                 size="icon"
@@ -170,7 +170,7 @@ export default function TournamentMatchSheet({
             View Stats
           </Action>
         )}
-        {tournament.isCreator && (
+        {tournament.manage !== null && (
           <>
             {lock === null && (
               <Action icon={SquarePen} onClick={() => setPanel("result")} disabled={isSaving}>

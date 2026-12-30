@@ -2,6 +2,7 @@ import { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { hashCode } from '@dartsy/shared/creation-codes';
 import type { HttpResponse } from '@dartsy/shared/http';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AdministratorService } from '../src/administrator-service';
 import { BoardService } from '../src/board-service';
 import { createHandler, handler as lambdaHandler } from '../src/handler';
 import { TournamentService } from '../src/tournament';
@@ -32,6 +33,7 @@ beforeEach(() => {
   handler = createHandler({
     // Keeps the names in the order given, so the draw is known.
     tournamentService: new TournamentService(tournaments, (max) => max - 1, clock, publisher),
+    administratorService: new AdministratorService(tournaments, clock),
     boardService: new BoardService(tournaments, boards, async () => {}, clock, publisher),
     statsService: new TournamentStatsService(tournaments, boards),
     liveService: new LiveMatchService(tournaments, boards),
@@ -334,9 +336,45 @@ describe('tournaments', () => {
   });
 
   it('POST /tournaments/forgetMe answers 202 while there is more to do', async () => {
-    const tournamentService = { forgetCreator: async () => false } as unknown as TournamentService;
+    const tournamentService = { forgetPlayer: async () => false } as unknown as TournamentService;
     const forget = createHandler({ tournamentService } as unknown as Parameters<typeof createHandler>[0]);
     expect((await forget(apiEvent('POST', '/tournaments/forgetMe'))).statusCode).toBe(202);
+  });
+
+  it('invites an administrator, who accepts under their profile name, helps, and leaves', async () => {
+    await create();
+    creatorNames.names.set('ben', 'Ben');
+    const invited = await call('POST', `/tournaments/${ID}/invitations`);
+    expect(invited.statusCode).toBe(201);
+    const { code, tournament } = bodyOf(invited);
+    expect(tournament.manage.invitations).toHaveLength(1);
+    const send = (path: string, subject: string, body: object = { code }) => call('POST', `/tournament-invitations/${path}`, { subject, body });
+
+    expect(bodyOf(await send('check', 'ben'))).toEqual({ tournamentId: ID, name: CREATE.name, isAdministrator: false });
+    const accepted = bodyOf(await send('accept', 'ben'));
+    expect(accepted.manage.administrators[1]).toMatchObject({ name: 'Ben', isYou: true });
+    expect((await send('accept', 'caz')).statusCode).toBe(404);
+    expect((await send('check', 'caz', {})).statusCode).toBe(400);
+    expect((await send('accept', 'caz', {})).statusCode).toBe(400);
+    expect((await call('POST', `/tournaments/${ID}/draw`, { subject: 'ben', body: { expectedVersion: accepted.version } })).statusCode).toBe(200);
+    expect((await call('DELETE', `/tournaments/${ID}`, { subject: 'ben' })).statusCode).toBe(403);
+    // Nobody else is told who helps.
+    expect((await call('GET', `/tournaments/${ID}`, { subject: 'zoe' })).body).not.toContain('Ben');
+
+    const left = await call('DELETE', `/tournaments/${ID}/administrators/${accepted.manage.administrators[1].adminId}`, { subject: 'ben' });
+    expect(left.statusCode).toBe(200);
+    expect(bodyOf(left).manage).toBeNull();
+  });
+
+  it('names an administrator with no profile name, and cancels an invitation', async () => {
+    await create();
+    const invite = async () => bodyOf(await call('POST', `/tournaments/${ID}/invitations`));
+    const accepted = await call('POST', '/tournament-invitations/accept', { subject: 'ben', body: { code: (await invite()).code } });
+    expect(bodyOf(accepted).manage.administrators[1].name).toBe('A Dartsy player');
+
+    const [{ invitationId }] = (await invite()).tournament.manage.invitations;
+    const cancelled = await call('DELETE', `/tournaments/${ID}/invitations/${invitationId}`);
+    expect(bodyOf(cancelled).manage.invitations).toEqual([]);
   });
 
   it('GET /tournaments lists a tab', async () => {

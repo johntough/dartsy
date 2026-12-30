@@ -1,5 +1,6 @@
 /*
- * Getting back to a shared tournament or league after signing in (spec: tournaments, D17; leagues, D34, D39, D43).
+ * Getting back to a shared tournament or league after signing in (spec: tournaments, D17; leagues, D34, D39, D43;
+ * group-tournaments, D53).
  * Cognito always sends the browser back to the app's root, so the page keeps its own path here first, and the home page
  * goes back to it once the user is signed in. Only these paths on this site are ever followed: anything else in storage
  * (say, a path to another site) is ignored, so this can't be used to send someone elsewhere.
@@ -14,6 +15,7 @@ const PATHS = [
   /^\/leagues\/[a-z0-9-]{3,36}(\?[\w=&-]+)?$/i,
   // An invitation to run one.
   /^\/leagues\/join#[\w-]{43}$/,
+  /^\/tournaments\/join#[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[\w-]{43}$/i,
   // "Sign in to play", on a league's page.
   /^\/practice$/,
 ];

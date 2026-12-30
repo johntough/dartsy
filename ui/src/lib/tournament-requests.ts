@@ -1,6 +1,9 @@
 import { asJson, send } from "@/lib/api-request";
 import {
   type Format,
+  type InvitedTo,
+  readInvitedTo,
+  readNewInvitation,
   readTournament,
   readTournamentPage,
   readVenues,
@@ -153,6 +156,37 @@ export async function renamePlayer(tournamentId: string, line: number, name: str
 
 export async function deleteTournament(tournamentId: string): Promise<void> {
   await send(tournamentUrl(tournamentId), { method: "DELETE" }, "delete the tournament");
+}
+
+/** Makes an invitation to help run a tournament. This is the only time its code is known (spec: group-tournaments, D52). */
+export async function createInvitation(tournamentId: string): Promise<{ code: string; tournament: Tournament }> {
+  const response = await send(`${tournamentUrl(tournamentId)}/invitations`, { method: "POST" }, "make an invitation");
+  return readNewInvitation(await response.json());
+}
+
+export async function cancelInvitation(tournamentId: string, invitationId: string): Promise<Tournament> {
+  const url = `${tournamentUrl(tournamentId)}/invitations/${encodeURIComponent(invitationId)}`;
+  const response = await send(url, { method: "DELETE" }, "cancel the invitation");
+  return readTournament(await response.json());
+}
+
+/** Removes an administrator, or lets the caller leave (D54). */
+export async function removeAdministrator(tournamentId: string, adminId: string): Promise<Tournament> {
+  const url = `${tournamentUrl(tournamentId)}/administrators/${encodeURIComponent(adminId)}`;
+  const response = await send(url, { method: "DELETE" }, "remove the administrator");
+  return readTournament(await response.json());
+}
+
+/** The tournament an invitation is to, without using it: a 404 if it can't be used (D53). */
+export async function checkInvitation(code: string): Promise<InvitedTo> {
+  const response = await send("/tournament-invitations/check", asJson("POST", { code }), "check the invitation");
+  return readInvitedTo(await response.json());
+}
+
+/** Uses an invitation: the caller now helps to run the tournament. */
+export async function acceptInvitation(code: string): Promise<Tournament> {
+  const response = await send("/tournament-invitations/accept", asJson("POST", { code }), "accept the invitation");
+  return readTournament(await response.json());
 }
 
 /** A tab of the list: the first page, or the one after `cursor`. */

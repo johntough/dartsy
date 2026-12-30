@@ -20,6 +20,8 @@ import {
   summary,
   venuesOf,
   view,
+  runs,
+  tournamentInvitationCode,
 } from "@/test/fake-tournaments";
 import { scoreOf } from "@/lib/bobs-27";
 import { replay, type Thrower } from "@/lib/cricket";
@@ -157,6 +159,8 @@ export class FakeMatchEngine {
       return codes.includes(code) ? new Response(null, { status: 204 }) : json({ message: "Not Found" }, 404);
     }
     if (method === "POST" && /^\/(tournaments|leagues)\/forgetMe$/.test(path)) return new Response(null, { status: 204 });
+    const invited = path.match(/^\/tournament-invitations\/(check|accept)$/);
+    if (invited) return this.answerInvitation(invited[1]!, (body as { code: string }).code);
     if (/^\/(tournaments|venues)(\/|\?|$)/.test(path)) return this.answerTournaments(method, path, body);
     if (/^\/(leagues|league-addresses|league-invitations|public)[/?]/.test(`${path}/`)) {
       const { status, body: answered } = answerLeagues(this.leagues, this.leagueCodes, this.user.idpSubject, method, path, body);
@@ -348,6 +352,21 @@ export class FakeMatchEngine {
     return startOnBoard(tournament, board, index, firstThrower) ? json(boardView(tournament, board)) : conflict;
   }
 
+  private answerInvitation(action: string, code: string): Response {
+    const caller = this.user.idpSubject;
+    const tournament = this.tournaments.find(({ invitations = [] }) => invitations.some((invitation) => invitation.code === code));
+    if (tournament === undefined) return json({ message: "Not Found" }, 404);
+    const { tournamentId, name } = tournament;
+    const isAdministrator = runs(tournament, caller);
+    if (action === "check") return json({ tournamentId, name, isAdministrator });
+    if (!isAdministrator) {
+      tournament.others = [...(tournament.others ?? []), { adminId: `admin-${caller}`, subject: caller, name: "New Helper" }];
+      tournament.invitations = tournament.invitations!.filter((invitation) => invitation.code !== code);
+      tournament.version++;
+    }
+    return json(view(tournament, caller));
+  }
+
   private answerTournaments(method: string, path: string, body: unknown): Response {
     const url = new URL(path, MATCH_ENGINE_URL);
     const segments = url.pathname.split("/").slice(1).map(decodeURIComponent);
@@ -412,7 +431,32 @@ export class FakeMatchEngine {
       const stats = tournament.stats?.[Number(segments[3])];
       return stats ? json(stats) : json({ message: "Not Found" }, 404);
     }
-    if (tournament.creatorSubject !== caller) return json({ message: "Forbidden" }, 403);
+    if (!runs(tournament, caller)) return json({ message: "Forbidden" }, 403);
+    const isCreator = tournament.creatorSubject === caller;
+    if (segments[2] === "administrators") {
+      const removed = tournament.others?.find(({ adminId }) => adminId === segments[3]);
+      if (removed === undefined) return json({ message: "Not Found" }, 404);
+      if (!isCreator && removed.subject !== caller) return json({ message: "Forbidden" }, 403);
+      tournament.others = tournament.others!.filter((other) => other !== removed);
+      tournament.version++;
+      return json(view(tournament, caller));
+    }
+    if (!isCreator && (segments[2] === "invitations" || (method === "DELETE" && segments.length === 2))) {
+      return json({ message: "Forbidden" }, 403);
+    }
+    if (segments[2] === "invitations") {
+      const { invitations = [], tournamentId } = tournament;
+      tournament.version++;
+      if (method === "DELETE") {
+        tournament.invitations = invitations.filter(({ invitationId }) => invitationId !== segments[3]);
+        return json(view(tournament, caller));
+      }
+      const code = tournamentInvitationCode(tournamentId);
+      const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+      const invitation = { invitationId: `i${tournament.version}`, code, createdAt: new Date().toISOString(), expiresAt };
+      tournament.invitations = [...invitations, invitation];
+      return json({ code, tournament: view(tournament, caller) }, 201);
+    }
     if (segments[2] === "boards" && segments[4] === "pairing") {
       const board = Number(segments[3]);
       if (method === "DELETE") {

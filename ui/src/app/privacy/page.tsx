@@ -60,7 +60,7 @@ export default function PrivacyPage() {
         <List>
           <Item name="Tournaments">
             any signed-in player can see a tournament, including its players&apos; names and results, and the name of whoever created
-            it. They can also watch its live matches, if it has live viewing.
+            it. They can also watch its live matches, if it has live viewing. If you help to run one, the others running it see your name.
           </Item>
           <Item name="Leagues">
             once a league&apos;s season has started, any signed-in player can see it. Unless its administrators turn that off, so can

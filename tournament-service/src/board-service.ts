@@ -21,7 +21,7 @@ import {
   loadTournament,
   nextVersion,
   parseIndex,
-  requireCreator,
+  requireAdministrator,
   requireScoring,
 } from './tournament';
 import { type BoardStatus, type StoredTournament, bracketMatches } from './tournament-bracket';
@@ -126,10 +126,10 @@ export class BoardService {
     private readonly publisher: LivePublisher = NO_LIVE_PUBLISHER,
   ) {}
 
-  /** A code for the organiser to show as a QR code. The creator only, and only for a board in use. */
+  /** A code for the organiser to show as a QR code. The tournament's administrators only, and only for a board in use. */
   async offerPairing(tournamentId: string, boardNumber: string, subject: string): Promise<{ pairing: string; expiresAt: string }> {
     const tournament = await loadTournament(this.tournaments, tournamentId, true);
-    requireCreator(tournament, subject);
+    requireAdministrator(tournament, subject);
     const scoring = requireScoring(tournament);
     const board = parseBoard(boardNumber);
     if (tournament.status === 'complete') throw badRequest(`Tournament ${tournamentId} is complete`);
@@ -141,10 +141,10 @@ export class BoardService {
     return { pairing: formatCredential(code), expiresAt };
   }
 
-  /** Cuts a board's device off at once. The creator only. */
+  /** Cuts a board's device off at once. The tournament's administrators only. */
   async unpair(tournamentId: string, boardNumber: string, subject: string): Promise<void> {
     const tournament = await loadTournament(this.tournaments, tournamentId);
-    requireCreator(tournament, subject);
+    requireAdministrator(tournament, subject);
     requireScoring(tournament);
     const board = parseBoard(boardNumber);
     await this.boards.unpair(tournamentId, board);

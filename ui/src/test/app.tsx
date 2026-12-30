@@ -10,7 +10,7 @@ import ProfileScreen from "@/components/profile-screen";
 import StatsScreen, { Bobs27HistoryScreen, CricketHistoryScreen, Finish121HistoryScreen, LifetimeStatsScreen, MatchHistoryScreen, RoundTheBoardHistoryScreen } from "@/components/stats-screen";
 import TournamentPage from "@/components/tournament-page";
 import WatchScreen from "@/components/watch-screen";
-import TournamentsScreen, { NewTournamentScreen, VenueTournamentsScreen } from "@/components/tournaments-screen";
+import TournamentsScreen, { JoinTournamentScreen, NewTournamentScreen, TournamentAdministratorsScreen, VenueTournamentsScreen } from "@/components/tournaments-screen";
 
 /**
  * The app's routes, as src/app/(app)/ has them (routes.test.ts checks they match): what Next would show at each path.
@@ -28,8 +28,10 @@ export const ROUTES: Record<string, () => React.ReactNode> = {
   "/practice/cricket": CricketScreen,
   "/tournaments": TournamentsScreen,
   "/tournaments/new": NewTournamentScreen,
+  "/tournaments/join": JoinTournamentScreen,
   "/tournaments/venue": VenueTournamentsScreen,
   "/tournament": TournamentPage,
+  "/tournament/administrators": TournamentAdministratorsScreen,
   "/tournament/watch": WatchScreen,
   "/leagues": LeaguesScreen,
   "/leagues/[address]": LeagueScreen,

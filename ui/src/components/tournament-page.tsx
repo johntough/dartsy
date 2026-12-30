@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { getAccessToken } from "@/lib/auth";
 import { saveReturnTo } from "@/lib/return-to";
-import { watchPath } from "@/lib/tournament";
+import { administratorsPath, watchPath } from "@/lib/tournament";
 
 type Visitor = "checking" | "signedOut" | "signedIn";
 
@@ -64,6 +64,7 @@ export default function TournamentPage() {
           tournamentId={tournamentId}
           onBack={() => back("/tournaments")}
           onWatch={(matchIndex) => open(watchPath(tournamentId, matchIndex))}
+          onAdministrators={() => open(administratorsPath(tournamentId))}
         />
       </TabScreen>
     );

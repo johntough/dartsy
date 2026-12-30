@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { metadata as leagueMetadata } from "@/app/(app)/leagues/[address]/page";
 import { metadata as invitationMetadata } from "@/app/(app)/leagues/join/page";
+import { metadata as tournamentInvitationMetadata } from "@/app/(app)/tournaments/join/page";
 import BoardPage, { metadata } from "@/app/board/page";
 import BoardScreen from "@/components/board-screen";
 import { ROUTES } from "@/test/app";
@@ -26,6 +27,6 @@ describe("the test app's routes", () => {
   });
 
   it("keep a league's page, which anyone can open, and invitations out of search engines", () => {
-    expect([leagueMetadata.robots, invitationMetadata.robots]).toEqual([{ index: false }, { index: false }]);
+    for (const { robots } of [leagueMetadata, invitationMetadata, tournamentInvitationMetadata]) expect(robots).toEqual({ index: false });
   });
 });

@@ -21,6 +21,11 @@ export const ROUTE_KEYS = [
   'GET /tournaments/{tournamentId}/champion',
   'PUT /tournaments/{tournamentId}/players/{line}',
   'DELETE /tournaments/{tournamentId}',
+  'POST /tournaments/{tournamentId}/invitations',
+  'DELETE /tournaments/{tournamentId}/invitations/{invitationId}',
+  'DELETE /tournaments/{tournamentId}/administrators/{adminId}',
+  'POST /tournament-invitations/check',
+  'POST /tournament-invitations/accept',
   'GET /venues',
   'GET /venues/{venueKey}/tournaments',
 ] as const;

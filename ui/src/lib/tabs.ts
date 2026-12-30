@@ -36,6 +36,7 @@ const TASKS = [
   "/practice/121-finish",
   "/practice/cricket",
   "/tournaments/new",
+  "/tournaments/join",
   "/leagues/new",
   "/leagues/join",
   "/leagues/season/new",

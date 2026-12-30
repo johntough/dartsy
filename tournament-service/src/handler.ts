@@ -7,6 +7,7 @@ import { type CreatorNames, DynamoDbCreatorNames, UNNAMED_CREATOR } from '@darts
 import { type HttpResponse, empty, json } from '@dartsy/shared/http';
 import { MatchStateSchema } from '@dartsy/shared/match-state';
 import { setTimeout as wait } from 'node:timers/promises';
+import { AdministratorService, InvitationRequestSchema } from './administrator-service';
 import { livePublisherOf } from './appsync-publisher';
 import { VisitsRequestSchema } from './board-live';
 import { DynamoDbBoardRepository } from './board-repository';
@@ -36,6 +37,7 @@ import { TournamentStatsService } from './tournament-stats';
 
 export interface Services {
   tournamentService: TournamentService;
+  administratorService: AdministratorService;
   boardService: BoardService;
   statsService: TournamentStatsService;
   liveService: LiveMatchService;
@@ -61,6 +63,11 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
   'GET /tournaments/{tournamentId}/champion': getTournamentChampion,
   'PUT /tournaments/{tournamentId}/players/{line}': renameTournamentPlayer,
   'DELETE /tournaments/{tournamentId}': deleteTournament,
+  'POST /tournaments/{tournamentId}/invitations': inviteAdministrator,
+  'DELETE /tournaments/{tournamentId}/invitations/{invitationId}': cancelInvitation,
+  'DELETE /tournaments/{tournamentId}/administrators/{adminId}': removeAdministrator,
+  'POST /tournament-invitations/check': checkInvitation,
+  'POST /tournament-invitations/accept': acceptInvitation,
   'GET /venues': listVenues,
   'GET /venues/{venueKey}/tournaments': listVenueTournaments,
 };
@@ -75,11 +82,11 @@ const deviceRoutes: Record<DeviceRouteKey, DeviceRouteHandler<Services>> = {
 };
 
 /**
- * Before the caller's account is deleted: the tournaments they created become a "Deleted player"'s. 202 if there's more to
- * do: the same request again carries on.
+ * Before the caller's account is deleted: the tournaments they created become a "Deleted player"'s, and they no longer help to
+ * run any others. 202 if there's more to do: the same request again carries on.
  */
 async function forgetMe({ caller }: ApiRequest, { tournamentService }: Services): Promise<HttpResponse> {
-  return empty((await tournamentService.forgetCreator(caller.subject)) ? 204 : 202);
+  return empty((await tournamentService.forgetPlayer(caller.subject)) ? 204 : 202);
 }
 
 /**
@@ -210,6 +217,33 @@ async function deleteTournament({ caller, params }: ApiRequest, { tournamentServ
   return empty(204);
 }
 
+/** Makes a link's code that lets one person help to run a tournament (spec: group-tournaments, D52). */
+async function inviteAdministrator({ caller, params }: ApiRequest, { administratorService }: Services): Promise<HttpResponse> {
+  return json(201, await administratorService.invite(params.tournamentId!, caller.subject));
+}
+
+async function cancelInvitation({ caller, params }: ApiRequest, { administratorService }: Services): Promise<HttpResponse> {
+  return json(200, await administratorService.cancelInvitation(params.tournamentId!, params.invitationId!, caller.subject));
+}
+
+/** The creator removes an administrator, or one leaves (D54). */
+async function removeAdministrator({ caller, params }: ApiRequest, { administratorService }: Services): Promise<HttpResponse> {
+  return json(200, await administratorService.removeAdministrator(params.tournamentId!, params.adminId!, caller.subject));
+}
+
+/** What an invitation is to, without using it (D53). */
+async function checkInvitation({ event, caller }: ApiRequest, { administratorService }: Services): Promise<HttpResponse> {
+  const { code } = parseBody(event, InvitationRequestSchema);
+  return json(200, await administratorService.checkInvitation(code, caller.subject));
+}
+
+/** The administrator's name is their profile's, copied in as a creator's is. */
+async function acceptInvitation({ event, caller }: ApiRequest, { administratorService, creatorNames }: Services): Promise<HttpResponse> {
+  const { code } = parseBody(event, InvitationRequestSchema);
+  const name = (await creatorNames.findName(caller.subject)) ?? UNNAMED_CREATOR;
+  return json(200, await administratorService.acceptInvitation(code, caller.subject, name));
+}
+
 /** Every venue, for the create screen's suggestions and the list's venue search, both matched in the browser (D24, D27). */
 async function listVenues(_: ApiRequest, { tournamentService }: Services): Promise<HttpResponse> {
   return json(200, { venues: await tournamentService.venues() });
@@ -241,6 +275,7 @@ const publisher = livePublisherOf(config, fromEnv());
 
 export const handler = createHandler({
   tournamentService: new TournamentService(tournaments, randomInt, undefined, publisher),
+  administratorService: new AdministratorService(tournaments),
   boardService: new BoardService(tournaments, boards, (mostMs) => wait(Math.random() * mostMs), undefined, publisher),
   statsService: new TournamentStatsService(tournaments, boards),
   liveService: new LiveMatchService(tournaments, boards),

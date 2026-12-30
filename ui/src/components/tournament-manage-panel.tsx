@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil, Shuffle, Trash2 } from "lucide-react";
+import { Pencil, ShieldCheck, Shuffle, Trash2 } from "lucide-react";
 import TournamentBoardsPanel from "@/components/tournament-boards-panel";
 import TournamentEditDialog from "@/components/tournament-edit-dialog";
 import {
@@ -29,11 +29,13 @@ interface TournamentManagePanelProps {
   onSetBoardCount: (boardCount: number) => void;
   onUnpair: (board: number) => void;
   onRefresh: () => void;
+  onAdministrators: () => void;
 }
 
 /**
- * What only a tournament's organiser can do (spec: tournament-board-scoring, D17, D28, D30): make the draw and edit it
- * before then, delete it at any time, and run the boards of a scored one until it's finished. Never shown to anyone else, and tournament-service refuses anyone else.
+ * What only those who run a tournament can do (spec: tournament-board-scoring, D17, D28, D30; group-tournaments, D51): make
+ * the draw and edit it before then, and run the boards of a scored one until it's finished; and for its creator alone,
+ * delete it at any time. Never shown to anyone else, and tournament-service refuses anyone else.
  */
 export default function TournamentManagePanel({
   tournament,
@@ -44,6 +46,7 @@ export default function TournamentManagePanel({
   onSetBoardCount,
   onUnpair,
   onRefresh,
+  onAdministrators,
 }: TournamentManagePanelProps) {
   const [confirming, setConfirming] = useState<"draw" | "delete" | null>(null);
   const [editing, setEditing] = useState<Tournament | null>(null);
@@ -68,15 +71,21 @@ export default function TournamentManagePanel({
             </Button>
           </>
         )}
-        <Button
-          variant="outline"
-          onClick={() => setConfirming("delete")}
-          disabled={isSaving}
-          className="h-12 text-base text-red-700 dark:text-red-300"
-        >
-          <Trash2 className="mr-2 h-5 w-5" />
-          Delete
+        <Button variant="outline" onClick={onAdministrators} className="h-12 text-base">
+          <ShieldCheck className="mr-2 h-5 w-5" />
+          Administrators
         </Button>
+        {tournament.isCreator && (
+          <Button
+            variant="outline"
+            onClick={() => setConfirming("delete")}
+            disabled={isSaving}
+            className="h-12 text-base text-red-700 dark:text-red-300"
+          >
+            <Trash2 className="mr-2 h-5 w-5" />
+            Delete
+          </Button>
+        )}
       </div>
 
       {tournament.scoring !== null && tournament.boards !== undefined && tournament.status !== "complete" && (

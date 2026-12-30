@@ -54,13 +54,20 @@ export default function RunATournamentPage() {
           <Ui>Share</Ui> sends the tournament&apos;s link. Anyone signed in to Dartsy can open it.
         </p>
       </Step>
-      <Step number={4} title="Make the draw" picture={PICTURES.tournament}>
+      <Step number={4} title="Get some help">
+        <p>
+          On the tournament&apos;s page, select <Ui>Administrators</Ui>, then <Ui>Invite an administrator</Ui>. Send the link to one person:
+          it works once, within 7 days. You can do this at any time.
+        </p>
+        <p>They can do everything you can, except invite or remove people and delete the tournament.</p>
+      </Step>
+      <Step number={5} title="Make the draw" picture={PICTURES.tournament}>
         <p>
           When everyone&apos;s here, select <Ui>Make the Draw</Ui>. Players are drawn at random, and some get a bye if the numbers need it.
         </p>
         <p>Players can&apos;t be added or removed after this, but you can still correct a name: open their match and select the pencil.</p>
       </Step>
-      <Step number={5} title="Pair your boards" picture={PICTURES.tournamentBoards}>
+      <Step number={6} title="Pair your boards" picture={PICTURES.tournamentBoards}>
         <p>
           Skip this if you chose <Ui>Draw only</Ui>.
         </p>
@@ -73,7 +80,7 @@ export default function RunATournamentPage() {
           keep players on that page.
         </p>
       </Step>
-      <Step number={6} title="Play the matches" picture={PICTURES.boardNext}>
+      <Step number={7} title="Play the matches" picture={PICTURES.boardNext}>
         <p>
           <Ui>On boards:</Ui> each device shows its next match. The players select <Ui>Start Match</Ui>, choose who throws first, and score
           it. When they finish, the winner goes through, and Dartsy gives the board another match when one is ready.
@@ -82,7 +89,7 @@ export default function RunATournamentPage() {
           <Ui>Draw only:</Ui> select a match in the draw, enter each player&apos;s legs and select <Ui>Save Result</Ui>.
         </p>
       </Step>
-      <Step number={7} title="If something goes wrong" picture={PICTURES.tournamentMatch}>
+      <Step number={8} title="If something goes wrong" picture={PICTURES.tournamentMatch}>
         <p>Select the match in the draw to see what you can do. Some of these are only for matches scored on boards.</p>
         <GuideList>
           <li>
@@ -103,7 +110,7 @@ export default function RunATournamentPage() {
           </li>
         </GuideList>
       </Step>
-      <Step number={8} title="See who won">
+      <Step number={9} title="See who won">
         <p>
           The winner appears at the top once the final has a result. Select their name to see every match they played, with their stats if
           you scored on boards.

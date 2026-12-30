@@ -119,6 +119,29 @@ export class FakeTournamentRepository implements TournamentRepository {
     return true;
   }
 
+  /** Who helps to run what: "<subject> <tournamentId>". */
+  readonly administrations = new Set<string>();
+
+  async addAdministrator(tournament: StoredTournament, expectedVersion: number, subject: string): Promise<boolean> {
+    const isSaved = await this.replace(tournament, expectedVersion);
+    if (isSaved) this.administrations.add(`${subject} ${tournament.tournamentId}`);
+    return isSaved;
+  }
+
+  async removeAdministrator(tournament: StoredTournament, expectedVersion: number, subject: string): Promise<boolean> {
+    const isSaved = await this.replace(tournament, expectedVersion);
+    if (isSaved) this.administrations.delete(`${subject} ${tournament.tournamentId}`);
+    return isSaved;
+  }
+
+  async forgetAdministration(tournamentId: string, subject: string): Promise<void> {
+    this.administrations.delete(`${subject} ${tournamentId}`);
+  }
+
+  async findIdsByAdministrator(subject: string): Promise<string[]> {
+    return [...this.administrations].map((one) => one.split(' ')).filter(([who]) => who === subject).map(([, id]) => id!);
+  }
+
   /** The tournaments whose boards were read. */
   readonly boardReads: string[] = [];
 
@@ -134,6 +157,7 @@ export class FakeTournamentRepository implements TournamentRepository {
 
   async delete(tournament: StoredTournament): Promise<void> {
     if (!this.tournaments.delete(tournament.tournamentId)) return;
+    for (const { subject } of tournament.administrators ?? []) this.administrations.delete(`${subject} ${tournament.tournamentId}`);
     const venue = this.venueItems.get(tournament.venueKey)!;
     venue.tournamentCount--;
   }

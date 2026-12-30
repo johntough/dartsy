@@ -4,14 +4,14 @@ import type { ReactNode } from "react";
 import { useParams, usePathname, useSearchParams } from "next/navigation";
 import { useApp } from "@/components/app-provider";
 import Header from "@/components/header";
+import InvitationScreen, { type InvitationKind } from "@/components/invitation-screen";
 import LeagueAdministrators from "@/components/league-administrators";
 import LeagueHome from "@/components/league-home";
-import LeagueJoin from "@/components/league-join";
 import LeagueList from "@/components/league-list";
 import TabScreen from "@/components/tab-screen";
+import { useLogIn } from "@/hooks/use-log-in";
 import { leaguePath } from "@/lib/league";
-import type { LeagueList as List } from "@/lib/league-requests";
-import { saveReturnTo } from "@/lib/return-to";
+import { acceptInvitation, checkInvitation, type LeagueList as List } from "@/lib/league-requests";
 
 const isList = (value: string | null): value is List => value === "active" || value === "finished" || value === "mine";
 
@@ -29,15 +29,6 @@ export function LeaguesScreen() {
       />
     </TabScreen>
   );
-}
-
-/** Signs a visitor in, returning them to a page of this site afterwards (lib/return-to.ts). */
-function useLogIn(): (returnTo: string) => void {
-  const { game } = useApp();
-  return (returnTo) => {
-    saveReturnTo(returnTo);
-    void game.handleLogin();
-  };
 }
 
 /** A page for someone who isn't signed in: a way to, and no bottom bar. */
@@ -88,24 +79,24 @@ export function AdministratorsScreen() {
   );
 }
 
+const LEAGUE_INVITATION: InvitationKind = {
+  what: "league",
+  joinPath: "/leagues/join",
+  title: "Help run a league",
+  welcome: "You've been invited to be a darts league's administrator. Log in or sign up to see which, and to accept.",
+  offer: "enter results and manage seasons",
+  listPath: "/leagues",
+  check: async (code) => {
+    const { name, address, isAdministrator } = await checkInvitation(code);
+    return { name, path: leaguePath(address), isAdministrator };
+  },
+  accept: async (code) => {
+    const { name, address } = await acceptInvitation(code);
+    return { name, path: leaguePath(address) };
+  },
+};
+
 /** An invitation to run a league (/leagues/join#<code>). */
 export function JoinLeagueScreen() {
-  const { game, isUserKnown, open } = useApp();
-  const logIn = useLogIn();
-  if (!game.isLoggedIn && !isUserKnown) return <Blank />;
-  return (
-    <div className="flex min-h-[100dvh] w-full flex-col bg-secondary">
-      <Header
-        isLoggedIn={game.isLoggedIn}
-        showsLogin
-        profile={game.profile}
-        onLogin={() => logIn(`/leagues/join${window.location.hash}`)}
-        onLogout={game.handleLogout}
-        onEditProfile={() => open("/profile")}
-      />
-      <main className="flex flex-1 flex-col items-center justify-center">
-        <LeagueJoin isSignedIn={game.isLoggedIn} onLogIn={logIn} />
-      </main>
-    </div>
-  );
+  return <InvitationScreen kind={LEAGUE_INVITATION} />;
 }
