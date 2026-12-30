@@ -4,7 +4,7 @@ import { type CurrentLeg, legUnderWay } from './board-live';
 import { type BoardMatchInfo, legsOf, matchInfo } from './board-match';
 import type { BoardRepository } from './board-service';
 import { type TournamentRepository, loadTournament, parseIndex } from './tournament';
-import { bracketMatches } from './tournament-bracket';
+import { matchesOf } from './tournament-matches';
 
 /**
  * GET /tournaments/{tournamentId}/matches/{matchIndex}/live (spec: tournament-live-viewing, D8): a match of a
@@ -53,7 +53,7 @@ export class LiveMatchService {
     const { scoring } = tournament;
     if (scoring?.liveViewing !== true) throw notFound(`Tournament ${tournamentId} has no live viewing`);
     const index = parseIndex(matchIndex, tournament.results.length, 'match');
-    const { state, top, bottom } = bracketMatches(tournament.lines, tournament.results)[index]!;
+    const { state, top, bottom } = matchesOf(tournament)[index]!;
     const isKnown = top !== null && bottom !== null;
 
     if (state === 'played') {

@@ -1,0 +1,171 @@
+import type { GroupSettings } from './group-setup';
+import { type GroupRow, groupTable, levelSeats } from './group-table';
+import { type ManageView, manageView } from './tournament-administrators';
+import {
+  type BoardStatus,
+  type BracketMatch,
+  type Format,
+  type Scoring,
+  type StoredTournament,
+  type TournamentStatus,
+  bestOfForRound,
+  boardNumbers,
+  roundCount,
+  roundName,
+  roundStart,
+} from './tournament-bracket';
+import { groupsOf, knockoutOf, outcomeOf } from './tournament-matches';
+
+/** A tournament as it's sent to someone signed in, with its tables and bracket worked out. Pure. */
+
+/** What a scored tournament's match says besides its place in the bracket (tournament-board-scoring, D8). */
+export interface MatchScoring {
+  /** On a board, with the legs so far once it's live and they're known; or held; or null: neither. */
+  schedule:
+    | { state: 'waiting'; board: number }
+    | { state: 'live'; board: number; legs?: { top: number; bottom: number } }
+    | { state: 'held' }
+    | null;
+  /** The organiser replaced the result a board gave it. */
+  corrected: boolean;
+  /** It was scored on a board, so its stats can be opened. */
+  hasStats: boolean;
+}
+
+export interface BracketRound {
+  name: string;
+  bestOf: number;
+  /** With a MatchScoring each if the tournament is scored on boards; a draw-only one has none of those fields. */
+  matches: (BracketMatch & Partial<MatchScoring>)[];
+}
+
+/** A group, with its table as it stands. */
+export interface GroupView {
+  name: string;
+  table: GroupRow[];
+  /** In the order they're played. */
+  matches: BracketRound['matches'];
+  /** Seats still level for a place that goes through, once every match is played: there's no knockout until it's settled. */
+  level: number[][];
+}
+
+/** GET /tournaments/{tournamentId}: the tournament with its bracket worked out (D11), as the caller sees it. */
+export interface TournamentView {
+  tournamentId: string;
+  name: string;
+  venueKey: string;
+  venueName: string;
+  creatorName: string;
+  /** Whether the caller made it, and so may delete it. The creator's subject is never returned (D10). */
+  isCreator: boolean;
+  /** Who runs it, for someone who does and so may change it (spec: group-tournaments, D51). Null for anyone else. */
+  manage: ManageView | null;
+  createdAt: string;
+  startsAt: string;
+  format: Format;
+  playerCount: number;
+  status: TournamentStatus;
+  champion: string | null;
+  version: number;
+  /** The players before the draw, in the order entered. Empty once it's made: they're in the rounds (D29). */
+  players: string[];
+  /** Empty before the draw, and until its groups are decided if it has them. */
+  rounds: BracketRound[];
+  /** Only for a tournament with groups (spec: group-tournaments). */
+  groupStage?: GroupSettings & {
+    /** Empty before the draw. */
+    groups: GroupView[];
+  };
+  /** Null for a draw-only tournament. */
+  scoring: { startingScore: number; boardCount: number; liveViewing: boolean } | null;
+  /** For whoever runs it, of a scored tournament: each open board, and any closed one still playing its last match. */
+  boards?: Omit<BoardStatus, 'live'>[];
+}
+
+/** `boards`: those with an item, for a scored tournament. One never paired has none. */
+export function toView(
+  tournament: StoredTournament,
+  callerSubject: string,
+  // Stryker disable next-line ArrayDeclaration: an element that isn't a board is never found, so it's the same as none.
+  boards: readonly BoardStatus[] = [],
+): TournamentView {
+  const { scoring, groupStage } = tournament;
+  const manage = manageView(tournament, callerSubject);
+  const bracket = knockoutOf(tournament);
+  const size = bracket.length + 1;
+  const rounds = bracket.length === 0 ? 0 : roundCount(size);
+  const shown = (match: BracketMatch) => (scoring === undefined ? match : { ...match, ...matchScoring(scoring, match, boards) });
+  const matches = bracket.map(shown);
+  return {
+    tournamentId: tournament.tournamentId,
+    name: tournament.name,
+    venueKey: tournament.venueKey,
+    venueName: tournament.venueName,
+    creatorName: tournament.creatorName,
+    isCreator: tournament.creatorSubject === callerSubject,
+    manage,
+    createdAt: tournament.createdAt,
+    startsAt: tournament.startsAt,
+    format: tournament.format,
+    playerCount: tournament.playerCount,
+    ...outcomeOf(tournament),
+    version: tournament.version,
+    players: tournament.players ?? [],
+    rounds: Array.from({ length: rounds }, (_, round) => ({
+      name: roundName(round, rounds),
+      bestOf: bestOfForRound(tournament.format, round, rounds),
+      matches: matches.slice(roundStart(round, size), roundStart(round + 1, size)),
+    })),
+    ...(groupStage !== undefined && {
+      groupStage: {
+        ...groupStage,
+        groups: groupsOf(groupStage, tournament.results).map((group): GroupView => {
+          const table = groupTable(group, groupStage.bestOf, groupStage.advancing);
+          return {
+            name: group.name,
+            table,
+            matches: group.matches.map(({ match }) => shown(match)),
+            level: levelSeats(group, table, groupStage.advancing),
+          };
+        }),
+      },
+    }),
+    scoring:
+      scoring === undefined
+        ? null
+        : { startingScore: scoring.startingScore, boardCount: scoring.boardCount, liveViewing: scoring.liveViewing === true },
+    ...(scoring !== undefined && manage !== null && { boards: boardViews(scoring, boards) }),
+  };
+}
+
+function matchScoring(scoring: Scoring, match: BracketMatch, boards: readonly BoardStatus[]): MatchScoring {
+  return {
+    schedule: matchSchedule(scoring, match.index, boards),
+    // Cleared since: there's no result to mark until there's another.
+    corrected: match.result !== null && scoring.corrected.includes(match.index),
+    hasStats: scoring.scored.includes(match.index),
+  };
+}
+
+function matchSchedule(scoring: Scoring, index: number, boards: readonly BoardStatus[]): MatchScoring['schedule'] {
+  const entry = scoring.schedule[index];
+  if (entry === undefined) return scoring.held.includes(index) ? { state: 'held' } : null;
+  if (entry.state === 'waiting') return { state: 'waiting', board: entry.board };
+  // The board's item is read apart from the tournament, so it may be a moment behind or ahead: only this start's legs.
+  // Attempts are never used twice in a tournament, so one is enough to tell.
+  const live = boards.find(({ board }) => board === entry.board)?.live;
+  return { state: 'live', board: entry.board, ...(live?.attempt === entry.attempt && { legs: live.legs }) };
+}
+
+function boardViews(scoring: Scoring, boards: readonly BoardStatus[]): Omit<BoardStatus, 'live'>[] {
+  const closing = Object.values(scoring.schedule)
+    .map(({ board }) => board)
+    .filter((board) => board > scoring.boardCount)
+    .sort((a, b) => a - b);
+  return [...boardNumbers(scoring.boardCount), ...closing].map((board) => {
+    const { paired, pairedAt, lastSeenAt } = boards.find((item) => item.board === board) ?? UNPAIRED;
+    return { board, paired, pairedAt, lastSeenAt };
+  });
+}
+
+const UNPAIRED = { paired: false, pairedAt: null, lastSeenAt: null };

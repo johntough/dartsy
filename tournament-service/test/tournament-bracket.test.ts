@@ -14,9 +14,9 @@ import {
   roundCount,
   roundName,
   roundStart,
-  toView,
   winnerSide,
 } from '../src/tournament-bracket';
+import { toView } from '../src/tournament-view';
 import { scoringOf, storedTournament, undrawnTournament } from './fakes';
 
 /** 5 players in an 8-line draw, as makeDraw lays them out: byes on lines 1, 5 and 7. */

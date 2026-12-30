@@ -16,7 +16,8 @@ import {
   runs,
   usableInvitation,
 } from './tournament-administrators';
-import type { StoredTournament, TournamentView } from './tournament-bracket';
+import type { StoredTournament } from './tournament-bracket';
+import type { TournamentView } from './tournament-view';
 
 /*
  * Inviting, accepting and removing a tournament's administrators (spec: group-tournaments, D51-D58), as leagues have them.

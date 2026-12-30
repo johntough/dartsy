@@ -1,15 +1,8 @@
 import { badRequest, conflict } from '@dartsy/shared/http';
 import { checkSameMatch, clearWonLeg, requirePlausible } from '@dartsy/shared/match-rules';
 import { type MatchState, type UserMatchState, legsPlayed, newPlayer } from '@dartsy/shared/match-state';
-import {
-  type Side,
-  type StoredTournament,
-  bestOfForRound,
-  bracketMatches,
-  locate,
-  roundCount,
-  roundName,
-} from './tournament-bracket';
+import type { Side, StoredTournament } from './tournament-bracket';
+import { matchesOf, placeOf } from './tournament-matches';
 
 /*
  * A tournament match scored on a board (spec: tournament-board-scoring, D7, D10-D12). It's scored as a Play mode match
@@ -42,15 +35,12 @@ export interface BoardMatchInfo {
 
 /** A match with both its players, in a tournament that's scored on boards. */
 export function matchInfo(tournament: StoredTournament, matchIndex: number): BoardMatchInfo {
-  const size = tournament.lines.length;
-  const { round } = locate(matchIndex, size);
-  const { top, bottom } = bracketMatches(tournament.lines, tournament.results)[matchIndex]!;
+  const { top, bottom } = matchesOf(tournament)[matchIndex]!;
   return {
     matchIndex,
     top: top!,
     bottom: bottom!,
-    round: roundName(round, roundCount(size)),
-    bestOf: bestOfForRound(tournament.format, round, roundCount(size)),
+    ...placeOf(tournament, matchIndex),
     startingScore: tournament.scoring!.startingScore,
   };
 }

@@ -34,16 +34,19 @@ export function seedTemplate(size: number): number[] {
   return template;
 }
 
-/**
- * The draw: every line of the bracket, top to bottom, with a player's name or null for a bye. The names are placed in
- * the order a Fisher-Yates shuffle with `rng` gives them.
- */
-export function makeDraw(names: readonly string[], rng: Rng): (string | null)[] {
+/** The names in a random order: a Fisher-Yates shuffle with `rng`. */
+export function shuffle(names: readonly string[], rng: Rng): string[] {
   const shuffled = [...names];
   for (let i = shuffled.length - 1; i > 0; i--) {
     const j = rng(i + 1);
     [shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!];
   }
+  return shuffled;
+}
+
+/** The draw: every line of the bracket, top to bottom, with a player's name or null for a bye. The names are shuffled. */
+export function makeDraw(names: readonly string[], rng: Rng): (string | null)[] {
+  const shuffled = shuffle(names, rng);
   let next = 0;
   return seedTemplate(bracketSize(names.length)).map((seed) => (seed > names.length ? null : shuffled[next++]!));
 }

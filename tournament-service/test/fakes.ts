@@ -5,7 +5,9 @@ import type { LiveEvent, LivePublisher } from '../src/board-live';
 import type { BoardRepository, BoardWrite, PairedBoard, VisitsWrite } from '../src/board-service';
 import type { CreatorNames } from '@dartsy/shared/creator-names';
 import { type DiscardedScores, type ListRange, type TournamentRepository, type TournamentSummary, startOrder, toSummary } from '../src/tournament';
-import type { BoardStatus, Scoring, StoredTournament, TournamentStatus } from '../src/tournament-bracket';
+import type { GroupStage } from '../src/group-setup';
+import type { BoardStatus, Result, Scoring, StoredTournament, TournamentStatus } from '../src/tournament-bracket';
+import { groupsOf } from '../src/tournament-matches';
 import type { Rng } from '../src/tournament-draw';
 import type { Venue } from '../src/venue';
 
@@ -48,6 +50,31 @@ export function undrawnTournament(change: Partial<StoredTournament> = {}): Store
 /** Scoring on 2 boards at 501, nothing on them, with optional changes. */
 export function scoringOf(change: Partial<Scoring> = {}): Scoring {
   return { startingScore: 501, boardCount: 2, schedule: {}, held: [], scored: [], corrected: [], ...change };
+}
+
+/**
+ * 8 players in 2 groups of 4, top 2 to the semi-finals, drawn, with optional changes. Matches 0 to 2 are the knockout's, 3
+ * to 8 Group 1's and 9 to 14 Group 2's. Ann to Dan are in seats 0 to 3, Eve to Hal in 4 to 7.
+ */
+export function groupTournament(change: Partial<StoredTournament> = {}, stage: Partial<GroupStage> = {}): StoredTournament {
+  const groups = [['Ann', 'Bob', 'Cat', 'Dan'], ['Eve', 'Fay', 'Gus', 'Hal']];
+  return storedTournament({
+    groupStage: { maxPlayers: 24, groupCount: 2, advancing: 2, bestOf: 3, groups, ...stage },
+    lines: [],
+    results: Array(15).fill(null),
+    playerCount: 8,
+    scoring: scoringOf({ liveViewing: true }),
+    ...change,
+  });
+}
+
+/** Its results with every group match won 2-0 by the player drawn higher, so each group finishes in the order of its seats. */
+export function groupsPlayed(tournament: StoredTournament): (Result | null)[] {
+  const results = [...tournament.results];
+  for (const { matches } of groupsOf(tournament.groupStage!, results)) {
+    for (const { match, top, bottom } of matches) results[match.index] = top < bottom ? { top: 2, bottom: 0 } : { top: 0, bottom: 2 };
+  }
+  return results;
 }
 
 /** A code as made, with optional changes: usable at any time a test runs or pretends to. */

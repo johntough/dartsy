@@ -30,6 +30,10 @@
     "src/board-live.ts",
     "src/board-match.ts",
     "src/board-service.ts",
+    "src/group-draw.ts",
+    "src/group-setup.ts",
+    "src/group-table.ts",
+    "src/knockout-places.ts",
     "src/tournament.ts",
     "src/tournament-administrators.ts",
     "src/tournament-bracket.ts",
@@ -37,9 +41,11 @@
     "src/tournament-draw.ts",
     "src/tournament-live.ts",
     "src/tournament-match-detail.ts",
+    "src/tournament-matches.ts",
     "src/tournament-schedule.ts",
     "src/tournament-scoring-items.ts",
     "src/tournament-stats.ts",
+    "src/tournament-view.ts",
     "src/venue.ts"
   ],
   "mutator": {
