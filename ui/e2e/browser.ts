@@ -129,9 +129,12 @@ export async function openHome(page: Page): Promise<void> {
   await expect(page.getByRole("button", { name: "New Match" })).toBeVisible();
 }
 
-/** Taps a tab in the bottom bar. */
+/**
+ * Taps a tab in the bottom bar. With longer than other taps have (playwright.config.ts): it's often a test's first, while a
+ * slow machine is still starting WebKit.
+ */
 export async function openTab(page: Page, name: "Play" | "Practice" | "Tournaments" | "Leagues" | "Stats"): Promise<void> {
-  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name }).click();
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name }).click({ timeout: 10_000 });
   await expect(page.getByRole("link", { name, exact: true })).toHaveAttribute("aria-current", "page");
 }
 

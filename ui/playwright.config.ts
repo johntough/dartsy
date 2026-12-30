@@ -23,6 +23,8 @@ export default defineConfig<Options>({
   retries: 0,
   // Two workers on a CI runner's two cores; the server and the browsers share them.
   workers: process.env.CI ? 2 : undefined,
+  // The longest tests go through a dozen screens: 20 seconds on GitHub's faster machines, and over 30 on its slower ones.
+  timeout: process.env.CI ? 90_000 : 30_000,
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : [["list"], ["html", { open: "on-failure" }]],
   use: {
     baseURL: APP_URL,
