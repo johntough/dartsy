@@ -28,6 +28,7 @@ The default is **24 players, 4 groups of 6, top 2 through to quarter-finals**, b
 | R14 | The director can remove a player after the draw. |
 | R15 | Every match has a marker, decided ahead of time: in the groups, someone from that group who isn't playing; in the knockout, players who have gone out. |
 | R16 | Selecting a group's table opens a page with that table, then its fixtures, then its results. |
+| R17 | The director can invite others to help run the tournament by sharing a link, as in leagues. |
 
 ## What fits: players, groups and boards
 
@@ -165,9 +166,24 @@ Fixed first rounds, where A1 is the winner of Group 1, C2 the runner-up of Group
 | D32 | **The wizard says players' names will be public**, and suggests a first name and initial. | Up to 48 real names, typed by someone else, some perhaps under 18. |
 | D33 | **Tables and the knockout refresh every 30 seconds**, as today. For signed-in viewers, a live match is pushed after every visit, also as today. | A pushed "something changed" would bring every viewer back at once and hit the route's 5-a-second limit. |
 
+### Administrators
+
+"The director" in this spec means the creator or any administrator, except where it says the creator only.
+
+| # | Decision | Why |
+|---|---|---|
+| D51 | **An invited administrator can do everything the creator can, except** invite or remove administrators, and delete the tournament. That includes pairing boards, making the draw, results, markers, nearest the bull, removing a player, and the viewing switch. | L-D41. |
+| D52 | **Invite an administrator** (creator only, on a new **Administrators** screen opened from Manage Tournament) makes a link, `/tournaments/join#<code>`. **It works once, for one person**, within 7 days. The creator can see and cancel unused ones. At most 5 unused, and 10 administrators in all. | L-D42, with the same limits. |
+| D53 | **Accepting** works as for a league: the page names the tournament, a signed-out visitor logs in or signs up first, and only **Become an administrator** uses the invitation up. An administrator doesn't need a creation code. | L-D43. |
+| D54 | **The creator can remove an administrator, and an administrator can leave.** It takes effect on their next request. | L-D44. |
+| D55 | **It's for every tournament, plain knockouts included.** | The same check guards both, so limiting it would be extra work. |
+| D56 | **Two people changing things at once:** the second is told it was updated elsewhere, and it reloads. | Today's version check, which now matters more. |
+| D57 | Administrators' names are shown only to each other. "Run by" stays the creator's name. No account's subject is ever returned, and nothing about administrators is in the public view. | L-D35, L-D38. |
+| D58 | **Deleting an account** also takes its name off the tournaments it helps to run, and ends that access. | As leagues do. Easy to miss, as today only creators are looked for. |
+
 ## Data model
 
-No new table or index, so **no `DartsyData` deploy**. The tournament item gains two optional parts; without them it's a knockout and nothing changes.
+No new table or index, so **no `DartsyData` deploy**. Everything the tournament item gains is optional; without `groupStage` it's a knockout, as now.
 
 ```ts
 groupStage?: {
@@ -189,11 +205,17 @@ groupStage?: {
   totals: Record<string, { top: [number, number]; bottom: [number, number] }>;
 };
 isPublic?: boolean;
+/** On any tournament. The creator isn't in it: creatorSubject stays as it is. */
+administrators?: { adminId: string; subject: string; name: string }[];
+/** Unused ones. Only the code's hash is kept. */
+invitations?: { invitationId: string; codeHash: string; createdAt: string; expiresAt: string }[];
 ```
 
 - **Match numbers:** with Q players going through, the knockout keeps 0 to Q − 2, exactly as now, and group matches follow from Q − 1. The bracket arithmetic, stored scores and live channels then work unchanged. The most is 135 matches (120 + 15).
 - **`results`** covers both. **`lines`** stays empty: the first round is worked out from the tables, once every group match has a result and no bull is needed.
 - **No bracket no longer means no draw.** `outcome` calls a tournament without a bracket `upcoming`, and the UI's schema and the boards' "not drawn" screen assume the same. During the groups there's a draw but no bracket, so each must be told the difference.
+- **An invitation's code holds the tournament's ID and a 256-bit secret**, as a board's pairing code does, so nothing is needed to look it up.
+- **Who helps to run what** (D58) is an item for each in `dartsy-tournament-scoring`, under `ADMIN#<subject>`, written and deleted with the tournament's own change. Leagues use an index for this, which would need a `DartsyData` deploy.
 - **Size:** estimated at 15 KB or less at 48 players, so about 15 write units per match start or finish, under the table's cap of 100 a second.
 
 ## Routes
@@ -208,6 +230,9 @@ isPublic?: boolean;
 | `DELETE /tournaments/{id}/players/{line}` | **New.** Removes a player after the draw (D15) |
 | `PUT …/players/{line}`, `PUT …/matches/{i}`, `PUT …/matches/{i}/schedule`, `PUT …/boards` | Group rules: seats, locks, moving only to finished groups' boards, no board changes |
 | `GET /tournaments/{id}` | Adds `groups` (tables and matches). `rounds` is empty until the groups finish |
+| `POST /tournaments/{id}/invitations`, `DELETE …/invitations/{invitationId}` | **New.** Creator only (D52) |
+| `DELETE /tournaments/{id}/administrators/{adminId}` | **New.** The creator, or that administrator leaving (D54) |
+| `POST /tournament-invitations/check`, `POST /tournament-invitations/accept` | **New.** Any signed-in caller, with the code in the body (D53) |
 | `GET /public/tournaments/{id}` | **New.** 404 if private, not drawn or unknown, all identical. 5/s, burst 20 |
 | `GET /public/tournaments/{id}/matches/{i}/stats`, `GET /public/tournaments/{id}/champion` | **New.** Same rule |
 
@@ -220,8 +245,9 @@ Board devices' routes don't change, but `GET /board` adds the marker and what's 
 | `shared/` | Table ordering and `ranking.ts`, moved from league-service |
 | tournament-service, new pure modules | `group-setup.ts` (what fits), `group-draw.ts` (groups, order of play), `group-table.ts`, `knockout-places.ts`, `markers.ts` |
 | tournament-service, changed | One `matchesOf(tournament)` replaces the eight direct uses of `bracketMatches` outside its own file; then the scheduler, result locks, champion's run, match info, live snapshot, views, routes and handler |
-| `infra/` | Public routes and throttles; monitoring. The Event API doesn't change |
-| UI | Wizard type, options and Groups step; edit dialog; tabs, group table, group page, On now; `return-to.ts` for a group's page; removing a player; nearest the bull; markers, on the board screen too; public page; `return-to.ts` for watch links; `noindex` |
+| tournament-service, access | `requireCreator` becomes "creator or administrator" everywhere but deleting and inviting. The view says which the caller is |
+| `infra/` | New routes, public ones and their throttles; monitoring. The Event API doesn't change |
+| UI | Wizard type, options and Groups step; edit dialog; tabs, group table, group page, On now; the Administrators and invitation screens, shared with leagues; `return-to.ts` for a group's page; removing a player; nearest the bull; markers, on the board screen too; public page; `return-to.ts` for watch links; `noindex` |
 | Docs | README, the "Run a tournament" guide and its pictures |
 
 ## Tests
@@ -236,21 +262,23 @@ Board devices' routes don't change, but `GET /board` adds the marker and what's 
 - **Public access:** only the listed routes lack an authorizer; the exact fields returned; the switch takes effect on the next request.
 - **Group page:** the table, fixtures and results in that order; a finished match moves from Fixtures to Results; a moved match stays, with its board; an empty section isn't shown; opened from a link, signed in and out.
 - **On now:** live and next on each board in both stages; a knockout match waiting for a board; a board with nothing to play; gone once complete.
+- **Administrators:** for every changing route, whether the creator, an administrator, another player and a removed administrator are allowed; an invitation used once, by two people at the same moment too; resent, expired, cancelled; the limits; the code never stored or logged; deleting an account that only helps.
 - **Existing knockouts:** every current test passes unchanged.
 - **Playwright and stack e2e:** 8 players in 2 groups from creation to champion, with one group match moved, a player removed, and a signed-out viewer who logs in to watch. Accessibility and 320 px checks on the new screens.
 - 100% mutation score on the pure modules.
 
 ## Rollout
 
-Each PR can be merged alone. The new type stays hidden in the wizard until PR 6.
+Each PR can be merged alone. The new type stays hidden in the wizard until PR 7.
 
 1. **`shared/`:** move the table ordering. No change in behaviour. (As built: `standings.ts` and `ranking.ts` moved whole, play-offs included. CI's browser tests now install league-service too, as their fake server runs its stats code, which imports `shared/`.)
 2. **tournament-service: groups.** Setup, draw, tables, knockout places and results by hand.
 3. **tournament-service: boards.** Scheduling, moving matches between boards, averages, nearest the bull, markers and removing a player.
-4. **UI: following.** The three tabs and the group page.
-5. **Public viewing.** Routes, page and switch.
-6. **UI: creating.** The wizard, edit dialog and guide. This turns it on.
-7. **A trial with 8 players and 2 real boards** before anyone else is given it.
+4. **Administrators**, server and UI. It needs nothing from the other steps, so it can come sooner, and helps today's knockouts at once.
+5. **UI: following.** The three tabs and the group page.
+6. **Public viewing.** Routes, page and switch.
+7. **UI: creating.** The wizard, edit dialog and guide. This turns it on.
+8. **A trial with 8 players and 2 real boards** before anyone else is given it.
 
 ## Out of scope
 
@@ -262,7 +290,7 @@ Each PR can be merged alone. The new type stays hidden in the wizard until PR 6.
 - Best third-placed players, or byes in the knockout.
 - Pairs or teams.
 - Public viewing for plain knockouts. The switch would work for them later.
-- A second person to run it. Only the creator can, unlike leagues.
+- Administrators limited to some boards or groups, or handing a tournament over to a new creator.
 - A big-screen view for the venue.
 
 ## Answers
@@ -274,12 +302,13 @@ Agreed with the user on 2026-12-30:
 - **Still level after head to head:** 3-dart average, to 2 decimal places (D12), then nearest the bull, which the director records (D35).
 - **After the draw:** a player can be removed; the draw isn't undone (D9, D15).
 - **Knockout places are fixed**, groups 1 and 3 crossing over, and 2 and 4 (D22). The user's last pairing read "winner of group 4 plays winner of group 2", taken to mean the runner-up of group 2.
+- **Administrators** can be invited by a link, as in leagues (D51–D58).
 - **Markers** are decided ahead of time (D38–D46). A moved match keeps its marker if they're free, or the director finds a volunteer (D42). The break goes to the first of the two losers feeding each match (D40).
 - **No knockout match, or bracket, before every group match is played.** A slow group's matches can be moved to boards whose group has finished (D18, D23).
 
-## Complexity: 79 / 100
+## Complexity: 82 / 100
 
-For comparison: tournaments 79, leagues 86, board scoring 93. This was 80 with live viewing for signed-out viewers, a bracket that filled in group by group, and a draw that could be undone. Moving matches between boards and nearest the bull add a little back, and markers add 4.
+For comparison: tournaments 79, leagues 86, board scoring 93. This was 80 with live viewing for signed-out viewers, a bracket that filled in group by group, and a draw that could be undone. Moving matches between boards and nearest the bull add a little back, markers add 4, and administrators 3.
 
 **What drives it up**
 
@@ -292,7 +321,7 @@ For comparison: tournaments 79, leagues 86, board scoring 93. This was 80 with l
 **What keeps it down**
 
 - **Scoring, pairing, visit-by-visit viewing, match stats and the bracket already exist**, and board devices barely change.
-- **The league table's ordering is the rule asked for**, and leagues have already solved public pages.
+- **The league table's ordering is the rule asked for**, and leagues have already solved public pages and invitations.
 - **No new table, service or stack.**
 
 **Where to cut, if needed:** viewing without signing in (about −5), moving group matches between boards (about −4), or letting the director choose markers by hand (about −3).
