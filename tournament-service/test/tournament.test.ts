@@ -485,7 +485,7 @@ describe('TournamentService', () => {
     });
   });
 
-  describe('forgetCreator', () => {
+  describe('forgetPlayer', () => {
     const forgotten = { creatorSubject: 'deleted', creatorName: 'Deleted player' };
 
     it("takes the creator's name and account off all their tournaments, changing nothing else", async () => {
@@ -493,7 +493,7 @@ describe('TournamentService', () => {
       const second = await seed({ tournamentId: tournamentId(2) });
       const bobs = await seed({ tournamentId: tournamentId(3), creatorSubject: 'bob', creatorName: 'Bob' });
 
-      expect(await service.forgetCreator('alice')).toBe(true);
+      expect(await service.forgetPlayer('alice')).toBe(true);
 
       expect([...repository.tournaments.values()]).toEqual([
         { ...first, ...forgotten, version: 5 },
@@ -510,20 +510,47 @@ describe('TournamentService', () => {
       let losses = 2;
       repository.replace = async (...args) => (losses-- > 0 ? false : replace(...args));
 
-      expect(await service.forgetCreator('alice')).toBe(true);
+      expect(await service.forgetPlayer('alice')).toBe(true);
       expect(repository.tournaments.get(ID)).toMatchObject(forgotten);
 
       await seed();
       losses = 3;
-      expect((await rejection(service.forgetCreator('alice'))).statusCode).toBe(409);
+      expect((await rejection(service.forgetPlayer('alice'))).statusCode).toBe(409);
     });
 
     it("passes over one the index still has, that's deleted or already done", async () => {
       const done = await seed({ creatorSubject: 'deleted', creatorName: 'Deleted player' });
       repository.findIdsByCreator = async () => [ID, tournamentId(9)];
 
-      expect(await service.forgetCreator('alice')).toBe(true);
+      expect(await service.forgetPlayer('alice')).toBe(true);
       expect([...repository.tournaments.values()]).toEqual([done]);
+    });
+
+    it('takes them off the tournaments they only help to run too, changing nothing else (group-tournaments, D58)', async () => {
+      const [alice, caz] = ['alice', 'caz'].map((subject) => ({ adminId: `a-${subject}`, subject, name: subject }));
+      const helped = await seed({ creatorSubject: 'bob', creatorName: 'Bob', administrators: [alice!, caz!], version: 4 });
+      repository.administrations.add(`alice ${ID}`).add(`caz ${ID}`);
+      const replace = repository.replace.bind(repository);
+      let losses = 2;
+      repository.replace = async (...args) => (losses-- > 0 ? false : replace(...args));
+
+      expect(await service.forgetPlayer('alice')).toBe(true);
+
+      expect(repository.tournaments.get(ID)).toEqual({ ...helped, administrators: [caz], version: 5 });
+      expect([...repository.administrations]).toEqual([`caz ${ID}`]);
+      expect(repository.finds.every(({ consistent }) => consistent)).toBe(true);
+      losses = 3;
+      expect((await rejection(service.forgetPlayer('caz'))).statusCode).toBe(409);
+    });
+
+    it("clears up a note that they help to run a tournament that's gone, or that they don't", async () => {
+      const bobs = await seed({ creatorSubject: 'bob', creatorName: 'Bob' });
+      repository.administrations.add(`alice ${ID}`).add(`alice ${tournamentId(9)}`);
+
+      expect(await service.forgetPlayer('alice')).toBe(true);
+
+      expect([...repository.administrations]).toEqual([]);
+      expect([...repository.tournaments.values()]).toEqual([bobs]);
     });
 
     it('stops when its time is up, and carries on when asked again', async () => {
@@ -536,9 +563,9 @@ describe('TournamentService', () => {
       };
       service = new TournamentService(repository, (max) => max - 1, () => new Date(now));
 
-      expect(await service.forgetCreator('alice')).toBe(false);
+      expect(await service.forgetPlayer('alice')).toBe(false);
       expect(await repository.findIdsByCreator('alice')).toEqual([tournamentId(3)]);
-      expect(await service.forgetCreator('alice')).toBe(true);
+      expect(await service.forgetPlayer('alice')).toBe(true);
       expect(await repository.findIdsByCreator('alice')).toEqual([]);
     });
   });
@@ -776,12 +803,12 @@ describe('TournamentService', () => {
       expect(consistency()).toEqual([true]);
     });
 
-    it('deletes after an eventually consistent read: the creator and venue it needs never change', async () => {
+    it('deletes after a strongly consistent read, so that it knows everyone who helps to run it', async () => {
       await seed();
 
       await service.delete(ID, 'alice');
 
-      expect(consistency()).toEqual([false]);
+      expect(consistency()).toEqual([true]);
     });
   });
 

@@ -5,6 +5,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DynamoDbCreatorNames } from '@dartsy/shared/creator-names';
 import { DynamoDbBoardRepository } from '../src/board-repository';
+import { AdministratorService } from '../src/administrator-service';
 import { BoardService } from '../src/board-service';
 import { createHandler } from '../src/handler';
 import { TournamentService } from '../src/tournament';
@@ -35,6 +36,7 @@ beforeEach(async () => {
   const boards = new DynamoDbBoardRepository(dynamo.client, tables);
   handler = createHandler({
     tournamentService: new TournamentService(tournaments, () => 0),
+    administratorService: new AdministratorService(tournaments),
     boardService: new BoardService(tournaments, boards, (mostMs) => wait(Math.random() * mostMs)),
     statsService: new TournamentStatsService(tournaments, boards),
     liveService: new LiveMatchService(tournaments, boards),
@@ -92,6 +94,21 @@ describe('running a tournament', () => {
 
     expect((await call('DELETE', `/tournaments/${ID}`)).statusCode).toBe(204);
     expect(await list('live')).toEqual([]);
+  });
+
+  it('is helped by an administrator, invited by a link, until their account is deleted', async () => {
+    await create('alice');
+    const { code } = bodyOf(await call('POST', `/tournaments/${ID}/invitations`));
+    const accept = (subject: string) => call('POST', '/tournament-invitations/accept', { subject, body: { code } });
+    const answers = await Promise.all([accept('ben'), accept('caz')]);
+    expect(answers.map(({ statusCode }) => statusCode).sort()).toEqual([200, 404]);
+    const helper = answers[0]!.statusCode === 200 ? 'ben' : 'caz';
+
+    const draw = () => call('POST', `/tournaments/${ID}/draw`, { subject: helper, body: { expectedVersion: 3 } });
+    expect((await draw()).statusCode).toBe(200);
+    expect((await call('POST', '/tournaments/forgetMe', { subject: helper })).statusCode).toBe(204);
+    expect((await draw()).statusCode).toBe(403);
+    expect(bodyOf(await call('GET', `/tournaments/${ID}`)).manage.administrators).toHaveLength(1);
   });
 
   it('keeps live viewing, for a member of its group (tournament-live-viewing, D4)', async () => {

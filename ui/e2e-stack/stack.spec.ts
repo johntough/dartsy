@@ -242,7 +242,7 @@ test("a finished Cricket game against the bot is saved through the same queue, a
   }).toPass({ timeout: 30_000 });
 });
 
-test("a tournament is stored and drawn by tournament-service, takes a result, and is found in the list", async ({ page, player }) => {
+test("a tournament is stored and drawn by tournament-service, takes a result from an invited administrator, and is found in the list", async ({ page, player, browser }) => {
   // A venue of this run's own, so the list's group is this test's tournament alone.
   const venue = `Stack Venue ${player.name}`;
   await openHome(page);
@@ -297,6 +297,29 @@ test("a tournament is stored and drawn by tournament-service, takes a result, an
   // Still there after a reload: it's stored, not just shown.
   await page.reload();
   await expect(page.getByRole("button", { name: /^Semi-finals: \S+ W\/O/ })).toBeVisible();
+
+  // An invitation: its first user becomes an administrator, and corrects the result. It works once.
+  await page.getByRole("button", { name: "Administrators" }).click();
+  await page.getByRole("button", { name: "Invite an administrator" }).click();
+  const link = await page.getByText(/\/tournaments\/join#[0-9a-f-]{36}\.[\w-]{43}$/).textContent();
+  await page.getByRole("button", { name: "Done" }).click();
+  const openAs = async (who: Awaited<ReturnType<typeof newPlayer>>) => {
+    const context = await browser.newContext();
+    await storeSession(context, who);
+    const opened = await context.newPage();
+    await opened.goto(link!);
+    return opened;
+  };
+  const helper = await openAs(await newPlayer());
+  await helper.getByRole("button", { name: "Become an administrator" }).click();
+  await helper.getByRole("button", { name: /^Semi-finals: \S+ W\/O/ }).click();
+  await helper.getByRole("alertdialog").getByRole("button", { name: "Walkover" }).last().click();
+  await helper.getByRole("alertdialog").getByRole("button", { name: "Save Result" }).click();
+  await expect(helper.getByRole("button", { name: /^Semi-finals: \S+ –, \S+ W\/O\. Change result$/ })).toBeVisible();
+  const third = await openAs(await newPlayer());
+  await expect(third.getByText("This invitation can't be used")).toBeVisible();
+  for (const other of [helper, third]) await other.context().close();
+  await page.getByRole("button", { name: "Back to the Tournament" }).last().click();
 
   await page.getByRole("button", { name: "Back to Tournaments" }).last().click();
   await page.getByRole("searchbox", { name: "Search venues" }).fill(venue);

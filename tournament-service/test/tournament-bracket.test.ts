@@ -226,6 +226,7 @@ describe('toView', () => {
       venueName: 'The Crown',
       creatorName: 'Alice',
       isCreator: true,
+      manage: { administrators: [{ adminId: 'creator', name: 'Alice', isCreator: true, isYou: true }], invitations: [] },
       createdAt: '2026-12-01T12:00:00.000Z',
       startsAt: '2026-12-01T19:00:00.000Z',
       format: tournament.format,
@@ -252,7 +253,7 @@ describe('toView', () => {
   });
 
   it('tells anyone else they did not create it', () => {
-    expect(toView(tournament, 'bob').isCreator).toBe(false);
+    expect(toView(tournament, 'bob')).toMatchObject({ isCreator: false, manage: null });
   });
 
   it('gives the champion of a finished tournament', () => {

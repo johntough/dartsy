@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { MAX_ADMINISTRATORS, MAX_INVITATIONS } from "@/lib/administrators";
 import { atVenue, newFixtureId, newFreeWeekId, postpone, rearrange, replaceFixture, swapSides } from "@/lib/fixtures";
 import { toFreeWeek } from "@/lib/free-weeks";
 import { DIVISION_NAME_MAX_LENGTH, divisionNamesProblem } from "@/lib/division-names";
@@ -379,8 +380,8 @@ describe("the wizards' rules are league-service's", () => {
     expect(limits.MAX_TEAMS).toBe(server.MAX_TEAMS);
     expect(limits.MAX_SEASONS).toBe(server.MAX_SEASONS);
     expect(limits.MAX_OLD_ADDRESSES).toBe(server.MAX_OLD_ADDRESSES);
-    expect(limits.MAX_ADMINISTRATORS).toBe(server.MAX_ADMINISTRATORS);
-    expect(limits.MAX_INVITATIONS).toBe(server.MAX_INVITATIONS);
+    expect(MAX_ADMINISTRATORS).toBe(server.MAX_ADMINISTRATORS);
+    expect(MAX_INVITATIONS).toBe(server.MAX_INVITATIONS);
     expect(MAX_FIXTURES).toBe(SERVER_MAX_FIXTURES);
     const withRules = (rules: object) => accepts(server.RulesSchema, { bestOf: 1, win: 1, draw: null, ...rules });
     expect([limits.MAX_BEST_OF, limits.MAX_BEST_OF + 2].map((bestOf) => withRules({ bestOf }))).toEqual([true, false]);

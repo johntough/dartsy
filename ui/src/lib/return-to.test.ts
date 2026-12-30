@@ -47,6 +47,7 @@ describe("return after sign-in", () => {
     "/leagues/00000000-0000-4000-8000-00000000000A",
     "/leagues/eastwick?season=00000000-0000-4000-8000-000000000001&division=2&tab=results",
     `/leagues/join#${"aZ0-_".repeat(8)}abc`,
+    `/tournaments/join#00000000-0000-4000-8000-00000000000A.${"aZ0-_".repeat(8)}abc`,
     "/practice",
   ])("goes back to %j", (path) => {
     saveReturnTo(path, storage);
@@ -75,6 +76,11 @@ describe("return after sign-in", () => {
     `/leagues/join#${"a".repeat(44)}`,
     `/leagues/join#${"a".repeat(42)}/`,
     `x/leagues/join#${"a".repeat(43)}`,
+    `/tournaments/join#00000000-0000-4000-8000-000000000001.${"a".repeat(42)}`,
+    `/tournaments/join#00000000-0000-4000-8000-000000000001.${"a".repeat(44)}`,
+    `/tournaments/join#00000000-0000-4000-8000-000000000001-${"a".repeat(43)}`,
+    `/tournaments/join#${"a".repeat(43)}`,
+    `x/tournaments/join#00000000-0000-4000-8000-000000000001.${"a".repeat(43)}`,
     "/practice/cricket",
     "x/practice",
     "x/tournament?id=00000000-0000-4000-8000-000000000001",

@@ -5,7 +5,7 @@ import { HOME_TITLE } from "../src/lib/site";
 import { GUIDES } from "../src/lib/guides";
 import { dateLimits } from "../src/lib/tournament-time";
 import { draftSeason, fakeLeague, fakePlayOff, fakeResult, INVITATION_CODE, LEAGUE_ID, SEASON_ID } from "../src/test/fake-leagues";
-import { fakeTournament, saveVisits, startOnBoard, undrawnTournament } from "../src/test/fake-tournaments";
+import { fakeTournament, saveVisits, startOnBoard, tournamentInvitationCode, undrawnTournament } from "../src/test/fake-tournaments";
 import { enter, enterCode, expect, openHome, openTab, startMatch, test, winLegAsPlayer1 } from "./fixtures";
 
 /*
@@ -18,6 +18,7 @@ const TITLES: [RegExp, string][] = [
   [/^\/match$/, "Match"],
   [/^\/tournament$/, "Tournament"],
   [/^\/tournament\/watch$/, "Watch a match"],
+  [/^\/tournament\/administrators$/, "Tournament administrators"],
   [/^\/leagues$/, "Leagues"],
   [/^\/leagues\/new$/, "New league"],
   [/^\/leagues\/join$/, "League invitation"],
@@ -39,6 +40,7 @@ const TITLES: [RegExp, string][] = [
   [/^\/stats\/round-the-board$/, "Round the Board history"],
   [/^\/tournaments$/, "Tournaments"],
   [/^\/tournaments\/new$/, "New tournament"],
+  [/^\/tournaments\/join$/, "Tournament invitation"],
   [/^\/tournaments\/venue$/, "A venue's tournaments"],
   [/^\/leagues\/[^/]+$/, "League"],
   [/^\/leagues\/[^/]+\/administrators$/, "League administrators"],
@@ -524,6 +526,24 @@ test("the tournament screens", async ({ page, api }) => {
   await expectNoViolations(page, "a result");
   await page.getByRole("button", { name: "Rename Bob" }).click();
   await expectNoViolations(page, "renaming a player");
+});
+
+test("a tournament's administrators, and an invitation to be one", async ({ page, api }) => {
+  const others = [{ adminId: "a1", subject: "sub-morgan", name: "Morgan" }];
+  const cup = fakeTournament({ creatorSubject: "sub-alice", creatorName: "Alice", others });
+  api.tournaments = [cup];
+  await page.goto(`/tournament?id=${cup.tournamentId}`);
+  await page.getByRole("button", { name: "Administrators" }).click();
+  await page.getByRole("button", { name: "Invite an administrator" }).click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await expectNoViolations(page, "a new invitation to run a tournament");
+  await page.getByRole("button", { name: "Done" }).click();
+  await expectNoViolations(page, "a tournament's administrators");
+
+  cup.creatorSubject = "sub-bob";
+  await page.goto(`/tournaments/join#${tournamentInvitationCode(cup.tournamentId)}`);
+  await expect(page.getByRole("heading", { name: "Help run Friday Knockout" })).toBeVisible();
+  await expectNoViolations(page, "an invitation to run a tournament");
 });
 
 test("the screens of a tournament scored on boards", async ({ page, api }) => {

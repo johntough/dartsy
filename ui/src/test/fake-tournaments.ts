@@ -1,3 +1,4 @@
+import type { Invitation } from "@/lib/administrators";
 import type { BracketMatch, Format, Result, Side, Tournament, TournamentSummary, Venue } from "@/lib/tournament";
 import { toBoard } from "@/lib/board-device";
 import { newMatch } from "@/lib/match-requests";
@@ -25,6 +26,9 @@ export interface FakeTournament {
   tournamentId: string;
   creatorSubject: string;
   creatorName: string;
+  /** Those the creator has invited. */
+  others?: { adminId: string; subject: string; name: string }[];
+  invitations?: (Invitation & { code: string })[];
   name: string;
   venueKey: string;
   venueName: string;
@@ -52,6 +56,9 @@ export interface FakeTournament {
   /** What GET .../champion answers. */
   championStats?: Champion;
 }
+
+/** The code of an invitation to help run the tournament with this ID, by default a fakeTournament's. */
+export const tournamentInvitationCode = (tournamentId = "00000000-0000-4000-8000-000000000001") => `${tournamentId}.${"a".repeat(43)}`;
 
 function seedTemplate(size: number): number[] {
   let template = [1, 2];
@@ -83,15 +90,33 @@ function bestOf(format: Format, fromEnd: number): number {
 
 const winnerSide = (result: Result): Side => ("walkover" in result ? result.walkover : result.top > result.bottom ? "top" : "bottom");
 
+/** Whether someone made a tournament, or was invited to help run it. */
+export const runs = ({ creatorSubject, others = [] }: FakeTournament, subject: string) =>
+  creatorSubject === subject || others.some((other) => other.subject === subject);
+
+function manageView(tournament: FakeTournament, caller: string): Tournament["manage"] {
+  if (!runs(tournament, caller)) return null;
+  const { creatorSubject, creatorName, others = [], invitations = [] } = tournament;
+  const isCreator = creatorSubject === caller;
+  return {
+    administrators: [
+      { adminId: "creator", name: creatorName, isCreator: true, isYou: isCreator },
+      ...others.map(({ adminId, name, subject }) => ({ adminId, name, isCreator: false, isYou: subject === caller })),
+    ],
+    invitations: isCreator ? invitations.map(({ invitationId, createdAt, expiresAt }) => ({ invitationId, createdAt, expiresAt })) : null,
+  };
+}
+
 /** The tournament as match-engine returns it, with its bracket worked out. */
 export function view(tournament: FakeTournament, callerSubject: string): Tournament {
   const { tournamentId, name, venueKey, venueName, creatorName, startsAt, format, version } = tournament;
   const details = { tournamentId, name, venueKey, venueName, creatorName, startsAt, format, version };
   const isCreator = tournament.creatorSubject === callerSubject;
+  const manage = manageView(tournament, callerSubject);
   const { scoring, schedule = {}, corrected = [], stats = {}, paired = {} } = tournament;
   const scored = {
     scoring: scoring === undefined ? null : { ...scoring, liveViewing: scoring.liveViewing === true },
-    ...(scoring !== undefined && isCreator && {
+    ...(scoring !== undefined && manage !== null && {
       boards: Array.from({ length: scoring.boardCount }, (_, i) => {
         const device = paired[i + 1];
         return { board: i + 1, paired: device !== undefined, pairedAt: device?.pairedAt ?? null, lastSeenAt: device?.lastSeenAt ?? null };
@@ -100,7 +125,7 @@ export function view(tournament: FakeTournament, callerSubject: string): Tournam
   };
   if (tournament.players !== undefined) {
     const { players } = tournament;
-    return { ...details, ...scored, isCreator, playerCount: players.length, status: "upcoming", champion: null, players, rounds: [] };
+    return { ...details, ...scored, isCreator, manage, playerCount: players.length, status: "upcoming", champion: null, players, rounds: [] };
   }
   const size = tournament.lines.length;
   const matches: BracketMatch[] = [];
@@ -141,6 +166,7 @@ export function view(tournament: FakeTournament, callerSubject: string): Tournam
     ...details,
     ...scored,
     isCreator,
+    manage,
     playerCount: tournament.lines.filter((line) => line !== null).length,
     status: champion === null ? "inProgress" : "complete",
     champion,

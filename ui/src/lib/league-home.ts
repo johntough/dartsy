@@ -2,12 +2,9 @@ import { activeFixtures, formatDate, type MatchDay, matchDays } from "@/lib/fixt
 import {
   type Fixture,
   type FreeWeek,
-  type Invitation,
   type League,
   type LeagueSummary,
   leaguePath,
-  MAX_ADMINISTRATORS,
-  MAX_INVITATIONS,
   MAX_SEASONS,
   type PlayedDivision,
   type PlayedResult,
@@ -17,7 +14,7 @@ import {
 import { normaliseKey } from "@/lib/venues";
 
 /*
- * What a league's page shows, and what can be done from it (spec: leagues, D3, D24, D30-D32, D42, D45, D46). The table
+ * What a league's page shows, and what can be done from it (spec: leagues, D3, D24, D30-D32, D45, D46). The table
  * and stats are worked out by league-service; this only decides how they're laid out.
  */
 
@@ -203,24 +200,4 @@ export function matchCounts(divisions: readonly PlayedDivision[]): { played: num
   const played = divisions.reduce((sum, { results }) => sum + results.length, 0);
   const all = divisions.reduce((sum, division) => sum + division.fixtures.length - voidMatches(division).size, 0);
   return { played, unplayed: all - played };
-}
-
-/** Those that can still be used: an expired one stays in the list until another is made. */
-export function usableInvitations(invitations: readonly Invitation[], now: Date): Invitation[] {
-  return invitations.filter(({ expiresAt }) => Date.parse(expiresAt) > now.getTime());
-}
-
-/** "Expires in 3 days", counting part of a day as one. */
-export function expiryText({ expiresAt }: Invitation, now: Date): string {
-  const days = Math.ceil((Date.parse(expiresAt) - now.getTime()) / (24 * 60 * 60 * 1000));
-  return days <= 1 ? "Expires within a day" : `Expires in ${days} days`;
-}
-
-/** Why no one else can be invited, or null if they can (D42). `invitations` are the usable ones. */
-export function inviteProblem(administrators: number, invitations: number): string | null {
-  if (invitations >= MAX_INVITATIONS) return `You have ${MAX_INVITATIONS} unused invitations, the most there can be. Cancel one to make another.`;
-  if (administrators + invitations >= MAX_ADMINISTRATORS) {
-    return `A league can have ${MAX_ADMINISTRATORS} administrators, counting unused invitations.`;
-  }
-  return null;
 }

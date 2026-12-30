@@ -1,4 +1,6 @@
 import type { CurrentLeg } from './board-live';
+import { type ManageView, type TournamentAdministrator, type TournamentInvitation, manageView } from './tournament-administrators';
+
 /*
  * A knockout bracket worked out from its draw and its results (spec: tournaments, D6, D11-D14, D29). Pure: the service
  * stores only the lines (who was drawn where) and each match's result, and everything else - who plays in each later
@@ -89,6 +91,9 @@ export interface StoredTournament {
   champion?: string;
   /** Only for a tournament scored on boards: without it, it's draw only. Decided at creation. */
   scoring?: Scoring;
+  /** Those the creator has invited to help run it, and invitations not used yet (spec: group-tournaments, D52). */
+  administrators?: TournamentAdministrator[];
+  invitations?: TournamentInvitation[];
   /** Raised by one on every change, so a change made from a stale copy is refused (D12). */
   version: number;
 }
@@ -254,8 +259,10 @@ export interface TournamentView {
   venueKey: string;
   venueName: string;
   creatorName: string;
-  /** Whether the caller made it, and so may change it. The creator's subject is never returned (D10). */
+  /** Whether the caller made it, and so may delete it. The creator's subject is never returned (D10). */
   isCreator: boolean;
+  /** Who runs it, for someone who does and so may change it (spec: group-tournaments, D51). Null for anyone else. */
+  manage: ManageView | null;
   createdAt: string;
   startsAt: string;
   format: Format;
@@ -269,7 +276,7 @@ export interface TournamentView {
   rounds: BracketRound[];
   /** Null for a draw-only tournament. */
   scoring: { startingScore: number; boardCount: number; liveViewing: boolean } | null;
-  /** The creator's, of a scored tournament: each open board, and any closed one still playing its last match. */
+  /** For whoever runs it, of a scored tournament: each open board, and any closed one still playing its last match. */
   boards?: Omit<BoardStatus, 'live'>[];
 }
 
@@ -281,7 +288,7 @@ export function toView(
   boards: readonly BoardStatus[] = [],
 ): TournamentView {
   const { scoring } = tournament;
-  const isCreator = tournament.creatorSubject === callerSubject;
+  const manage = manageView(tournament, callerSubject);
   const size = tournament.lines.length;
   const rounds = size === 0 ? 0 : roundCount(size);
   const bracket = bracketMatches(tournament.lines, tournament.results);
@@ -293,7 +300,8 @@ export function toView(
     venueKey: tournament.venueKey,
     venueName: tournament.venueName,
     creatorName: tournament.creatorName,
-    isCreator,
+    isCreator: tournament.creatorSubject === callerSubject,
+    manage,
     createdAt: tournament.createdAt,
     startsAt: tournament.startsAt,
     format: tournament.format,
@@ -310,7 +318,7 @@ export function toView(
       scoring === undefined
         ? null
         : { startingScore: scoring.startingScore, boardCount: scoring.boardCount, liveViewing: scoring.liveViewing === true },
-    ...(scoring !== undefined && isCreator && { boards: boardViews(scoring, boards) }),
+    ...(scoring !== undefined && manage !== null && { boards: boardViews(scoring, boards) }),
   };
 }
 

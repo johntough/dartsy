@@ -1,4 +1,5 @@
 import { z } from "@/lib/zod";
+import { AdministratorSchema, InvitationSchema } from "@/lib/administrators";
 
 /*
  * Leagues as league-service sends them (spec: leagues), read with schemas that list exactly the fields the screens use:
@@ -22,8 +23,6 @@ export const MAX_WIN_POINTS = 10;
 /** The most addresses a league can have had besides its own: each keeps working (D40). */
 export const MAX_OLD_ADDRESSES = 5;
 /** The creator included, and unused invitations too (D42). */
-export const MAX_ADMINISTRATORS = 10;
-export const MAX_INVITATIONS = 5;
 
 const RulesSchema = z.object({
   bestOf: z.number(),
@@ -63,15 +62,6 @@ const publicFields = {
   /** The one to show first: null when there's none yet, which only its administrators ever see. */
   currentSeasonId: z.string().nullable(),
 };
-
-const AdministratorSchema = z.object({ adminId: z.string(), name: z.string(), isCreator: z.boolean(), isYou: z.boolean() });
-
-export type Administrator = z.infer<typeof AdministratorSchema>;
-
-const InvitationSchema = z.object({ invitationId: z.string(), createdAt: z.string(), expiresAt: z.string() });
-
-/** An unused invitation. Its code was only ever shown when it was made. */
-export type Invitation = z.infer<typeof InvitationSchema>;
 
 const LeagueSchema = z.object({
   ...publicFields,

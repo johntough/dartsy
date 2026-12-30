@@ -1,6 +1,6 @@
 # Spec: Group tournaments (round-robin groups, then a knockout)
 
-**Status:** Agreed with the user 2026-12-30. Rollout step 1 is built. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*), `specs/tournament-live-viewing.md` (LV-D*n*) and `specs/leagues.md` (L-D*n*).
+**Status:** Agreed with the user 2026-12-30. Rollout steps 1 and 4 are built. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*), `specs/tournament-live-viewing.md` (LV-D*n*) and `specs/leagues.md` (L-D*n*).
 
 ## Goal
 
@@ -274,7 +274,7 @@ Each PR can be merged alone. The new type stays hidden in the wizard until PR 7.
 1. **`shared/`:** move the table ordering. No change in behaviour. (As built: `standings.ts` and `ranking.ts` moved whole, play-offs included. CI's browser tests now install league-service too, as their fake server runs its stats code, which imports `shared/`.)
 2. **tournament-service: groups.** Setup, draw, tables, knockout places and results by hand.
 3. **tournament-service: boards.** Scheduling, moving matches between boards, averages, nearest the bull, markers and removing a player.
-4. **Administrators**, server and UI. It needs nothing from the other steps, so it can come sooner, and helps today's knockouts at once.
+4. **Administrators**, server and UI. It needs nothing from the other steps, so it can come sooner, and helps today's knockouts at once. (Built second, sharing leagues' screens for administrators and invitations.)
 5. **UI: following.** The three tabs and the group page.
 6. **Public viewing.** Routes, page and switch.
 7. **UI: creating.** The wizard, edit dialog and guide. This turns it on.

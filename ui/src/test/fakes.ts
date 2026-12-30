@@ -13,7 +13,7 @@ import { router } from "@/test/fake-router";
  */
 
 export { ALICE, bobs27HistoryGame, cricketHistoryGame, FakeMatchEngine, finish121HistoryGame, MATCH_ENGINE_URL, historyMatch, roundTheBoardHistoryGame } from "@/test/fake-match-engine";
-export { fakeTournament, FUTURE, undrawnTournament } from "@/test/fake-tournaments";
+export { fakeTournament, FUTURE, tournamentInvitationCode, undrawnTournament } from "@/test/fake-tournaments";
 export { draftSeason, fakeLeague, fakePlayOff, fakeResult, INVITATION_CODE, LEAGUE_ID, SEASON_ID } from "@/test/fake-leagues";
 export { navigationModule, router } from "@/test/fake-router";
 

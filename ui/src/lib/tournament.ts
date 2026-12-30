@@ -1,4 +1,5 @@
 import { z } from "@/lib/zod";
+import { AdministratorSchema, InvitationSchema } from "@/lib/administrators";
 
 /*
  * Knockout tournaments as tournament-service sends them (spec: tournaments, D11), read with schemas that list exactly the
@@ -97,6 +98,14 @@ const TournamentSchema = z
     venueName: z.string(),
     creatorName: z.string(),
     isCreator: z.boolean(),
+    /** Who runs it: null for anyone who doesn't, and so can't change it (spec: group-tournaments, D51, D57). */
+    manage: z
+      .object({
+        administrators: z.array(AdministratorSchema),
+        /** Null for anyone but the creator. */
+        invitations: z.array(InvitationSchema).nullable(),
+      })
+      .nullable(),
     startsAt: z.string(),
     format: FormatSchema,
     playerCount: z.number(),
@@ -109,7 +118,7 @@ const TournamentSchema = z
     rounds: z.array(RoundSchema),
     /** Null for a draw-only tournament. `liveViewing`: its live matches can be watched (spec: tournament-live-viewing). */
     scoring: z.object({ startingScore: z.number(), boardCount: z.number(), liveViewing: z.boolean() }).nullable(),
-    /** A scored tournament's, for its creator only: the open boards, and a closed one still playing its last match. */
+    /** A scored tournament's, for those who run it only: the open boards, and a closed one still playing its last match. */
     boards: z.array(BoardSchema).optional(),
   })
   .refine(({ status, rounds }) => (status === "upcoming") === (rounds.length === 0), {
@@ -148,6 +157,21 @@ export type Venue = z.infer<typeof VenueSchema>;
 /** A tournament, with its bracket once drawn: GET /tournaments/{id}, and what POST and PUT return. Throws if it isn't one. */
 export function readTournament(json: unknown): Tournament {
   return TournamentSchema.parse(json);
+}
+
+/** A new invitation's code, returned this once, and the tournament with it. Throws if it isn't one. */
+export function readNewInvitation(json: unknown): { code: string; tournament: Tournament } {
+  return z.object({ code: z.string(), tournament: TournamentSchema }).parse(json);
+}
+
+const InvitedToSchema = z.object({ tournamentId: z.string(), name: z.string(), isAdministrator: z.boolean() });
+
+/** What an invitation is to, before it's accepted (spec: group-tournaments, D53). */
+export type InvitedTo = z.infer<typeof InvitedToSchema>;
+
+/** POST /tournament-invitations/check. Throws if it isn't an answer. */
+export function readInvitedTo(json: unknown): InvitedTo {
+  return InvitedToSchema.parse(json);
 }
 
 /** A page of tournaments, in the order to show them: GET /tournaments and GET /venues/{key}/tournaments. Throws if it isn't one. */
@@ -199,6 +223,16 @@ export function scoreText(result: Result, side: Side): string {
 /** Where a tournament is shared: this site's tournament page, with its ID. */
 export function tournamentPath(tournamentId: string): string {
   return `/tournament?id=${encodeURIComponent(tournamentId)}`;
+}
+
+/** Where who runs a tournament is shown (spec: group-tournaments, D52). */
+export function administratorsPath(tournamentId: string): string {
+  return `/tournament/administrators?id=${encodeURIComponent(tournamentId)}`;
+}
+
+/** An invitation's link (D52). The code is after the #, which a browser never sends to the site. */
+export function invitationPath(code: string): string {
+  return `/tournaments/join#${code}`;
 }
 
 /** Where a match of a tournament with live viewing is watched (spec: tournament-live-viewing, D13). */

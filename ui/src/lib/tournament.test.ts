@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  administratorsPath,
   formatLines,
   groupByVenue,
+  invitationPath,
   isValidScore,
   legsToWin,
   lineOf,
   MAX_BOARDS,
   MAX_PLAYERS,
   MIN_PLAYERS,
+  readInvitedTo,
+  readNewInvitation,
   readTournament,
   readTournamentPage,
   readVenues,
@@ -74,6 +78,27 @@ describe("readTournament", () => {
     expect(mine.rounds[0]!.matches.map(({ schedule }) => schedule?.state)).toEqual(["live", "held"]);
     expect(mine.boards).toHaveLength(2);
     expect(readTournament(view(stored, "sub-alice")).boards).toBeUndefined();
+  });
+
+  it("reads who runs it, for those who do (group-tournaments, D57)", () => {
+    const invitation = { invitationId: "i1", createdAt: "2026-12-01T19:00:00.000Z", expiresAt: "2026-12-08T19:00:00.000Z" };
+    const stored = fakeTournament({ others: [{ adminId: "a1", subject: "sub-cat", name: "Cat" }], invitations: [{ ...invitation, code: "c" }] });
+
+    const mine = readTournament(view(stored, "sub-bob"));
+    expect(mine.manage).toEqual({
+      administrators: [
+        { adminId: "creator", name: "Bob", isCreator: true, isYou: true },
+        { adminId: "a1", name: "Cat", isCreator: false, isYou: false },
+      ],
+      invitations: [invitation],
+    });
+    expect(readTournament(view(stored, "sub-cat")).manage!.invitations).toBeNull();
+    expect(readTournament(view(stored, "sub-alice")).manage).toBeNull();
+    expect(readNewInvitation({ code: "abc", tournament: mine })).toEqual({ code: "abc", tournament: mine });
+    expect(() => readNewInvitation({ tournament: mine })).toThrow();
+    const invitedTo = { tournamentId: "t1", name: "Friday Knockout", isAdministrator: false };
+    expect(readInvitedTo(invitedTo)).toEqual(invitedTo);
+    expect(() => readInvitedTo({ ...invitedTo, name: undefined })).toThrow();
   });
 
   it("reads a draw-only tournament's matches, which say nothing about boards", () => {
@@ -179,6 +204,13 @@ describe("tournamentPath", () => {
   it("is the tournament page with the ID", () => {
     expect(tournamentPath("00000000-0000-4000-8000-000000000001")).toBe("/tournament?id=00000000-0000-4000-8000-000000000001");
     expect(tournamentPath("a b&c")).toBe("/tournament?id=a%20b%26c");
+  });
+});
+
+describe("administratorsPath and invitationPath", () => {
+  it("are who runs a tournament, and an invitation's link", () => {
+    expect(administratorsPath("a b&c")).toBe("/tournament/administrators?id=a%20b%26c");
+    expect(invitationPath("abc")).toBe("/tournaments/join#abc");
   });
 });
 

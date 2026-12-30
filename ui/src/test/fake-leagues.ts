@@ -2,7 +2,8 @@ import { decidersOf, involving, sideId, splitSide } from "../../../league-servic
 import { isVoid, ranked, type Removal } from "../../../league-service/src/removal-rules";
 import { standings } from "../../../shared/src/standings";
 import { divisionStats } from "../../../league-service/src/stats";
-import type { Administrator, Fixture, FreeWeek, Invitation, League, LeagueSummary, MatchResult, PlayedDivision, Rules, SeasonStatus } from "@/lib/league";
+import type { Administrator, Invitation } from "@/lib/administrators";
+import type { Fixture, FreeWeek, League, LeagueSummary, MatchResult, PlayedDivision, Rules, SeasonStatus } from "@/lib/league";
 import type { CreateLeagueRequest, CreateSeasonRequest, EditLeagueRequest, SavePlayOffRequest } from "@/lib/league-requests";
 import { addressProblem } from "@/lib/league-setup";
 

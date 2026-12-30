@@ -35,7 +35,7 @@ describe("the guides", () => {
   });
 
   it.each([
-    ["Run a tournament", RunATournamentPage, 8],
+    ["Run a tournament", RunATournamentPage, 9],
     ["Run a league", RunALeaguePage, 8],
     ["Score a match", ScoreAMatchPage, 7],
   ])("%s: numbered steps, in order, and a way to ask", (title, Page, count) => {

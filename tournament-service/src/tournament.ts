@@ -22,14 +22,16 @@ import {
   roundCount,
   toView,
 } from './tournament-bracket';
+import { administratorFor, runs } from './tournament-administrators';
 import { MAX_PLAYERS, MIN_PLAYERS, type Rng, makeDraw } from './tournament-draw';
 import { type Destination, correctResult, isLocked, moveMatch, reschedule } from './tournament-schedule';
 import { type Venue, VenueNameSchema } from './venue';
 
 /*
- * Knockout tournaments (spec: tournaments). Any signed-in player can read any tournament; only its creator can change
- * it. A tournament is created for a date and time, without a draw; its creator can edit it until they make the draw
- * (spec: tournament-board-scoring, D27-D32). The draw is made here, never in the browser, so it's the server's random
+ * Knockout tournaments (spec: tournaments). Any signed-in player can read any tournament; only its creator, and the
+ * administrators they've invited (spec: group-tournaments, D51; administrator-service.ts), can change it. A tournament is
+ * created for a date and time, without a draw; it can be edited until the draw is made (spec: tournament-board-scoring,
+ * D27-D32). The draw is made here, never in the browser, so it's the server's random
  * draw (D5). Each tournament is one item, changed by replacing it on condition that its version is the one the change
  * was made from (D12).
  *
@@ -216,6 +218,10 @@ export const StoredTournamentSchema = z.object({
   status: StatusSchema,
   champion: z.string().optional(),
   scoring: ScoringSchema.optional(),
+  administrators: z.array(z.object({ adminId: z.string(), subject: z.string(), name: z.string() })).optional(),
+  invitations: z
+    .array(z.object({ invitationId: z.string(), codeHash: z.string(), createdAt: z.string(), expiresAt: z.string() }))
+    .optional(),
   version: z.number().int(),
 }) satisfies z.ZodType<StoredTournament>;
 
@@ -317,7 +323,17 @@ export interface TournamentRepository {
   boards(tournamentId: string): Promise<BoardStatus[]>;
   /** Deletes all of a tournament's boards and scores. Throws if any are left: doing it again carries on. */
   deleteScores(tournamentId: string): Promise<void>;
-  /** Deletes a tournament and takes it off its venue's count. */
+  /**
+   * Replaces a tournament that `subject` has just become, or stopped being, an administrator of, as `replace` does; and in
+   * the same write, notes or forgets that they help to run it.
+   */
+  addAdministrator(tournament: StoredTournament, expectedVersion: number, subject: string): Promise<boolean>;
+  removeAdministrator(tournament: StoredTournament, expectedVersion: number, subject: string): Promise<boolean>;
+  /** The IDs of every tournament someone else created that they help to run. Strongly consistent. */
+  findIdsByAdministrator(subject: string): Promise<string[]>;
+  /** Forgets that someone helps to run a tournament that has gone. */
+  forgetAdministration(tournamentId: string, subject: string): Promise<void>;
+  /** Deletes a tournament, with the notes of who helps to run it, and takes it off its venue's count. */
   delete(tournament: StoredTournament): Promise<void>;
   /** The tournaments with a status, by start. */
   listByStatus(status: TournamentStatus, range: ListRange): Promise<TournamentSummary[]>;
@@ -361,8 +377,8 @@ export function decodeCursor(cursor: string): TournamentKey {
 const TournamentIdSchema = z.uuid();
 /** How long one request goes on taking a name off tournaments: the function has 10 seconds. */
 export const FORGET_BUDGET_MS = 5_000;
-/** How often that's tried on one tournament, when someone else changes it meanwhile. */
-const FORGET_ATTEMPTS = 3;
+/** How often a change that isn't based on what the caller saw is tried, when someone else changes the tournament meanwhile. */
+const SAVE_ATTEMPTS = 3;
 const IndexSchema = z.string().regex(/^(0|[1-9]\d{0,3})$/).transform(Number);
 
 export class TournamentService {
@@ -433,7 +449,7 @@ export class TournamentService {
     return this.view(await loadTournament(this.repository, tournamentId), subject);
   }
 
-  /** Changes the date, time and players before the draw (D30). The creator only. */
+  /** Changes the date, time and players before the draw (D30). Its administrators only. */
   async edit(tournamentId: string, subject: string, request: EditTournamentRequest): Promise<TournamentView> {
     const tournament = await this.loadToChange(tournamentId, subject, request.expectedVersion);
     this.undrawnPlayers(tournament);
@@ -447,7 +463,7 @@ export class TournamentService {
 
   /**
    * Makes the draw (D28), at any time before or after the start. Once only: a second request names the version before
-   * the draw, so it's a 409, and the first draw is kept. The creator only.
+   * the draw, so it's a 409, and the first draw is kept. Its administrators only.
    */
   async draw(tournamentId: string, subject: string, request: DrawRequest): Promise<TournamentView> {
     const tournament = await this.loadToChange(tournamentId, subject, request.expectedVersion);
@@ -458,7 +474,7 @@ export class TournamentService {
     return view;
   }
 
-  /** Enters, changes (D12, D13, D29) or, with a null result, clears a match's result. The creator only. */
+  /** Enters, changes (D12, D13, D29) or, with a null result, clears a match's result. Its administrators only. */
   async recordResult(
     tournamentId: string,
     matchIndex: string,
@@ -497,7 +513,7 @@ export class TournamentService {
 
   /**
    * Opens or closes boards (tournament-board-scoring, D9): always 1 to the count, so the highest close first. Until the
-   * tournament is complete. The creator only.
+   * tournament is complete. Its administrators only.
    */
   async setBoardCount(tournamentId: string, subject: string, request: BoardCountRequest): Promise<TournamentView> {
     const tournament = await this.loadToChange(tournamentId, subject, request.expectedVersion);
@@ -513,7 +529,7 @@ export class TournamentService {
 
   /**
    * Puts a match on hold, back in the queue or on a board (tournament-board-scoring, D5). Holding a live match abandons
-   * it, and its scores are thrown away (R12). The creator only.
+   * it, and its scores are thrown away (R12). Its administrators only.
    */
   async moveMatch(
     tournamentId: string,
@@ -539,7 +555,7 @@ export class TournamentService {
     return view;
   }
 
-  /** Corrects a player's name (D28): any player's line, at any time. The creator only. */
+  /** Corrects a player's name (D28): any player's line, at any time. Its administrators only. */
   async renamePlayer(
     tournamentId: string,
     line: string,
@@ -560,7 +576,8 @@ export class TournamentService {
 
   /** The creator only. */
   async delete(tournamentId: string, subject: string): Promise<void> {
-    const tournament = await loadTournament(this.repository, tournamentId);
+    // As it is now, so that nobody who has just accepted an invitation is left out of what's deleted.
+    const tournament = await loadTournament(this.repository, tournamentId, true);
     requireCreator(tournament, subject);
     // First, so that a delete that fails part way can be sent again: the tournament is still there to find.
     if (tournament.scoring !== undefined) await this.repository.deleteScores(tournamentId);
@@ -612,20 +629,15 @@ export class TournamentService {
 
   private async loadToChange(tournamentId: string, subject: string, expectedVersion: number): Promise<StoredTournament> {
     const tournament = await loadTournament(this.repository, tournamentId, true);
-    requireCreator(tournament, subject);
+    requireAdministrator(tournament, subject);
     if (tournament.version !== expectedVersion) {
       throw conflict(`Tournament ${tournamentId} is at version ${tournament.version}, not ${expectedVersion}`);
     }
     return tournament;
   }
 
-  /** The tournament as the caller sees it, reading its boards only if they'd show: its creator's, or a live match's legs. */
-  private async view(tournament: StoredTournament, subject: string): Promise<TournamentView> {
-    const { scoring, tournamentId } = tournament;
-    const showsBoards =
-      scoring !== undefined &&
-      (tournament.creatorSubject === subject || Object.values(scoring.schedule).some((entry) => entry.state === 'live'));
-    return toView(tournament, subject, showsBoards ? await this.repository.boards(tournamentId) : undefined);
+  private view(tournament: StoredTournament, subject: string): Promise<TournamentView> {
+    return viewFor(this.repository, tournament, subject);
   }
 
   /** The players, if the draw hasn't been made. */
@@ -643,32 +655,53 @@ export class TournamentService {
     }
   }
 
-  /** Stores a change as the next version, if no other change got there first. */
   /**
-   * Takes someone's name and account off the tournaments they created, as they're deleting their account: the tournaments
-   * stay, for everyone else. False if there's more than fits in one request: the same request again carries on.
+   * Takes someone's name and account off the tournaments they created or help to run (spec: group-tournaments, D58), as
+   * they're deleting their account: the tournaments stay, for everyone else. False if there's more than fits in one
+   * request: the same request again carries on.
    */
-  async forgetCreator(subject: string): Promise<boolean> {
+  async forgetPlayer(subject: string): Promise<boolean> {
     const started = this.clock().getTime();
-    for (const tournamentId of await this.repository.findIdsByCreator(subject)) {
+    const [created, helped] = await Promise.all([
+      this.repository.findIdsByCreator(subject),
+      this.repository.findIdsByAdministrator(subject),
+    ]);
+    const steps = [
+      ...created.map((id) => ({ id, forget: () => this.forgetCreatorOf(id, subject) })),
+      ...helped.map((id) => ({ id, forget: () => this.forgetAdministratorOf(id, subject) })),
+    ];
+    for (const { id, forget } of steps) {
       if (this.clock().getTime() - started >= FORGET_BUDGET_MS) return false;
-      await this.forgetCreatorOf(tournamentId, subject);
+      await untilSaved(`Tournament ${id}`, async () => (await forget()) || undefined);
     }
     return true;
   }
 
-  private async forgetCreatorOf(tournamentId: string, subject: string): Promise<void> {
-    for (let attempt = 0; attempt < FORGET_ATTEMPTS; attempt++) {
-      const tournament = await this.repository.find(tournamentId, true);
-      // Deleted, or already done: the index can be a moment behind.
-      if (tournament?.creatorSubject !== subject) return;
-      const { version } = tournament;
-      const forgotten = { ...tournament, creatorSubject: DELETED_PLAYER.subject, creatorName: DELETED_PLAYER.name, version: version + 1 };
-      if (await this.repository.replace(forgotten, version)) return;
-    }
-    throw conflict(`Tournament ${tournamentId} kept changing`);
+  /** False if someone else's change got in first. */
+  private async forgetCreatorOf(tournamentId: string, subject: string): Promise<boolean> {
+    const tournament = await this.repository.find(tournamentId, true);
+    // Deleted, or already done: the index can be a moment behind.
+    if (tournament?.creatorSubject !== subject) return true;
+    const { version } = tournament;
+    const forgotten = { ...tournament, creatorSubject: DELETED_PLAYER.subject, creatorName: DELETED_PLAYER.name, version: version + 1 };
+    return this.repository.replace(forgotten, version);
   }
 
+  /** The same. */
+  private async forgetAdministratorOf(tournamentId: string, subject: string): Promise<boolean> {
+    const tournament = await this.repository.find(tournamentId, true);
+    const administrator = tournament && administratorFor(tournament, subject);
+    if (administrator === undefined) {
+      // It was deleted just as they accepted, so the note of it was left behind.
+      await this.repository.forgetAdministration(tournamentId, subject);
+      return true;
+    }
+    const { version, administrators } = tournament!;
+    const forgotten = { ...tournament!, administrators: administrators!.filter((other) => other !== administrator), version: version + 1 };
+    return this.repository.removeAdministrator(forgotten, version, subject);
+  }
+
+  /** Stores a change as the next version, if no other change got there first. */
   private async save(
     before: StoredTournament,
     changed: StoredTournament,
@@ -697,6 +730,34 @@ export async function loadTournament(
     throw notFound(`No tournament ${tournamentId}`);
   }
   return tournament;
+}
+
+/** The tournament as the caller sees it, reading its boards only if they'd show: to who runs it, or for a live match's legs. */
+export async function viewFor(
+  repository: Pick<TournamentRepository, 'boards'>,
+  tournament: StoredTournament,
+  subject: string,
+): Promise<TournamentView> {
+  const { scoring, tournamentId } = tournament;
+  const showsBoards =
+    scoring !== undefined && (runs(tournament, subject) || Object.values(scoring.schedule).some((entry) => entry.state === 'live'));
+  return toView(tournament, subject, showsBoards ? await repository.boards(tournamentId) : undefined);
+}
+
+/** Makes a change that isn't based on anything the caller saw, again if someone else's got in first (undefined). */
+export async function untilSaved<T>(what: string, attempt: () => Promise<T | undefined>): Promise<T> {
+  for (let i = 0; i < SAVE_ATTEMPTS; i++) {
+    const saved = await attempt();
+    if (saved !== undefined) return saved;
+  }
+  throw conflict(`${what} kept changing`);
+}
+
+/** For everything but its administrators and its deletion (spec: group-tournaments, D51). */
+export function requireAdministrator(tournament: StoredTournament, subject: string): void {
+  if (!runs(tournament, subject)) {
+    throw forbidden(`Caller does not run tournament ${tournament.tournamentId}`);
+  }
 }
 
 export function requireCreator(tournament: StoredTournament, subject: string): void {

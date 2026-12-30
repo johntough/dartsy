@@ -7,6 +7,9 @@ import type { BoardStatus } from './tournament-bracket';
 /*
  * The items of dartsy-tournament-scoring (spec: tournament-board-scoring, D3), all under their tournament's ID: a
  * BOARD# item for each board, with its device and the match it's playing, and a MATCH# item for each match scored.
+ *
+ * And who helps to run what (spec: group-tournaments, D58): under ADMIN# and their account's subject, an item for each
+ * tournament. It's only for finding them when the account is deleted: who can change a tournament is in its own item.
  */
 
 export const BOARD_PREFIX = 'BOARD#';
@@ -18,6 +21,15 @@ export function boardKey(board: number): string {
 /** Padded to 4 digits, so a tournament's matches sort in order. */
 export function matchKey(matchIndex: number): string {
   return `MATCH#${String(matchIndex).padStart(4, '0')}`;
+}
+
+/** The note that someone helps to run a tournament. */
+export function administrationKey(subject: string, tournamentId: string) {
+  return { tournamentId: administratorPartition(subject), itemKey: tournamentId };
+}
+
+export function administratorPartition(subject: string): string {
+  return `ADMIN#${subject}`;
 }
 
 const VisitItemSchema = z.object({ score: z.number().int(), dartsAtDouble: z.number().int() });

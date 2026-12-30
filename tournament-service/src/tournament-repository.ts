@@ -6,11 +6,13 @@ import {
 import {
   BatchWriteCommand,
   type BatchWriteCommandInput,
+  DeleteCommand,
   type DynamoDBDocumentClient,
   GetCommand,
   PutCommand,
   QueryCommand,
   TransactWriteCommand,
+  type TransactWriteCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import { CODES_PARTITION, type StoredCode, codeKey, useCode } from '@dartsy/shared/creation-codes';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -23,8 +25,9 @@ import {
   startOrder,
   toSummary,
 } from './tournament';
+import { administratorsOf } from './tournament-administrators';
 import type { BoardStatus, StoredTournament, TournamentStatus } from './tournament-bracket';
-import { BOARD_PREFIX, boardKey, matchKey, toBoardStatus } from './tournament-scoring-items';
+import { BOARD_PREFIX, administrationKey, administratorPartition, boardKey, matchKey, toBoardStatus } from './tournament-scoring-items';
 import { VENUE_SCOPE, type Venue, toVenue } from './venue';
 
 /*
@@ -46,6 +49,7 @@ export const BY_CREATOR_INDEX = 'byCreator';
 const BATCH_SIZE = 25;
 const BATCH_PAUSES_MS = [100, 200, 400, 800];
 
+type TransactItems = NonNullable<TransactWriteCommandInput['TransactItems']>;
 type DeleteRequests = NonNullable<BatchWriteCommandInput['RequestItems']>[string];
 
 export interface TournamentTables {
@@ -130,15 +134,54 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
   }
 
   async replace(tournament: StoredTournament, expectedVersion: number, discarded?: DiscardedScores): Promise<boolean> {
+    return this.replaceWith(tournament, expectedVersion, discarded === undefined ? [] : this.discard(tournament.tournamentId, discarded));
+  }
+
+  async addAdministrator(tournament: StoredTournament, expectedVersion: number, subject: string): Promise<boolean> {
+    const Item = administrationKey(subject, tournament.tournamentId);
+    return this.replaceWith(tournament, expectedVersion, [{ Put: { TableName: this.tables.scoring, Item } }]);
+  }
+
+  async removeAdministrator(tournament: StoredTournament, expectedVersion: number, subject: string): Promise<boolean> {
+    return this.replaceWith(tournament, expectedVersion, [this.deleteAdministration(subject, tournament.tournamentId)]);
+  }
+
+  private deleteAdministration(subject: string, tournamentId: string) {
+    return { Delete: { TableName: this.tables.scoring, Key: administrationKey(subject, tournamentId) } };
+  }
+
+  async forgetAdministration(tournamentId: string, subject: string): Promise<void> {
+    await this.client.send(new DeleteCommand(this.deleteAdministration(subject, tournamentId).Delete));
+  }
+
+  async findIdsByAdministrator(subject: string): Promise<string[]> {
+    const ids: string[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const { Items = [], LastEvaluatedKey } = await this.client.send(
+        new QueryCommand({
+          TableName: this.tables.scoring,
+          KeyConditionExpression: 'tournamentId = :administrator',
+          ExpressionAttributeValues: { ':administrator': administratorPartition(subject) },
+          ConsistentRead: true,
+          ...(start !== undefined && { ExclusiveStartKey: start }),
+        }),
+      );
+      ids.push(...Items.map((item) => item.itemKey as string));
+      start = LastEvaluatedKey;
+    } while (start !== undefined);
+    return ids;
+  }
+
+  /** Replaces a tournament if its version is still `expectedVersion`, with any other writes: all of it or none. */
+  private async replaceWith(tournament: StoredTournament, expectedVersion: number, others: TransactItems): Promise<boolean> {
     const put = replaceInput(this.tables.tournaments, tournament, expectedVersion);
     try {
-      if (discarded === undefined) {
+      if (others.length === 0) {
         // Half the cost of a transaction, and nearly every change.
         await this.client.send(new PutCommand(put));
       } else {
-        await this.client.send(
-          new TransactWriteCommand({ TransactItems: [{ Put: put }, ...this.discard(tournament.tournamentId, discarded)] }),
-        );
+        await this.client.send(new TransactWriteCommand({ TransactItems: [{ Put: put }, ...others] }));
       }
       return true;
     } catch (error) {
@@ -240,6 +283,7 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
               ExpressionAttributeValues: { ':minusOne': -1 },
             },
           },
+          ...administratorsOf(tournament).map(({ subject }) => this.deleteAdministration(subject, tournament.tournamentId)),
         ],
       }),
       );

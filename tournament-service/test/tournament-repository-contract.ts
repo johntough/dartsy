@@ -241,6 +241,42 @@ export function tournamentRepositoryContract(
       expect(await repository.findIdsByCreator('carol')).toEqual([]);
     });
 
+    it('notes and forgets who helps to run a tournament with its own change, or does neither', async () => {
+      const ben = { adminId: 'a1', subject: 'ben', name: 'Ben' };
+      const invitation = { invitationId: 'i1', codeHash: 'h', createdAt: at(1).createdAt, expiresAt: at(8).createdAt };
+      await createAll(tournament(1), tournament(2));
+      const helped = (n: number) => tournament(n, { version: 2, administrators: [ben], invitations: [invitation] });
+
+      expect(await repository.addAdministrator(helped(1), 9, 'ben')).toBe(false);
+      expect(await repository.findIdsByAdministrator('ben')).toEqual([]);
+      expect(await repository.addAdministrator(helped(1), 1, 'ben')).toBe(true);
+      expect(await repository.addAdministrator(helped(2), 1, 'ben')).toBe(true);
+      expect(await repository.find(tournamentId(1))).toEqual(helped(1));
+      expect((await repository.findIdsByAdministrator('ben')).toSorted()).toEqual([1, 2].map(tournamentId));
+      expect(await repository.findIdsByAdministrator('be')).toEqual([]);
+
+      const left = tournament(1, { version: 3, administrators: [] });
+      expect(await repository.removeAdministrator(left, 1, 'ben')).toBe(false);
+      expect(await repository.findIdsByAdministrator('ben')).toHaveLength(2);
+      expect(await repository.removeAdministrator(left, 2, 'ben')).toBe(true);
+      expect(await repository.find(tournamentId(1))).toEqual(left);
+      expect(await repository.findIdsByAdministrator('ben')).toEqual([tournamentId(2)]);
+    });
+
+    it('forgets who helped to run a tournament when it is deleted, or one at a time', async () => {
+      const [ben, caz] = ['ben', 'caz'].map((subject) => ({ adminId: `a-${subject}`, subject, name: subject }));
+      await createAll(tournament(1));
+      await repository.addAdministrator(tournament(1, { version: 2, administrators: [ben!] }), 1, 'ben');
+      const both = tournament(1, { version: 3, administrators: [ben!, caz!] });
+      await repository.addAdministrator(both, 2, 'caz');
+
+      await repository.forgetAdministration(tournamentId(1), 'ben');
+      expect(await repository.findIdsByAdministrator('ben')).toEqual([]);
+      expect(await repository.findIdsByAdministrator('caz')).toEqual([tournamentId(1)]);
+      await repository.delete(both);
+      expect(await repository.findIdsByAdministrator('caz')).toEqual([]);
+    });
+
     it("lists a venue's tournaments, of any status, and only that venue's", async () => {
       const plough = { venueKey: 'the-plough', venueName: 'The Plough' };
       await createAll(

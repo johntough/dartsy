@@ -1,6 +1,6 @@
 import { dateLimits } from "../src/lib/tournament-time";
 import { historyMatch, TOURNAMENT_CODE } from "../src/test/fake-match-engine";
-import { fakeTournament, fillBoards, saveVisits, startOnBoard, undrawnTournament } from "../src/test/fake-tournaments";
+import { fakeTournament, fillBoards, saveVisits, startOnBoard, tournamentInvitationCode, undrawnTournament } from "../src/test/fake-tournaments";
 import { answer, CORS, enterCode, expect, openHome, openTab, test, tokens } from "./fixtures";
 import { APP_URL, COGNITO } from "./settings";
 
@@ -223,6 +223,29 @@ test("shows someone else's tournament before its draw, with nothing to change", 
   await expect(page.getByText("The draw hasn't been made yet.")).toBeVisible();
   await expect(page.getByRole("list", { name: "Players (24)" }).getByRole("listitem")).toHaveCount(24);
   for (const name of ["Make the Draw", "Edit", "Delete"]) await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+});
+
+test("an administrator is invited, and accepts from the link", async ({ page, api }) => {
+  const cup = undrawnTournament({ tournamentId: ID, creatorSubject: "sub-alice", creatorName: "Alice" });
+  api.tournaments = [cup];
+  await page.goto(`/tournament?id=${ID}`);
+  await page.getByRole("button", { name: "Administrators" }).click();
+  await page.getByRole("button", { name: "Invite an administrator" }).click();
+  await expect(page.getByRole("alertdialog")).toContainText(`${APP_URL.replace(/\/$/, "")}/tournaments/join#${ID}.`);
+  await page.screenshot({ path: test.info().outputPath("invitation.png") });
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText("Expires in 7 days")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("administrators.png") });
+
+  // The same link, for someone who doesn't run it yet.
+  cup.creatorSubject = "sub-bob";
+  await page.goto(`/tournaments/join#${tournamentInvitationCode(ID)}`);
+  await expect(page.getByRole("heading", { name: "Help run Friday Knockout" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("join.png") });
+  await page.getByRole("button", { name: "Become an administrator" }).click();
+  await expect(page.getByRole("button", { name: "Make the Draw" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("helping.png") });
 });
 
 test.describe("signed out", () => {
