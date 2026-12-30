@@ -47,12 +47,13 @@ const groups = () =>
 const rows = () => screen.getAllByRole("listitem").map((item) => item.textContent);
 
 describe("TournamentList", () => {
-  it("is the tab's first screen: Create beside the title, and no Back", async () => {
+  it("is the tab's first screen: Create beside the title, how to get a code, and no Back", async () => {
     const props = renderList();
 
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
 
     expect(props.onCreate).toHaveBeenCalledOnce();
+    expect(screen.getByRole("link", { name: "Ask for a code" })).toHaveAttribute("href", "mailto:info@dartsy.co.uk?subject=A%20code%20for%20Dartsy");
     expect(screen.getByRole("heading", { name: "Tournaments" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Back/ })).not.toBeInTheDocument();
   });
