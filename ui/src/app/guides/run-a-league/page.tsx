@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
 import Guide, { GuideList, Step, Ui } from "@/components/guide";
-import { GUIDES } from "@/lib/guides";
+import { guideMetadata } from "@/lib/guide-metadata";
 import { PICTURES } from "@/lib/pictures";
 
-const { path, title, description } = GUIDES.league;
-
-export const metadata: Metadata = { title: `${title} | Dartsy`, description, alternates: { canonical: path } };
+export const metadata: Metadata = guideMetadata("league");
 
 /** Says what the screens say, so it changes with them: the league and season wizards, the fixtures and the league's page. */
 export default function RunALeaguePage() {

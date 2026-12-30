@@ -1,22 +1,35 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import AppPicture from "@/components/app-picture";
+import StructuredData from "@/components/structured-data";
 import { GUIDES, GUIDES_PATH, type GuideName } from "@/lib/guides";
 import type { Picture } from "@/lib/pictures";
-import { CONTACT_EMAIL } from "@/lib/site";
+import { CONTACT_EMAIL, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const LINK = "underline underline-offset-4";
 
 /** A page of the guides, for anyone, signed in or not: they're sent to organisers with their code. */
-export function GuidePage({ title, intro, children }: { title: string; intro: string; children: ReactNode }) {
+export function GuidePage({ path = GUIDES_PATH, title, intro, children }: { path?: string; title: string; intro: string; children: ReactNode }) {
+  const trail = [
+    [SITE_NAME, "/"],
+    ["Guides", GUIDES_PATH],
+    ...(path === GUIDES_PATH ? [] : [[title, path]]),
+  ];
   return (
     <div className="min-h-[100dvh] bg-secondary p-2 sm:p-4">
+      {/* Shown in search results in place of the address. */}
+      <StructuredData
+        data={{
+          "@type": "BreadcrumbList",
+          itemListElement: trail.map(([name, at], index) => ({ "@type": "ListItem", position: index + 1, name, item: `${SITE_URL}${at}` })),
+        }}
+      />
       <main className="mx-auto max-w-4xl rounded-lg border bg-card p-4 text-card-foreground shadow-sm wrap-break-word sm:p-8">
         <nav aria-label="Site" className="flex gap-5">
           <Link href="/" className={`inline-flex min-h-11 items-center ${LINK}`}>
             Go to Dartsy
           </Link>
-          {title !== "Guides" && (
+          {path !== GUIDES_PATH && (
             <Link href={GUIDES_PATH} className={`inline-flex min-h-11 items-center ${LINK}`}>
               All guides
             </Link>
@@ -39,9 +52,9 @@ export function GuidePage({ title, intro, children }: { title: string; intro: st
 
 /** One guide: what's needed first, then its steps, in order. */
 export default function Guide({ name, needs, children }: { name: GuideName; needs: ReactNode; children: ReactNode }) {
-  const { title, description } = GUIDES[name];
+  const { path, title, description } = GUIDES[name];
   return (
-    <GuidePage title={title} intro={description}>
+    <GuidePage path={path} title={title} intro={description}>
       <section className="mt-6 rounded-md border bg-secondary p-4 sm:p-5">
         <h2 className="mb-2 text-lg font-semibold">What you&apos;ll need</h2>
         <GuideList>{needs}</GuideList>

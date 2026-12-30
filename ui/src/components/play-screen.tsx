@@ -15,8 +15,9 @@ import { isFinished, targetDouble } from "@/lib/round-the-board";
 
 /**
  * Play, the first tab: the logo, title and tagline, as the home screen had them, then what to pick up (a match or a practice game in progress), a new match, and three of the
- * player's lifetime stats, loaded afresh each time it's shown. Signed out, it's the welcome page: only once that's known,
- * so a player opening the app doesn't see it first.
+ * player's lifetime stats, loaded afresh each time it's shown. Signed out, it's the welcome page, which is
+ * also what the server sends, so search engines read it. A player opening the app sees the logo until it's known who they
+ * are, not the welcome page first (lib/session-script.ts).
  */
 export default function PlayScreen() {
   const { game, isUserKnown, roundTheBoard, bobs27, finish121, cricket, open } = useApp();
@@ -26,7 +27,16 @@ export default function PlayScreen() {
     if (isLoggedIn) void loadLifetimeStats();
   }, [isLoggedIn, loadLifetimeStats]);
 
-  if (!isLoggedIn) return isUserKnown ? <WelcomePage onLogin={handleLogin} /> : <Opening />;
+  if (!isLoggedIn) {
+    return (
+      <>
+        <div className={isUserKnown ? undefined : "returning:hidden"}>
+          <WelcomePage onLogin={handleLogin} />
+        </div>
+        {!isUserKnown && <Opening />}
+      </>
+    );
+  }
 
   return (
     <TabScreen>
@@ -200,10 +210,10 @@ function StatTiles() {
   );
 }
 
-/** While it's found out who's signed in: the logo alone. */
+/** While it's found out who's signed in, if someone may be: the logo alone. */
 function Opening() {
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center bg-secondary" role="status" aria-label="Opening Dartsy">
+    <div className="hidden min-h-[100dvh] items-center justify-center bg-secondary returning:flex" role="status" aria-label="Opening Dartsy">
       <img src="/images/dart.png" alt="" className="h-24 w-24" />
     </div>
   );

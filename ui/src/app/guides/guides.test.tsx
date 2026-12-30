@@ -15,6 +15,17 @@ import { GUIDES, PRACTICE_RULES } from "@/lib/guides";
 import { PICTURE_WIDTH, PICTURES } from "@/lib/pictures";
 
 describe("the guides", () => {
+  it("each say where they are, for search results", () => {
+    const { container } = render(<RunALeaguePage />);
+    const data = JSON.parse(container.querySelector('script[type="application/ld+json"]')!.textContent!);
+    expect(data["@type"]).toBe("BreadcrumbList");
+    expect(data.itemListElement.map(({ position, name, item }: Record<string, unknown>) => [position, name, item])).toEqual([
+      [1, "Dartsy", "https://www.dartsy.co.uk/"],
+      [2, "Guides", "https://www.dartsy.co.uk/guides"],
+      [3, "Run a league", "https://www.dartsy.co.uk/guides/run-a-league"],
+    ]);
+  });
+
   it("are listed, each with a page at its address", () => {
     render(<GuidesPage />);
     for (const { path, title } of Object.values(GUIDES)) {

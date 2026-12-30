@@ -4,6 +4,8 @@
 
 /* Tailwind 4 ignores darkMode in the JS config: the .dark class variant is declared here. */
 @custom-variant dark (&:is(.dark *));
+/* Someone may be signed in, but it isn't known yet: set in the page's head (lib/session-script.ts). */
+@custom-variant returning (&:is(.returning *));
 
 /* Tailwind 4's buttons default to the default cursor; 3 gave them the pointer. */
 @layer base {

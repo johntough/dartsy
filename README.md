@@ -507,6 +507,11 @@ The pictures in both are the app's own screens with made-up names, in each theme
 again (`ui/e2e/pictures.spec.ts`, `ui/src/lib/pictures.ts`): run it when those screens change noticeably. What search engines, link previews and home screens are told, and the contact address, are
 in `ui/src/lib/site.ts`.
 
+Search engines list only the home page, the guides and the accessibility statement. A page to be listed uses `publicPage`
+(`ui/src/lib/page-metadata.ts`) and goes in `ui/src/app/sitemap.ts`; the app's own screens ask not to be, in their layout. The
+server sends the welcome page to everyone, so that it can be read without running scripts. A browser with a stored session shows
+the logo in its place until it's known who's signed in (`ui/src/lib/session-script.ts`).
+
 ## Creation codes
 
 Creating a tournament or a league needs a one-time code while Dartsy is being tested (`specs/creation-codes.md`). A league's

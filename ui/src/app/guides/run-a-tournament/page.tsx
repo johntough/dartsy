@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
 import Guide, { GuideList, Step, Ui } from "@/components/guide";
-import { GUIDES } from "@/lib/guides";
+import { guideMetadata } from "@/lib/guide-metadata";
 import { PICTURES } from "@/lib/pictures";
 
-const { path, title, description } = GUIDES.tournament;
-
-export const metadata: Metadata = { title: `${title} | Dartsy`, description, alternates: { canonical: path } };
+export const metadata: Metadata = guideMetadata("tournament");
 
 /** Says what the screens say, so it changes with them: the wizard, the tournament's own page and /board. */
 export default function RunATournamentPage() {
