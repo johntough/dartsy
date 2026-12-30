@@ -1,6 +1,6 @@
 import { decidersOf, involving, sideId, splitSide } from "../../../league-service/src/play-off-rules";
 import { isVoid, ranked, type Removal } from "../../../league-service/src/removal-rules";
-import { standings } from "../../../league-service/src/standings";
+import { standings } from "../../../shared/src/standings";
 import { divisionStats } from "../../../league-service/src/stats";
 import type { Administrator, Fixture, FreeWeek, Invitation, League, LeagueSummary, MatchResult, PlayedDivision, Rules, SeasonStatus } from "@/lib/league";
 import type { CreateLeagueRequest, CreateSeasonRequest, EditLeagueRequest, SavePlayOffRequest } from "@/lib/league-requests";
@@ -8,8 +8,8 @@ import { addressProblem } from "@/lib/league-setup";
 
 /*
  * Leagues for the fake match-engine (fake-match-engine.ts): a small model of league-service's, enough to answer the UI's
- * requests as it does, with its own table and stats (which import nothing, so need no npm ci). The contract test
- * (src/lib/league.contract.test.ts) checks the real responses.
+ * requests as it does, with its own stats and shared's table (the stats need npm ci in league-service, for its link to
+ * shared). The contract test (src/lib/league.contract.test.ts) checks the real responses.
  */
 
 interface FakeResult extends MatchResult {

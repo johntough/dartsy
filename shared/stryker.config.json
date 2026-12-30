@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
   "_comment": [
-    "Mutation tests for the match and its rules, and names: npm run test:mutation. As match-engine's (its stryker.config.json has",
+    "Mutation tests for the match and its rules, tables, and names: npm run test:mutation. As match-engine's (its stryker.config.json has",
     "the reasoning): break is 100, so add a test, or a reasoned disable comment, never lower it. The HTTP code is",
     "covered by its own tests and both services' handler tests.",
     "tsconfigFile names no file, so Stryker doesn't rewrite tsconfig.json: TypeScript 7 has no JS API, and Vitest",
@@ -26,7 +26,9 @@
     "src/match-rules.ts",
     "src/match-state.ts",
     "src/names.ts",
-    "src/secrets.ts"
+    "src/ranking.ts",
+    "src/secrets.ts",
+    "src/standings.ts"
   ],
   "mutator": {
     "excludedMutations": [

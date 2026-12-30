@@ -1,17 +1,22 @@
-import type { Team } from './league';
 import { type Place, groupBy, placeGroups } from './ranking';
-import type { Score } from './result-rules';
 
 /*
- * A division's table, worked out from its results each time it's read (spec: leagues, D24-D26), so a corrected result
- * can't leave a wrong total behind.
+ * A table worked out from its results each time it's read, so a corrected result can't leave a wrong total behind: a
+ * league division's (spec: leagues, D24-D26), and a tournament group's (spec: group-tournaments, D10, D11), whose teams are
+ * its players.
  */
+
+/** What the table needs of a team: more is allowed, and ignored. */
+interface Team {
+  teamId: string;
+  name: string;
+}
 
 /** A match that has been played. */
 export interface PlayedMatch {
   homeId: string;
   awayId: string;
-  score: Score;
+  score: { home: number; away: number };
 }
 
 export interface Points {

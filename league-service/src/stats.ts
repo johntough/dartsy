@@ -1,4 +1,4 @@
-import { type Place, groupBy, placeGroups } from './ranking';
+import { type Place, groupBy, placeGroups } from '@dartsy/shared/ranking';
 import type { MatchResult } from './result-rules';
 
 /*
