@@ -1,6 +1,8 @@
 /** What Dartsy says about itself: to search engines, in link previews, and when it's added to a home screen. */
 export const SITE_URL = "https://www.dartsy.co.uk";
 
+export const SITE_NAME = "Dartsy";
+
 export const HOME_TITLE = "Dartsy: darts scoring, tournaments and leagues";
 
 export const SITE_DESCRIPTION =

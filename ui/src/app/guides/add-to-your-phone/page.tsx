@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
 import { GuideList, GuidePage, GuideSection, Ui } from "@/components/guide";
+import { guideMetadata } from "@/lib/guide-metadata";
 import { GUIDES } from "@/lib/guides";
 
 const { path, title, description } = GUIDES.phone;
 
-export const metadata: Metadata = { title: `${title} | Dartsy`, description, alternates: { canonical: path } };
+export const metadata: Metadata = guideMetadata("phone");
 
 const STEPS = "list-decimal space-y-2 pl-5";
 
 /** Adding the site to a phone's home screen (src/app/manifest.ts). The names are the phone's own, so they can change with it. */
 export default function AddToYourPhonePage() {
   return (
-    <GuidePage title={title} intro={description}>
+    <GuidePage path={path} title={title} intro={description}>
       <div className="mt-8 space-y-10">
         <GuideSection title="On an iPhone or iPad">
           <ol className={STEPS}>

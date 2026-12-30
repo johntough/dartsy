@@ -1,10 +1,10 @@
 import { usePathname } from "next/navigation";
 import AppLayout from "@/app/(app)/layout";
+import HomePage from "@/app/(app)/page";
 import { AdministratorsScreen, JoinLeagueScreen, LeagueScreen, LeaguesScreen } from "@/components/league-pages";
 import { FixturesScreen, NewLeagueScreen, NewSeasonScreen } from "@/components/league-screens";
 import MatchScreen from "@/components/match-screen";
 import NewMatchScreen from "@/components/new-match-screen";
-import PlayScreen from "@/components/play-screen";
 import PracticeScreen, { Bobs27Screen, CricketScreen, Finish121Screen, RoundTheBoardScreen } from "@/components/practice-screen";
 import ProfileScreen from "@/components/profile-screen";
 import StatsScreen, { Bobs27HistoryScreen, CricketHistoryScreen, Finish121HistoryScreen, LifetimeStatsScreen, MatchHistoryScreen, RoundTheBoardHistoryScreen } from "@/components/stats-screen";
@@ -18,7 +18,7 @@ import TournamentsScreen, { NewTournamentScreen, VenueTournamentsScreen } from "
  * which stays as the screens change, as Next keeps it.
  */
 export const ROUTES: Record<string, () => React.ReactNode> = {
-  "/": PlayScreen,
+  "/": HomePage,
   "/match": MatchScreen,
   "/new-match": NewMatchScreen,
   "/practice": PracticeScreen,

@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import PolicyPage, { List, Section } from "@/components/policy-page";
+import { publicPage } from "@/lib/page-metadata";
 import { CONTACT_EMAIL } from "@/lib/site";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = publicPage({
+  path: "/accessibility",
   title: "Accessibility | Dartsy",
   description: "How accessible Dartsy is, what doesn't work well yet, and how to tell us about a problem.",
-  alternates: { canonical: "/accessibility" },
-};
+});
 
 /*
  * The accessibility statement (/accessibility). It says how things are, so fixing something it lists, finding something

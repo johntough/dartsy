@@ -79,7 +79,7 @@ describe("the app", () => {
     session.token = undefined;
     openApp();
 
-    // Not until it's known that nobody's signed in.
+    // Both are on the page until it's known who's signed in: which one shows is globals.css's (e2e/search.spec.ts).
     expect(screen.getByRole("status", { name: "Opening Dartsy" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { level: 1, name: "Play darts. Run tournaments. Manage leagues." })).toBeInTheDocument();
     expect(screen.queryByRole("status", { name: "Opening Dartsy" })).toBeNull();

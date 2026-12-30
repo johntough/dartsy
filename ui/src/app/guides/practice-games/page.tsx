@@ -1,16 +1,17 @@
 import type { Metadata } from "next";
 import { GuideList, GuidePage, GuideSection, Ui } from "@/components/guide";
+import { guideMetadata } from "@/lib/guide-metadata";
 import { GUIDES, PRACTICE_RULES } from "@/lib/guides";
 import { PICTURES } from "@/lib/pictures";
 
 const { path, title, description } = GUIDES.practice;
 
-export const metadata: Metadata = { title: `${title} | Dartsy`, description, alternates: { canonical: path } };
+export const metadata: Metadata = guideMetadata("practice");
 
 /** The rules as src/lib has them (round-the-board.ts, bobs-27.ts, finish-121.ts, cricket.ts). Each game's menu links to its own. */
 export default function PracticeGamesPage() {
   return (
-    <GuidePage title={title} intro={description}>
+    <GuidePage path={path} title={title} intro={description}>
       <nav aria-label="On this page" className="mt-6 rounded-md border bg-secondary p-4 sm:p-5">
         <ul className="flex flex-wrap gap-x-6">
           {Object.entries(PRACTICE_RULES).map(([game, id]) => (

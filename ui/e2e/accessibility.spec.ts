@@ -114,18 +114,18 @@ test.describe("signed out", () => {
     await page.goto("/");
     await page.getByRole("banner").getByRole("link", { name: "Guides" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Guides" })).toBeVisible();
-    await expectNoViolations(page, "the list of guides", "Guides | Dartsy");
+    await expectNoViolations(page, "the list of guides", "Darts guides | Dartsy");
     await page.getByRole("link", { name: GUIDES.league.title }).click();
     await expect(page.getByRole("heading", { level: 1, name: GUIDES.league.title })).toBeVisible();
   });
 
   // Each in a test of its own, and without scrolling through the pictures (src/app/guides/guides.test.tsx checks they're
   // there): CI's WebKit draws these long pages so slowly that it held up the test running beside this one.
-  for (const { path, title } of Object.values(GUIDES)) {
+  for (const { path, title, searchTitle } of Object.values(GUIDES)) {
     test(`the guide "${title}", on a small phone too`, async ({ page }) => {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-      await expectNoViolations(page, title, `${title} | Dartsy`);
+      await expectNoViolations(page, title, `${searchTitle} | Dartsy`);
       await page.setViewportSize({ width: 320, height: 568 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     });
