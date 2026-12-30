@@ -1,10 +1,10 @@
 import { PRINTABLE, normaliseKey } from '@dartsy/shared/names';
+import { type StandingsRow, standings } from '@dartsy/shared/standings';
 import { z } from 'zod';
 import type { Fixture, FreeWeek } from './fixture-rules';
 import { decidersOf, involving, sideId } from './play-off-rules';
 import { type Removal, isVoid, ranked } from './removal-rules';
 import { type MatchResult, isCheckout } from './result-rules';
-import { type StandingsRow, standings } from './standings';
 import { type DivisionStats, divisionStats } from './stats';
 
 /*

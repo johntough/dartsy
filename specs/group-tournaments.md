@@ -1,6 +1,6 @@
 # Spec: Group tournaments (round-robin groups, then a knockout)
 
-**Status:** Agreed with the user 2026-12-30. Not built. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*), `specs/tournament-live-viewing.md` (LV-D*n*) and `specs/leagues.md` (L-D*n*).
+**Status:** Agreed with the user 2026-12-30. Rollout step 1 is built. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*), `specs/tournament-live-viewing.md` (LV-D*n*) and `specs/leagues.md` (L-D*n*).
 
 ## Goal
 
@@ -244,7 +244,7 @@ Board devices' routes don't change, but `GET /board` adds the marker and what's 
 
 Each PR can be merged alone. The new type stays hidden in the wizard until PR 6.
 
-1. **`shared/`:** move the table ordering. No change in behaviour.
+1. **`shared/`:** move the table ordering. No change in behaviour. (As built: `standings.ts` and `ranking.ts` moved whole, play-offs included. CI's browser tests now install league-service too, as their fake server runs its stats code, which imports `shared/`.)
 2. **tournament-service: groups.** Setup, draw, tables, knockout places and results by hand.
 3. **tournament-service: boards.** Scheduling, moving matches between boards, averages, nearest the bull, markers and removing a player.
 4. **UI: following.** The three tabs and the group page.

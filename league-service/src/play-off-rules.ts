@@ -1,5 +1,5 @@
+import type { Decider } from '@dartsy/shared/standings';
 import type { Score } from './result-rules';
-import type { Decider } from './standings';
 
 /*
  * Play-offs (spec: leagues, D48): extra matches once a season has finished, between any two of its teams. A team's ID is
