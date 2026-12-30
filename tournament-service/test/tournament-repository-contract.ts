@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { StoredCode } from '@dartsy/shared/creation-codes';
 import { type TournamentRepository, startOrder } from '../src/tournament';
 import type { StoredTournament } from '../src/tournament-bracket';
-import { scoringOf, storedCode, storedTournament, tournamentId, undrawnTournament } from './fakes';
+import { groupTournament, scoringOf, storedCode, storedTournament, tournamentId, undrawnTournament } from './fakes';
 
 /**
  * The behaviour TournamentService relies on from a TournamentRepository. Run against the in-memory fake (unit,
@@ -50,6 +50,16 @@ export function tournamentRepositoryContract(
       await createAll(t);
 
       expect(await repository.find(t.tournamentId)).toEqual(t);
+    });
+
+    it('stores one with groups, before its draw and after', async () => {
+      const undrawn = groupTournament({ ...tournament(1), lines: [], players: ['Ann'], results: [], status: 'upcoming' }, { groups: [] });
+      await createAll(undrawn);
+      expect(await repository.find(undrawn.tournamentId)).toEqual(undrawn);
+
+      const drawn = groupTournament({ tournamentId: undrawn.tournamentId, version: 2 });
+      expect(await repository.replace(drawn, 1)).toBe(true);
+      expect(await repository.find(undrawn.tournamentId)).toEqual(drawn);
     });
 
     it('uses up its code, once, and says a taken ID before a used code', async () => {

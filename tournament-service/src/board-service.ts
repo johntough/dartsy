@@ -24,7 +24,8 @@ import {
   requireAdministrator,
   requireScoring,
 } from './tournament';
-import { type BoardStatus, type StoredTournament, bracketMatches } from './tournament-bracket';
+import type { BoardStatus, StoredTournament } from './tournament-bracket';
+import { matchesOf } from './tournament-matches';
 import { boardState, isClosed, scoredOnBoard, startOnBoard } from './tournament-schedule';
 
 /*
@@ -174,7 +175,7 @@ export class BoardService {
       if (paired.lastSeenAt === undefined || now.getTime() - Date.parse(paired.lastSeenAt) >= SEEN_EVERY_MS) {
         await this.boards.seen(device.tournamentId, device.board, tokenHash, now.toISOString());
       }
-      const matches = bracketMatches(tournament.lines, tournament.results);
+      const matches = matchesOf(tournament);
       const shown = boardState(matches, requireScoring(tournament), device.board);
       const about = aboutBoard(tournament, device.board);
       if (shown.state === 'next') {

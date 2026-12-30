@@ -19,6 +19,33 @@ function scored(t: StoredTournament, matchIndex: number, ...winners: Side[]): Bo
 }
 const view = (t: StoredTournament, ...matches: BoardMatch[]) => toChampionView(bracketMatches(t.lines, t.results), matches);
 
+describe('toChampionView after groups', () => {
+  const inGroup = (result: Result, winner: Side) =>
+    [{ match: { index: 9, top: 'X', bottom: 'F', result, winner, state: 'played' as const }, side: 'bottom' as const, round: 'Group 1' }];
+  const run = (t: StoredTournament, group: ReturnType<typeof inGroup>, ...matches: BoardMatch[]) =>
+    toChampionView(bracketMatches(t.lines, t.results), matches, group);
+
+  it('starts with their group, where they can have lost', () => {
+    const lost = run(tournament(), inGroup({ top: 2, bottom: 1 }, 'top'));
+    expect(lost.run).toHaveLength(4);
+    expect(lost.run[0]).toEqual({ matchIndex: 9, round: 'Group 1', opponent: 'X', legs: { won: 1, lost: 2 }, hasStats: false, isLost: true });
+    expect(lost).toMatchObject({ legsWon: 10, legsLost: 5 });
+    expect(run(tournament(), inGroup({ walkover: 'bottom' }, 'bottom')).run[0]).toEqual({ matchIndex: 9, round: 'Group 1', opponent: 'X', legs: null, hasStats: false });
+  });
+
+  it('takes the best leg from those they won', () => {
+    const t = tournament();
+    const group = scored(t, 2, 'top', 'top', 'top');
+    group.matchIndex = 9;
+    group.match.challengedUserMatchState.bestLeg = 0;
+    const final = scored(t, 6, 'bottom', 'bottom', 'bottom');
+    final.match.challengedUserMatchState.bestLeg = 15;
+    const lost = inGroup({ top: 3, bottom: 0 }, 'top');
+    expect(run(t, lost, group, final).stats).toMatchObject({ matchesCounted: 2, bestLeg: 15 });
+    expect(run(t, lost, group).stats).toMatchObject({ matchesCounted: 1, bestLeg: 0 });
+  });
+});
+
 describe('toChampionView', () => {
   it('follows the winner through each round, on either side, with the legs they won and lost', () => {
     expect(view(tournament())).toEqual({

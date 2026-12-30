@@ -15,6 +15,8 @@ export interface RunMatch {
   /** Null for a walkover. */
   legs: { won: number; lost: number } | null;
   hasStats: boolean;
+  /** Only a group match can be: they won every other one. */
+  isLost?: true;
 }
 
 /** Totals, not averages: the UI divides them, so a long match counts for more than a short one, as it should. */
@@ -22,7 +24,7 @@ export interface ChampionTotals {
   /** How many of the run's matches these are from. */
   matchesCounted: number;
   highestCheckout: number;
-  /** The fewest darts in a leg won. */
+  /** The fewest darts in a leg won. 0 if they won none: only if they lost the only match counted. */
   bestLeg: number;
   oneHundredAndEightyCount: number;
   oneHundredAndFortyCount: number;
@@ -62,21 +64,27 @@ export function championRun(matches: readonly BracketMatch[]): { match: BracketM
   }
 }
 
-/** `scored`: the run's matches that have stats, in any order. */
-export function toChampionView(matches: readonly BracketMatch[], scored: readonly BoardMatch[]): ChampionView {
+/** `scored`: the run's matches that have stats, in any order. `inGroup`: their group's, if there were any (D25). */
+export function toChampionView(
+  matches: readonly BracketMatch[],
+  scored: readonly BoardMatch[],
+  inGroup: readonly { match: BracketMatch; side: Side; round: string }[] = [],
+): ChampionView {
   const size = matches.length + 1;
   const rounds = roundCount(size);
-  const sides = championRun(matches);
-  const run = sides.map(({ match, side }): RunMatch => {
+  const knockout = championRun(matches).map((one) => ({ ...one, round: roundName(locate(one.match.index, size).round, rounds) }));
+  const sides = [...inGroup, ...knockout];
+  const run = sides.map(({ match, side, round }): RunMatch => {
     const { index } = match;
     // Never null: a match without one isn't in the run.
     const result = match.result!;
     return {
       matchIndex: index,
-      round: roundName(locate(index, size).round, rounds),
+      round,
       opponent: match[other(side)]!,
       legs: 'walkover' in result ? null : { won: result[side], lost: result[other(side)] },
       hasStats: scored.some(({ matchIndex }) => matchIndex === index),
+      ...(match.winner !== side && { isLost: true }),
     };
   });
   const played = sides.flatMap(({ match, side }) => {
@@ -96,11 +104,12 @@ export function toChampionView(matches: readonly BracketMatch[], scored: readonl
 
 function totals(played: readonly UserMatchState[]): ChampionTotals {
   const total = (field: Exclude<keyof ChampionTotals, 'matchesCounted'>) => sum(played.map((player) => player[field]));
+  // 0 for a group match lost without a leg.
+  const legsWon = played.map((player) => player.bestLeg).filter((darts) => darts > 0);
   return {
     matchesCounted: played.length,
     highestCheckout: Math.max(...played.map((player) => player.highestCheckout)),
-    // Never 0: they won every match, so a leg in each.
-    bestLeg: Math.min(...played.map((player) => player.bestLeg)),
+    bestLeg: legsWon.length === 0 ? 0 : Math.min(...legsWon),
     oneHundredAndEightyCount: total('oneHundredAndEightyCount'),
     oneHundredAndFortyCount: total('oneHundredAndFortyCount'),
     oneHundredCount: total('oneHundredCount'),

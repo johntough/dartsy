@@ -1,6 +1,6 @@
 # Spec: Group tournaments (round-robin groups, then a knockout)
 
-**Status:** Agreed with the user 2026-12-30. Rollout steps 1 and 4 are built. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*), `specs/tournament-live-viewing.md` (LV-D*n*) and `specs/leagues.md` (L-D*n*).
+**Status:** Agreed with the user 2026-12-30. Rollout steps 1, 2 and 4 are built. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*), `specs/tournament-live-viewing.md` (LV-D*n*) and `specs/leagues.md` (L-D*n*).
 
 ## Goal
 
@@ -229,7 +229,7 @@ invitations?: { invitationId: string; codeHash: string; createdAt: string; expir
 | `PUT /tournaments/{id}/matches/{i}/marker` | **New.** The director changes a marker (D45) |
 | `DELETE /tournaments/{id}/players/{line}` | **New.** Removes a player after the draw (D15) |
 | `PUT …/players/{line}`, `PUT …/matches/{i}`, `PUT …/matches/{i}/schedule`, `PUT …/boards` | Group rules: seats, locks, moving only to finished groups' boards, no board changes |
-| `GET /tournaments/{id}` | Adds `groups` (tables and matches). `rounds` is empty until the groups finish |
+| `GET /tournaments/{id}` | Adds `groupStage`: the settings, and `groups` (tables and matches). `rounds` is empty until the groups finish |
 | `POST /tournaments/{id}/invitations`, `DELETE …/invitations/{invitationId}` | **New.** Creator only (D52) |
 | `DELETE /tournaments/{id}/administrators/{adminId}` | **New.** The creator, or that administrator leaving (D54) |
 | `POST /tournament-invitations/check`, `POST /tournament-invitations/accept` | **New.** Any signed-in caller, with the code in the body (D53) |
@@ -272,7 +272,12 @@ Board devices' routes don't change, but `GET /board` adds the marker and what's 
 Each PR can be merged alone. The new type stays hidden in the wizard until PR 7.
 
 1. **`shared/`:** move the table ordering. No change in behaviour. (As built: `standings.ts` and `ranking.ts` moved whole, play-offs included. CI's browser tests now install league-service too, as their fake server runs its stats code, which imports `shared/`.)
-2. **tournament-service: groups.** Setup, draw, tables, knockout places and results by hand.
+2. **tournament-service: groups.** Setup, draw, tables, knockout places and results by hand. As built:
+   - The orders of play, with their markers, are fixed lists in `group-draw.ts`, as they number the matches.
+   - Creating one needs 8 players who fit the groups, not only the draw. The edit (D5) takes the players, date, groups, starting score and both formats, but not the name or venue, as for a knockout today.
+   - Players level for a place that goes through hold the knockout back, and are listed as `level` in the group. **Until step 3 there's no average or nearest the bull to separate them.**
+   - Group matches don't go on boards until step 3. The knockout's do, as today.
+   - The champion's run includes their group matches (D25), marked `isLost` for any they lost.
 3. **tournament-service: boards.** Scheduling, moving matches between boards, averages, nearest the bull, markers and removing a player.
 4. **Administrators**, server and UI. It needs nothing from the other steps, so it can come sooner, and helps today's knockouts at once. (Built second, sharing leagues' screens for administrators and invitations.)
 5. **UI: following.** The three tabs and the group page.
