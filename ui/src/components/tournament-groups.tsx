@@ -1,13 +1,13 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { ChevronRight } from "lucide-react";
 import GroupTable, { GroupTableKey } from "@/components/group-table";
 import { MatchCard, type MatchOpener } from "@/components/tournament-bracket";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CARD_HEIGHT } from "@/lib/bracket-layout";
 import type { Tournament } from "@/lib/tournament";
-import { boardsNow, groupMatches, groupRounds, markerText, type PlacedMatch, type TournamentTab, waitingForBoard } from "@/lib/tournament-groups";
+import { boardsNow, groupMatches, groupRounds, heldMatches, markerText, type PlacedMatch, type TournamentTab, waitingForBoard } from "@/lib/tournament-groups";
 
 type GroupStage = NonNullable<Tournament["groupStage"]>;
 
@@ -114,9 +114,8 @@ export function GroupPage({ tournament, group: number, opener, children }: Group
   );
 }
 
-/** What's on each board, and next (D28); and the knockout's matches that are waiting for one. */
+/** What's on each board, and next (D28); the knockout's matches that are waiting for one; and every match on hold. */
 export function OnNow({ tournament, opener }: { tournament: Tournament; opener: MatchOpener }) {
-  const waiting = waitingForBoard(tournament);
   return (
     <div className="space-y-6">
       <ul aria-label="Boards" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -137,21 +136,42 @@ export function OnNow({ tournament, opener }: { tournament: Tournament; opener: 
           </li>
         ))}
       </ul>
-      {waiting.length > 0 && (
-        <section aria-labelledby="waitingForBoard">
-          <h2 id="waitingForBoard" className="mb-2 px-2 text-xl font-bold">
-            Waiting for a board
-          </h2>
-          <ul aria-labelledby="waitingForBoard" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {waiting.map((placed) => (
-              <li key={placed.match.index}>
-                <PlacedCard placed={placed} opener={opener} showsRound showsMarker />
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <PlacedList title="Waiting for a board" matches={waitingForBoard(tournament)} opener={opener} />
+      <PlacedList
+        title="On hold"
+        hint={tournament.manage !== null ? "Select a match to put it back in the queue." : undefined}
+        matches={heldMatches(tournament)}
+        opener={opener}
+      />
     </div>
+  );
+}
+
+interface PlacedListProps {
+  title: string;
+  hint?: string;
+  matches: readonly PlacedMatch[];
+  opener: MatchOpener;
+}
+
+/** Matches that aren't on a board, under a heading. Nothing if there are none. */
+function PlacedList({ title, hint, matches, opener }: PlacedListProps) {
+  const id = useId();
+  if (matches.length === 0) return null;
+  return (
+    <section aria-labelledby={id}>
+      <h2 id={id} className="mb-2 px-2 text-xl font-bold">
+        {title}
+      </h2>
+      {hint !== undefined && <p className="mb-2 px-2 text-sm text-muted-foreground">{hint}</p>}
+      <ul aria-labelledby={id} className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {matches.map((placed) => (
+          <li key={placed.match.index}>
+            <PlacedCard placed={placed} opener={opener} showsRound showsMarker />
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

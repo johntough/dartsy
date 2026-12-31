@@ -96,7 +96,7 @@ describe('GET /public/tournaments/{tournamentId}', () => {
       'champion', 'name', 'playerCount', 'startsAt', 'status', 'tournamentId', 'venueName', 'version',
       'scoring.boardCount', 'scoring.liveViewing', 'scoring.startingScore',
       'groupStage.advancing', 'groupStage.bestOf', 'groupStage.groupCount',
-      ...['finished', 'finished[]', 'level', 'level[][]', 'matches[]', 'name', 'next', 'removed', 'removed[].name', 'removed[].seat'].map((field) => `groupStage.groups[].${field}`),
+      ...['byAverage', 'byAverage[]', 'byAverage[][]', 'finished', 'finished[]', 'level', 'level[][]', 'matches[]', 'name', 'next', 'removed', 'removed[].name', 'removed[].seat'].map((field) => `groupStage.groups[].${field}`),
       ...['average', 'isByBull', 'isShared', 'isThrough', 'legDifference', 'lost', 'name', 'points', 'position', 'seat', 'won'].map((field) => `groupStage.groups[].table[].${field}`),
       ...match.map((field) => `groupStage.groups[].matches[].${field}`),
       ...match.map((field) => `rounds[].matches[].${field}`),

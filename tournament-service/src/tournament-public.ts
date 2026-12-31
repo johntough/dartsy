@@ -87,6 +87,7 @@ export const PublicTournamentSchema = z.object({
         removed: z.array(PublicSeatSchema),
         matches: z.array(PublicMatchSchema),
         level: z.array(z.array(z.number())),
+        byAverage: z.array(z.array(z.number())),
         finished: z.array(z.number()),
         next: z.number().nullable(),
       }),

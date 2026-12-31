@@ -11,6 +11,7 @@ import {
   groupOfRound,
   groupPath,
   groupRounds,
+  heldMatches,
   hasMarkerChoice,
   isTournamentTab,
   knockoutWait,
@@ -121,6 +122,18 @@ describe("under a table", () => {
     ]);
   });
 
+  it("says who averages separated, before who has to throw for the bull", () => {
+    const even = { top: [60, 3] as [number, number], bottom: [60, 3] as [number, number] };
+    // Bob v Cat, Ann v Bob: Ann's average is the highest, then Cat's.
+    const totals = { 3: even, 5: { ...even, top: [100, 3] as [number, number], bottom: [30, 3] as [number, number] } };
+    expect(notes({ results: circle() }, { totals })).toEqual(["Level after head to head, so separated by 3-dart average: Ann, Cat and Bob."]);
+    const twoLevel = { 3: even, 5: { ...even, bottom: [30, 3] as [number, number] } };
+    expect(notes({ results: circle() }, { totals: twoLevel })).toEqual([
+      "Level after head to head, so separated by 3-dart average: Ann, Cat and Bob.",
+      "Nearest the bull needed: Ann and Cat.",
+    ]);
+  });
+
   it("lists names, and averages to 2 decimal places", () => {
     expect([[], ["Ann"], ["Ann", "Bob"], ["Ann", "Bob", "Cat"]].map(listed)).toEqual(["", "Ann", "Ann and Bob", "Ann, Bob and Cat"]);
     expect([54.2, 0, null].map((average) => averageText({ average }))).toEqual(["54.20", "0.00", "–"]);
@@ -197,12 +210,21 @@ describe("boardsNow (D28)", () => {
 });
 
 describe("waitingForBoard (D28)", () => {
-  it("is the knockout's ready matches that aren't on one, or are held", () => {
+  it("is the knockout's ready matches that aren't on one, nor on hold", () => {
     const scoring = { startingScore: 501, boardCount: 1, liveViewing: true as const };
     const waiting = (tournament: Tournament) => waitingForBoard(tournament).map(({ round, match }) => `${round.name}: ${match.index}`);
     expect(waiting(show({ results: groupResults(), scoring }))).toEqual(["Semi-finals: 1"]);
-    expect(waiting(show({ results: groupResults(), schedule: { 0: { state: "held" }, 1: live(1) } }))).toEqual(["Semi-finals: 0"]);
+    expect(waiting(show({ results: groupResults(), schedule: { 0: { state: "held" }, 1: live(1) } }))).toEqual([]);
     expect(waiting(show())).toEqual([]);
+  });
+});
+
+describe("heldMatches (D28)", () => {
+  it("is every match on hold, the groups' first", () => {
+    const held = (tournament: Tournament) => heldMatches(tournament).map(({ round, match }) => `${round.name}: ${match.index}`);
+    expect(held(show())).toEqual([]);
+    expect(held(show({ schedule: { 10: { state: "held" }, 5: { state: "held" }, 3: live(1) } }))).toEqual(["Group 1: 5", "Group 2: 10"]);
+    expect(held(show({ results: groupResults(), schedule: { 0: { state: "held" }, 1: live(1) } }))).toEqual(["Semi-finals: 0"]);
   });
 });
 

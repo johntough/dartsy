@@ -128,7 +128,9 @@ const GroupSchema = z.object({
   matches: z.array(MatchSchema),
   /** Seats that need nearest the bull to separate them. */
   level: z.array(z.array(z.number())),
-  /** Those it has separated, best first. Not sent to someone who isn't signed in, who can't change it. */
+  /** Seats level after head to head that 3-dart averages separated, best first, once every match is played. */
+  byAverage: z.array(z.array(z.number())).default([]),
+  /** Those nearest the bull has separated, best first. Not sent to someone who isn't signed in, who can't change it. */
   bulls: z.array(z.array(z.number())).default([]),
   /** The matches played, in the order they finished. */
   finished: z.array(z.number()),

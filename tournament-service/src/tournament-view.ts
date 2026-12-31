@@ -1,7 +1,7 @@
 import type { GroupSettings } from './group-setup';
 import { nextOnBoard } from './group-schedule';
 import { type MarkerView, markerView } from './markers';
-import { type GroupRow, type Seat, groupTable, levelSeats } from './group-table';
+import { type GroupRow, type Seat, averageSeats, groupTable, levelSeats } from './group-table';
 import { type ManageView, manageView } from './tournament-administrators';
 import {
   type BoardStatus,
@@ -54,6 +54,8 @@ export interface GroupView {
   matches: BracketRound['matches'];
   /** Seats still level for a place that goes through, once every match is played: nearest the bull is needed (D35). */
   level: number[][];
+  /** Seats that were level after head to head, and that averages separated, best first, once every match is played (D12). */
+  byAverage: number[][];
   /** Those separated by nearest the bull, best first, so that it can be changed (D37). */
   bulls: number[][];
   /** The matches that have been played, by number, in the order they finished (spec: group-tournaments, D47). */
@@ -160,6 +162,7 @@ function groupStageView(tournament: GroupTournament, shown: (match: BracketMatch
         removed: group.removed,
         matches: group.matches.map(({ match }) => shown(match)),
         level: levelSeats(group, table, groupStage.advancing),
+        byAverage: averageSeats(group, table, groupStage),
         bulls: groupStage.bulls.filter(([best]) => table.some(({ seat }) => seat === best)),
         finished: groupStage.finished.filter((index) => played.includes(index)),
         next: nextOnBoard(tournament, i + 1) ?? null,

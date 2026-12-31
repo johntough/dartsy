@@ -58,11 +58,12 @@ export function listed(names: readonly string[]): string {
   return names.length < 2 ? names.join() : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-/** What's said under a group's table: who has to throw for the bull, who has, and who was removed (D15, D35). */
-export function tableNotes({ table, level, removed }: Pick<Group, "table" | "level" | "removed">): string[] {
+/** What's said under a group's table: who averages separated, who has to throw for the bull, who has, and who was removed (D12, D15, D35). */
+export function tableNotes({ table, level, byAverage, removed }: Pick<Group, "table" | "level" | "byAverage" | "removed">): string[] {
   const nameOf = (seat: number) => table.find((row) => row.seat === seat)!.name;
   const byBull = table.filter(({ isByBull }) => isByBull).map(({ name }) => name);
   return [
+    ...byAverage.map((seats) => `Level after head to head, so separated by 3-dart average: ${listed(seats.map(nameOf))}.`),
     ...level.map((seats) => `Nearest the bull needed: ${listed(seats.map(nameOf))}.`),
     ...(byBull.length > 0 ? [`Decided by nearest the bull: ${listed(byBull)}.`] : []),
     ...removed.map(({ name }) => `${name} was removed. None of their matches count.`),
@@ -123,13 +124,18 @@ function idleText(tournament: Staged, board: number): string {
   return tournament.rounds.at(-1)!.matches[0]!.state === "waiting" ? "Waiting for a result." : "No more matches.";
 }
 
-const isAllHeld = (matches: readonly BracketMatch[]) => matches.every(({ schedule }) => schedule?.state === "held");
+const isHeld = ({ schedule }: BracketMatch) => schedule?.state === "held";
 
-/** The knockout's matches that are ready but aren't on a board, or are on hold (D28). */
+const isAllHeld = (matches: readonly BracketMatch[]) => matches.every(isHeld);
+
+/** The knockout's matches that are ready but aren't on a board (D28). */
 export function waitingForBoard({ rounds }: Pick<Tournament, "rounds">): PlacedMatch[] {
-  return rounds.flatMap((round) =>
-    round.matches.filter((match) => isLeft(match) && (match.schedule === null || match.schedule.state === "held")).map((match) => ({ round, match })),
-  );
+  return rounds.flatMap((round) => round.matches.filter((match) => isLeft(match) && match.schedule === null).map((match) => ({ round, match })));
+}
+
+/** Every match on hold, the groups' and the knockout's, as nothing else says where they went (D28). */
+export function heldMatches(tournament: Staged): PlacedMatch[] {
+  return allRounds(tournament).flatMap((round) => round.matches.filter(isHeld).map((match) => ({ round, match })));
 }
 
 /** Who marks a match, or null when there's nothing to say (D46). */
