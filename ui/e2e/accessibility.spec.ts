@@ -693,6 +693,46 @@ test("the screens of a tournament with groups, on a small phone too", async ({ p
   await expectNoViolations(page, "a group match, for its organiser");
 });
 
+test("running a tournament's groups, on a small phone too", async ({ page, api }) => {
+  const long = "Bartholomew Featherstonehaugh";
+  const groups = [[long, "Wolfeschlegelsteinhausen", "Cat", "Dan"], ["Eve", "Fay", "Gus", "Hal"]];
+  const mine = { creatorSubject: "sub-alice" };
+  const second = "00000000-0000-4000-8000-000000000002";
+  api.tournaments = [
+    groupsTournament({ ...mine, results: groupResults().with(7, { top: 0, bottom: 2 }) }, { groups }),
+    groupsTournament({ ...mine, tournamentId: second, schedule: { 9: { state: "live", board: 2, legs: { top: 1, bottom: 0 } } } }, { groups }),
+  ];
+  const press = (name: string | RegExp) => page.getByRole("button", { name }).first().click();
+  const checks: [string, string, () => Promise<void>][] = [
+    ["prompt", "/tournament?id=00000000-0000-4000-8000-000000000001", async () => {}],
+    ["bull", "/tournament?id=00000000-0000-4000-8000-000000000001&group=1", async () => {
+      await press("Record Nearest the Bull");
+      await press(/Featherstonehaugh$/);
+    }],
+    ["remove", `/tournament?id=${second}&group=2`, () => press("Remove a Player")],
+    ["remove-confirm", `/tournament?id=${second}&group=1`, async () => {
+      await press("Remove a Player");
+      await press(long);
+    }],
+    ["marker", `/tournament?id=${second}&group=1`, async () => {
+      await press(/^Group 1: Cat against Dan/);
+      await press("Change Marker");
+    }],
+  ];
+  const size = page.viewportSize()!;
+  for (const [name, address, open] of checks) {
+    await page.setViewportSize(size);
+    await page.goto(address);
+    await expect(page.getByRole("button", { name: name === "prompt" || name === "bull" ? "Record Nearest the Bull" : "Remove a Player" })).toBeVisible();
+    await open();
+    await expectNoViolations(page, `running a tournament's groups: ${name}`);
+    await page.setViewportSize({ width: 320, height: 568 });
+    const fits = () => page.evaluate(() => [document.documentElement, ...document.querySelectorAll("[role=alertdialog], [role=alertdialog] button")].every((element) => element.scrollWidth <= element.clientWidth));
+    await expect.poll(fits, name).toBe(true);
+    await page.screenshot({ path: test.info().outputPath(`${name}-320.png`) });
+  }
+});
+
 test("the screens for setting up a league", async ({ page, api }) => {
   await page.goto("/leagues/new");
   await page.getByRole("textbox", { name: "Code" }).fill("T-0000-0000-0000");

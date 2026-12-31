@@ -375,7 +375,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.tournament-service == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Its mutation tests alone can take 9 minutes on a slow runner, now that they cover groups.
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: tournament-service

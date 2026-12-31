@@ -2,7 +2,7 @@ import { newMatch } from "@/lib/match-requests";
 import type { Result, Side } from "@/lib/tournament";
 import type { Destination } from "@/lib/tournament-boards";
 import type { CreateTournamentRequest, TournamentEdit } from "@/lib/tournament-requests";
-import { renameSeat } from "@/test/fake-groups";
+import { chooseInGroupStage, recordInGroupStage, removeFromGroupStage, renameSeat } from "@/test/fake-groups";
 import { normaliseKey } from "@/lib/venues";
 import { answerLeagues, type FakeLeague } from "@/test/fake-leagues";
 import {
@@ -478,6 +478,8 @@ export class FakeMatchEngine {
       name?: string;
       to?: Destination;
       boardCount?: number;
+      seats?: number[];
+      marker?: number | "volunteer";
     } & Partial<TournamentEdit>;
     if (change.expectedVersion !== tournament.version) return json({ message: "Conflict" }, 409);
     if (method === "PUT" && segments.length === 2) {
@@ -492,6 +494,12 @@ export class FakeMatchEngine {
       tournament.scoring!.boardCount = change.boardCount!;
     } else if (method === "PUT" && segments[4] === "schedule") {
       moveInSchedule(tournament, Number(segments[3]), change.to!);
+    } else if (method === "PUT" && segments[4] === "bull") {
+      recordInGroupStage(tournament, change.seats!);
+    } else if (method === "PUT" && segments[4] === "marker") {
+      chooseInGroupStage(tournament, Number(segments[3]), change.marker!);
+    } else if (method === "DELETE" && segments[2] === "players") {
+      removeFromGroupStage(tournament, Number(segments[3]));
     } else if (method === "PUT" && segments[2] === "matches") {
       const index = Number(segments[3]);
       tournament.results[index] = change.result!;

@@ -97,6 +97,9 @@ export type BracketRound = z.infer<typeof RoundSchema>;
 
 const SeatSchema = z.object({ seat: z.number(), name: z.string() });
 
+/** A player of a tournament with groups, by their place in the draw. */
+export type Seat = z.infer<typeof SeatSchema>;
+
 const GroupRowSchema = z.object({
   seat: z.number(),
   name: z.string(),
@@ -125,6 +128,8 @@ const GroupSchema = z.object({
   matches: z.array(MatchSchema),
   /** Seats that need nearest the bull to separate them. */
   level: z.array(z.array(z.number())),
+  /** Those it has separated, best first. */
+  bulls: z.array(z.array(z.number())),
   /** The matches played, in the order they finished. */
   finished: z.array(z.number()),
   /** What its board plays after the match it has. */

@@ -5,12 +5,15 @@ import { useToast } from "@/hooks/use-toast";
 import { hasStatus } from "@/lib/api-request";
 import type { Result, Tournament } from "@/lib/tournament";
 import {
+  chooseMarker,
   deleteTournament,
   editTournament,
   fetchTournament,
   makeDraw,
   moveMatch,
+  recordBull,
   recordResult,
+  removePlayer,
   renamePlayer,
   setBoardCount,
   type TournamentEdit,
@@ -143,6 +146,11 @@ export function useTournament(tournamentId: string) {
       change("Change the Boards", (version) => setBoardCount(tournamentId, boardCount, version)),
     moveMatch: (matchIndex: number, to: Destination) =>
       change("Move the Match", (version) => moveMatch(tournamentId, matchIndex, to, version)),
+    recordBull: (group: number, seats: number[]) =>
+      change("Save Nearest the Bull", (version) => recordBull(tournamentId, group, seats, version)),
+    chooseMarker: (matchIndex: number, marker: number | "volunteer") =>
+      change("Change the Marker", (version) => chooseMarker(tournamentId, matchIndex, marker, version)),
+    removePlayer: (seat: number) => change("Remove the Player", (version) => removePlayer(tournamentId, seat, version)),
     /** Not a change to the tournament itself, so there's no version to be out of date. */
     unpair: async (board: number): Promise<void> => {
       setIsSaving(true);

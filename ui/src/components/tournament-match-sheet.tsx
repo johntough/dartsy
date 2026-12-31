@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BarChart3, Eye, ListRestart, Move, Pause, Pencil, SquarePen, XCircle } from "lucide-react";
+import { BarChart3, Eye, ListRestart, Move, Pause, Pencil, SquarePen, UserRoundPen, XCircle } from "lucide-react";
 import TournamentResultDialog from "@/components/tournament-result-dialog";
 import {
   AlertDialog,
@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import type { ChangeOutcome } from "@/hooks/use-tournament";
 import { type BracketMatch, type BracketRound, type Result, scoreText, type Tournament } from "@/lib/tournament";
 import { type Destination, isLive, isWatchable, matchStatus } from "@/lib/tournament-boards";
-import { markerText, matchLock, movesFor } from "@/lib/tournament-groups";
+import { hasMarkerChoice, markerChoices, markerText, matchLock, movesFor } from "@/lib/tournament-groups";
 import { cn } from "@/lib/utils";
 
 interface TournamentMatchSheetProps {
@@ -27,6 +27,8 @@ interface TournamentMatchSheetProps {
   onViewStats: () => void;
   onSaveResult: (result: Result | null) => Promise<ChangeOutcome>;
   onMove: (to: Destination) => Promise<ChangeOutcome>;
+  /** Who marks it: a player's seat, or a volunteer (spec: group-tournaments, D45). */
+  onChooseMarker: (marker: number | "volunteer") => Promise<ChangeOutcome>;
   onRename: (name: string) => void;
   /** Opens the match to watch it as it's played (spec: tournament-live-viewing, D15). */
   onWatch: () => void;
@@ -47,11 +49,12 @@ export default function TournamentMatchSheet({
   onViewStats,
   onSaveResult,
   onMove,
+  onChooseMarker,
   onRename,
   onWatch,
   onClose,
 }: TournamentMatchSheetProps) {
-  const [panel, setPanel] = useState<"match" | "result" | "move" | "abandon">("match");
+  const [panel, setPanel] = useState<"match" | "result" | "move" | "marker" | "abandon">("match");
   const lock = matchLock(tournament, match);
   const live = isLive(match);
   const canMove = match.state === "ready" && !live;
@@ -61,9 +64,13 @@ export default function TournamentMatchSheet({
     if ((await onMove(to)) !== "failed") onClose();
   };
   const back = () => setPanel("match");
+  const canChooseMarker = hasMarkerChoice(tournament, match);
+  const chooseMarker = async (marker: number | "volunteer") => {
+    if ((await onChooseMarker(marker)) !== "failed") back();
+  };
 
   // A match that started, finished or was moved while this was open goes back to what can be done with it now.
-  const isPossible = { match: true, result: lock === null, move: canMove, abandon: live };
+  const isPossible = { match: true, result: lock === null, move: canMove, marker: canChooseMarker, abandon: live };
   if (!isPossible[panel]) setPanel("match");
 
   if (panel === "result") {
@@ -116,6 +123,44 @@ export default function TournamentMatchSheet({
               )}
             </Button>
           ))}
+        </div>
+        <AlertDialogFooter>
+          <Button variant="outline" className="h-12" onClick={back} disabled={isSaving}>
+            Cancel
+          </Button>
+        </AlertDialogFooter>
+      </Frame>
+    );
+  }
+
+  if (panel === "marker") {
+    return (
+      <Frame title="Who's marking?" description={`${match.top} v ${match.bottom}`} onClose={back}>
+        <div className="space-y-4">
+          {match.marker?.kind !== "volunteer" && (
+            <Button variant="outline" className="h-12 w-full text-base" disabled={isSaving} onClick={() => chooseMarker("volunteer")}>
+              Volunteer
+            </Button>
+          )}
+          {markerChoices(tournament, match).map(({ name, players }) => (
+            <section key={name} aria-label={name}>
+              <h3 className="mb-1 text-sm font-semibold text-muted-foreground">{name}</h3>
+              <div className="grid grid-cols-2 gap-2">
+                {players.map((player) => (
+                  <Button
+                    key={player.seat}
+                    variant="outline"
+                    className="h-auto min-h-12 whitespace-normal py-2 text-base"
+                    disabled={isSaving}
+                    onClick={() => chooseMarker(player.seat)}
+                  >
+                    <span className="min-w-0 wrap-anywhere">{player.name}</span>
+                  </Button>
+                ))}
+              </div>
+            </section>
+          ))}
+          <p className="text-center text-sm text-muted-foreground">Anyone playing or marking on a board isn&apos;t listed.</p>
         </div>
         <AlertDialogFooter>
           <Button variant="outline" className="h-12" onClick={back} disabled={isSaving}>
@@ -188,6 +233,11 @@ export default function TournamentMatchSheet({
             )}
             {lock === "knockoutStarted" && (
               <p className="text-center text-sm text-muted-foreground">Group results can&apos;t be changed once the knockout has started.</p>
+            )}
+            {canChooseMarker && (
+              <Action icon={UserRoundPen} onClick={() => setPanel("marker")} disabled={isSaving}>
+                {match.marker?.kind === "player" || match.marker?.kind === "volunteer" ? "Change Marker" : "Choose a Marker"}
+              </Action>
             )}
             {choices.length > 0 && (
               <Action icon={Move} onClick={() => setPanel("move")} disabled={isSaving}>

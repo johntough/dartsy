@@ -1,11 +1,12 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { CalendarDays, ChevronRight, Loader2, MapPin, Share2, Trophy, User } from "lucide-react";
+import { CalendarDays, ChevronRight, Crosshair, Loader2, MapPin, Share2, Trophy, User, UserMinus } from "lucide-react";
 import RenamePlayerDialog from "@/components/rename-player-dialog";
 import TournamentBracket, { type MatchOpener } from "@/components/tournament-bracket";
 import TournamentChampionSheet from "@/components/tournament-champion-sheet";
 import { GroupPage, GroupTables, OnNow, TournamentTabs } from "@/components/tournament-groups";
+import { BullDialog, BullPrompts, RemovePlayerDialog } from "@/components/tournament-group-dialogs";
 import TournamentManagePanel from "@/components/tournament-manage-panel";
 import TournamentMatchSheet from "@/components/tournament-match-sheet";
 import TournamentMatchStats from "@/components/tournament-match-stats";
@@ -18,7 +19,18 @@ import { useShare } from "@/hooks/use-share";
 import { type ChangeOutcome, useTournament } from "@/hooks/use-tournament";
 import { type BracketMatch, drawnPlayers, lineOf, scoringText, type Tournament, tournamentPath } from "@/lib/tournament";
 import { type Destination, findMatch, isWatchable } from "@/lib/tournament-boards";
-import { allRounds, groupPath, isTournamentTab, knockoutWait, openingTab, type TournamentTab } from "@/lib/tournament-groups";
+import {
+  allRounds,
+  bullTies,
+  groupPath,
+  isTournamentTab,
+  knockoutWait,
+  listed,
+  openingTab,
+  removablePlayers,
+  tieKey,
+  type TournamentTab,
+} from "@/lib/tournament-groups";
 import type { TournamentEdit } from "@/lib/tournament-requests";
 import { formatStart, type Phase, phaseOf } from "@/lib/tournament-time";
 
@@ -58,7 +70,7 @@ export default function TournamentView({
   onGroup = nothing,
   onBackToGroups = nothing,
 }: TournamentViewProps) {
-  const { state, isSaving, retry, refresh, makeDraw, edit, saveResult, rename, remove, setBoardCount, moveMatch, unpair } =
+  const { state, isSaving, retry, refresh, makeDraw, edit, saveResult, rename, remove, setBoardCount, moveMatch, recordBull, chooseMarker, removePlayer, unpair } =
     useTournament(tournamentId);
   /** The match whose stats have taken the bracket's place. */
   const [statsIndex, setStatsIndex] = useState<number | null>(null);
@@ -137,6 +149,9 @@ export default function TournamentView({
           }}
           onSetBoardCount={setBoardCount}
           onMoveMatch={moveMatch}
+          onRecordBull={recordBull}
+          onChooseMarker={chooseMarker}
+          onRemovePlayer={removePlayer}
           onUnpair={unpair}
           onRefresh={refresh}
           onViewStats={viewStats}
@@ -166,6 +181,9 @@ interface DetailsProps {
   onDelete: () => void;
   onSetBoardCount: (boardCount: number) => void;
   onMoveMatch: (matchIndex: number, to: Destination) => Promise<ChangeOutcome>;
+  onRecordBull: (group: number, seats: number[]) => Promise<ChangeOutcome>;
+  onChooseMarker: (matchIndex: number, marker: number | "volunteer") => Promise<ChangeOutcome>;
+  onRemovePlayer: (seat: number) => Promise<ChangeOutcome>;
   onUnpair: (board: number) => void;
   onRefresh: () => void;
   onViewStats: (matchIndex: number) => void;
@@ -196,6 +214,9 @@ function Details({
   onDelete,
   onSetBoardCount,
   onMoveMatch,
+  onRecordBull,
+  onChooseMarker,
+  onRemovePlayer,
   onUnpair,
   onRefresh,
   onViewStats,
@@ -211,6 +232,9 @@ function Details({
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [showsChampion, setShowsChampion] = useState(false);
+  /** The tie nearest the bull is being recorded for. */
+  const [bullKey, setBullKey] = useState<string | null>(null);
+  const [isRemoving, setIsRemoving] = useState(false);
 
   const isScored = tournament.scoring !== null;
   // Its creator, or someone they invited (spec: group-tournaments, D51).
@@ -224,6 +248,13 @@ function Details({
 
   const isDrawn = tournament.status !== "upcoming";
   const groupStage = isDrawn ? tournament.groupStage : undefined;
+  // As last loaded too: one that's no longer level, or a knockout that has started, closes what's open.
+  const ties = isAdministrator && isDrawn ? bullTies(tournament) : [];
+  const tie = ties.find((one) => tieKey(one) === bullKey);
+  const removable = isAdministrator && groupStage !== undefined && group !== null ? removablePlayers(tournament, group) : [];
+  // For good, rather than until there's something to show again.
+  if (bullKey !== null && tie === undefined) setBullKey(null);
+  if (isRemoving && removable.length === 0) setIsRemoving(false);
   const isComplete = tournament.status === "complete";
   // Where it opened, if the address doesn't say: it doesn't move on by itself while someone's reading it.
   const [openedOn, setOpenedOn] = useState<TournamentTab | null>(null);
@@ -268,6 +299,7 @@ function Details({
           }}
           onSaveResult={(result) => onSaveResult(selected.match.index, result)}
           onMove={(to) => onMoveMatch(selected.match.index, to)}
+          onChooseMarker={(marker) => onChooseMarker(selected.match.index, marker)}
           onRename={setRenaming}
           onWatch={() => onWatch(selected.match.index)}
           onClose={closeMatch}
@@ -306,6 +338,30 @@ function Details({
         />
       )}
 
+      {tie !== undefined && (
+        <BullDialog
+          key={bullKey}
+          tie={tie}
+          isSaving={isSaving}
+          onSave={async (seats) => {
+            if ((await onRecordBull(tie.group, seats)) !== "failed") setBullKey(null);
+          }}
+          onClose={() => setBullKey(null)}
+        />
+      )}
+
+      {isRemoving && (
+        <RemovePlayerDialog
+          group={groupStage!.groups[group! - 1]!.name}
+          players={removable}
+          isSaving={isSaving}
+          onRemove={async (seat) => {
+            if ((await onRemovePlayer(seat)) !== "failed") setIsRemoving(false);
+          }}
+          onClose={() => setIsRemoving(false)}
+        />
+      )}
+
       {/* Gone with the champion if the final is cleared, and while one of its matches is open. */}
       {showsChampion && tournament.champion !== null && !isHidden && (
         <TournamentChampionSheet
@@ -319,13 +375,50 @@ function Details({
   );
 
   if (groupStage !== undefined && group !== null) {
+    const groupTies = ties.filter((one) => one.group === group);
     return (
       <TournamentScreen title={groupStage.groups[group - 1]!.name} backLabel="Back to Groups" onBack={onBackToGroups} wide>
         <div className="mb-4 flex flex-wrap items-center gap-3 px-2">
           <p className="min-w-0 text-muted-foreground wrap-break-word">{tournament.name}</p>
           {shareButton}
         </div>
-        <GroupPage tournament={{ ...tournament, groupStage }} group={group} opener={opener} />
+        <GroupPage tournament={{ ...tournament, groupStage }} group={group} opener={opener}>
+          {(groupTies.length > 0 || removable.length > 0) && (
+            <section aria-labelledby="manageGroup" className="space-y-3 rounded-md border p-3">
+              <h2 id="manageGroup" className="font-semibold">
+                Manage Group
+              </h2>
+              <BullPrompts ties={groupTies} isSaving={isSaving} onRecord={(one) => setBullKey(tieKey(one))} />
+              <div className="flex flex-wrap gap-2">
+                {groupTies
+                  .filter(({ isDecided }) => isDecided)
+                  .map((one) => (
+                    <Button
+                      key={tieKey(one)}
+                      variant="outline"
+                      className="h-auto min-h-12 whitespace-normal py-2 text-base"
+                      onClick={() => setBullKey(tieKey(one))}
+                      disabled={isSaving}
+                    >
+                      <Crosshair className="mr-2 h-5 w-5 shrink-0" />
+                      <span className="min-w-0 wrap-anywhere">Change Nearest the Bull: {listed(one.players.map(({ name }) => name))}</span>
+                    </Button>
+                  ))}
+                {removable.length > 0 && (
+                  <Button
+                    variant="outline"
+                    className="h-12 text-base text-red-700 dark:text-red-300"
+                    onClick={() => setIsRemoving(true)}
+                    disabled={isSaving}
+                  >
+                    <UserMinus className="mr-2 h-5 w-5" />
+                    Remove a Player
+                  </Button>
+                )}
+              </div>
+            </section>
+          )}
+        </GroupPage>
         {dialogs}
       </TournamentScreen>
     );
@@ -369,6 +462,7 @@ function Details({
             onAdministrators={onAdministrators}
           />
         )}
+        <BullPrompts ties={ties} isSaving={isSaving} onRecord={(one) => setBullKey(tieKey(one))} />
         {tournament.champion !== null && (
           <button
             type="button"

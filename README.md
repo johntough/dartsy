@@ -381,7 +381,8 @@ Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, 
   Scored on boards (`tournament-boards.test.tsx`): refreshing every 30 seconds, a match's sheet and stats, holding,
   moving and abandoning matches, the boards and pairing them, and the winner's stats. And who runs one
   (`tournament-administrators.test.tsx`): inviting, removing and becoming an administrator, and what one can do. With
-  groups (`tournament-groups.test.tsx`): the tabs, a group's page, and managing its matches.
+  groups (`tournament-groups.test.tsx`): the tabs, a group's page, managing its matches, choosing markers, removing a
+  player, and recording nearest the bull.
 - **`components/league-wizard.test.tsx`, `components/league-screens.test.tsx`**: making a league and a season, with the codes
   they need, an address taken at any point, and a league changed elsewhere; and the fixture editor: adding, changing, swapping, moving, deleting
   and undoing, saving several divisions, going live, and changes kept when it's closed.

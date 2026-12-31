@@ -1,4 +1,4 @@
-import { type BracketMatch, type BracketRound, type Group, type GroupRow, type Marker, type Tournament, tournamentPath } from "@/lib/tournament";
+import { type BracketMatch, type BracketRound, type Group, type GroupRow, type Marker, type Seat, type Tournament, tournamentPath } from "@/lib/tournament";
 import { type BoardChoice, boardChoices, boardNumbers, isLive, matchOnBoard, resultLock } from "@/lib/tournament-boards";
 
 /*
@@ -158,9 +158,12 @@ function oneOf(round: string): string {
 export function matchLock(tournament: Staged, match: BracketMatch): ReturnType<typeof resultLock> | "knockoutStarted" {
   if (!isGroupMatch(tournament, match)) return resultLock(tournament.rounds, match);
   if (isLive(match)) return "live";
-  const hasStarted = tournament.rounds.some(({ matches }) => matches.some((other) => other.result !== null || isLive(other)));
-  return hasStarted ? "knockoutStarted" : null;
+  return hasKnockoutStarted(tournament) ? "knockoutStarted" : null;
 }
+
+/** From when nothing about the groups can change (D15, D24, D37). */
+const hasKnockoutStarted = ({ rounds }: Pick<Tournament, "rounds">) =>
+  rounds.some(({ matches }) => matches.some((match) => match.result !== null || isLive(match)));
 
 /**
  * The boards a match can be moved to. A group's goes to its own board, ahead of any waiting there, or to a free one whose
@@ -189,4 +192,69 @@ export function movesFor(tournament: Pick<Tournament, "groupStage" | "rounds" | 
 export function groupOfRound(round: string | undefined): number | null {
   const number = round?.match(/^Group (\d)/)?.[1];
   return number === undefined ? null : Number(number);
+}
+
+/** Players of a group level but for nearest the bull (D35): in the order they finished in, if it's been thrown for. */
+export interface BullTie {
+  /** From 1. */
+  group: number;
+  name: string;
+  players: Seat[];
+  isDecided: boolean;
+}
+
+/** What nearest the bull can be recorded for, or changed: until the knockout starts (D37). */
+export function bullTies(tournament: Staged): BullTie[] {
+  const { groupStage } = tournament;
+  if (groupStage === undefined || hasKnockoutStarted(tournament)) return [];
+  return groupStage.groups.flatMap(({ name, table, level, bulls }, i) => {
+    const tie = (isDecided: boolean) => (seats: readonly number[]) => ({
+      group: i + 1,
+      name,
+      players: table.filter(({ seat }) => seats.includes(seat)).map(toSeat),
+      isDecided,
+    });
+    return [...level.map(tie(false)), ...bulls.map(tie(true))];
+  });
+}
+
+/** What tells one tie from another, whatever order its players are in. */
+export const tieKey = ({ players }: Pick<BullTie, "players">) =>
+  players
+    .map(({ seat }) => seat)
+    .toSorted((a, b) => a - b)
+    .join();
+
+const toSeat = ({ seat, name }: Seat): Seat => ({ seat, name });
+
+/**
+ * Who can be removed from a group, numbered from 1 (D15): nobody once the knockout has started, or if too few would be left
+ * to go through. Someone in a live match can be once it's stopped.
+ */
+export function removablePlayers(tournament: Staged, group: number): (Seat & { isPlaying: boolean })[] {
+  const { groupStage } = tournament;
+  const { table, matches } = groupStage!.groups[group - 1]!;
+  if (hasKnockoutStarted(tournament) || table.length <= groupStage!.advancing) return [];
+  const playing = matches.filter(isLive).flatMap(({ top, bottom }) => [top, bottom]);
+  return table.map((row) => ({ ...toSeat(row), isPlaying: playing.includes(row.name) }));
+}
+
+/** Whether who marks a match can be chosen: until it ends (D45). */
+export const hasMarkerChoice = ({ groupStage }: Pick<Tournament, "groupStage">, match: BracketMatch) => groupStage !== undefined && isLeft(match);
+
+/**
+ * Who else could mark a match, by group, its own group first (D42, D45): anyone who isn't playing in it, or playing or
+ * marking on any board, waiting or live.
+ */
+export function markerChoices(tournament: Staged, match: BracketMatch): { name: string; players: Seat[] }[] {
+  const onBoards = allRounds(tournament)
+    .flatMap(({ matches }) => matches)
+    .filter(({ schedule }) => schedule !== null && schedule.state !== "held");
+  const playing = [match, ...onBoards].flatMap(({ top, bottom }) => [top, bottom]);
+  const marking = [match, ...onBoards].map(({ marker }) => (marker?.kind === "player" ? marker.seat : null));
+  const isOwn = ({ matches }: Group) => matches.some(({ index }) => index === match.index);
+  return tournament
+    .groupStage!.groups.toSorted((a, b) => Number(isOwn(b)) - Number(isOwn(a)))
+    .map(({ name, table }) => ({ name, players: table.filter((row) => !playing.includes(row.name) && !marking.includes(row.seat)).map(toSeat) }))
+    .filter(({ players }) => players.length > 0);
 }

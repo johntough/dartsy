@@ -304,7 +304,7 @@ describe("for whoever runs it", () => {
     expect(screen.getByRole("button", { name: /Ann against Dan. Waiting on Board 2/ })).toBeInTheDocument();
 
     await openMatch(/Ann against Bob/);
-    expect(actions()).toEqual(["Rename Ann", "Rename Bob", "Enter Result", "Put on Hold", "Close"]);
+    expect(actions()).toEqual(["Rename Ann", "Rename Bob", "Enter Result", "Change Marker", "Put on Hold", "Close"]);
     await userEvent.click(within(sheet()).getByRole("button", { name: "Enter Result" }));
     await userEvent.click(within(sheet()).getAllByRole("button", { name: /Walkover|walkover/ })[0]!);
     await userEvent.click(within(sheet()).getByRole("button", { name: /Save/ }));
@@ -365,5 +365,208 @@ describe("for whoever runs it", () => {
     await userEvent.click(within(sheet()).getByRole("button", { name: "View Stats" }));
     await userEvent.click((await screen.findAllByRole("button", { name: /^Back/ }))[0]!);
     expect(await screen.findByRole("heading", { level: 1, name: "Group 1" })).toBeInTheDocument();
+  });
+});
+
+describe("nearest the bull, for whoever runs it (D35, D37)", () => {
+  /** Ann, Bob and Cat beat each other in a circle. */
+  const circle = (knockout?: FakeTournament["results"]) => groupResults(knockout).with(7, { top: 0, bottom: 2 });
+  const prompt = () => screen.queryByRole("region", { name: "Nearest the bull in Group 1" });
+  const choice = (name: string) => within(sheet()).getByRole("button", { name: new RegExp(`${name}$`) });
+  const places = () => ["Ann", "Bob", "Cat"].map((name) => choice(name).textContent);
+  const save = () => within(sheet()).getByRole("button", { name: "Save" });
+
+  it("is asked for on the tournament's page, and brings on the knockout", async () => {
+    await show(groupsTournament({ ...MINE, results: circle() }));
+    expect(tab("Knockout")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Waiting for nearest the bull in Group 1.")).toBeInTheDocument();
+    expect(prompt()).toHaveTextContent("Nearest the bull needed in Group 1: Ann, Bob and Cat. The knockout can't be drawn until it's decided.");
+
+    await click("Record Nearest the Bull");
+    expect(within(sheet()).getByText("Group 1. Select the players in order, nearest first.")).toBeInTheDocument();
+    expect(places()).toEqual(["–Ann", "–Bob", "–Cat"]);
+    expect(save()).toBeDisabled();
+    await userEvent.click(choice("Bob"));
+    expect(places()).toEqual(["–Ann", "1Bob", "–Cat"]);
+    expect(save()).toBeDisabled();
+    // The last falls into place, and choosing again takes someone out.
+    await userEvent.click(choice("Cat"));
+    expect(places()).toEqual(["3Ann", "1Bob", "2Cat"]);
+    await userEvent.click(choice("Bob"));
+    expect(places()).toEqual(["–Ann", "–Bob", "1Cat"]);
+    await userEvent.click(choice("Ann"));
+    expect(places()).toEqual(["2Ann", "3Bob", "1Cat"]);
+    await userEvent.click(save());
+
+    expect(await screen.findByRole("button", { name: /^Semi-finals: Cat against Fay/ })).toBeInTheDocument();
+    expect(prompt()).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("can be recorded on the group's page, and changed until the knockout starts", async () => {
+    const cup = groupsTournament({ ...MINE, results: circle() });
+    await show(cup, `${PATH}&group=1`);
+    await click("Record Nearest the Bull");
+    await userEvent.click(choice("Cat"));
+    await userEvent.click(choice("Bob"));
+    await userEvent.click(save());
+    expect(await screen.findByText("Decided by nearest the bull: Cat, Bob and Ann.")).toBeInTheDocument();
+
+    await click("Change Nearest the Bull: Cat, Bob and Ann");
+    await userEvent.click(choice("Ann"));
+    await userEvent.click(choice("Bob"));
+    await userEvent.click(save());
+    expect(await screen.findByText("Decided by nearest the bull: Ann, Bob and Cat.")).toBeInTheDocument();
+    expect(cup.groupStage!.bulls).toEqual([[0, 1, 2]]);
+  });
+
+  it("takes one choice between two", async () => {
+    // Ann has the best average of the three, and Bob and Cat's are the same.
+    const thrown = (darts: number) => ({ top: [501, darts] as [number, number], bottom: [300, 20] as [number, number] });
+    const cup = groupsTournament({ ...MINE, results: circle() }, { totals: { 4: thrown(15), 6: thrown(20), 8: thrown(20) } });
+    await show(cup, `${PATH}&group=1`);
+    await click("Record Nearest the Bull");
+    expect(within(sheet()).getByText("Group 1. Select who was nearest.")).toBeInTheDocument();
+    await userEvent.click(choice("Cat"));
+    expect(["Bob", "Cat"].map((name) => choice(name).textContent)).toEqual(["2Bob", "1Cat"]);
+    await userEvent.click(save());
+    expect(await screen.findByText("Decided by nearest the bull: Cat and Bob.")).toBeInTheDocument();
+    expect(cup.groupStage!.bulls).toEqual([[2, 1]]);
+  });
+
+  it("goes when another administrator has recorded it, or it isn't needed any more", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const cup = groupsTournament({ ...MINE, results: circle() });
+    await show(cup, `${PATH}&group=1`);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(screen.getByRole("button", { name: "Record Nearest the Bull" }));
+    cup.results[7] = TOP;
+    fillBoards(cup);
+    cup.version++;
+    await act(() => vi.advanceTimersByTimeAsync(SCORED_REFRESH_MS));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(prompt()).toBeNull();
+  });
+
+  it("isn't offered to anyone else", async () => {
+    await show(groupsTournament({ results: circle() }), `${PATH}&group=1`);
+    expect(prompt()).toBeNull();
+    expect(screen.queryByRole("region", { name: "Manage Group" })).toBeNull();
+    expect(screen.getByText("Nearest the bull needed: Ann, Bob and Cat.")).toBeInTheDocument();
+  });
+
+  it("isn't offered once the knockout has started", async () => {
+    await show(groupsTournament({ ...MINE, results: circle([TOP, null, null]) }, { bulls: [[2, 0, 1]] }), `${PATH}&group=1`);
+    expect(screen.getByText("Decided by nearest the bull: Cat, Ann and Bob.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Manage Group" })).toBeNull();
+  });
+
+  it("stays open if it couldn't be saved", async () => {
+    await show(groupsTournament({ ...MINE, results: circle() }));
+    await click("Record Nearest the Bull");
+    await userEvent.click(choice("Cat"));
+    await userEvent.click(choice("Bob"));
+    api.fail("PUT", /\/bull$/, 500);
+    await userEvent.click(save());
+    await waitFor(() => expect(toasts.at(-1)).toMatchObject({ title: "Couldn't Save Nearest the Bull" }));
+    expect(places()).toEqual(["3Ann", "2Bob", "1Cat"]);
+    await userEvent.click(within(sheet()).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await click("Record Nearest the Bull");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+describe("removing a player, for whoever runs it (D15)", () => {
+  const inSheet = (name: string | RegExp) => within(sheet()).getByRole("button", { name });
+
+  it("takes them out of the table and every match, once it's confirmed", async () => {
+    await show(groupsTournament({ ...MINE, schedule: { 3: live(1) } }), `${PATH}&group=1`);
+    await click("Remove a Player");
+    expect(inSheet(/^Bob\s*Playing now$/)).toBeDisabled();
+    expect(within(sheet()).getByText("To remove someone who's playing, abandon their match first.")).toBeInTheDocument();
+
+    await userEvent.click(inSheet("Dan"));
+    expect(within(sheet()).getByRole("heading", { name: "Remove Dan?" })).toBeInTheDocument();
+    await userEvent.click(inSheet("Back"));
+    await userEvent.click(inSheet("Cancel"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await click("Remove a Player");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await click("Remove a Player");
+    await userEvent.click(inSheet("Dan"));
+    expect(within(sheet()).getByText(/^None of their matches will count, played or not/)).toBeInTheDocument();
+    await userEvent.click(inSheet("Remove Player"));
+
+    expect(await screen.findByText("Dan was removed. None of their matches count.")).toBeInTheDocument();
+    expect(rows(screen.getByRole("table")).map((row) => row[1])).toHaveLength(3);
+    expect(within(region("Fixtures")).queryByRole("button", { name: /Dan/ })).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("isn't offered when too few would be left", async () => {
+    await show(groupsTournament(MINE, { removed: [0, 1] }), `${PATH}&group=1`);
+    expect(screen.queryByRole("button", { name: "Remove a Player" })).toBeNull();
+  });
+
+  it("closes if the player can't be removed any more", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const cup = groupsTournament(MINE);
+    await show(cup, `${PATH}&group=1`);
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    await user.click(screen.getByRole("button", { name: "Remove a Player" }));
+    cup.groupStage!.removed = [0, 1];
+    fillBoards(cup);
+    cup.version++;
+    await act(() => vi.advanceTimersByTimeAsync(SCORED_REFRESH_MS));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+});
+
+describe("choosing a marker, for whoever runs it (D42, D45)", () => {
+  const inSheet = (name: string | RegExp) => within(sheet()).getByRole("button", { name });
+  const offered = () => within(sheet()).getAllByRole("button").map((button) => button.textContent);
+
+  it("offers a volunteer, or anyone who isn't playing or marking, and shows who was chosen", async () => {
+    await show(groupsTournament({ ...MINE, schedule: { 3: live(1) } }), `${PATH}&group=1`);
+    await click(/Bob 1, Cat 0/);
+    expect(within(sheet()).getByText("Marker: Ann")).toBeInTheDocument();
+    await userEvent.click(inSheet("Change Marker"));
+    expect(offered()).toEqual(["Volunteer", "Dan", "Hal", "Cancel"]);
+
+    await userEvent.click(inSheet("Hal"));
+    expect(await within(sheet()).findByText("Marker: Hal")).toBeInTheDocument();
+    await userEvent.click(inSheet("Change Marker"));
+    await userEvent.click(inSheet("Volunteer"));
+    expect(await within(sheet()).findByText("Marker: a volunteer")).toBeInTheDocument();
+    await userEvent.click(inSheet("Change Marker"));
+    expect(offered()).not.toContain("Volunteer");
+    await userEvent.click(inSheet("Cancel"));
+    expect(inSheet("Change Marker")).toBeInTheDocument();
+  });
+
+  it("asks for one when it's needed", async () => {
+    const results = Array(15).fill(null).fill(TOP, 9);
+    await show(groupsTournament({ ...MINE, results, schedule: { 3: live(1), 4: live(2) } }), `${PATH}&group=1`);
+    await click(/Ann 1, Dan 0/);
+    expect(within(sheet()).getByText("Marker needed")).toBeInTheDocument();
+    await userEvent.click(inSheet("Choose a Marker"));
+    expect(offered()).toEqual(["Volunteer", "Eve", "Fay", "Gus", "Hal", "Cancel"]);
+    await userEvent.click(inSheet("Gus"));
+    expect(await within(sheet()).findByText("Marker: Gus")).toBeInTheDocument();
+  });
+
+  it("isn't offered once the match has been played", async () => {
+    await show(groupsTournament({ ...MINE, results: Array(15).fill(null).with(3, TOP) }), `${PATH}&group=1`);
+    await click(/Bob 2, Cat 0/);
+    expect(within(sheet()).queryByRole("button", { name: /Marker/ })).toBeNull();
+  });
+
+  it("isn't offered to someone following", async () => {
+    await show(groupsTournament(), `${PATH}&group=1`);
+    await click(/Ann against Bob/);
+    expect(within(sheet()).queryByRole("button", { name: /Marker/ })).toBeNull();
   });
 });

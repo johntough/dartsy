@@ -30,7 +30,7 @@ import {
   resultLock,
   statsCoverage,
 } from "@/lib/tournament-boards";
-import { boardsNow, groupMatches, groupOfRound, openingTab } from "@/lib/tournament-groups";
+import { boardsNow, bullTies, groupMatches, groupOfRound, markerChoices, openingTab, removablePlayers } from "@/lib/tournament-groups";
 import type { CreateTournamentRequest, TournamentEdit } from "@/lib/tournament-requests";
 import { type Phase, phaseOf, toStartsAt } from "@/lib/tournament-time";
 import { boardNumber, boardOf, matchIndexOf, readBoardView, readToken, toBoard } from "@/lib/board-device";
@@ -479,13 +479,37 @@ describe("tournament-service's responses, read by the UI", () => {
     expect(view).toMatchObject({ marker: { kind: "player" }, upNext: { marker: { kind: "player" } } });
     expect(groupOfRound(view.match.round)).toBe(1);
 
-    for (const group of tournament.groupStage!.groups) {
+    const [match] = tournament.groupStage!.groups[0]!.matches;
+    const free = markerChoices(tournament, match!)[0]!.players[0]!;
+    const marked = await call("PUT", `/tournaments/${ID}/matches/${match!.index}/marker`, { marker: free.seat, expectedVersion: tournament.version });
+    tournament = readTournament(marked);
+    expect(tournament.groupStage!.groups[0]!.matches[0]!.marker).toEqual({ kind: "player", ...free });
+
+    const gone = removablePlayers(tournament, 2)[0]!;
+    tournament = readTournament(await call("DELETE", `/tournaments/${ID}/players/${gone.seat}`, { expectedVersion: tournament.version }));
+    expect(tournament.groupStage!.groups[1]!.removed).toEqual([{ seat: gone.seat, name: gone.name }]);
+
+    // Three in a circle in what's left of Group 2.
+    const circle = tournament.groupStage!.groups[1]!.matches.filter(({ state }) => state === "ready");
+    const [a, b] = [circle[0]!.top, circle[0]!.bottom];
+    const beats = (top: string, bottom: string) => (top === a && bottom === b) || (top === b && bottom !== a) || (top !== b && bottom === a);
+    for (const { index, top, bottom } of circle) {
+      const result = { walkover: beats(top!, bottom!) ? "top" : "bottom" };
+      tournament = readTournament(await call("PUT", `/tournaments/${ID}/matches/${index}`, { result, expectedVersion: tournament.version }));
+    }
+    const [tie] = bullTies(tournament);
+    expect(tie).toMatchObject({ group: 2, isDecided: false });
+    const seats = tie!.players.map(({ seat }) => seat).toReversed();
+    tournament = readTournament(await call("PUT", `/tournaments/${ID}/groups/2/bull`, { seats, expectedVersion: tournament.version }));
+    expect(bullTies(tournament)[0]).toMatchObject({ isDecided: true, players: seats.map((seat) => ({ seat })) });
+
+    for (const group of tournament.groupStage!.groups.slice(0, 1)) {
       for (const { index } of group.matches) {
         const result = { walkover: "top" };
         tournament = readTournament(await call("PUT", `/tournaments/${ID}/matches/${index}`, { result, expectedVersion: tournament.version }));
       }
     }
-    expect(tournament.groupStage!.groups.map(({ finished }) => finished.length)).toEqual([6, 6]);
+    expect(tournament.groupStage!.groups.map(({ finished }) => finished.length)).toEqual([6, 3]);
     const name = tournament.groupStage!.groups[1]!.table[0]!.name;
     tournament = readTournament(await call("PUT", `/tournaments/${ID}/players/${lineOf(tournament, name)}`, { name: "Zed", expectedVersion: tournament.version }));
     expect(lineOf(tournament, "Zed")).not.toBeNull();
