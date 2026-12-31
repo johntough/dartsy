@@ -57,6 +57,8 @@ export interface FakeTournament {
   played?: Record<number, MatchData>;
   /** With groups before its knockout: `results` then has every match, and `lines` is empty. Before the draw, its groups are. */
   groupStage?: FakeGroupStage;
+  /** With groups only: whether anyone with the link can view it once it's drawn. */
+  isPublic?: boolean;
   /** What GET /board adds for one with groups. */
   calls?: BoardCalls;
   /** What GET .../champion answers. */
@@ -129,7 +131,7 @@ export function view(tournament: FakeTournament, callerSubject: string): Tournam
       }),
     }),
   };
-  if (tournament.groupStage !== undefined) return { ...details, ...scored, isCreator, manage, ...groupStageView(tournament) };
+  if (tournament.groupStage !== undefined) return { ...details, ...scored, isCreator, manage, isPublic: tournament.isPublic === true, ...groupStageView(tournament) };
   if (tournament.players !== undefined) {
     const { players } = tournament;
     return { ...details, ...scored, isCreator, manage, playerCount: players.length, status: "upcoming", champion: null, players, rounds: [] };

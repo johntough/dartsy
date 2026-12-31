@@ -54,6 +54,16 @@ describe("auth", () => {
     expect(headers.get("Content-Type")).toBe("application/json");
   });
 
+  it("reads what's public without asking who is signed in", async () => {
+    amplify.fetchAuthSession.mockRejectedValue(new Error("refresh failed"));
+    const { openFetch } = await import("@/lib/auth");
+
+    expect(await (await openFetch("https://api.test/public/tournaments/1")).text()).toBe("ok");
+
+    expect(fetchMock.mock.calls).toEqual([["https://api.test/public/tournaments/1"]]);
+    expect(amplify.fetchAuthSession).not.toHaveBeenCalled();
+  });
+
   it("gives the ID token for live viewing's Event API, which doesn't take access tokens", async () => {
     const { getIdToken } = await import("@/lib/auth");
     amplify.fetchAuthSession.mockResolvedValue({ tokens: { idToken: { toString: () => "id-abc" } } });

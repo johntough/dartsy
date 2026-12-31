@@ -19,7 +19,7 @@ import { PolicyStatement, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import { FilterPattern, LogGroup } from 'aws-cdk-lib/aws-logs';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import type { Construct } from 'constructs';
-import type { RouteKey } from '../../tournament-service/src/routes.ts';
+import type { PublicRouteKey, RouteKey } from '../../tournament-service/src/routes.ts';
 import {
   ALARM_TOPIC_NAME,
   BOBS_27_HISTORY_TABLE_NAME,
@@ -88,8 +88,8 @@ const MAX_QUEUE_AGE_SECONDS = 300;
 
 const PERIOD = Duration.minutes(5);
 
-/** The route everyone watching a tournament polls, so the one with the highest throttle (MatchEngineStack). */
-const BRACKET_ROUTE: RouteKey = 'GET /tournaments/{tournamentId}';
+/** The routes everyone watching a tournament polls, signed in or not, so those with the highest throttle (MatchEngineStack). */
+const BRACKET_ROUTES: (RouteKey | PublicRouteKey)[] = ['GET /tournaments/{tournamentId}', 'GET /public/tournaments/{tournamentId}'];
 /** 3 a second for a whole hour: about 60 people watching. The throttle stops it at 18,000. */
 const MAX_BRACKET_REQUESTS_PER_HOUR = 10_800;
 
@@ -193,7 +193,7 @@ export class MonitoringStack extends Stack {
       .addMetricFilter('BracketRequests', {
         filterPattern: FilterPattern.all(
           FilterPattern.stringValue('$.event', '=', 'request'),
-          FilterPattern.stringValue('$.route', '=', BRACKET_ROUTE),
+          FilterPattern.any(...BRACKET_ROUTES.map((route) => FilterPattern.stringValue('$.route', '=', route))),
         ),
         metricNamespace: 'Dartsy',
         metricName: 'BracketRequests',

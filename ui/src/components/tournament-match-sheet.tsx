@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BarChart3, Eye, ListRestart, Move, Pause, Pencil, SquarePen, UserRoundPen, XCircle } from "lucide-react";
+import { BarChart3, Eye, ListRestart, LogIn, Move, Pause, Pencil, SquarePen, UserRoundPen, XCircle } from "lucide-react";
 import TournamentResultDialog from "@/components/tournament-result-dialog";
 import {
   AlertDialog,
@@ -32,6 +32,8 @@ interface TournamentMatchSheetProps {
   onRename: (name: string) => void;
   /** Opens the match to watch it as it's played (spec: tournament-live-viewing, D15). */
   onWatch: () => void;
+  /** Someone who isn't signed in has to log in first (spec: group-tournaments, D50). */
+  isVisitor: boolean;
   onClose: () => void;
 }
 
@@ -52,6 +54,7 @@ export default function TournamentMatchSheet({
   onChooseMarker,
   onRename,
   onWatch,
+  isVisitor,
   onClose,
 }: TournamentMatchSheetProps) {
   const [panel, setPanel] = useState<"match" | "result" | "move" | "marker" | "abandon">("match");
@@ -210,8 +213,8 @@ export default function TournamentMatchSheet({
 
       <div className="space-y-2">
         {isWatchable(tournament, match) && (
-          <Action icon={Eye} onClick={onWatch} disabled={false} primary>
-            Watch Live
+          <Action icon={isVisitor ? LogIn : Eye} onClick={onWatch} disabled={false} primary>
+            {isVisitor ? "Log in to Watch Live" : "Watch Live"}
           </Action>
         )}
         {match.hasStats && (
@@ -281,7 +284,8 @@ interface FrameProps {
 function Frame({ title, description, onClose, children }: FrameProps) {
   return (
     <AlertDialog open onOpenChange={(open) => !open && onClose()}>
-      <AlertDialogContent>
+      {/* One column no wider than the sheet, however long a name is. */}
+      <AlertDialogContent className="grid-cols-1">
         <AlertDialogHeader>
           <AlertDialogTitle className="text-center text-2xl">{title}</AlertDialogTitle>
           <AlertDialogDescription className="text-center">{description}</AlertDialogDescription>

@@ -5,6 +5,6 @@ export const OPERATOR = "John Tough";
 export const PRIVACY_EMAIL = "privacy@dartsy.co.uk";
 
 /** When the policy last changed. */
-export const PRIVACY_UPDATED = "27 December 2026";
+export const PRIVACY_UPDATED = "31 December 2026";
 
 export const PRIVACY_PATH = "/privacy";

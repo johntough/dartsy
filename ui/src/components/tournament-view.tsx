@@ -34,10 +34,10 @@ import {
 import type { TournamentEdit } from "@/lib/tournament-requests";
 import { formatStart, type Phase, phaseOf } from "@/lib/tournament-time";
 
-interface TournamentViewProps {
+export interface TournamentViewProps {
   tournamentId: string;
-  /** Back to the list of tournaments: also where a deleted tournament leaves the creator. */
-  onBack: () => void;
+  /** Back to the list of tournaments: also where a deleted tournament leaves the creator. None for someone who isn't signed in. */
+  onBack?: () => void;
   /** Opens a match to watch it as it's played (spec: tournament-live-viewing, D15). */
   onWatch?: (matchIndex: number) => void;
   /** Opens who runs it (spec: group-tournaments, D52). */
@@ -59,8 +59,20 @@ const nothing = () => {};
  * is made, then its bracket (tournament-board-scoring, D29). Whoever runs it has a panel to manage it, and can enter
  * results and rename players; everyone else sees it read-only. If it's scored on boards, anyone can open a match and its stats.
  */
-export default function TournamentView({
+export default function TournamentView(props: TournamentViewProps) {
+  return <LoadedTournament {...props} loaded={useTournament(props.tournamentId)} />;
+}
+
+interface LoadedTournamentProps extends TournamentViewProps {
+  loaded: ReturnType<typeof useTournament>;
+  /** Not signed in, so shown what's public (spec: group-tournaments, D31): `onWatch` has them log in first. */
+  isVisitor?: boolean;
+}
+
+export function LoadedTournament({
   tournamentId,
+  loaded,
+  isVisitor = false,
   onBack,
   onWatch = nothing,
   onAdministrators = nothing,
@@ -69,9 +81,9 @@ export default function TournamentView({
   onTab = nothing,
   onGroup = nothing,
   onBackToGroups = nothing,
-}: TournamentViewProps) {
-  const { state, isSaving, retry, refresh, makeDraw, edit, saveResult, rename, remove, setBoardCount, moveMatch, recordBull, chooseMarker, removePlayer, unpair } =
-    useTournament(tournamentId);
+}: LoadedTournamentProps) {
+  const { state, isSaving, retry, refresh, makeDraw, edit, saveResult, rename, remove, setBoardCount, moveMatch, recordBull, chooseMarker, removePlayer, setVisibility, unpair } =
+    loaded;
   /** The match whose stats have taken the bracket's place. */
   const [statsIndex, setStatsIndex] = useState<number | null>(null);
   const isShowingStats = statsIndex !== null;
@@ -131,7 +143,7 @@ export default function TournamentView({
   return (
     <>
       {statsIndex !== null && (
-        <TournamentMatchStats tournamentId={tournamentId} matchIndex={statsIndex} onBack={() => setStatsIndex(null)} />
+        <TournamentMatchStats tournamentId={tournamentId} matchIndex={statsIndex} isPublic={isVisitor} onBack={() => setStatsIndex(null)} />
       )}
       {/* Hidden rather than taken away, so the bracket is still scrolled to the same round after the stats. */}
       <div className={isShowingStats ? "hidden" : "flex w-full flex-1 flex-col"}>
@@ -139,13 +151,14 @@ export default function TournamentView({
           tournament={state.tournament}
           isSaving={isSaving}
           isHidden={isShowingStats}
+          isVisitor={isVisitor}
           onBack={onBack}
           onMakeDraw={makeDraw}
           onEdit={edit}
           onSaveResult={saveResult}
           onRename={rename}
           onDelete={async () => {
-            if (await remove()) onBack();
+            if (await remove()) onBack?.();
           }}
           onSetBoardCount={setBoardCount}
           onMoveMatch={moveMatch}
@@ -153,6 +166,7 @@ export default function TournamentView({
           onChooseMarker={chooseMarker}
           onRemovePlayer={removePlayer}
           onUnpair={unpair}
+          onSetVisibility={setVisibility}
           onRefresh={refresh}
           onViewStats={viewStats}
           onWatch={onWatch}
@@ -173,7 +187,8 @@ interface DetailsProps {
   isSaving: boolean;
   /** While a match's stats are in its place: its dialogs, which aren't inside it, must go too. */
   isHidden: boolean;
-  onBack: () => void;
+  isVisitor: boolean;
+  onBack: (() => void) | undefined;
   onMakeDraw: () => Promise<ChangeOutcome>;
   onEdit: (from: Tournament, edit: TournamentEdit) => Promise<ChangeOutcome>;
   onSaveResult: (matchIndex: number, result: BracketMatch["result"]) => Promise<ChangeOutcome>;
@@ -185,6 +200,7 @@ interface DetailsProps {
   onChooseMarker: (matchIndex: number, marker: number | "volunteer") => Promise<ChangeOutcome>;
   onRemovePlayer: (seat: number) => Promise<ChangeOutcome>;
   onUnpair: (board: number) => void;
+  onSetVisibility: (isPublic: boolean) => void;
   onRefresh: () => void;
   onViewStats: (matchIndex: number) => void;
   onWatch: (matchIndex: number) => void;
@@ -206,6 +222,7 @@ function Details({
   tournament,
   isSaving,
   isHidden,
+  isVisitor,
   onBack,
   onMakeDraw,
   onEdit,
@@ -218,6 +235,7 @@ function Details({
   onChooseMarker,
   onRemovePlayer,
   onUnpair,
+  onSetVisibility,
   onRefresh,
   onViewStats,
   onWatch,
@@ -239,8 +257,9 @@ function Details({
   const isScored = tournament.scoring !== null;
   // Its creator, or someone they invited (spec: group-tournaments, D51).
   const isAdministrator = tournament.manage !== null;
-  // A live match of a tournament with live viewing is watched, but by whoever runs it, whose sheet has the way to it.
-  const isWatched = (match: BracketMatch) => !isAdministrator && isWatchable(tournament, match);
+  // A live match of a tournament with live viewing is watched; but for whoever runs it, or isn't signed in, its sheet has the
+  // way to it.
+  const isWatched = (match: BracketMatch) => !isAdministrator && !isVisitor && isWatchable(tournament, match);
   // As last loaded, so what's open keeps up with the boards. A match whose player was taken back out of it closes.
   const found = selectedIndex === null ? undefined : findMatch(allRounds(tournament), selectedIndex);
   const selected = found?.match.state === "ready" || found?.match.state === "played" ? found : undefined;
@@ -274,7 +293,7 @@ function Details({
     shareLink({
       title: tournament.name,
       path: group === null ? tournamentPath(tournament.tournamentId) : groupPath(tournament.tournamentId, group),
-      copied: "Anyone signed in to Dartsy can open it.",
+      copied: tournament.isPublic === true && isDrawn ? "Anyone can open it." : "Anyone signed in to Dartsy can open it.",
     });
 
   const shareButton = (
@@ -302,6 +321,7 @@ function Details({
           onChooseMarker={(marker) => onChooseMarker(selected.match.index, marker)}
           onRename={setRenaming}
           onWatch={() => onWatch(selected.match.index)}
+          isVisitor={isVisitor}
           onClose={closeMatch}
         />
       )}
@@ -366,6 +386,7 @@ function Details({
       {showsChampion && tournament.champion !== null && !isHidden && (
         <TournamentChampionSheet
           tournamentId={tournament.tournamentId}
+          isPublic={isVisitor}
           name={tournament.champion}
           onViewMatch={onViewStats}
           onClose={() => setShowsChampion(false)}
@@ -438,10 +459,12 @@ function Details({
             <span className="sr-only">Starts: </span>
             {formatStart(tournament.startsAt)}
           </li>
-          <li className="flex items-center gap-1.5">
-            <User className="h-4 w-4" aria-hidden />
-            Run by {tournament.creatorName}
-          </li>
+          {!isVisitor && (
+            <li className="flex items-center gap-1.5">
+              <User className="h-4 w-4" aria-hidden />
+              Run by {tournament.creatorName}
+            </li>
+          )}
           <li>{tournament.playerCount} players</li>
           {isDrawn && tournament.scoring !== null && <li>{scoringText(tournament.scoring)}</li>}
         </ul>
@@ -460,6 +483,7 @@ function Details({
             onUnpair={onUnpair}
             onRefresh={onRefresh}
             onAdministrators={onAdministrators}
+            onSetVisibility={onSetVisibility}
           />
         )}
         <BullPrompts ties={ties} isSaving={isSaving} onRecord={(one) => setBullKey(tieKey(one))} />

@@ -20,7 +20,7 @@ import { DOUBLES, hit, miss, newGame, roundTheBoardRequest, totalDarts } from "@
 import { applyVisit } from "@/lib/visit";
 import { MAX_ADMINISTRATORS, MAX_INVITATIONS } from "@/lib/administrators";
 import { saveReturnTo, takeReturnTo } from "@/lib/return-to";
-import { drawnPlayers, groupByVenue, invitationPath, lineOf, readInvitedTo, readNewInvitation, readTournament, readTournamentPage, readVenues, type Result, type Tournament } from "@/lib/tournament";
+import { drawnPlayers, groupByVenue, invitationPath, lineOf, readInvitedTo, readNewInvitation, readPublicTournament, readTournament, readTournamentPage, readVenues, type Result, type Tournament } from "@/lib/tournament";
 import {
   boardChoices,
   type Destination,
@@ -502,6 +502,21 @@ describe("tournament-service's responses, read by the UI", () => {
     const seats = tie!.players.map(({ seat }) => seat).toReversed();
     tournament = readTournament(await call("PUT", `/tournaments/${ID}/groups/2/bull`, { seats, expectedVersion: tournament.version }));
     expect(bullTies(tournament)[0]).toMatchObject({ isDecided: true, players: seats.map((seat) => ({ seat })) });
+
+    // Without signing in, it's the same but for who runs it.
+    const visit = (path = "") => tournamentHandler(tournamentEvent("GET", `/public/tournaments/${ID}${path}`, { subject: null, token: null }));
+    const open = readPublicTournament(JSON.parse((await visit()).body!));
+    const unsent = { venueKey: "", creatorName: "", isCreator: false, manage: null, format: expect.anything(), boards: undefined };
+    expect({ ...open, boards: undefined }).toEqual({
+      ...tournament,
+      ...unsent,
+      groupStage: { ...tournament.groupStage!, groups: tournament.groupStage!.groups.map((group) => ({ ...group, bulls: [] })) },
+    });
+    const setVisibility = (isPublic: boolean) => call("PUT", `/tournaments/${ID}/visibility`, { isPublic, expectedVersion: tournament.version });
+    tournament = readTournament(await setVisibility(false));
+    expect(tournament.isPublic).toBe(false);
+    expect((await visit()).statusCode).toBe(404);
+    tournament = readTournament(await setVisibility(true));
 
     for (const group of tournament.groupStage!.groups.slice(0, 1)) {
       for (const { index } of group.matches) {

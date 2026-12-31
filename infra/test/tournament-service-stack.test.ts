@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
-import { DEVICE_ROUTE_KEYS, ROUTE_KEYS } from '../../tournament-service/src/routes.ts';
+import { DEVICE_ROUTE_KEYS, PUBLIC_ROUTE_KEYS, ROUTE_KEYS } from '../../tournament-service/src/routes.ts';
 import { routeConstructId } from '../lib/route-construct-id.ts';
 import { TournamentServiceStack } from '../lib/tournament-service-stack.ts';
 import { appWithCdkJsonContext } from './app.ts';
@@ -50,17 +50,17 @@ describe('TournamentServiceStack', () => {
     });
   });
 
-  it("adds exactly its routes to match-engine's API, each behind the JWT authorizer but the devices', all to the one integration", () => {
+  it("adds exactly its routes to match-engine's API, each behind the JWT authorizer but the devices' and the public ones, all to the one integration", () => {
     const routes = all('AWS::ApiGatewayV2::Route');
-    expect(routes.map((route) => route.Properties.RouteKey).sort()).toEqual([...ROUTE_KEYS, ...DEVICE_ROUTE_KEYS].sort());
+    expect(routes.map((route) => route.Properties.RouteKey).sort()).toEqual([...ROUTE_KEYS, ...DEVICE_ROUTE_KEYS, ...PUBLIC_ROUTE_KEYS].sort());
     const authorizerId = Object.keys(template.findResources('AWS::ApiGatewayV2::Authorizer'))[0];
     const integrationId = Object.keys(template.findResources('AWS::ApiGatewayV2::Integration'))[0];
     for (const route of routes) {
-      const isDevices = (DEVICE_ROUTE_KEYS as readonly string[]).includes(route.Properties.RouteKey);
+      const isOpen = ([...DEVICE_ROUTE_KEYS, ...PUBLIC_ROUTE_KEYS] as readonly string[]).includes(route.Properties.RouteKey);
       expect(route.Properties, route.Properties.RouteKey).toEqual({
         ApiId: 'api123',
         RouteKey: route.Properties.RouteKey,
-        ...(isDevices ? { AuthorizationType: 'NONE' } : { AuthorizationType: 'JWT', AuthorizerId: { Ref: authorizerId } }),
+        ...(isOpen ? { AuthorizationType: 'NONE' } : { AuthorizationType: 'JWT', AuthorizerId: { Ref: authorizerId } }),
         Target: { 'Fn::Join': ['', ['integrations/', { Ref: integrationId }]] },
       });
     }

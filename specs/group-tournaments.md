@@ -222,7 +222,7 @@ invitations?: { invitationId: string; codeHash: string; createdAt: string; expir
 
 | Route | Change |
 |---|---|
-| `POST /tournaments`, `PUT /tournaments/{id}` | Accept the group settings and `isPublic` |
+| `POST /tournaments`, `PUT /tournaments/{id}` | Accept the group settings, and `POST` takes `isPublic` |
 | `POST /tournaments/{id}/draw` | Makes groups and fixtures; checks boards are paired |
 | `PUT /tournaments/{id}/visibility` | **New.** The switch (D30) |
 | `PUT /tournaments/{id}/groups/{group}/bull` | **New.** Who won nearest the bull (D35). Refused unless exactly those players are level and it's needed |
@@ -294,7 +294,12 @@ Each PR can be merged alone. The new type stays hidden in the wizard until PR 7.
      - **Markers:** on a match's sheet, until it ends. It offers a volunteer, then everyone who isn't playing or marking on a board, the match's own group first.
      - **Removing a player:** on the group's page, then confirmed, as it can't be undone. Someone in a live match is shown but can't be selected.
    - A board shows its match's marker, and the next match and its marker, before the match starts, not during it.
-6. **Public viewing.** Routes, page and switch.
+6. **Public viewing.** Routes, page and switch. As built:
+   - `tournament-public.ts` lists every public field. As well as those in D31, they include the tournament's `version` and who marks each match. They leave out `bulls`, as the table already says who is through.
+   - `PUT …/visibility` takes `isPublic` and `expectedVersion`. `PUT /tournaments/{id}` doesn't take `isPublic`, as this covers it. A plain knockout can't be public, and one stored without `isPublic` is private.
+   - The signed-in view of a tournament with groups gains `isPublic`, so that sharing its link can say who can open it.
+   - The signed-out page asks for the public tournament first. On a 404 it asks the visitor to log in, as before.
+   - `dartsy-bracket-requests-high` counts the public route too.
 7. **UI: creating.** The wizard, edit dialog and guide. This turns it on.
 8. **A trial with 8 players and 2 real boards** before anyone else is given it.
 

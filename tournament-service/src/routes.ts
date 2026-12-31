@@ -16,6 +16,7 @@ export const ROUTE_KEYS = [
   'PUT /tournaments/{tournamentId}/matches/{matchIndex}/marker',
   'PUT /tournaments/{tournamentId}/groups/{group}/bull',
   'PUT /tournaments/{tournamentId}/boards',
+  'PUT /tournaments/{tournamentId}/visibility',
   'POST /tournaments/{tournamentId}/boards/{board}/pairing',
   'DELETE /tournaments/{tournamentId}/boards/{board}/pairing',
   'GET /tournaments/{tournamentId}/matches/{matchIndex}/stats',
@@ -49,3 +50,15 @@ export const DEVICE_ROUTE_KEYS = [
 ] as const;
 
 export type DeviceRouteKey = (typeof DEVICE_ROUTE_KEYS)[number];
+
+/**
+ * The read-only routes under /public, for people who aren't signed in (spec: group-tournaments, D31): these have no JWT
+ * authorizer, so their functions are given no caller.
+ */
+export const PUBLIC_ROUTE_KEYS = [
+  'GET /public/tournaments/{tournamentId}',
+  'GET /public/tournaments/{tournamentId}/matches/{matchIndex}/stats',
+  'GET /public/tournaments/{tournamentId}/champion',
+] as const;
+
+export type PublicRouteKey = (typeof PUBLIC_ROUTE_KEYS)[number];

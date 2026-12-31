@@ -2,7 +2,7 @@ import { newMatch } from "@/lib/match-requests";
 import type { Result, Side } from "@/lib/tournament";
 import type { Destination } from "@/lib/tournament-boards";
 import type { CreateTournamentRequest, TournamentEdit } from "@/lib/tournament-requests";
-import { chooseInGroupStage, recordInGroupStage, removeFromGroupStage, renameSeat } from "@/test/fake-groups";
+import { chooseInGroupStage, publicAnswer, recordInGroupStage, removeFromGroupStage, renameSeat } from "@/test/fake-groups";
 import { normaliseKey } from "@/lib/venues";
 import { answerLeagues, type FakeLeague } from "@/test/fake-leagues";
 import {
@@ -163,6 +163,11 @@ export class FakeMatchEngine {
     const invited = path.match(/^\/tournament-invitations\/(check|accept)$/);
     if (invited) return this.answerInvitation(invited[1]!, (body as { code: string }).code);
     if (/^\/(tournaments|venues)(\/|\?|$)/.test(path)) return this.answerTournaments(method, path, body);
+    if (path.startsWith("/public/tournaments/")) {
+      const [id, ...segments] = path.split("/").slice(3);
+      const answered = publicAnswer(this.tournaments.find(({ tournamentId }) => tournamentId === id), segments);
+      return answered === undefined ? json({ message: "Not Found" }, 404) : json(answered);
+    }
     if (/^\/(leagues|league-addresses|league-invitations|public)[/?]/.test(`${path}/`)) {
       const { status, body: answered } = answerLeagues(this.leagues, this.leagueCodes, this.user.idpSubject, method, path, body);
       return json(answered, status);
@@ -478,6 +483,7 @@ export class FakeMatchEngine {
       name?: string;
       to?: Destination;
       boardCount?: number;
+      isPublic?: boolean;
       seats?: number[];
       marker?: number | "volunteer";
     } & Partial<TournamentEdit>;
@@ -492,6 +498,8 @@ export class FakeMatchEngine {
       delete tournament.players;
     } else if (method === "PUT" && segments[2] === "boards") {
       tournament.scoring!.boardCount = change.boardCount!;
+    } else if (method === "PUT" && segments[2] === "visibility") {
+      tournament.isPublic = change.isPublic!;
     } else if (method === "PUT" && segments[4] === "schedule") {
       moveInSchedule(tournament, Number(segments[3]), change.to!);
     } else if (method === "PUT" && segments[4] === "bull") {

@@ -11,6 +11,8 @@ export const RETURN_TO_KEY = "dartsy.returnTo";
 const PATHS = [
   // A tournament's page, with the tab or group it was showing.
   /^\/tournament\?id=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(&tab=(groups|now|knockout)|&group=[1-8])?$/i,
+  // One of its matches, to watch live.
+  /^\/tournament\/watch\?id=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}&match=\d{1,4}$/i,
   // A league's, by address or ID, with the season, division and tab it was showing.
   /^\/leagues\/[a-z0-9-]{3,36}(\?[\w=&-]+)?$/i,
   // An invitation to run one.

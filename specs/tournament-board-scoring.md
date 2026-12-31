@@ -252,6 +252,8 @@ For comparison, **the existing API already allows about 2/s on each of its 19 ro
 
 For when `dartsy-bracket-requests-high` fires (D25), or the budget alert (D24) points at API Gateway. Every request to the route needs a Cognito token from a Google sign-in. So an abuser is a signed-in user, and each request's summary line records their `subject`.
 
+The alarm also counts `GET /public/tournaments/{tournamentId}` (`specs/group-tournaments.md`, D31), which **needs no sign-in, so its requests have no `subject`**. First see which route it is: run the query below with `stats count(*) as requests by route` and without the filter on `route`. If it's the public one, there is no user to disable. Its throttle already caps it at 5 requests a second. To stop it, lower that route's throttle in `ROUTE_THROTTLES` (`infra/lib/match-engine-stack.ts`) and deploy. Making a tournament private only turns its answers into 404s, which still count as requests.
+
 1. **Is it one user or many?** In CloudWatch Logs Insights, on tournament-service's log group, for the alarm's hour:
 
    ```

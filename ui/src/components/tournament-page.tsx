@@ -6,20 +6,22 @@ import { signInWithRedirect } from "aws-amplify/auth";
 import { useSearchParams } from "next/navigation";
 import { useApp } from "@/components/app-provider";
 import TabScreen from "@/components/tab-screen";
-import TournamentView from "@/components/tournament-view";
+import TournamentView, { LoadedTournament, type TournamentViewProps } from "@/components/tournament-view";
+import VisitorScreen from "@/components/visitor-screen";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { useTournament } from "@/hooks/use-tournament";
 import { getAccessToken } from "@/lib/auth";
 import { saveReturnTo } from "@/lib/return-to";
 import { administratorsPath, watchPath } from "@/lib/tournament";
-import { groupPath, tabPath } from "@/lib/tournament-groups";
+import { groupPath, tabPath, type TournamentTab } from "@/lib/tournament-groups";
 
 type Visitor = "checking" | "signedOut" | "signedIn";
 
 /**
  * A tournament's own page, the link that's shared: /tournament?id=<uuid> (spec: tournaments, D15, D17), under the
- * Tournaments tab. Anyone signed in sees it. Anyone else is asked to sign in first, here rather than on the
- * general welcome: Cognito returns them to Play, which sends them back here.
+ * Tournaments tab. Anyone signed in sees it, and anyone at all if it's public. Anyone else is asked to sign in first, here
+ * rather than on the general welcome: Cognito returns them to Play, which sends them back here.
  */
 export default function TournamentPage() {
   const { toast } = useToast();
@@ -47,14 +49,22 @@ export default function TournamentPage() {
     if (!game.isLoggedIn) setVisitor("signedOut");
   }
 
-  const signIn = async () => {
-    saveReturnTo(`/tournament?${query}`);
+  const signIn = async (returnTo: string) => {
+    saveReturnTo(returnTo);
     try {
       await signInWithRedirect({ provider: "Google" });
     } catch (error) {
       console.error("Sign-in failed", error);
       toast({ title: "Login Failed", description: "Could not start sign-in. Please try again.", variant: "destructive" });
     }
+  };
+
+  const places = {
+    tab: query.get("tab"),
+    group: query.get("group"),
+    onTab: (tab: TournamentTab) => adjust(tabPath(tournamentId, tab)),
+    onGroup: (group: number) => open(groupPath(tournamentId, group)),
+    onBackToGroups: () => back(tabPath(tournamentId, "groups")),
   };
 
   if (game.isLoggedIn) {
@@ -66,27 +76,56 @@ export default function TournamentPage() {
           onBack={() => back("/tournaments")}
           onWatch={(matchIndex) => open(watchPath(tournamentId, matchIndex))}
           onAdministrators={() => open(administratorsPath(tournamentId))}
-          tab={query.get("tab")}
-          group={query.get("group")}
-          onTab={(tab) => adjust(tabPath(tournamentId, tab))}
-          onGroup={(group) => open(groupPath(tournamentId, group))}
-          onBackToGroups={() => back(tabPath(tournamentId, "groups"))}
+          {...places}
         />
       </TabScreen>
     );
   }
 
-  if (visitor !== "signedOut") {
-    return <div className="min-h-[100dvh] w-full bg-secondary" />;
-  }
+  if (visitor !== "signedOut") return <Blank />;
 
+  // As it stands, without signing in, if it's public (spec: group-tournaments, D31).
+  return (
+    <VisitedTournament
+      key={tournamentId}
+      tournamentId={tournamentId}
+      onLogIn={() => signIn(`/tournament?${query}`)}
+      onWatch={(matchIndex) => signIn(watchPath(tournamentId, matchIndex))}
+      {...places}
+    />
+  );
+}
+
+interface VisitedTournamentProps extends Pick<TournamentViewProps, "tournamentId" | "tab" | "group" | "onTab" | "onGroup" | "onBackToGroups"> {
+  onLogIn: () => void;
+  onWatch: (matchIndex: number) => void;
+}
+
+/**
+ * A tournament for someone who isn't signed in: its page if anyone can view it, and otherwise a prompt to log in, the
+ * same whether it's private, not drawn yet or doesn't exist.
+ */
+function VisitedTournament({ onLogIn, ...view }: VisitedTournamentProps) {
+  const loaded = useTournament(view.tournamentId, true);
+  if (loaded.state.kind === "loading") return <Blank />;
+  if (loaded.state.kind === "notFound") return <LogInPrompt onLogIn={onLogIn} />;
+  return (
+    <VisitorScreen onLogIn={onLogIn}>
+      <LoadedTournament {...view} loaded={loaded} isVisitor />
+    </VisitorScreen>
+  );
+}
+
+const Blank = () => <div className="min-h-[100dvh] w-full bg-secondary" />;
+
+function LogInPrompt({ onLogIn }: { onLogIn: () => void }) {
   return (
     <main className="flex min-h-[100dvh] w-full flex-col items-center justify-center bg-secondary p-4 text-center">
       <div className="space-y-4">
         <Trophy className="mx-auto h-16 w-16 text-primary" />
         <h1 className="text-3xl font-bold">A Dartsy Tournament</h1>
         <p className="mx-auto max-w-md text-xl text-muted-foreground">Log in to see the draw and follow the results.</p>
-        <Button size="lg" onClick={signIn} className="h-14 px-8 text-lg">
+        <Button size="lg" onClick={onLogIn} className="h-14 px-8 text-lg">
           <LogIn className="mr-2 h-5 w-5" />
           Login
         </Button>

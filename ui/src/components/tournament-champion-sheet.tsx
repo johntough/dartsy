@@ -19,6 +19,8 @@ import { threeDartAverage } from "@/lib/visit";
 
 interface TournamentChampionSheetProps {
   tournamentId: string;
+  /** For someone who isn't signed in. */
+  isPublic: boolean;
   /** Shown while it loads. */
   name: string;
   onViewMatch: (matchIndex: number) => void;
@@ -29,8 +31,8 @@ interface TournamentChampionSheetProps {
  * The winner's whole tournament (spec: tournament-board-scoring, D33, D34): each match on their way, and their scoring
  * over those a board scored, which may be some or none of them.
  */
-export default function TournamentChampionSheet({ tournamentId, name, onViewMatch, onClose }: TournamentChampionSheetProps) {
-  const load = useCallback(() => fetchChampion(tournamentId), [tournamentId]);
+export default function TournamentChampionSheet({ tournamentId, isPublic, name, onViewMatch, onClose }: TournamentChampionSheetProps) {
+  const load = useCallback(() => fetchChampion(tournamentId, isPublic), [tournamentId, isPublic]);
   const { state, retry } = useLoaded(load);
 
   return (

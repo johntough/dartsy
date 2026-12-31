@@ -12,6 +12,7 @@ import {
   MIN_PLAYERS,
   readInvitedTo,
   readNewInvitation,
+  readPublicTournament,
   readTournament,
   readTournamentPage,
   readVenues,
@@ -23,6 +24,7 @@ import {
   watchPath,
   type TournamentSummary,
 } from "@/lib/tournament";
+import { groupsTournament, publicAnswer } from "@/test/fake-groups";
 import { fakeTournament, undrawnTournament, view } from "@/test/fake-tournaments";
 
 const tournament = (change: Parameters<typeof fakeTournament>[0] = {}) => view(fakeTournament(change), "sub-bob");
@@ -132,6 +134,22 @@ describe("readTournament", () => {
     ["a result that is neither a score nor a walkover", { rounds: [{ name: "Final", bestOf: 3, matches: [{ index: 0, top: "A", bottom: "B", result: { walkover: "left" }, winner: "top", state: "played" }] }] }],
   ])("throws for %s", (_, change) => {
     expect(() => readTournament({ ...tournament(), ...change })).toThrow();
+  });
+});
+
+describe("readPublicTournament", () => {
+  it("fills in what someone who isn't signed in isn't sent", () => {
+    const cup = groupsTournament({ creatorSubject: "sub-bob" });
+    const read = readPublicTournament(publicAnswer(cup, []));
+
+    expect(read).toMatchObject({ name: "Friday Groups", isCreator: false, manage: null, creatorName: "", venueKey: "", players: [], isPublic: true });
+    expect(read.groupStage!.groups.map(({ bulls }) => bulls)).toEqual([[], []]);
+    expect(read.groupStage!.groups[0]!.table).toEqual(readTournament(view(cup, "")).groupStage!.groups[0]!.table);
+  });
+
+  it("throws if it isn't one", () => {
+    expect(() => readPublicTournament(null)).toThrow();
+    expect(() => readPublicTournament({ message: "Not Found" })).toThrow();
   });
 });
 

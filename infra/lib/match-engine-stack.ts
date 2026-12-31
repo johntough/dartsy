@@ -5,8 +5,8 @@ import { Architecture, CfnPermission, Function, Runtime } from 'aws-cdk-lib/aws-
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { Construct } from 'constructs';
 import { ROUTE_KEYS } from '../../match-engine/src/routes.ts';
-import type { PublicRouteKey, RouteKey as LeagueRouteKey } from '../../league-service/src/routes.ts';
-import type { DeviceRouteKey, RouteKey as TournamentRouteKey } from '../../tournament-service/src/routes.ts';
+import type { PublicRouteKey as LeaguePublicRouteKey, RouteKey as LeagueRouteKey } from '../../league-service/src/routes.ts';
+import type { DeviceRouteKey, PublicRouteKey as TournamentPublicRouteKey, RouteKey as TournamentRouteKey } from '../../tournament-service/src/routes.ts';
 import {
   BOBS_27_HISTORY_INDEX_NAME,
   BOBS_27_HISTORY_TABLE_NAME,
@@ -31,18 +31,22 @@ import { serviceCode } from './service-code.ts';
  * The routes with their own throttle (spec: tournament-board-scoring, D14); every other has the stage's default, which
  * API Gateway applies to each route separately. Everyone watching a tournament polls its bracket every 30 seconds, so 5
  * a second is about 150 viewers. A league's link can bring many people at once (spec: leagues, Routes): its page is the
- * league, then a division, through the public routes for those who aren't signed in. Pairing is rare, and open to
+ * league, then a division, through the public routes for those who aren't signed in. So can a tournament's with groups
+ * (spec: group-tournaments, D31). Pairing is rare, and open to
  * anyone, so it gets less; and so does checking a code to create something with, which is guessed at (creation-codes, D17).
  *
  * CloudFormation passes these on as they are, so the names are its own. Each route must already exist, so
  * DartsyTournamentService and DartsyLeagueService deploy before this stack.
  */
-const ROUTE_THROTTLES: Partial<Record<TournamentRouteKey | DeviceRouteKey | LeagueRouteKey | PublicRouteKey, object>> = {
+const ROUTE_THROTTLES: Partial<Record<TournamentRouteKey | DeviceRouteKey | LeagueRouteKey | LeaguePublicRouteKey | TournamentPublicRouteKey, object>> = {
   'GET /tournaments/{tournamentId}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
   'GET /leagues/{leagueId}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
   'GET /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
   'GET /public/leagues/{leagueId}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
   'GET /public/leagues/{leagueId}/seasons/{seasonId}/divisions/{division}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
+  'GET /public/tournaments/{tournamentId}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
+  'GET /public/tournaments/{tournamentId}/matches/{matchIndex}/stats': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
+  'GET /public/tournaments/{tournamentId}/champion': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
   'POST /boards/pair': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 5 },
   'POST /tournament-codes/check': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 5 },
   'POST /league-codes/check': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 5 },

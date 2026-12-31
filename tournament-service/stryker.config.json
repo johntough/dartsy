@@ -44,6 +44,7 @@
     "src/tournament-live.ts",
     "src/tournament-match-detail.ts",
     "src/tournament-matches.ts",
+    "src/tournament-public.ts",
     "src/tournament-schedule.ts",
     "src/tournament-scoring-items.ts",
     "src/tournament-stats.ts",
