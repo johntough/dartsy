@@ -38,7 +38,8 @@ export default function CardScreen({
         <CardHeader className="p-4 sm:p-6">
           <div className="flex items-center justify-between gap-3">
             <CardTitle className="flex min-w-0 items-center gap-3 text-xl sm:text-4xl">
-              <Icon className="h-8 w-8 shrink-0 text-primary sm:h-10 sm:w-10" />
+              {/* On the smallest phones a title that wraps needs its room, or a long word is split. */}
+              <Icon className={cn("h-8 w-8 shrink-0 text-primary sm:h-10 sm:w-10", wrapTitle && "max-[359px]:hidden")} />
               <h1 className={wrapTitle ? "min-w-0 wrap-break-word" : "truncate"}>{title}</h1>
             </CardTitle>
             {action}

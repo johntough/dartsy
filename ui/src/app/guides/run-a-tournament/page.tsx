@@ -149,8 +149,8 @@ export default function RunATournamentPage() {
       </Step>
       <Step number={10} title="See who won">
         <p>
-          The winner appears at the top once the final has a result. Select their name to see every match they played, with their stats if
-          you scored on boards.
+          The winner appears at the top once the final has a result. Select their name to open their own page, with every
+          match they played, and their stats if you scored on boards. <Ui>Share</Ui> sends its link to anyone who can see the tournament.
         </p>
       </Step>
     </Guide>

@@ -23,6 +23,7 @@ import {
   tournamentPath,
   watchPath,
   type TournamentSummary,
+  winnerPath,
 } from "@/lib/tournament";
 import { groupsTournament, publicAnswer } from "@/test/fake-groups";
 import { fakeTournament, undrawnTournament, view } from "@/test/fake-tournaments";
@@ -230,6 +231,12 @@ describe("tournamentPath", () => {
   it("is the tournament page with the ID", () => {
     expect(tournamentPath("00000000-0000-4000-8000-000000000001")).toBe("/tournament?id=00000000-0000-4000-8000-000000000001");
     expect(tournamentPath("a b&c")).toBe("/tournament?id=a%20b%26c");
+  });
+});
+
+describe("winnerPath", () => {
+  it("is the winner's page of the tournament", () => {
+    expect(winnerPath("a b&c")).toBe("/tournament?id=a%20b%26c&view=winner");
   });
 });
 

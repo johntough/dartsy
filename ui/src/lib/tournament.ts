@@ -298,6 +298,11 @@ export function tournamentPath(tournamentId: string): string {
   return `/tournament?id=${encodeURIComponent(tournamentId)}`;
 }
 
+/** The page of its winner, once it has one (spec: tournament-board-scoring, D34). */
+export function winnerPath(tournamentId: string): string {
+  return `${tournamentPath(tournamentId)}&view=winner`;
+}
+
 /** Where who runs a tournament is shown (spec: group-tournaments, D52). */
 export function administratorsPath(tournamentId: string): string {
   return `/tournament/administrators?id=${encodeURIComponent(tournamentId)}`;

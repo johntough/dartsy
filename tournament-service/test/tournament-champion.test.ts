@@ -72,6 +72,8 @@ describe('toChampionView', () => {
     const champion = view(t, final, first);
 
     expect(champion.run.map(({ hasStats }) => hasStats)).toEqual([true, false, true]);
+    // Each match's own, for its average.
+    expect(champion.run.map(({ totals }) => totals)).toEqual([{ score: 3 * 501 + 2 * 120, darts: 3 * 9 + 2 * 6 }, undefined, { score: 3 * 501, darts: 3 * 9 }]);
     expect(champion.stats).toEqual({
       matchesCounted: 2,
       highestCheckout: 141,

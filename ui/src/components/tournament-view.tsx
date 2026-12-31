@@ -4,7 +4,6 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { CalendarDays, ChevronRight, Crosshair, Loader2, MapPin, Share2, Trophy, User, UserMinus } from "lucide-react";
 import RenamePlayerDialog from "@/components/rename-player-dialog";
 import TournamentBracket, { type MatchOpener } from "@/components/tournament-bracket";
-import TournamentChampionSheet from "@/components/tournament-champion-sheet";
 import { GroupPage, GroupTables, OnNow, TournamentTabs } from "@/components/tournament-groups";
 import { BullDialog, BullPrompts, RemovePlayerDialog } from "@/components/tournament-group-dialogs";
 import TournamentManagePanel from "@/components/tournament-manage-panel";
@@ -13,6 +12,7 @@ import TournamentMatchStats from "@/components/tournament-match-stats";
 import TournamentResultDialog from "@/components/tournament-result-dialog";
 import TournamentScreen from "@/components/tournament-screen";
 import TournamentSummary from "@/components/tournament-summary";
+import TournamentWinner from "@/components/tournament-winner";
 import { Button } from "@/components/ui/button";
 import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import { useShare } from "@/hooks/use-share";
@@ -45,10 +45,15 @@ export interface TournamentViewProps {
   /** Which tab of one with groups is showing, or which group's page (spec: group-tournaments, D26, D49), from the address. */
   tab?: string | null;
   group?: string | null;
+  /** Whether the winner's page is showing, if there's a winner (spec: tournament-board-scoring, D34), from the address. */
+  isWinner?: boolean;
   onTab?: (tab: TournamentTab) => void;
   onGroup?: (group: number) => void;
   /** Back from a group's page. */
   onBackToGroups?: () => void;
+  onWinner?: () => void;
+  /** Back from the winner's page. */
+  onBackToTournament?: () => void;
 }
 
 /** For what the page it's on doesn't do. */
@@ -79,9 +84,12 @@ export function LoadedTournament({
   onAdministrators = nothing,
   tab = null,
   group = null,
+  isWinner = false,
   onTab = nothing,
   onGroup = nothing,
   onBackToGroups = nothing,
+  onWinner = nothing,
+  onBackToTournament = nothing,
 }: LoadedTournamentProps) {
   const { state, isSaving, retry, refresh, makeDraw, edit, saveResult, rename, remove, setBoardCount, moveMatch, recordBull, chooseMarker, removePlayer, setVisibility, unpair } =
     loaded;
@@ -91,7 +99,9 @@ export function LoadedTournament({
   const groupCount = state.kind === "ready" ? (state.tournament.groupStage?.groups.length ?? 0) : 0;
   // A group there isn't is no group: the tournament's own page.
   const shownGroup = group !== null && /^[1-8]$/.test(group) && Number(group) <= groupCount ? Number(group) : null;
-  useHeadingFocus(isShowingStats ? "stats" : shownGroup !== null ? `group ${shownGroup}` : state.kind);
+  // Without a winner, as when the final's result is cleared, it's the tournament's own page.
+  const winner = isWinner && state.kind === "ready" ? state.tournament.champion : null;
+  useHeadingFocus(isShowingStats ? "stats" : winner !== null ? "winner" : shownGroup !== null ? `group ${shownGroup}` : state.kind);
 
   // The stats start at the top, and going back returns to where the bracket was.
   const bracketScroll = useRef(0);
@@ -105,18 +115,18 @@ export function LoadedTournament({
     return () => window.scrollTo(0, bracketScroll.current);
   }, [isShowingStats]);
 
-  // So does a group's page.
-  const groupsScroll = useRef(0);
-  const openGroup = (chosen: number) => {
-    groupsScroll.current = window.scrollY;
-    onGroup(chosen);
+  // So do a group's page and the winner's.
+  const pageScroll = useRef(0);
+  const openPage = (open: () => void) => {
+    pageScroll.current = window.scrollY;
+    open();
   };
-  const isShowingGroup = shownGroup !== null;
+  const isShowingPage = shownGroup !== null || winner !== null;
   useLayoutEffect(() => {
-    if (!isShowingGroup) return;
+    if (!isShowingPage) return;
     window.scrollTo(0, 0);
-    return () => window.scrollTo(0, groupsScroll.current);
-  }, [isShowingGroup]);
+    return () => window.scrollTo(0, pageScroll.current);
+  }, [isShowingPage]);
 
   if (state.kind !== "ready") {
     return (
@@ -144,14 +154,32 @@ export function LoadedTournament({
   return (
     <>
       {statsIndex !== null && (
-        <TournamentMatchStats tournamentId={tournamentId} matchIndex={statsIndex} isPublic={isVisitor} onBack={() => setStatsIndex(null)} />
+        <TournamentMatchStats
+          tournamentId={tournamentId}
+          matchIndex={statsIndex}
+          isPublic={isVisitor}
+          backLabel={winner !== null ? "Back to Winner" : "Back to Tournament"}
+          onBack={() => setStatsIndex(null)}
+        />
       )}
-      {/* Hidden rather than taken away, so the bracket is still scrolled to the same round after the stats. */}
-      <div className={isShowingStats ? "hidden" : "flex w-full flex-1 flex-col"}>
+      {winner !== null && (
+        <div hidden={isShowingStats} className={isShowingStats ? undefined : "flex w-full flex-1 flex-col"}>
+          <TournamentWinner
+            // Loaded again when a result changes.
+            key={state.tournament.version}
+            tournament={state.tournament}
+            name={winner}
+            isPublic={isVisitor}
+            onViewMatch={viewStats}
+            onBack={onBackToTournament}
+          />
+        </div>
+      )}
+      {/* Hidden rather than taken away, so the bracket is still scrolled to the same round after the stats or the winner. */}
+      <div hidden={isShowingStats || winner !== null} className={isShowingStats || winner !== null ? undefined : "flex w-full flex-1 flex-col"}>
         <Details
           tournament={state.tournament}
           isSaving={isSaving}
-          isHidden={isShowingStats}
           isVisitor={isVisitor}
           onBack={onBack}
           onMakeDraw={makeDraw}
@@ -175,8 +203,9 @@ export function LoadedTournament({
           tab={isTournamentTab(tab) ? tab : null}
           group={shownGroup}
           onTab={onTab}
-          onGroup={openGroup}
+          onGroup={(chosen) => openPage(() => onGroup(chosen))}
           onBackToGroups={onBackToGroups}
+          onWinner={() => openPage(onWinner)}
         />
       </div>
     </>
@@ -186,8 +215,6 @@ export function LoadedTournament({
 interface DetailsProps {
   tournament: Tournament;
   isSaving: boolean;
-  /** While a match's stats are in its place: its dialogs, which aren't inside it, must go too. */
-  isHidden: boolean;
   isVisitor: boolean;
   onBack: (() => void) | undefined;
   onMakeDraw: () => Promise<ChangeOutcome>;
@@ -211,6 +238,7 @@ interface DetailsProps {
   onTab: (tab: TournamentTab) => void;
   onGroup: (group: number) => void;
   onBackToGroups: () => void;
+  onWinner: () => void;
 }
 
 const STATUS: Record<Phase, { label: string; className: string }> = {
@@ -222,7 +250,6 @@ const STATUS: Record<Phase, { label: string; className: string }> = {
 function Details({
   tournament,
   isSaving,
-  isHidden,
   isVisitor,
   onBack,
   onMakeDraw,
@@ -246,11 +273,11 @@ function Details({
   onTab,
   onGroup,
   onBackToGroups,
+  onWinner,
 }: DetailsProps) {
   const shareLink = useShare();
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
-  const [showsChampion, setShowsChampion] = useState(false);
   /** The tie nearest the bull is being recorded for. */
   const [bullKey, setBullKey] = useState<string | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
@@ -384,17 +411,6 @@ function Details({
           onClose={() => setIsRemoving(false)}
         />
       )}
-
-      {/* Gone with the champion if the final is cleared, and while one of its matches is open. */}
-      {showsChampion && tournament.champion !== null && !isHidden && (
-        <TournamentChampionSheet
-          tournamentId={tournament.tournamentId}
-          isPublic={isVisitor}
-          name={tournament.champion}
-          onViewMatch={onViewStats}
-          onClose={() => setShowsChampion(false)}
-        />
-      )}
     </>
   );
 
@@ -493,7 +509,7 @@ function Details({
         {tournament.champion !== null && (
           <button
             type="button"
-            onClick={() => setShowsChampion(true)}
+            onClick={onWinner}
             className="flex w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-md bg-primary p-4 text-primary-foreground hover:bg-primary/90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             <Trophy className="h-8 w-8 shrink-0" aria-hidden />

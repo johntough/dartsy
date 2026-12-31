@@ -17,6 +17,8 @@ export interface RunMatch {
   hasStats: boolean;
   /** Only a group match can be: they won every other one. */
   isLost?: true;
+  /** What they scored in it and with how many darts, for its average. Only for one with stats. */
+  totals?: { score: number; darts: number };
 }
 
 /** Totals, not averages: the UI divides them, so a long match counts for more than a short one, as it should. */
@@ -74,24 +76,26 @@ export function toChampionView(
   const rounds = roundCount(size);
   const knockout = championRun(matches).map((one) => ({ ...one, round: roundName(locate(one.match.index, size).round, rounds) }));
   const sides = [...inGroup, ...knockout];
+  /** The winner's own part of a match a board scored. */
+  const playerIn = ({ index }: BracketMatch, side: Side) => {
+    const board = scored.find(({ matchIndex }) => matchIndex === index);
+    return side === 'top' ? board?.match.initiatorUserMatchState : board?.match.challengedUserMatchState;
+  };
   const run = sides.map(({ match, side, round }): RunMatch => {
-    const { index } = match;
+    const player = playerIn(match, side);
     // Never null: a match without one isn't in the run.
     const result = match.result!;
     return {
-      matchIndex: index,
+      matchIndex: match.index,
       round,
       opponent: match[other(side)]!,
       legs: 'walkover' in result ? null : { won: result[side], lost: result[other(side)] },
-      hasStats: scored.some(({ matchIndex }) => matchIndex === index),
+      hasStats: player !== undefined,
       ...(match.winner !== side && { isLost: true }),
+      ...(player !== undefined && { totals: { score: player.totalMatchScore, darts: player.totalMatchDartsThrown } }),
     };
   });
-  const played = sides.flatMap(({ match, side }) => {
-    const board = scored.find(({ matchIndex }) => matchIndex === match.index);
-    if (board === undefined) return [];
-    return [side === 'top' ? board.match.initiatorUserMatchState : board.match.challengedUserMatchState];
-  });
+  const played = sides.flatMap(({ match, side }) => playerIn(match, side) ?? []);
   const final = matches.at(-1)!;
   return {
     name: final[final.winner!]!,

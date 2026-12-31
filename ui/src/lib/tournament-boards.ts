@@ -137,6 +137,8 @@ const ChampionSchema = z.object({
       hasStats: z.boolean(),
       /** A group match they lost: the only kind a winner can. */
       isLost: z.literal(true).optional(),
+      /** What they scored in it, and with how many darts. Only for one with stats. */
+      totals: z.object({ score: z.number(), darts: z.number() }).optional(),
     }),
   ),
   /** Totals over the matches scored on a board. Null if none was. */

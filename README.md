@@ -383,7 +383,8 @@ Hook and component tests (`src/**/*.test.tsx`) run against a fake match-engine, 
   Create), and a tournament as its creator and anyone else sees it: the summary before the draw, editing it, making the
   draw, results, walkovers, renames, deleting, sharing, refreshing every minute, and a change from an out-of-date copy.
   Scored on boards (`tournament-boards.test.tsx`): refreshing every 30 seconds, a match's sheet and stats, holding,
-  moving and abandoning matches, the boards and pairing them, and the winner's stats. And who runs one
+  moving and abandoning matches, and the boards and pairing them. The winner's page and its link
+  (`tournament-winner.test.tsx`). And who runs one
   (`tournament-administrators.test.tsx`): inviting, removing and becoming an administrator, and what one can do. With
   groups (`tournament-groups.test.tsx`): the tabs, a group's page, managing its matches, choosing markers, removing a
   player, and recording nearest the bull.

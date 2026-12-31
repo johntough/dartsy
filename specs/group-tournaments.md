@@ -288,6 +288,7 @@ Each PR can be merged alone. The new type stays hidden in the wizard until PR 7.
 5. **UI: following.** The three tabs and the group page. As built:
    - `?tab=groups|now|knockout` and `?group=2`, on the tournament's page. Without a tab it opens as D26 says, then stays there while it's being read.
    - Each group in `GET /tournaments/{id}` gains `finished` (its matches in the order they finished) and `next` (what its board plays after the match it has), so that the UI doesn't work them out again.
+   - The winner has a page of their own, public if the tournament is (tournament-board-scoring, D34).
    - On now lists matches on hold under "On hold", from the groups and the knockout. At first it had only the knockout's, under "Waiting for a board", so a group match put on hold seemed to vanish.
    - Each group in the response also gains `byAverage`, the seats that averages separated, for the note in D12. It's public too.
    - The director can enter results, hold and move matches, and rename players from any of these screens. Recording nearest the bull, choosing a marker and removing a player came next, in a PR of their own, as no step had named them:

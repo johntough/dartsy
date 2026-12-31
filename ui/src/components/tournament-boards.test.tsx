@@ -5,12 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHECK_MS, RENEW_MS } from "@/components/pairing-qr-sheet";
 import TournamentView from "@/components/tournament-view";
 import { REFRESH_MS, SCORED_REFRESH_MS } from "@/hooks/use-tournament";
-import type { Champion } from "@/lib/tournament-boards";
 import { type FakeTournament, moveInSchedule } from "@/test/fake-tournaments";
 import { api, fakeTournament, historyMatch, resetFakes, toasts, undrawnTournament } from "@/test/fakes";
 
 /*
- * A tournament scored on boards, on its page (spec: tournament-board-scoring, D13-D17, D33, D34). Its bracket, results
+ * A tournament scored on boards, on its page (spec: tournament-board-scoring, D13-D17). Its winner's page is in tournament-winner.test.tsx; its bracket, results
  * and management otherwise are in tournament-view.test.tsx.
  */
 
@@ -464,92 +463,6 @@ describe("the boards panel", () => {
       await screen.findByRole("img", { name: "QR code to pair Board 2" });
       expect(scanned()).toBe(link(2, 1));
     });
-  });
-});
-
-describe("the winner's stats", () => {
-  const champion: Champion = {
-    name: "Ann",
-    legsWon: 4,
-    legsLost: 1,
-    run: [
-      { matchIndex: 0, round: "Semi-finals", opponent: "Bob", legs: { won: 2, lost: 1 }, hasStats: true },
-      { matchIndex: 2, round: "Final", opponent: "Cat", legs: null, hasStats: false },
-    ],
-    stats: {
-      matchesCounted: 1,
-      highestCheckout: 120,
-      bestLeg: 13,
-      oneHundredAndEightyCount: 1,
-      oneHundredAndFortyCount: 2,
-      oneHundredCount: 3,
-      totalMatchScore: 1242,
-      totalMatchDartsThrown: 39,
-      firstNineScore: 800,
-      firstNineDartsThrown: 27,
-      dartsAtDouble: 4,
-      doublesHit: 2,
-    },
-  };
-  const finished = (championStats: Champion, change: Partial<FakeTournament> = {}) =>
-    fakeTournament({ results: [{ top: 2, bottom: 1 }, { top: 2, bottom: 0 }, { walkover: "top" }], championStats, ...change });
-  const open = () => screen.findByRole("button", { name: /Ann wins! View stats/ }).then((banner) => userEvent.click(banner));
-  const stat = (label: string) => within(sheet()).getByText(label).nextElementSibling?.textContent;
-
-  it("open from the winner's name: their matches and scoring", async () => {
-    api.tournaments = [finished(champion, { stats: { 0: historyMatch("m", "2026-12-18T20:00:00.000Z") } })];
-    renderView();
-    await open();
-
-    expect(await screen.findByText("Won 4 legs, lost 1")).toBeInTheDocument();
-    expect(within(sheet()).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Semi-finalsv Bob2–1View stats", "Finalv CatW/O"]);
-    expect(within(sheet()).getByText("From 1 of 2 matches")).toBeInTheDocument();
-    expect(
-      ["Three-dart average", "First 9 average", "Checkout %", "Highest checkout", "Best leg (darts)", "180s", "140+", "100+"].map(stat),
-    ).toEqual(["95.54", "88.89", "50.0% (2/4)", "120", "13", "1", "2", "3"]);
-
-    // One of its matches opens, and Back returns to the winner.
-    await userEvent.click(inSheet(/v Bob.*View stats/));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    await userEvent.click((await screen.findAllByRole("button", { name: "Back to Tournament" }))[0]!);
-    expect(await screen.findByText("Won 4 legs, lost 1")).toBeInTheDocument();
-    await userEvent.click(inSheet("Close"));
-    await closed();
-  });
-
-  it("are their matches alone when none was scored in Dartsy", async () => {
-    api.tournaments = [finished({ ...champion, legsWon: 1, stats: null })];
-    renderView();
-    await open();
-
-    expect(await screen.findByText("Won 1 leg, lost 1")).toBeInTheDocument();
-    expect(within(sheet()).getByText("Scoring stats are only recorded for matches scored in Dartsy.")).toBeInTheDocument();
-    expect(within(sheet()).queryByText("Three-dart average")).toBeNull();
-  });
-
-  it.each([200, 500])("can be closed while they're loading, with Escape (then a %i)", async (status) => {
-    api.tournaments = [finished(champion)];
-    renderView();
-    const release = api.hold("GET", /champion$/);
-    if (status === 500) api.tournaments[0]!.championStats = undefined;
-    await open();
-    expect(within(sheet()).getByRole("status", { name: "Loading the winner's stats" })).toBeInTheDocument();
-    await userEvent.keyboard("{Escape}");
-    await closed();
-
-    await act(async () => release());
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-  });
-
-  it("can be tried again", async () => {
-    api.tournaments = [finished(champion)];
-    renderView();
-    api.fail("GET", /champion$/, 500);
-    await open();
-
-    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
-
-    expect(await screen.findByText("Won 4 legs, lost 1")).toBeInTheDocument();
   });
 });
 
