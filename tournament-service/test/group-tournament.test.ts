@@ -372,6 +372,7 @@ describe('running the groups on boards', () => {
     await bull('1', [2, 0, 1]);
     const view = await bull('2', [6, 5, 4]);
     expect(stored().groupStage!.bulls).toEqual([[2, 0, 1], [6, 5, 4]]);
+    expect(view.groupStage!.groups.map(({ bulls }) => bulls)).toEqual([[[2, 0, 1]], [[6, 5, 4]]]);
     expect(view.rounds[0]!.matches[0]).toMatchObject({ top: 'Cat', bottom: 'Fay' });
   });
 

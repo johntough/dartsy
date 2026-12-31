@@ -1,6 +1,6 @@
 # Spec: Group tournaments (round-robin groups, then a knockout)
 
-**Status:** Agreed with the user 2026-12-30. Rollout steps 1 to 5 are built. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*), `specs/tournament-live-viewing.md` (LV-D*n*) and `specs/leagues.md` (L-D*n*).
+**Status:** Agreed with the user 2026-12-30. Rollout steps 1 to 5 are built, with the director's controls. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*), `specs/tournament-live-viewing.md` (LV-D*n*) and `specs/leagues.md` (L-D*n*).
 
 ## Goal
 
@@ -289,7 +289,10 @@ Each PR can be merged alone. The new type stays hidden in the wizard until PR 7.
    - `?tab=groups|now|knockout` and `?group=2`, on the tournament's page. Without a tab it opens as D26 says, then stays there while it's being read.
    - Each group in `GET /tournaments/{id}` gains `finished` (its matches in the order they finished) and `next` (what its board plays after the match it has), so that the UI doesn't work them out again.
    - On now also lists knockout matches on hold under "Waiting for a board".
-   - The director can enter results, hold and move matches, and rename players from any of these screens. **Recording nearest the bull, choosing a marker and removing a player have routes but no screens yet**: they're needed before step 7 turns this on.
+   - The director can enter results, hold and move matches, and rename players from any of these screens. Recording nearest the bull, choosing a marker and removing a player came next, in a PR of their own, as no step had named them:
+     - **Nearest the bull:** asked for on the tournament's page and the group's, naming the players. The director selects them in order, nearest first. It can be changed on the group's page until the knockout starts, for which each group in the response gains `bulls`, best first.
+     - **Markers:** on a match's sheet, until it ends. It offers a volunteer, then everyone who isn't playing or marking on a board, the match's own group first.
+     - **Removing a player:** on the group's page, then confirmed, as it can't be undone. Someone in a live match is shown but can't be selected.
    - A board shows its match's marker, and the next match and its marker, before the match starts, not during it.
 6. **Public viewing.** Routes, page and switch.
 7. **UI: creating.** The wizard, edit dialog and guide. This turns it on.

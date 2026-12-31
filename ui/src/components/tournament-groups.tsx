@@ -73,10 +73,12 @@ interface GroupPageProps {
   /** From 1. */
   group: number;
   opener: MatchOpener;
+  /** What those who run it can do, under its table. */
+  children: ReactNode;
 }
 
 /** Everything about one group (D47): its table, then what's still to play, then what's been played, the latest first. */
-export function GroupPage({ tournament, group: number, opener }: GroupPageProps) {
+export function GroupPage({ tournament, group: number, opener, children }: GroupPageProps) {
   const { groupStage } = tournament;
   const group = groupStage.groups[number - 1]!;
   const round = groupRounds(tournament)[number - 1]!;
@@ -105,6 +107,7 @@ export function GroupPage({ tournament, group: number, opener }: GroupPageProps)
         <GroupTable group={group} labelledBy="groupTable" />
       </section>
       <GroupTableKey advancing={groupStage.advancing} />
+      {children}
       {section("Fixtures", fixtures, true)}
       {section("Results", results, false)}
     </div>

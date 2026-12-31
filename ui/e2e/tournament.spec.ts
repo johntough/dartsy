@@ -313,3 +313,37 @@ test("follows a tournament with groups: its tables, a group's page, what's on no
   await page.reload();
   await expect(page.getByRole("button", { name: /^Semi-finals: Ann against Fay/ })).toBeVisible();
 });
+
+test("runs a tournament with groups: chooses a marker, removes a player, and records nearest the bull", async ({ page, api }) => {
+  // Ann, Bob and Cat beat each other in a circle once the last match, Ann against Cat, is entered.
+  const cup = groupsTournament({ tournamentId: ID, creatorSubject: "sub-alice", results: groupResults().with(7, null) });
+  api.tournaments = [cup];
+  await page.goto(`/tournament?id=${ID}&group=1`);
+  const sheet = page.getByRole("alertdialog");
+
+  await page.getByRole("button", { name: /^Group 1: Ann against Cat/ }).click();
+  await sheet.getByRole("button", { name: "Change Marker" }).click();
+  await sheet.getByRole("button", { name: "Hal" }).click();
+  await expect(sheet.getByText("Marker: Hal")).toBeVisible();
+  await sheet.getByRole("button", { name: "Close" }).click();
+
+  await page.getByRole("button", { name: "Remove a Player" }).click();
+  await sheet.getByRole("button", { name: "Dan" }).click();
+  await sheet.getByRole("button", { name: "Remove Player" }).click();
+  await expect(page.getByText("Dan was removed. None of their matches count.")).toBeVisible();
+
+  await page.getByRole("button", { name: /^Group 1: Ann against Cat/ }).click();
+  await sheet.getByRole("button", { name: "Enter Result" }).click();
+  await sheet.getByRole("button", { name: "One leg more for Cat" }).click({ clickCount: 2 });
+  await sheet.getByRole("button", { name: "Save Result" }).click();
+
+  await page.getByRole("button", { name: "Record Nearest the Bull" }).click();
+  await sheet.getByRole("button", { name: "Bob" }).click();
+  await sheet.getByRole("button", { name: "Ann" }).click();
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Decided by nearest the bull: Bob, Ann and Cat.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Back to Groups" }).first().click();
+  await page.getByRole("tab", { name: "Knockout" }).click();
+  await expect(page.getByRole("button", { name: /^Semi-finals: Bob against Fay/ })).toBeVisible();
+});

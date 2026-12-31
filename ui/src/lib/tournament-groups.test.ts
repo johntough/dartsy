@@ -6,19 +6,24 @@ import {
   areGroupsPlayed,
   averageText,
   boardsNow,
+  bullTies,
   groupMatches,
   groupOfRound,
   groupPath,
   groupRounds,
+  hasMarkerChoice,
   isTournamentTab,
   knockoutWait,
   listed,
   markerText,
   matchLock,
+  markerChoices,
   movesFor,
   openingTab,
+  removablePlayers,
   tableNotes,
   tabPath,
+  tieKey,
   waitingForBoard,
 } from "@/lib/tournament-groups";
 import { groupResults, groupsTournament } from "@/test/fake-groups";
@@ -277,5 +282,79 @@ describe("movesFor (D18, D19, D34)", () => {
     expect(moves(held, 0)).toEqual([[1, null, false], [2, 1, false]]);
     const queued = show({ results: groupResults(), scoring: { startingScore: 501, boardCount: 1, liveViewing: true } });
     expect(moves(queued, 1)).toEqual([[1, 0, false]]);
+  });
+});
+
+describe("bullTies (D35, D37)", () => {
+  it("has each tie that needs nearest the bull, and each it has decided, best first", () => {
+    const seats = (...args: Parameters<typeof show>) => bullTies(show(...args)).map(({ group, name, players, isDecided }) => [group, name, players.map((player) => player.name).join(), isDecided]);
+    expect(seats()).toEqual([]);
+    expect(seats({ results: circle() })).toEqual([[1, "Group 1", "Ann,Bob,Cat", false]]);
+    const both = circle().with(13, BOTTOM);
+    expect(seats({ results: both }, { bulls: [[6, 4, 5]] })).toEqual([[1, "Group 1", "Ann,Bob,Cat", false], [2, "Group 2", "Gus,Eve,Fay", true]]);
+    expect(bullTies(show({ results: circle() }))[0]!.players[0]).toEqual({ seat: 0, name: "Ann" });
+  });
+
+  it("has none once the knockout has started, or without groups", () => {
+    const started = { results: circle(), schedule: { 0: live(1) } };
+    expect(bullTies(show(started, { bulls: [[2, 0, 1]] }))).toEqual([]);
+    expect(bullTies(show({ results: circle().with(0, TOP) }, { bulls: [[2, 0, 1]] }))).toEqual([]);
+    expect(bullTies(knockoutAlone())).toEqual([]);
+  });
+
+  it("is told from others by its players, in any order", () => {
+    const key = (...seats: number[]) => tieKey({ players: seats.map((seat) => ({ seat, name: "" })) });
+    expect(key(10, 2, 1)).toBe("1,2,10");
+    expect(key(2, 1, 10)).toBe(key(10, 2, 1));
+  });
+});
+
+describe("removablePlayers (D15)", () => {
+  const names = (tournament: Tournament, group: number) => removablePlayers(tournament, group).map(({ name, isPlaying }) => (isPlaying ? `${name}, playing` : name));
+
+  it("has everyone in the group, saying who's in a live match", () => {
+    const tournament = show({ schedule: { 3: live(1), 9: { state: "waiting", board: 2 } } });
+    expect(names(tournament, 1).toSorted()).toEqual(["Ann", "Bob, playing", "Cat, playing", "Dan"]);
+    expect(names(tournament, 2).toSorted()).toEqual(["Eve", "Fay", "Gus", "Hal"]);
+    expect(removablePlayers(tournament, 2)[0]).toEqual({ seat: 4, name: "Eve", isPlaying: false });
+  });
+
+  it("has nobody when only as many are left as go through, or once the knockout has started", () => {
+    expect(names(show({}, { removed: [3] }), 1)).toEqual(["Ann", "Bob", "Cat"]);
+    expect(names(show({}, { removed: [2, 3] }), 1)).toEqual([]);
+    expect(names(show({ results: groupResults() }), 1)).toHaveLength(4);
+    expect(names(show({ results: groupResults([TOP, null, null]) }), 1)).toEqual([]);
+  });
+});
+
+describe("markerChoices (D42, D45)", () => {
+  const choices = (tournament: Tournament, index: number) => markerChoices(tournament, match(tournament, index)).map(({ name, players }) => `${name}: ${players.map((player) => player.name).join()}`);
+
+  it("has whoever isn't playing or marking on a board, the match's own group first", () => {
+    // Bob v Cat marked by Ann, and Fay v Gus by Eve.
+    const tournament = show({ schedule: { 3: live(1), 9: { state: "waiting", board: 2 } } });
+    expect(choices(tournament, 3)).toEqual(["Group 1: Dan", "Group 2: Hal"]);
+    expect(choices(tournament, 9)).toEqual(["Group 2: Hal", "Group 1: Dan"]);
+    expect(markerChoices(tournament, match(tournament, 3))[0]!.players).toEqual([{ seat: 3, name: "Dan" }]);
+    // Eve against Hal: neither can, whether or not it's on a board.
+    expect(choices(tournament, 10)).toEqual(["Group 1: Dan"]);
+  });
+
+  it("isn't stopped by a match on hold, and has nobody removed", () => {
+    const tournament = show({ results: none().fill(TOP, 9), schedule: { 3: { state: "held" }, 4: { state: "held" }, 5: { state: "held" }, 6: { state: "held" }, 7: { state: "held" }, 8: { state: "held" } } }, { removed: [7] });
+    expect(choices(tournament, 3)).toEqual(["Group 1: Dan", "Group 2: Eve,Fay,Gus"]);
+  });
+
+  it("has someone for a match whose own marker was removed", () => {
+    const tournament = show({ schedule: { 3: { state: "waiting", board: 1 } } }, { removed: [3] });
+    expect(match(tournament, 5).marker).toBeNull();
+    expect(choices(tournament, 5)).toEqual(["Group 2: Hal"]);
+  });
+
+  it("can be chosen for a match that hasn't ended, with groups only", () => {
+    const tournament = show({ results: none().with(3, TOP) });
+    expect(hasMarkerChoice(tournament, match(tournament, 3))).toBe(false);
+    expect(hasMarkerChoice(tournament, match(tournament, 4))).toBe(true);
+    expect(hasMarkerChoice(knockoutAlone(), match(knockoutAlone(), 0))).toBe(false);
   });
 });

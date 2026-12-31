@@ -154,6 +154,32 @@ export async function renamePlayer(tournamentId: string, line: number, name: str
   return readTournament(await response.json());
 }
 
+/** Records who was nearest the bull, best first, in a group numbered from 1 (spec: group-tournaments, D35). */
+export async function recordBull(tournamentId: string, group: number, seats: number[], version: number): Promise<Tournament> {
+  const url = `${tournamentUrl(tournamentId)}/groups/${group}/bull`;
+  const response = await send(url, asJson("PUT", { seats, expectedVersion: version }), "save nearest the bull");
+  return readTournament(await response.json());
+}
+
+/** Chooses who marks a match: a player, by seat, or a volunteer (D45). */
+export async function chooseMarker(
+  tournamentId: string,
+  matchIndex: number,
+  marker: number | "volunteer",
+  version: number,
+): Promise<Tournament> {
+  const url = `${tournamentUrl(tournamentId)}/matches/${matchIndex}/marker`;
+  const response = await send(url, asJson("PUT", { marker, expectedVersion: version }), "change the marker");
+  return readTournament(await response.json());
+}
+
+/** Takes a player out of their group: none of their matches count (D15). */
+export async function removePlayer(tournamentId: string, seat: number, version: number): Promise<Tournament> {
+  const url = `${tournamentUrl(tournamentId)}/players/${seat}`;
+  const response = await send(url, asJson("DELETE", { expectedVersion: version }), "remove the player");
+  return readTournament(await response.json());
+}
+
 export async function deleteTournament(tournamentId: string): Promise<void> {
   await send(tournamentUrl(tournamentId), { method: "DELETE" }, "delete the tournament");
 }

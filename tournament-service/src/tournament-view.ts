@@ -54,6 +54,8 @@ export interface GroupView {
   matches: BracketRound['matches'];
   /** Seats still level for a place that goes through, once every match is played: nearest the bull is needed (D35). */
   level: number[][];
+  /** Those separated by nearest the bull, best first, so that it can be changed (D37). */
+  bulls: number[][];
   /** The matches that have been played, by number, in the order they finished (spec: group-tournaments, D47). */
   finished: number[];
   /** The match its board plays after the one it has (D28), by number. Null if there's none, or none that can be yet. */
@@ -156,6 +158,7 @@ function groupStageView(tournament: GroupTournament, shown: (match: BracketMatch
         removed: group.removed,
         matches: group.matches.map(({ match }) => shown(match)),
         level: levelSeats(group, table, groupStage.advancing),
+        bulls: groupStage.bulls.filter(([best]) => table.some(({ seat }) => seat === best)),
         finished: groupStage.finished.filter((index) => played.includes(index)),
         next: nextOnBoard(tournament, i + 1) ?? null,
       };

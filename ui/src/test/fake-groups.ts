@@ -1,7 +1,7 @@
-import { moveInGroups, refreshGroups } from "../../../tournament-service/src/group-schedule";
+import { chooseMarker, moveInGroups, refreshGroups } from "../../../tournament-service/src/group-schedule";
 import { type GroupStage, undrawnStage } from "../../../tournament-service/src/group-setup";
 import type { Scoring } from "../../../tournament-service/src/tournament-bracket";
-import type { GroupTournament } from "../../../tournament-service/src/tournament-matches";
+import { type GroupTournament, groupsOf, hasKnockoutStarted } from "../../../tournament-service/src/tournament-matches";
 import { toView } from "../../../tournament-service/src/tournament-view";
 import type { BracketMatch, Tournament } from "@/lib/tournament";
 import type { Destination } from "@/lib/tournament-boards";
@@ -74,6 +74,34 @@ export function moveInGroupStage(tournament: FakeTournament, index: number, to: 
   const moved = moveInGroups(stored(tournament), index, to);
   if (moved === undefined) throw new Error(`The UI offered a move that tournament-service refuses: ${index}`);
   keep(tournament, moved);
+}
+
+const refused = (what: string) => new Error(`The UI offered what tournament-service refuses: ${what}`);
+
+/** PUT .../matches/{index}/marker. */
+export function chooseInGroupStage(tournament: FakeTournament, index: number, marker: number | "volunteer"): void {
+  const chosen = chooseMarker(stored(tournament), index, marker);
+  if (chosen === undefined) throw refused(`${marker} to mark ${index}`);
+  keep(tournament, chosen);
+}
+
+/** PUT .../groups/{group}/bull. A tie that isn't one is dropped by the refresh. */
+export function recordInGroupStage(tournament: FakeTournament, seats: number[]): void {
+  const stage = tournament.groupStage!;
+  const isSame = (bull: number[]) => bull.toSorted().join() === seats.toSorted().join();
+  tournament.groupStage = { ...stage, bulls: [...stage.bulls.filter((bull) => !isSame(bull)), seats] };
+  if (hasKnockoutStarted(stored(tournament))) throw refused("nearest the bull, once the knockout has started");
+  refreshGroupStage(tournament);
+  if (!tournament.groupStage.bulls.some(isSame)) throw refused(`nearest the bull for ${seats}`);
+}
+
+/** DELETE .../players/{seat}. */
+export function removeFromGroupStage(tournament: FakeTournament, seat: number): void {
+  const before = stored(tournament);
+  const group = groupsOf(before.groupStage, before.results).find(({ seats }) => seats.some((player) => player.seat === seat));
+  const isLive = group?.matches.some(({ match, top, bottom }) => (top === seat || bottom === seat) && before.scoring.schedule[match.index]?.state === "live");
+  if (group === undefined || isLive || group.seats.length <= before.groupStage.advancing || hasKnockoutStarted(before)) throw refused(`removing ${seat}`);
+  tournament.groupStage = { ...tournament.groupStage!, removed: [...tournament.groupStage!.removed, seat] };
 }
 
 export function groupStageView(tournament: FakeTournament): Pick<Tournament, "playerCount" | "status" | "champion" | "players" | "rounds" | "groupStage"> {
