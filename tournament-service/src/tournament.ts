@@ -4,7 +4,9 @@ import { type LivePublisher, NO_LIVE_PUBLISHER, announce } from './board-live';
 import { logger } from './config';
 import { type StoredCode, hashCode, isUsable } from '@dartsy/shared/creation-codes';
 import { dealGroups, ORDER_OF_PLAY } from './group-draw';
-import { ADVANCING, GROUP_COUNTS, type GroupSettings, type GroupStage, MAX_GROUP_PLAYERS, MIN_GROUP_PLAYERS, fits, knockoutSize } from './group-setup';
+import { refreshGroups, chooseMarker, moveInGroups } from './group-schedule';
+import { groupTable, isSameSeats, levelSeats } from './group-table';
+import { ADVANCING, GROUP_COUNTS, type GroupSettings, type GroupStage, MAX_GROUP_PLAYERS, MIN_GROUP_PLAYERS, fits, knockoutSize, undrawnStage } from './group-setup';
 import { badRequest, conflict, forbidden, notFound } from '@dartsy/shared/http';
 import { PRINTABLE, normaliseKey } from '@dartsy/shared/names';
 import {
@@ -18,8 +20,21 @@ import {
 } from './tournament-bracket';
 import { administratorFor, runs } from './tournament-administrators';
 import { MAX_PLAYERS, MIN_PLAYERS, type Rng, makeDraw } from './tournament-draw';
-import { areGroupsPlayed, bracketSizeOf, isGroupMatch, knockoutOf, matchesOf, mayChangeResult, outcomeOf, placeOf } from './tournament-matches';
-import { type Destination, correctResult, isLocked, moveMatch, reschedule } from './tournament-schedule';
+import {
+  type GroupTournament,
+  areGroupsPlayed,
+  bracketSizeOf,
+  groupsOf,
+  hasGroups,
+  hasKnockoutStarted,
+  isGroupMatch,
+  knockoutOf,
+  matchesOf,
+  mayChangeResult,
+  outcomeOf,
+  placeOf,
+} from './tournament-matches';
+import { type Destination, correctResult, isLive, isLocked, moveMatch, reschedule } from './tournament-schedule';
 import { type TournamentView, toView } from './tournament-view';
 import { type Venue, VenueNameSchema } from './venue';
 
@@ -220,6 +235,27 @@ export const MoveMatchRequestSchema = z.object({
 
 export type MoveMatchRequest = z.infer<typeof MoveMatchRequestSchema>;
 
+/** A player, by their seat in the groups. */
+const SeatSchema = z.number().int().min(0).max(MAX_GROUP_PLAYERS - 1);
+
+/** PUT /tournaments/{tournamentId}/groups/{group}/bull: those who were level, in the order they finished, nearest first. */
+export const RecordBullRequestSchema = z.object({ seats: z.array(SeatSchema).max(MAX_GROUP_PLAYERS), expectedVersion: VersionSchema });
+
+export type RecordBullRequest = z.infer<typeof RecordBullRequestSchema>;
+
+/** PUT /tournaments/{tournamentId}/matches/{matchIndex}/marker. */
+export const ChooseMarkerRequestSchema = z.object({
+  marker: z.union([SeatSchema, z.literal('volunteer')]),
+  expectedVersion: VersionSchema,
+});
+
+export type ChooseMarkerRequest = z.infer<typeof ChooseMarkerRequestSchema>;
+
+/** DELETE /tournaments/{tournamentId}/players/{line}. */
+export const RemovePlayerRequestSchema = z.object({ expectedVersion: VersionSchema });
+
+export type RemovePlayerRequest = z.infer<typeof RemovePlayerRequestSchema>;
+
 const StatusSchema = z.enum(['upcoming', 'inProgress', 'complete']);
 
 const ScoringSchema = z.object({
@@ -237,6 +273,18 @@ const ScoringSchema = z.object({
   corrected: z.array(z.number().int()),
   liveViewing: z.literal(true).optional(),
 }) satisfies z.ZodType<Scoring>;
+
+const TotalsSchema = z.tuple([z.number().int(), z.number().int()]);
+
+const GroupStageSchema = GroupSettingsSchema.extend({
+  groups: z.array(z.array(z.string())),
+  // Tournaments made before groups were played on boards have none of these.
+  removed: z.array(z.number().int()).default([]),
+  bulls: z.array(z.array(z.number().int())).default([]),
+  markers: z.record(z.string(), z.union([z.number().int(), z.literal('volunteer')])).default({}),
+  finished: z.array(z.number().int()).default([]),
+  totals: z.record(z.string(), z.object({ top: TotalsSchema, bottom: TotalsSchema })).default({}),
+}) satisfies z.ZodType<GroupStage>;
 
 /** A stored item, checked when it's read: a corrupt item fails loudly rather than drawing a wrong bracket. */
 export const StoredTournamentSchema = z.object({
@@ -256,7 +304,7 @@ export const StoredTournamentSchema = z.object({
   status: StatusSchema,
   champion: z.string().optional(),
   scoring: ScoringSchema.optional(),
-  groupStage: GroupSettingsSchema.extend({ groups: z.array(z.array(z.string())) }).optional() satisfies z.ZodType<GroupStage | undefined>,
+  groupStage: GroupStageSchema.optional(),
   administrators: z.array(z.object({ adminId: z.string(), subject: z.string(), name: z.string() })).optional(),
   invitations: z
     .array(z.object({ invitationId: z.string(), codeHash: z.string(), createdAt: z.string(), expiresAt: z.string() }))
@@ -565,7 +613,7 @@ export class TournamentService {
       return this.save(tournament, { ...tournament, results }, subject);
     }
     // A group match has no one match after it: mayChangeResult has checked them all.
-    if (!isGroupMatch(tournament, index) && isLocked(scoring, index, bracketSizeOf(tournament))) {
+    if (isGroupMatch(tournament, index) ? isLive(scoring, index) : isLocked(scoring, index, bracketSizeOf(tournament))) {
       throw badRequest(`Match ${index} of tournament ${tournamentId}, or the one after it, is being played on a board`);
     }
     const corrected = correctResult(scoring, index, tournament.results[index]!, request.result);
@@ -608,15 +656,18 @@ export class TournamentService {
     const tournament = await this.loadToChange(tournamentId, subject, request.expectedVersion);
     const scoring = requireScoring(tournament);
     const index = parseIndex(matchIndex, tournament.results.length, 'match');
-    // Group matches' results are entered by hand for now, so only the knockout's go on a board.
-    const ready = !isGroupMatch(tournament, index) && matchesOf(tournament)[index]!.state === 'ready';
-    const moved = ready ? moveMatch(scoring, index, request.to) : undefined;
+    const move = () => {
+      if (hasGroups(tournament)) return moveInGroups(tournament, index, request.to);
+      const moved = moveMatch(scoring, index, request.to);
+      return moved && { ...tournament, scoring: moved };
+    };
+    const moved = matchesOf(tournament)[index]!.state === 'ready' ? move() : undefined;
     if (moved === undefined) {
       throw badRequest(`Match ${index} of tournament ${tournamentId} can't be moved there now`);
     }
     const entry = scoring.schedule[index];
     const abandoned = entry?.state === 'live' ? { matchIndex: index, board: entry.board, attempt: entry.attempt } : undefined;
-    const view = await this.save(tournament, { ...tournament, scoring: moved }, subject, abandoned);
+    const view = await this.save(tournament, moved, subject, abandoned);
     if (abandoned !== undefined) {
       logger.info(`Match ${index} of tournament ${tournamentId} abandoned`, { event: 'board_match_abandoned', tournamentId });
       await announce(this.publisher, tournament, index, { type: 'stopped', attempt: abandoned.attempt });
@@ -648,6 +699,57 @@ export class TournamentService {
       return this.save(tournament, { ...tournament, groupStage: { ...groupStage, groups } }, subject);
     }
     return this.save(tournament, { ...tournament, lines }, subject);
+  }
+
+  /**
+   * Who was nearest the bull, of players nothing else separates (spec: group-tournaments, D35): only when it decides who
+   * goes through, or to where, and until the knockout starts (D36, D37). Its administrators only.
+   */
+  async recordBull(tournamentId: string, group: string, subject: string, request: RecordBullRequest): Promise<TournamentView> {
+    const tournament = requireGroups(await this.loadToChange(tournamentId, subject, request.expectedVersion));
+    const { groupStage, results } = tournament;
+    const { seats } = request;
+    // Numbered from 1.
+    const one = groupsOf(groupStage, results)[parseIndex(group, groupStage.groups.length + 1, 'group') - 1];
+    // As they are without any thrown for already, so that it can be changed.
+    const level = one === undefined ? [] : levelSeats(one, groupTable(one, { ...groupStage, bulls: [] }), groupStage.advancing);
+    if (hasKnockoutStarted(tournament) || !level.some((those) => isSameSeats(those, seats))) {
+      throw badRequest(`Those players of tournament ${tournamentId} don't need nearest the bull now`);
+    }
+    const bulls = [...groupStage.bulls.filter((bull) => !isSameSeats(bull, seats)), seats];
+    return this.save(tournament, { ...tournament, groupStage: { ...groupStage, bulls } }, subject);
+  }
+
+  /** Chooses who marks a match that's ready (spec: group-tournaments, D45), or is being played. Its administrators only. */
+  async chooseMarker(tournamentId: string, matchIndex: string, subject: string, request: ChooseMarkerRequest): Promise<TournamentView> {
+    const tournament = requireGroups(await this.loadToChange(tournamentId, subject, request.expectedVersion));
+    const { marker } = request;
+    const index = parseIndex(matchIndex, tournament.results.length, 'match');
+    const isPlayer = marker === 'volunteer' || marker < tournament.playerCount;
+    const isReady = matchesOf(tournament)[index]!.state === 'ready';
+    const chosen = isPlayer && isReady ? chooseMarker(tournament, index, marker) : undefined;
+    if (chosen === undefined) throw badRequest(`${marker} can't mark match ${index} of tournament ${tournamentId} now`);
+    return this.save(tournament, chosen, subject);
+  }
+
+  /**
+   * Takes a player out of their group after the draw (spec: group-tournaments, D15): none of their matches count, played or
+   * not. Until the knockout starts. Its administrators only.
+   */
+  async removePlayer(tournamentId: string, line: string, subject: string, request: RemovePlayerRequest): Promise<TournamentView> {
+    const tournament = requireGroups(await this.loadToChange(tournamentId, subject, request.expectedVersion));
+    const { groupStage, results, scoring } = tournament;
+    const seat = parseIndex(line, groupStage.groups.flat().length, 'line');
+    // Undefined if they've been removed already.
+    const group = groupsOf(groupStage, results).find(({ seats }) => seats.some((player) => player.seat === seat));
+    const isPlaying = group?.matches.some(({ match, top, bottom }) => (top === seat || bottom === seat) && isLive(scoring, match.index));
+    if (group === undefined || isPlaying || group.seats.length <= groupStage.advancing || hasKnockoutStarted(tournament)) {
+      throw badRequest(`Player ${seat} of tournament ${tournamentId} can't be removed now`);
+    }
+    const removed = [...groupStage.removed, seat];
+    const view = await this.save(tournament, { ...tournament, groupStage: { ...groupStage, removed } }, subject);
+    logger.info(`Player ${seat} of tournament ${tournamentId} removed`, { event: 'tournament_player_removed', tournamentId });
+    return view;
   }
 
   /** The creator only. */
@@ -796,7 +898,7 @@ export class TournamentService {
 function undrawnGroups({ startingScore, ...settings }: GroupStageRequest): Pick<StoredTournament, 'groupStage' | 'scoring'> {
   const { groupCount: boardCount } = settings;
   return {
-    groupStage: { ...settings, groups: [] },
+    groupStage: undrawnStage(settings),
     scoring: { startingScore, boardCount, schedule: {}, held: [], scored: [], corrected: [], liveViewing: true },
   };
 }
@@ -858,6 +960,11 @@ export function requireScoring(tournament: StoredTournament): Scoring {
   return tournament.scoring;
 }
 
+function requireGroups(tournament: StoredTournament): GroupTournament {
+  if (!hasGroups(tournament)) throw badRequest(`Tournament ${tournament.tournamentId} has no groups`);
+  return tournament;
+}
+
 /** A match number or line from the path: a whole number below `count`, so none before the draw. */
 export function parseIndex(value: string, count: number, what: string): number {
   const parsed = IndexSchema.safeParse(value);
@@ -869,15 +976,19 @@ export function parseIndex(value: string, count: number, what: string): number {
 
 /** A tournament after a change: its status, champion and schedule brought up to date, at the next version. */
 export function nextVersion(changed: StoredTournament): StoredTournament {
-  const { status, champion } = outcomeOf(changed);
-  const { champion: _, ...rest } = changed;
+  const current = hasGroups(changed) ? refreshGroups(changed) : scheduled(changed);
+  const { status, champion } = outcomeOf(current);
+  const { champion: _, ...rest } = current;
   return {
     ...rest,
     status,
     ...(champion !== null && { champion }),
-    ...(changed.scoring !== undefined && { scoring: reschedule(knockoutOf(changed), changed.scoring) }),
     version: changed.version + 1,
   };
+}
+
+function scheduled(changed: StoredTournament): StoredTournament {
+  return changed.scoring === undefined ? changed : { ...changed, scoring: reschedule(knockoutOf(changed), changed.scoring) };
 }
 
 const latestFirst = (from: string | undefined): ListRange => ({ order: 'latestFirst', from, limit: PAGE_SIZE + 1 });

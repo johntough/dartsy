@@ -1,5 +1,6 @@
 import type { GroupSettings } from './group-setup';
-import { type GroupRow, groupTable, levelSeats } from './group-table';
+import { type MarkerView, markerView } from './markers';
+import { type GroupRow, type Seat, groupTable, levelSeats } from './group-table';
 import { type ManageView, manageView } from './tournament-administrators';
 import {
   type BoardStatus,
@@ -14,7 +15,7 @@ import {
   roundName,
   roundStart,
 } from './tournament-bracket';
-import { groupsOf, knockoutOf, outcomeOf } from './tournament-matches';
+import { groupsOf, hasGroups, knockoutOf, outcomeOf } from './tournament-matches';
 
 /** A tournament as it's sent to someone signed in, with its tables and bracket worked out. Pure. */
 
@@ -35,17 +36,22 @@ export interface MatchScoring {
 export interface BracketRound {
   name: string;
   bestOf: number;
-  /** With a MatchScoring each if the tournament is scored on boards; a draw-only one has none of those fields. */
-  matches: (BracketMatch & Partial<MatchScoring>)[];
+  /**
+   * With a MatchScoring each if the tournament is scored on boards; a draw-only one has none of those fields. And a
+   * marker, or null if nobody has it yet, if it has groups (spec: group-tournaments, D46).
+   */
+  matches: (BracketMatch & Partial<MatchScoring> & { marker?: MarkerView | null })[];
 }
 
 /** A group, with its table as it stands. */
 export interface GroupView {
   name: string;
   table: GroupRow[];
+  /** Who has been removed since the draw: they aren't in the table, and their matches are void (D15). */
+  removed: Seat[];
   /** In the order they're played. */
   matches: BracketRound['matches'];
-  /** Seats still level for a place that goes through, once every match is played: there's no knockout until it's settled. */
+  /** Seats still level for a place that goes through, once every match is played: nearest the bull is needed (D35). */
   level: number[][];
 }
 
@@ -94,7 +100,11 @@ export function toView(
   const bracket = knockoutOf(tournament);
   const size = bracket.length + 1;
   const rounds = bracket.length === 0 ? 0 : roundCount(size);
-  const shown = (match: BracketMatch) => (scoring === undefined ? match : { ...match, ...matchScoring(scoring, match, boards) });
+  const shown = (match: BracketMatch) => ({
+    ...match,
+    ...(scoring !== undefined && matchScoring(scoring, match, boards)),
+    ...(hasGroups(tournament) && { marker: markerView(tournament, match) }),
+  });
   const matches = bracket.map(shown);
   return {
     tournamentId: tournament.tournamentId,
@@ -118,12 +128,16 @@ export function toView(
     })),
     ...(groupStage !== undefined && {
       groupStage: {
-        ...groupStage,
+        maxPlayers: groupStage.maxPlayers,
+        groupCount: groupStage.groupCount,
+        advancing: groupStage.advancing,
+        bestOf: groupStage.bestOf,
         groups: groupsOf(groupStage, tournament.results).map((group): GroupView => {
-          const table = groupTable(group, groupStage.bestOf, groupStage.advancing);
+          const table = groupTable(group, groupStage);
           return {
             name: group.name,
             table,
+            removed: group.removed,
             matches: group.matches.map(({ match }) => shown(match)),
             level: levelSeats(group, table, groupStage.advancing),
           };

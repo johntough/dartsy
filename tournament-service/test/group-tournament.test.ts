@@ -3,13 +3,19 @@ import type { HttpError } from '@dartsy/shared/http';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BoardService } from '../src/board-service';
 import {
+  ChooseMarkerRequestSchema,
   CreateTournamentRequestSchema,
   EditTournamentRequestSchema,
+  RecordBullRequestSchema,
   StoredTournamentSchema,
   TournamentService,
 } from '../src/tournament';
-import { groupsOf } from '../src/tournament-matches';
+import type { GroupStage } from '../src/group-setup';
+import { type StoredTournament } from '../src/tournament-bracket';
+import { type GroupTournament, groupsOf } from '../src/tournament-matches';
+import { refreshGroups } from '../src/group-schedule';
 import { TournamentStatsService } from '../src/tournament-stats';
+import { afterLegs } from './played-match';
 import { FakeBoardRepository, FakeTournamentRepository, groupTournament, groupsPlayed, storedCode, storedTournament, tournamentId, undrawnTournament } from './fakes';
 
 /** A tournament with groups, through the services (spec: group-tournaments, rollout step 2). */
@@ -151,8 +157,7 @@ describe('from the draw to the winner', () => {
     expect(StoredTournamentSchema.parse(stored())).toEqual(stored());
     expect(drawn.groupStage!.groups.map(({ matches }) => matches.length)).toEqual([10, 6]);
     expect(await statusOf(draw())).toBe(400);
-    // Nothing goes on a board until the knockout, yet.
-    expect(await boards.view(device)).toMatchObject({ state: 'waiting' });
+    expect(await boards.view(device)).toMatchObject({ state: 'next', match: { matchIndex: 3, top: 'P1', bottom: 'P3', round: 'Group 1 · Match 1 of 10' } });
 
     // The player in the lower seat wins each, but P9 beats P1, who still wins the group.
     for (const { matches } of groupsOf(stored().groupStage!, stored().results)) {
@@ -217,7 +222,7 @@ describe('changing results', () => {
     expect(Object.keys(stored().scoring!.schedule)).toEqual(['0', '1']);
     await enter(3, null);
     expect(await semis()).toBeUndefined();
-    expect(stored().scoring!.schedule).toEqual({});
+    expect(stored().scoring!.schedule).toEqual({ 3: { board: 1, state: 'waiting' } });
     await enter(3, top);
 
     await enter(0, { walkover: 'top' });
@@ -230,12 +235,11 @@ describe('changing results', () => {
     expect(await statusOf(enter(0, { walkover: 'top' }))).toBe('made');
   });
 
-  it('keeps the number of boards until the groups finish (D20), and group matches off them', async () => {
+  it('keeps the number of boards until the groups finish (D20)', async () => {
     repository.store(groupTournament());
     const setBoards = (boardCount: number) => service.setBoardCount(ID, 'alice', { boardCount, expectedVersion: stored().version });
     const hold = (index: number) => service.moveMatch(ID, String(index), 'alice', { to: 'hold', expectedVersion: stored().version });
     expect(await statusOf(setBoards(3))).toBe(400);
-    expect(await statusOf(hold(3))).toBe(400);
     await seedPlayed();
     expect(await statusOf(setBoards(1))).toBe('made');
     expect(Object.keys(stored().scoring!.schedule)).toEqual(['0']);
@@ -259,5 +263,195 @@ describe('changing results', () => {
     await enter(0, { top: 3, bottom: 1 });
     expect(await statusOf(enter(3, top))).toBe(400);
     expect(stored()).toMatchObject({ results: [{ top: 3, bottom: 1 }, null, null] });
+  });
+});
+
+describe('running the groups on boards', () => {
+  const seed = (change: Partial<StoredTournament> = {}, stage: Partial<GroupStage> = {}) =>
+    repository.store(refreshGroups(groupTournament(change, stage) as GroupTournament));
+  const version = () => ({ expectedVersion: stored().version });
+  const bull = (group: string, seats: number[], subject = 'alice') => service.recordBull(ID, group, subject, { seats, ...version() });
+  const marker = (index: number, seat: number | 'volunteer', subject = 'alice') =>
+    service.chooseMarker(ID, String(index), subject, { marker: seat, ...version() });
+  const remove = (seat: number, subject = 'alice') => service.removePlayer(ID, String(seat), subject, version());
+  const move = (index: number, to: 'hold' | 'queue' | { board: number }) => service.moveMatch(ID, String(index), 'alice', { to, ...version() });
+  const start = async (device: string, index: number) => {
+    const view = await boards.start(device, String(index), { firstThrower: 'top' });
+    if (view.state !== 'live') throw new Error(view.state);
+    return view;
+  };
+  const groups = async () => (await service.find(ID, 'bob')).groupStage!.groups;
+  /** Every match played but that Cat beat Ann, so Ann, Bob and Cat beat each other in a circle. */
+  const circle = () => groupsPlayed(groupTournament()).with(7, { top: 0, bottom: 2 });
+
+  it('tells a board who marks its match, and what is next', async () => {
+    seed();
+    const device = await pair(1);
+    const next = { top: 'Ann', bottom: 'Dan', marker: { kind: 'player', seat: 2, name: 'Cat' } };
+    const calls = { marker: { kind: 'player', seat: 0, name: 'Ann' }, upNext: next };
+    expect(await boards.view(device)).toMatchObject({ state: 'next', match: { top: 'Bob', bottom: 'Cat', round: 'Group 1 · Match 1 of 6' }, ...calls });
+    expect(await start(device, 3)).toMatchObject(calls);
+    expect(await boards.view(device)).toMatchObject({ state: 'live', ...calls });
+    repository.store(refreshGroups(groupTournament({ results: groupsPlayed(groupTournament()).with(8, null) }) as GroupTournament));
+    expect(await boards.view(await pair(1))).toMatchObject({ state: 'next', match: { matchIndex: 8 }, upNext: null });
+  });
+
+  it("puts a board's result and darts into the table, and only the matches a board scored", async () => {
+    seed();
+    const device = await pair(1);
+    const { matchState } = await start(device, 3);
+    // Being played, it can't be entered by hand.
+    expect(await statusOf(enter(3, top))).toBe(400);
+    await boards.save(device, '3', afterLegs(matchState, 'top', 'top'));
+    expect(stored().groupStage).toMatchObject({ finished: [3], totals: { 3: { top: [1002, 18], bottom: [240, 12] } }, markers: { 3: 0 } });
+    expect(StoredTournamentSchema.parse(stored())).toEqual(stored());
+    expect((await groups())[0]!.table.map(({ name, average }) => [name, average])).toEqual([['Bob', 167], ['Ann', null], ['Dan', null], ['Cat', 60]]);
+    expect(await boards.view(device)).toMatchObject({ state: 'next', match: { matchIndex: 4 } });
+    // Replaced by hand, its darts are gone with its stats.
+    await enter(3, { top: 1, bottom: 2 });
+    expect(stored().groupStage!.totals).toEqual({});
+    expect((await groups())[0]!.table[0]).toMatchObject({ name: 'Cat', average: null });
+  });
+
+  it("doesn't count a knockout match's darts", async () => {
+    seed({ results: groupsPlayed(groupTournament()) });
+    const device = await pair(1);
+    const { matchState } = await start(device, 0);
+    await boards.save(device, '0', afterLegs(matchState, 'top', 'top', 'top'));
+    expect(stored().results[0]).toEqual({ top: 3, bottom: 0 });
+    expect(stored().groupStage!.totals).toEqual({});
+  });
+
+  it('counts two boards that finish at the same moment', async () => {
+    seed();
+    const [one, two] = [await pair(1), await pair(2)];
+    const [first, second] = [await start(one, 3), await start(two, 9)];
+    boardItems.beforeSaves.push(() => boards.save(two, '9', afterLegs(second.matchState, 'bottom', 'bottom')));
+    await boards.save(one, '3', afterLegs(first.matchState, 'top', 'top'));
+    expect(stored().results[3]).toEqual({ top: 2, bottom: 0 });
+    expect(stored().results[9]).toEqual({ top: 0, bottom: 2 });
+    expect(stored().groupStage!.finished).toEqual([9, 3]);
+    expect(Object.keys(stored().groupStage!.totals)).toEqual(['3', '9']);
+  });
+
+  it('moves a match to a board whose group has finished, and stops a live one', async () => {
+    seed({ results: groupsPlayed(groupTournament()).fill(null, 3, 9) });
+    expect(await statusOf(move(4, { board: 1 }))).toBe('made');
+    // Ann v Bob, while Ann is on board 1; then Bob v Cat.
+    expect(await statusOf(move(5, { board: 2 }))).toBe(400);
+    await move(3, { board: 2 });
+    expect(stored().scoring!.schedule).toEqual({ 3: { board: 2, state: 'waiting' }, 4: { board: 1, state: 'waiting' } });
+    await start(await pair(2), 3);
+    await move(3, 'hold');
+    expect(stored().scoring).toMatchObject({ held: [3], schedule: { 4: { board: 1 } } });
+    expect(await statusOf(move(9, 'hold'))).toBe(400);
+  });
+
+  it('settles a tie with nearest the bull, until the knockout starts (D35-D37)', async () => {
+    seed({ results: circle() });
+    expect((await groups()).map(({ level }) => level)).toEqual([[[0, 1, 2]], []]);
+    expect((await service.find(ID, 'bob')).rounds).toEqual([]);
+    for (const [group, seats] of [['1', [0, 1]], ['1', [0, 1, 1]], ['1', [0, 1, 3]], ['2', [0, 1, 2]], ['0', [0, 1, 2]], ['3', [0, 1, 2]], ['1', []]] as const) {
+      expect(await statusOf(bull(group, [...seats])), `${group}: ${seats}`).toBe(400);
+    }
+    expect(await statusOf(bull('1', [2, 0, 1], 'bob'))).toBe(403);
+    const names = (view: Awaited<ReturnType<typeof bull>>) => view.rounds[0]!.matches.map((match) => `${match.top} v ${match.bottom}`);
+    const view = await bull('1', [2, 0, 1]);
+    expect(names(view)).toEqual(['Cat v Fay', 'Eve v Ann']);
+    expect(view.groupStage!.groups[0]).toMatchObject({ level: [], table: [{ name: 'Cat', isByBull: true }, { name: 'Ann' }, { name: 'Bob' }, { name: 'Dan', isByBull: false }] });
+    // Changed: the last one counts.
+    expect(names(await bull('1', [1, 2, 0]))).toEqual(['Bob v Fay', 'Eve v Cat']);
+    expect(stored().groupStage!.bulls).toEqual([[1, 2, 0]]);
+    await enter(0, { walkover: 'top' });
+    expect(await statusOf(bull('1', [2, 0, 1]))).toBe(400);
+  });
+
+  it('keeps the bull of each group', async () => {
+    // Eve, Fay and Gus in a circle too: Eve v Gus is match 13.
+    seed({ results: circle().with(13, { top: 0, bottom: 2 }) });
+    await bull('1', [2, 0, 1]);
+    const view = await bull('2', [6, 5, 4]);
+    expect(stored().groupStage!.bulls).toEqual([[2, 0, 1], [6, 5, 4]]);
+    expect(view.rounds[0]!.matches[0]).toMatchObject({ top: 'Cat', bottom: 'Fay' });
+  });
+
+  it('lets the director choose a marker for a match that is ready or live (D45)', async () => {
+    seed();
+    await start(await pair(1), 3);
+    const view = await marker(3, 3);
+    expect(view.groupStage!.groups[0]!.matches[0]!.marker).toEqual({ kind: 'player', seat: 3, name: 'Dan' });
+    await marker(3, 'volunteer');
+    expect(stored().groupStage!.markers[3]).toBe('volunteer');
+    expect(await statusOf(marker(3, 1))).toBe(400);
+    expect(await statusOf(marker(3, 8))).toBe(400);
+    expect(await statusOf(marker(3, 3, 'bob'))).toBe(403);
+    expect(await statusOf(marker(15, 'volunteer'))).toBe(400);
+    // The knockout isn't known yet; and nobody can mark what's been played.
+    expect(await statusOf(marker(0, 'volunteer'))).toBe(400);
+    await enter(4, top);
+    expect(await statusOf(marker(4, 'volunteer'))).toBe(400);
+  });
+
+  it("removes a player, whose matches then don't count for anyone (D15)", async () => {
+    seed({ results: groupsPlayed(groupTournament()).with(8, null) });
+    // Dan, who lost to Ann and Cat, and has still to play Bob.
+    const view = await remove(3);
+    const [group] = view.groupStage!.groups;
+    expect(group!.table.map(({ name, played, points }) => [name, played, points])).toEqual([['Ann', 2, 4], ['Bob', 2, 2], ['Cat', 2, 0]]);
+    expect(group!.removed).toEqual([{ seat: 3, name: 'Dan' }]);
+    expect(group!.matches.map(({ state }) => state)).toEqual(['played', 'void', 'played', 'void', 'played', 'void']);
+    expect(group!.matches[1]).toMatchObject({ result: null, winner: null });
+    // With nothing left to play, the knockout is decided. Cat is now last in Group 1.
+    expect(view.rounds[0]!.matches.map((match) => match.marker)).toMatchObject([{ name: 'Hal' }, { name: 'Cat' }]);
+    expect(await statusOf(enter(4, top))).toBe(400);
+    expect(await statusOf(remove(3))).toBe(400);
+    expect(await statusOf(remove(8))).toBe(400);
+    expect(await statusOf(remove(2, 'bob'))).toBe(403);
+    // Then only two are left, and both go through.
+    expect(await statusOf(remove(2))).toBe('made');
+    expect(await statusOf(remove(1))).toBe(400);
+    await enter(0, { walkover: 'top' });
+    expect(await statusOf(remove(7))).toBe(400);
+  });
+
+  it("doesn't remove a player whose match is live, but can remove its marker", async () => {
+    seed();
+    await start(await pair(1), 3);
+    expect(await statusOf(remove(1))).toBe(400);
+    expect(await statusOf(remove(2))).toBe(400);
+    await remove(0);
+    expect(stored().groupStage!.markers[3]).toBe(3);
+    expect(stored().scoring!.schedule[3]).toMatchObject({ state: 'live' });
+  });
+
+  it("leaves a removed player's matches out of the winner's run", async () => {
+    seed({ results: groupsPlayed(groupTournament()) });
+    await remove(3);
+    await enter(0, { top: 3, bottom: 0 });
+    await enter(1, { top: 3, bottom: 0 });
+    await enter(2, { top: 3, bottom: 0 });
+    const champion = await new TournamentStatsService(repository, boardItems).champion(ID);
+    expect(champion.run.map(({ round, opponent }) => [round, opponent])).toEqual([['Group 1', 'Bob'], ['Group 1', 'Cat'], ['Semi-finals', 'Fay'], ['Final', 'Eve']]);
+  });
+
+  it('reads a tournament stored before any of this was', () => {
+    const { groupStage, ...tournament } = groupTournament();
+    const { removed, bulls, markers, finished, totals, ...before } = groupStage!;
+    expect({ removed, bulls, markers, finished, totals }).toEqual({ removed: [], bulls: [], markers: {}, finished: [], totals: {} });
+    expect(StoredTournamentSchema.parse({ ...tournament, groupStage: before })).toEqual(groupTournament());
+  });
+
+  it('is only for a tournament with groups', async () => {
+    repository.store(storedTournament());
+    expect(await statusOf(bull('1', [0, 1]))).toBe(400);
+    expect(await statusOf(marker(0, 'volunteer'))).toBe(400);
+    expect(await statusOf(remove(0))).toBe(400);
+  });
+
+  it('is asked for seats that could be', () => {
+    const seats = (value: unknown) => RecordBullRequestSchema.safeParse({ seats: value, expectedVersion: 1 }).success;
+    expect([[0, 47], [], [48], [-1], [0.5], Array(49).fill(0)].map(seats)).toEqual([true, true, false, false, false, false]);
+    const chosen = (value: unknown) => ChooseMarkerRequestSchema.safeParse({ marker: value, expectedVersion: 1 }).success;
+    expect([0, 47, 'volunteer', 48, 'Ann', null].map(chosen)).toEqual([true, true, true, false, false, false]);
   });
 });

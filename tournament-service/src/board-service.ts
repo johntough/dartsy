@@ -14,7 +14,7 @@ import {
   parsePairingCode,
 } from './board-access';
 import { type CurrentLeg, type LivePublisher, NO_LIVE_PUBLISHER, type VisitsRequest, announce, checkVisits, legUnderWay } from './board-live';
-import { type BoardMatch, type BoardMatchInfo, applySave, legsOf, matchInfo, startMatch } from './board-match';
+import { type BoardMatch, type BoardMatchInfo, applySave, legsOf, matchInfo, startMatch, totalsOf } from './board-match';
 import {
   MAX_BOARDS,
   type TournamentRepository,
@@ -24,8 +24,10 @@ import {
   requireAdministrator,
   requireScoring,
 } from './tournament';
-import type { BoardStatus, StoredTournament } from './tournament-bracket';
-import { matchesOf } from './tournament-matches';
+import type { BoardStatus, BracketMatch, StoredTournament } from './tournament-bracket';
+import { nextOnBoard } from './group-schedule';
+import { type MarkerView, markerView } from './markers';
+import { hasGroups, isGroupMatch, matchesOf } from './tournament-matches';
 import { boardState, isClosed, scoredOnBoard, startOnBoard } from './tournament-schedule';
 
 /*
@@ -99,13 +101,20 @@ export interface BoardRepository {
 /**
  * GET /board. `liveViewing`: each visit is to be sent as well, for viewers (spec: tournament-live-viewing, D4, D12).
  * With it, a live match's `currentLeg` is the leg under way as the board last sent it, for a device to carry on from
- * (D18): absent before the leg's first visit, and without live viewing.
+ * (D18): absent before the leg's first visit, and without live viewing. `marker` and `upNext`: only for a tournament with
+ * groups (spec: group-tournaments, D46).
  */
-export type BoardView = { tournamentName: string; board: number; liveViewing: boolean } & (
+export type BoardView = { tournamentName: string; board: number; liveViewing: boolean } & BoardCalls & (
   | { state: 'next'; match: BoardMatchInfo }
   | { state: 'live'; match: BoardMatchInfo; matchState: MatchState; currentLeg?: CurrentLeg }
   | { state: 'waiting' | 'allComplete' | 'closed' | 'notDrawn' }
 );
+
+/** Who marks the board's match, and the match after it, so that nobody has to be looked for. Null: nobody, or none, yet. */
+interface BoardCalls {
+  marker?: MarkerView | null;
+  upNext?: { top: string; bottom: string; marker: MarkerView | null } | null;
+}
 
 /** A device polls every 10 seconds, so it's noted as seen at most once a minute. */
 export const SEEN_EVERY_MS = 60 * 1000;
@@ -179,7 +188,7 @@ export class BoardService {
       const shown = boardState(matches, requireScoring(tournament), device.board);
       const about = aboutBoard(tournament, device.board);
       if (shown.state === 'next') {
-        return { ...about, state: shown.state, match: matchInfo(tournament, shown.matchIndex) };
+        return { ...about, ...callsFor(tournament, device.board, shown.matchIndex), state: shown.state, match: matchInfo(tournament, shown.matchIndex) };
       }
       if (shown.state === 'live') return this.liveView(tournament, device.board, shown, paired.live);
       return { ...about, state: shown.state };
@@ -209,7 +218,7 @@ export class BoardService {
       }
       logger.info(`Match ${index} of tournament ${tournamentId} started`, { event: 'board_match_started', tournamentId, board });
       await announce(this.publisher, tournament, index, { type: 'started', attempt, legsPlayed: 0, seq: 0, matchState: match.match });
-      return { ...aboutBoard(tournament, board), state: 'live', match: info, matchState: match.match };
+      return { ...aboutBoard(tournament, board), ...callsFor(tournament, board, index), state: 'live', match: info, matchState: match.match };
     });
   }
 
@@ -246,6 +255,9 @@ export class BoardService {
       if (entry?.state !== 'live' || entry.attempt !== match.attempt) return undefined;
       const changed = nextVersion({
         ...tournament,
+        ...(hasGroups(tournament) && isGroupMatch(tournament, index) && {
+          groupStage: { ...tournament.groupStage, totals: { ...tournament.groupStage.totals, [index]: totalsOf(match) } },
+        }),
         results: tournament.results.with(index, legsOf(match)),
         scoring: scoredOnBoard(scoring, index),
       });
@@ -293,7 +305,8 @@ export class BoardService {
     const stored = await this.boards.findMatch(tournament.tournamentId, matchIndex);
     if (stored?.attempt !== attempt) return undefined;
     const about = aboutBoard(tournament, board);
-    const view = { ...about, state: 'live', match: matchInfo(tournament, matchIndex), matchState: stored.match } as const;
+    const calls = callsFor(tournament, board, matchIndex);
+    const view = { ...about, ...calls, state: 'live', match: matchInfo(tournament, matchIndex), matchState: stored.match } as const;
     const currentLeg = about.liveViewing ? legUnderWay(live, matchIndex, attempt, legsOf(stored)) : undefined;
     return currentLeg === undefined ? view : { ...view, currentLeg };
   }
@@ -333,6 +346,14 @@ function parseBoard(value: string): number {
   const board = parseIndex(value, MAX_BOARDS + 1, 'board');
   if (board === 0) throw badRequest('Boards are numbered from 1');
   return board;
+}
+
+function callsFor(tournament: StoredTournament, board: number, index: number): BoardCalls {
+  if (!hasGroups(tournament)) return {};
+  const matches = matchesOf(tournament);
+  const next = nextOnBoard(tournament, board);
+  const card = (match: BracketMatch) => ({ top: match.top!, bottom: match.bottom!, marker: markerView(tournament, match) });
+  return { marker: markerView(tournament, matches[index]!), upNext: next === undefined ? null : card(matches[next]!) };
 }
 
 /** What every board screen says: whose board it is, and whether its visits are watched. Boards are only ever scored. */

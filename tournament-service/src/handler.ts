@@ -22,6 +22,9 @@ import {
   EditTournamentRequestSchema,
   MoveMatchRequestSchema,
   RecordResultRequestSchema,
+  ChooseMarkerRequestSchema,
+  RecordBullRequestSchema,
+  RemovePlayerRequestSchema,
   RenamePlayerRequestSchema,
   TournamentService,
 } from './tournament';
@@ -55,6 +58,8 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
   'POST /tournaments/{tournamentId}/draw': drawTournament,
   'PUT /tournaments/{tournamentId}/matches/{matchIndex}': recordTournamentResult,
   'PUT /tournaments/{tournamentId}/matches/{matchIndex}/schedule': moveTournamentMatch,
+  'PUT /tournaments/{tournamentId}/matches/{matchIndex}/marker': chooseMatchMarker,
+  'PUT /tournaments/{tournamentId}/groups/{group}/bull': recordGroupBull,
   'PUT /tournaments/{tournamentId}/boards': setTournamentBoards,
   'POST /tournaments/{tournamentId}/boards/{board}/pairing': offerBoardPairing,
   'DELETE /tournaments/{tournamentId}/boards/{board}/pairing': unpairBoard,
@@ -62,6 +67,7 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
   'GET /tournaments/{tournamentId}/matches/{matchIndex}/live': getLiveMatch,
   'GET /tournaments/{tournamentId}/champion': getTournamentChampion,
   'PUT /tournaments/{tournamentId}/players/{line}': renameTournamentPlayer,
+  'DELETE /tournaments/{tournamentId}/players/{line}': removeTournamentPlayer,
   'DELETE /tournaments/{tournamentId}': deleteTournament,
   'POST /tournaments/{tournamentId}/invitations': inviteAdministrator,
   'DELETE /tournaments/{tournamentId}/invitations/{invitationId}': cancelInvitation,
@@ -143,6 +149,24 @@ async function moveTournamentMatch(
 ): Promise<HttpResponse> {
   const request = parseBody(event, MoveMatchRequestSchema);
   return json(200, await tournamentService.moveMatch(params.tournamentId!, params.matchIndex!, caller.subject, request));
+}
+
+/** Chooses who marks a match (spec: group-tournaments, D45). */
+async function chooseMatchMarker({ event, caller, params }: ApiRequest, { tournamentService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, ChooseMarkerRequestSchema);
+  return json(200, await tournamentService.chooseMarker(params.tournamentId!, params.matchIndex!, caller.subject, request));
+}
+
+/** Who was nearest the bull, of players who are level in a group (spec: group-tournaments, D35). */
+async function recordGroupBull({ event, caller, params }: ApiRequest, { tournamentService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, RecordBullRequestSchema);
+  return json(200, await tournamentService.recordBull(params.tournamentId!, params.group!, caller.subject, request));
+}
+
+/** Takes a player out of their group after the draw (spec: group-tournaments, D15). */
+async function removeTournamentPlayer({ event, caller, params }: ApiRequest, { tournamentService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, RemovePlayerRequestSchema);
+  return json(200, await tournamentService.removePlayer(params.tournamentId!, params.line!, caller.subject, request));
 }
 
 async function setTournamentBoards({ event, caller, params }: ApiRequest, { tournamentService }: Services): Promise<HttpResponse> {

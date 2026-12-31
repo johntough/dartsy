@@ -83,14 +83,14 @@ describe('a tournament with groups', () => {
     expect([0, 2, 3, 8, 9, 14].map((index) => placeOf(tournament, index))).toEqual([
       { round: 'Semi-finals', bestOf: 5 },
       { round: 'Final', bestOf: 5 },
-      { round: 'Group 1', bestOf: 3 },
-      { round: 'Group 1', bestOf: 3 },
-      { round: 'Group 2', bestOf: 3 },
-      { round: 'Group 2', bestOf: 3 },
+      { round: 'Group 1 · Match 1 of 6', bestOf: 3 },
+      { round: 'Group 1 · Match 6 of 6', bestOf: 3 },
+      { round: 'Group 2 · Match 1 of 6', bestOf: 3 },
+      { round: 'Group 2 · Match 6 of 6', bestOf: 3 },
     ]);
     expect([2, 3].map((index) => isGroupMatch(tournament, index))).toEqual([false, true]);
     expect(bracketSizeOf(tournament)).toBe(4);
-    expect(matchInfo(tournament, 9)).toEqual({ matchIndex: 9, top: 'Fay', bottom: 'Gus', round: 'Group 2', bestOf: 3, startingScore: 501 });
+    expect(matchInfo(tournament, 9)).toEqual({ matchIndex: 9, top: 'Fay', bottom: 'Gus', round: 'Group 2 · Match 1 of 6', bestOf: 3, startingScore: 501 });
   });
 
   it("lets a group's results change until a knockout match has started (D24)", () => {
@@ -143,7 +143,7 @@ describe('toView of a tournament with groups', () => {
     expect(groups[0]!.table[0]).toMatchObject({ seat: 1, name: 'Bob', points: 2 });
     expect(groups[0]!.matches[0]).toEqual({
       index: 3, top: 'Bob', bottom: 'Cat', result: { top: 2, bottom: 1 }, winner: 'top', state: 'played',
-      schedule: null, corrected: false, hasStats: false,
+      schedule: null, corrected: false, hasStats: false, marker: null,
     });
   });
 

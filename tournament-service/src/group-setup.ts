@@ -33,6 +33,30 @@ export interface GroupStage extends GroupSettings {
    * whatever they're called.
    */
   groups: string[][];
+  /** Seats of the players removed since the draw (D15): none of their matches count. */
+  removed: number[];
+  /** Nearest the bull: seats that were level, best first (D35). Only for those still level (D37). */
+  bulls: number[][];
+  /** Who marks each match, by its number: once it's on a board, or the director has chosen (D38-D45). */
+  markers: Record<string, Marker>;
+  /** The matches with a result, in the order they finished. */
+  finished: number[];
+  /** The group matches a board scored, by number: for the averages (D13). */
+  totals: Record<string, MatchTotals>;
+}
+
+/** A seat, or someone the director has found. */
+export type Marker = number | 'volunteer';
+
+/** Each player's score and darts thrown in a match. */
+export interface MatchTotals {
+  top: [score: number, darts: number];
+  bottom: [score: number, darts: number];
+}
+
+/** A stage before its draw. */
+export function undrawnStage(settings: GroupSettings): GroupStage {
+  return { ...settings, groups: [], removed: [], bulls: [], markers: {}, finished: [], totals: {} };
 }
 
 /** How many groups `players` can be split into: none unless there are 8 to 48. */

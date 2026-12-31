@@ -1,6 +1,7 @@
 import { badRequest, conflict } from '@dartsy/shared/http';
 import { checkSameMatch, clearWonLeg, requirePlausible } from '@dartsy/shared/match-rules';
 import { type MatchState, type UserMatchState, legsPlayed, newPlayer } from '@dartsy/shared/match-state';
+import type { MatchTotals } from './group-setup';
 import type { Side, StoredTournament } from './tournament-bracket';
 import { matchesOf, placeOf } from './tournament-matches';
 
@@ -111,4 +112,10 @@ function named(player: UserMatchState, { name, location }: UserMatchState): User
 /** The legs each player has won: a live match's score, and a complete one's result. */
 export function legsOf({ match }: BoardMatch): { top: number; bottom: number } {
   return { top: match.initiatorUserMatchState.legsWon, bottom: match.challengedUserMatchState.legsWon };
+}
+
+/** What a group's averages need of a match (spec: group-tournaments, D13). */
+export function totalsOf({ match }: BoardMatch): MatchTotals {
+  const of = (player: UserMatchState): [number, number] => [player.totalMatchScore, player.totalMatchDartsThrown];
+  return { top: of(match.initiatorUserMatchState), bottom: of(match.challengedUserMatchState) };
 }

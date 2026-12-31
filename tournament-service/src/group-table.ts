@@ -1,8 +1,10 @@
-import { type StandingsRow, standings } from '@dartsy/shared/standings';
+import { groupBy, placeGroups } from '@dartsy/shared/ranking';
+import { standings } from '@dartsy/shared/standings';
+import type { GroupStage } from './group-setup';
 import { type BracketMatch, type Result, legsToWin } from './tournament-bracket';
 
 /*
- * A group's table (spec: group-tournaments, D10, D11, D14, D36), worked out from its results each time it's read. Players
+ * A group's table (spec: group-tournaments, D10-D16, D35-D37), worked out from its results each time it's read. Players
  * are known by seat, never by name, so a renamed one keeps their results. Pure.
  */
 
@@ -17,12 +19,16 @@ export interface GroupMatch {
   /** The seats of its players. */
   top: number;
   bottom: number;
+  /** Whose turn it is to mark it, by the order of play. */
+  marker: number;
 }
 
 /** A group with its matches, in the order they're played. */
 export interface Group {
   name: string;
+  /** Those still in it. */
   seats: Seat[];
+  removed: Seat[];
   matches: GroupMatch[];
 }
 
@@ -35,6 +41,10 @@ export interface GroupRow extends Seat {
   lost: number;
   legDifference: number;
   points: number;
+  /** Their 3-dart average over the matches a board scored, to 2 decimal places (D13). Null if there are none. */
+  average: number | null;
+  /** Level with others but for nearest the bull (D35). */
+  isByBull: boolean;
   /** In a place that goes through, as the table stands. Not if they're level with someone who wouldn't be (D16). */
   isThrough: boolean;
 }
@@ -42,14 +52,36 @@ export interface GroupRow extends Seat {
 /** 2 points for a win. No match can be drawn: best of is always odd. */
 const POINTS = { win: 2, draw: null };
 
-/** Points, then leg difference, then the same in only the matches between those still level (D11). */
-export function groupTable({ seats, matches }: Group, bestOf: number, advancing: number): GroupRow[] {
+type TableRules = Pick<GroupStage, 'bestOf' | 'advancing' | 'totals' | 'bulls'>;
+
+/**
+ * Points, then leg difference, then the same in only the matches between those still level (D11); then 3-dart average, if
+ * they all have one (D12); then nearest the bull, if that's been thrown for (D35).
+ */
+export function groupTable(group: Group, { bestOf, advancing, totals, bulls }: TableRules): GroupRow[] {
+  const { seats, matches } = group;
+  // A void match has no result.
   const played = matches.flatMap(({ match: { result }, top, bottom }) =>
     result === null ? [] : [{ homeId: String(top), awayId: String(bottom), score: legsOf(result, bestOf) }],
   );
-  const rows = standings(seats.map(({ seat, name }) => ({ teamId: String(seat), name })), played, POINTS);
+  const records = standings(seats.map(({ seat, name }) => ({ teamId: String(seat), name })), played, POINTS).map((record) => {
+    const player = seats.find(({ seat }) => String(seat) === record.teamId)!;
+    return { ...record, player, average: averageOf(group, totals, player.seat) };
+  });
+  const separated = groupBy(records, (a, b) => a.position - b.position)
+    .flatMap((level) => {
+      const averages = new Map(level.map(({ player, average }) => [player.seat, average]));
+      if ([...averages.values()].includes(null)) return [level];
+      return groupBy(level, (a, b) => averages.get(b.player.seat)! - averages.get(a.player.seat)!);
+    })
+    .flatMap((level) => {
+      const bull = bulls.find((order) => isSameSeats(order, level.map(({ player }) => player.seat)));
+      if (bull === undefined) return [level.map((row) => ({ ...row, isByBull: false }))];
+      return bull.map((seat) => [{ ...level.find(({ player }) => player.seat === seat)!, isByBull: true }]);
+    });
+  const rows = placeGroups(separated);
   return rows.map((row) => ({
-    ...seats.find(({ seat }) => String(seat) === row.teamId)!,
+    ...row.player,
     position: row.position,
     isShared: row.isShared,
     played: row.played,
@@ -57,8 +89,30 @@ export function groupTable({ seats, matches }: Group, bestOf: number, advancing:
     lost: row.lost,
     legDifference: row.gamesDifference,
     points: row.points,
+    average: row.average,
+    isByBull: row.isByBull,
     isThrough: lastPlace(rows, row) <= advancing,
   }));
+}
+
+/** Over the matches that count: not those against a player since removed. */
+function averageOf({ matches }: Group, totals: GroupStage['totals'], seat: number): number | null {
+  const scored = matches.flatMap(({ match, top, bottom }) => {
+    const total = totals[match.index];
+    if (total === undefined || match.state === 'void') return [];
+    if (top === seat) return [total.top];
+    return bottom === seat ? [total.bottom] : [];
+  });
+  const darts = scored.reduce((sum, [, thrown]) => sum + thrown, 0);
+  if (darts === 0) return null;
+  // Rounded here, so that those who look level are (D12).
+  return Math.round((scored.reduce((sum, [score]) => sum + score, 0) * 300) / darts) / 100;
+}
+
+/** The same players, once each, in any order. */
+export function isSameSeats(a: readonly number[], b: readonly number[]): boolean {
+  const sorted = (seats: readonly number[]) => seats.toSorted((one, other) => one - other).join();
+  return sorted(a) === sorted(b);
 }
 
 /** A walkover is a win by all the legs it takes, to nil (D14). */
@@ -69,7 +123,7 @@ function legsOf(result: Result, bestOf: number): { home: number; away: number } 
 }
 
 /** The lowest place that those sharing a row's position take up between them. */
-function lastPlace(rows: readonly StandingsRow[], { position }: StandingsRow): number {
+function lastPlace(rows: readonly { position: number }[], { position }: { position: number }): number {
   return position + rows.filter((row) => row.position === position).length - 1;
 }
 
@@ -79,7 +133,7 @@ function lastPlace(rows: readonly StandingsRow[], { position }: StandingsRow): n
  * different opponents.
  */
 export function levelSeats({ matches }: Group, table: readonly GroupRow[], advancing: number): number[][] {
-  if (matches.some(({ match }) => match.result === null)) return [];
+  if (matches.some(({ match }) => match.state === 'ready')) return [];
   const positions = new Set(table.filter((row) => row.isShared && row.position <= advancing).map((row) => row.position));
   return [...positions].map((position) => table.filter((row) => row.position === position).map((row) => row.seat));
 }

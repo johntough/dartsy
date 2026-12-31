@@ -57,7 +57,14 @@ export function tournamentRepositoryContract(
       await createAll(undrawn);
       expect(await repository.find(undrawn.tournamentId)).toEqual(undrawn);
 
-      const drawn = groupTournament({ tournamentId: undrawn.tournamentId, version: 2 });
+      const recorded = {
+        removed: [7],
+        bulls: [[2, 0, 1]],
+        markers: { 3: 0, 4: 'volunteer' as const },
+        finished: [3],
+        totals: { 3: { top: [501, 20] as [number, number], bottom: [400, 21] as [number, number] } },
+      };
+      const drawn = groupTournament({ tournamentId: undrawn.tournamentId, version: 2 }, recorded);
       expect(await repository.replace(drawn, 1)).toBe(true);
       expect(await repository.find(undrawn.tournamentId)).toEqual(drawn);
     });

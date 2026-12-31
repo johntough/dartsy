@@ -109,8 +109,9 @@ export interface StoredTournament {
  * - waiting: a player isn't known yet.
  * - ready: both players are known and there's no result.
  * - played: there's a result.
+ * - void: a player was removed, so it isn't played, or doesn't count (spec: group-tournaments, D15). Group matches only.
  */
-export type MatchState = 'bye' | 'waiting' | 'ready' | 'played';
+export type MatchState = 'bye' | 'waiting' | 'ready' | 'played' | 'void';
 
 export interface BracketMatch {
   index: number;
