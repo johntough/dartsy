@@ -34,6 +34,21 @@ export function isWatchable(tournament: Pick<Tournament, "scoring">, match: Brac
   return tournament.scoring?.liveViewing === true && isLive(match);
 }
 
+/** What selecting a match opens: the way to change it, its stats or the match as it's played. */
+export type MatchAction = "result" | "match" | "stats" | "watch";
+
+/**
+ * What selecting a match does for whoever's looking, or null if there's nothing to open (spec: group-tournaments, D50).
+ * Those who run the tournament get the match's sheet, or its result if it isn't scored on boards. Anyone else goes straight
+ * to what there is to see; but a visitor gets the sheet for a live match, to log in from.
+ */
+export function matchAction(tournament: Pick<Tournament, "scoring" | "manage">, match: BracketMatch, isVisitor: boolean): MatchAction | null {
+  if (match.state !== "ready" && match.state !== "played") return null;
+  if (tournament.manage !== null) return tournament.scoring === null ? "result" : "match";
+  if (isWatchable(tournament, match)) return isVisitor ? "match" : "watch";
+  return match.hasStats ? "stats" : null;
+}
+
 /** The match with this index, and its round. Undefined if there's none. */
 export function findMatch(
   rounds: readonly BracketRound[],

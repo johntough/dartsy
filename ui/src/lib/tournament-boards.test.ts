@@ -7,6 +7,7 @@ import {
   isLive,
   isWatchable,
   lastSeenText,
+  matchAction,
   matchOnBoard,
   matchStatus,
   readChampion,
@@ -14,6 +15,7 @@ import {
   resultLock,
   statsCoverage,
 } from "@/lib/tournament-boards";
+import { historyMatch } from "@/test/fake-match-engine";
 import { type FakeTournament, fakeTournament, view } from "@/test/fake-tournaments";
 
 /** Eight players: quarter-finals 0-3, semi-finals 4 and 5, the final 6. */
@@ -62,6 +64,49 @@ describe("isWatchable (tournament-live-viewing, D15)", () => {
     const unwatched = scored({ schedule });
     expect(isWatchable(unwatched, match(unwatched, 0))).toBe(false);
     expect(isWatchable({ scoring: null }, match(watched, 0))).toBe(false);
+  });
+});
+
+describe("matchAction (group-tournaments, D50)", () => {
+  /** What each of a tournament's quarter-finals and the final opens: live, waiting, played on a board, by hand, unknown. */
+  const actions = (viewer: string, isVisitor = false, change: Partial<FakeTournament> = {}) => {
+    const tournament = view(
+      fakeTournament({
+        players: ["Ann", "Bob", "Cat", "Dan", "Eve", "Fay", "Gus", "Hal"],
+        creatorSubject: "sub-bob",
+        scoring: { startingScore: 501, boardCount: 3, liveViewing: true },
+        schedule: { 0: { state: "live", board: 1 }, 1: { state: "waiting", board: 2 } },
+        results: [null, null, won, won, null, null, null],
+        stats: { 2: historyMatch("m", "2026-12-11T20:00:00.000Z") },
+        ...change,
+      }),
+      viewer,
+    );
+    return [0, 1, 2, 3, 6].map((index) => matchAction(tournament, match(tournament, index), isVisitor));
+  };
+
+  it("is the match's sheet for whoever runs it", () => {
+    expect(actions("sub-bob")).toEqual(["match", "match", "match", "match", null]);
+  });
+
+  it("is only what there is to see for anyone else", () => {
+    expect(actions("sub-alice")).toEqual(["watch", null, "stats", null, null]);
+    expect(actions("sub-alice", false, { scoring: { startingScore: 501, boardCount: 3 } })).toEqual([null, null, "stats", null, null]);
+  });
+
+  it("is the sheet of a live match for a visitor, to log in from", () => {
+    expect(actions("", true)).toEqual(["match", null, "stats", null, null]);
+  });
+
+  it("is the result, for whoever runs one that isn't scored on boards, and nothing for anyone else", () => {
+    const drawOnly = { scoring: undefined, schedule: undefined, stats: undefined };
+    expect(actions("sub-bob", false, drawOnly)).toEqual(["result", "result", "result", "result", null]);
+    expect(actions("sub-alice", false, drawOnly)).toEqual([null, null, null, null, null]);
+  });
+
+  it("is nothing for a match that doesn't count, though a board scored it", () => {
+    const tournament = scored();
+    expect(matchAction({ ...tournament, manage: null }, { ...match(tournament, 0), state: "void", hasStats: true }, false)).toBeNull();
   });
 });
 

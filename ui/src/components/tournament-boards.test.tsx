@@ -54,20 +54,20 @@ describe("the bracket", () => {
     api.tournaments = [scored()];
     renderView();
 
-    const live = await screen.findByRole("button", { name: "Semi-finals: Ann 1, Bob 0. Live on Board 1. View match" });
+    const live = await screen.findByRole("group", { name: "Semi-finals: Ann 1, Bob 0. Live on Board 1" });
     expect(within(live).getByText("Live · Board 1")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Semi-finals: Cat against Dan. Waiting on Board 2. View match" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Semi-finals: Cat against Dan. Waiting on Board 2" })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Final: to be decided against to be decided" })).toBeInTheDocument();
     expect(screen.getByText("501, scored on 2 boards")).toBeInTheDocument();
-    expect(screen.getByText("Select a match to see more about it.")).toBeInTheDocument();
+    expect(screen.getByText("Select a finished match to see its stats.")).toBeInTheDocument();
   });
 
   it("has no score until the legs of a match that's just started are known", async () => {
     api.tournaments = [scored({ schedule: { 0: { state: "live", board: 1 }, 1: { state: "held" } } })];
     renderView();
 
-    expect(await screen.findByRole("button", { name: "Semi-finals: Ann against Bob. Live on Board 1. View match" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Semi-finals: Cat against Dan. On hold. View match" })).toBeInTheDocument();
+    expect(await screen.findByRole("group", { name: "Semi-finals: Ann against Bob. Live on Board 1" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Semi-finals: Cat against Dan. On hold" })).toBeInTheDocument();
   });
 
   it("is loaded again every 30 seconds while it's being scored, and every minute once it's finished", async () => {
@@ -78,7 +78,7 @@ describe("the bracket", () => {
 
     stored().schedule![0] = { state: "live", board: 1, legs: { top: 1, bottom: 1 } };
     await act(() => vi.advanceTimersByTimeAsync(SCORED_REFRESH_MS));
-    expect(await screen.findByRole("button", { name: /Ann 1, Bob 1/ })).toBeInTheDocument();
+    expect(await screen.findByRole("group", { name: /Ann 1, Bob 1/ })).toBeInTheDocument();
 
     api.tournaments = [scored({ results: Array(3).fill({ top: 2, bottom: 0 }), schedule: {}, version: 2 })];
     await act(() => vi.advanceTimersByTimeAsync(SCORED_REFRESH_MS));
@@ -99,8 +99,8 @@ describe("the bracket", () => {
 });
 
 describe("a match's sheet", () => {
-  it("shows anyone the match, with nothing to change", async () => {
-    api.tournaments = [scored()];
+  it("shows whoever runs it the match", async () => {
+    api.tournaments = [scored(MINE)];
     renderView();
 
     const open = await openMatch(/Ann 1, Bob 0/);
@@ -109,7 +109,6 @@ describe("a match's sheet", () => {
     expect(within(open).getByText("Best of 3")).toBeInTheDocument();
     expect(within(open).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Ann1", "Bob0"]);
     expect(within(open).getByRole("status")).toHaveTextContent("Live · Board 1");
-    expect(actions()).toEqual(["Close"]);
     await userEvent.click(inSheet("Close"));
     await closed();
   });
@@ -127,13 +126,13 @@ describe("a match's sheet", () => {
     expect(actions()).toEqual(["Rename Ann", "Rename Bob", "View Stats", "Change Result", "Close"]);
   });
 
-  it("shows a match's stats, leg by leg, and goes back to the bracket where it was", async () => {
+  it("isn't shown to anyone else, who goes straight to a match's stats, leg by leg, and back to where the bracket was", async () => {
     api.tournaments = [scored({ results: [{ top: 2, bottom: 1 }, null, null], stats: { 0: historyMatch("m", "2026-12-18T20:00:00.000Z") }, schedule: {} })];
     renderView();
-    await openMatch(/Ann 2, Bob 1/);
+    const played = await screen.findByRole("button", { name: "Semi-finals: Ann 2, Bob 1. View stats" });
     Object.defineProperty(window, "scrollY", { value: 480, configurable: true });
 
-    await userEvent.click(inSheet("View Stats"));
+    await userEvent.click(played);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Won 2–1 vs Bob" })).toBeInTheDocument();
     expect(api.requests.at(-1)?.path).toBe(`/tournaments/${ID}/matches/0/stats`);
@@ -148,9 +147,9 @@ describe("a match's sheet", () => {
   it("can try a match's stats again", async () => {
     api.tournaments = [scored({ results: [{ top: 2, bottom: 1 }, null, null], stats: { 0: historyMatch("m", "2026-12-18T20:00:00.000Z") }, schedule: {} })];
     renderView();
-    await openMatch(/Ann 2, Bob 1/);
+    await screen.findByRole("button", { name: /Ann 2, Bob 1/ });
     api.fail("GET", /stats$/, 500);
-    await userEvent.click(inSheet("View Stats"));
+    await click(/Ann 2, Bob 1/);
 
     await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
 

@@ -154,6 +154,9 @@ export function markerText(marker: Marker | null | undefined): string | null {
   }
 }
 
+/** Who's due to mark a match, until it starts: then it's no longer news (D46). For the draw. */
+export const markerDue = (match: BracketMatch) => (isLive(match) || match.state === "played" ? null : markerText(match.marker));
+
 /** One match of a round: "Quarter-finals" is a "quarter-final", and "Last 16" a "last 16 match". */
 function oneOf(round: string): string {
   const name = round.toLowerCase();
