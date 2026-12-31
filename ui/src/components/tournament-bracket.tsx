@@ -86,6 +86,12 @@ const ACTION = { watch: "Watch live", match: "View match", change: "Change resul
 
 const STATUS_STYLE = { live: "bg-red-600 text-white", waiting: "bg-muted text-foreground", held: "bg-amber-200 text-amber-950" };
 
+/** What selecting a match does, wherever it's shown (spec: group-tournaments, D50). */
+export interface MatchOpener {
+  opens: (match: BracketMatch) => MatchCardProps["opens"];
+  onSelect: (match: BracketMatch) => void;
+}
+
 interface MatchCardProps {
   round: BracketRound;
   match: BracketMatch;
@@ -93,7 +99,8 @@ interface MatchCardProps {
   onSelect?: () => void;
 }
 
-function MatchCard({ round, match, opens, onSelect }: MatchCardProps) {
+/** Also how a group's matches are shown (spec: group-tournaments, D47). */
+export function MatchCard({ round, match, opens, onSelect }: MatchCardProps) {
   const status = matchStatus(match);
   const isBye = match.state === "bye";
   const rows = (

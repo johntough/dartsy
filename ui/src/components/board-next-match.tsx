@@ -11,17 +11,22 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import type { BoardMatch } from "@/lib/board-device";
+import type { BoardCalls, BoardMatch } from "@/lib/board-device";
+import { markerText } from "@/lib/tournament-groups";
 
 interface BoardNextMatchProps {
   match: BoardMatch;
+  /** Who marks it, and what's after it, in a tournament with groups (spec: group-tournaments, D46). */
+  calls: BoardCalls;
   isStarting: boolean;
   onStart: (firstThrower: "top" | "bottom") => void;
 }
 
 /** The match a board has next. Starting it asks who throws first, as that's settled at the board. */
-export default function BoardNextMatch({ match, isStarting, onStart }: BoardNextMatchProps) {
+export default function BoardNextMatch({ match, calls, isStarting, onStart }: BoardNextMatchProps) {
   const [isAsking, setIsAsking] = useState(false);
+  const marker = markerText(calls.marker);
+  const nextMarker = markerText(calls.upNext?.marker);
   const { top, bottom, round, bestOf, startingScore } = match;
 
   return (
@@ -34,10 +39,17 @@ export default function BoardNextMatch({ match, isStarting, onStart }: BoardNext
       <p className="text-xl text-muted-foreground">
         {round} · Best of {bestOf} · {startingScore}
       </p>
+      {marker !== null && <p className="w-full break-words text-xl font-semibold">{marker}</p>}
       <Button onClick={() => setIsAsking(true)} className="mt-4 h-16 px-10 text-xl">
         <Play className="mr-2 h-6 w-6" />
         Start Match
       </Button>
+      {calls.upNext != null && (
+        <p className="mt-4 w-full break-words text-lg text-muted-foreground">
+          After this: {calls.upNext.top} v {calls.upNext.bottom}
+          {nextMarker !== null && `. ${nextMarker}`}
+        </p>
+      )}
       <AlertDialog open={isAsking} onOpenChange={setIsAsking}>
         <AlertDialogContent>
           <AlertDialogHeader>

@@ -8,6 +8,7 @@ import { applyVisit } from "@/lib/visit";
 import { App } from "@/test/app";
 import { api, fakeTournament, resetFakes, router } from "@/test/fakes";
 import { type FakeTournament, moveInSchedule, saveOnBoard, saveVisits, startOnBoard } from "@/test/fake-tournaments";
+import { groupResults, groupsTournament } from "@/test/fake-groups";
 import type { SubscribeOptions } from "@/lib/live-events";
 
 /*
@@ -263,5 +264,18 @@ describe("watching a match by the Event API's events (D7, D13)", () => {
     await act(async () => live.subscription!.onOpen());
     expect(await screen.findByText("201")).toBeInTheDocument();
     expect(screen.queryByText(/Reconnecting/)).not.toBeInTheDocument();
+  });
+});
+
+describe("a group's match (group-tournaments, D50)", () => {
+  it("goes back to its group's page, where its result is", async () => {
+    cup = groupsTournament({ scoring: { startingScore: 301, boardCount: 2, liveViewing: true }, results: groupResults() });
+    api.tournaments = [cup];
+    router.reset(`/tournament/watch?id=${ID}&match=9`);
+    render(<App />);
+
+    expect(await screen.findByText("Its result is in the table.")).toBeInTheDocument();
+    await user().click(screen.getByRole("button", { name: "Group 2" }));
+    expect(router.history).toEqual([`/tournament?id=${ID}&group=2`]);
   });
 });

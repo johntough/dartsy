@@ -20,7 +20,7 @@ import { DOUBLES, hit, miss, newGame, roundTheBoardRequest, totalDarts } from "@
 import { applyVisit } from "@/lib/visit";
 import { MAX_ADMINISTRATORS, MAX_INVITATIONS } from "@/lib/administrators";
 import { saveReturnTo, takeReturnTo } from "@/lib/return-to";
-import { groupByVenue, invitationPath, lineOf, readInvitedTo, readNewInvitation, readTournament, readTournamentPage, readVenues, type Result, type Tournament } from "@/lib/tournament";
+import { drawnPlayers, groupByVenue, invitationPath, lineOf, readInvitedTo, readNewInvitation, readTournament, readTournamentPage, readVenues, type Result, type Tournament } from "@/lib/tournament";
 import {
   boardChoices,
   type Destination,
@@ -30,6 +30,7 @@ import {
   resultLock,
   statsCoverage,
 } from "@/lib/tournament-boards";
+import { boardsNow, groupMatches, groupOfRound, openingTab } from "@/lib/tournament-groups";
 import type { CreateTournamentRequest, TournamentEdit } from "@/lib/tournament-requests";
 import { type Phase, phaseOf, toStartsAt } from "@/lib/tournament-time";
 import { boardNumber, boardOf, matchIndexOf, readBoardView, readToken, toBoard } from "@/lib/board-device";
@@ -443,6 +444,52 @@ describe("tournament-service's responses, read by the UI", () => {
       players: ["Ann", "Bob", "Cat", "Dan", "Eve"],
       code: TOURNAMENT_CODE,
     } satisfies CreateTournamentRequest);
+
+  it("a tournament with groups: its tables, matches and markers, then its knockout, and its boards' next matches", async () => {
+    const players = ["Ann", "Bob", "Cat", "Dan", "Eve", "Fay", "Gus", "Hal"];
+    const groupStage = { maxPlayers: 24, groupCount: 2, advancing: 2, bestOf: 1, startingScore: 501 };
+    const undrawn = readTournament(await call("POST", "/tournaments", {
+      tournamentId: ID,
+      name: "Friday Groups",
+      venueName: "The Crown",
+      startsAt: startsAt(),
+      format: { kind: "fixed", bestOf: 1 },
+      players,
+      groupStage,
+      code: TOURNAMENT_CODE,
+    }));
+    expect(undrawn).toMatchObject({ status: "upcoming", groupStage: { groupCount: 2, groups: [] } });
+    const tokens: string[] = [];
+    for (const board of [1, 2]) {
+      const pairing = readPairing(await call("POST", `/tournaments/${ID}/boards/${board}/pairing`));
+      const paired = await tournamentHandler(tournamentEvent("POST", "/boards/pair", { subject: null, token: null, body: { pairing } }));
+      tokens.push(readToken(JSON.parse(paired.body!)));
+    }
+    let tournament = readTournament(await makeDraw(undrawn.version));
+    expect(tournament).toMatchObject({ status: "inProgress", rounds: [] });
+    expect(drawnPlayers(tournament).toSorted()).toEqual(players);
+    expect(openingTab(tournament)).toBe("groups");
+    const [first] = tournament.groupStage!.groups;
+    expect(boardsNow(tournament)[0]!.next!.match).toMatchObject({ schedule: { state: "waiting", board: 1 }, marker: { kind: "player" } });
+    expect(groupMatches(first!)).toMatchObject({ fixtures: Array(6).fill({ state: "ready" }), results: [] });
+
+    const shown = await tournamentHandler(tournamentEvent("GET", "/board", { subject: null, token: null, authorization: `Board ${tokens[0]}` }));
+    const view = readBoardView(JSON.parse(shown.body!));
+    if (view.state !== "next") throw new Error(view.state);
+    expect(view).toMatchObject({ marker: { kind: "player" }, upNext: { marker: { kind: "player" } } });
+    expect(groupOfRound(view.match.round)).toBe(1);
+
+    for (const group of tournament.groupStage!.groups) {
+      for (const { index } of group.matches) {
+        const result = { walkover: "top" };
+        tournament = readTournament(await call("PUT", `/tournaments/${ID}/matches/${index}`, { result, expectedVersion: tournament.version }));
+      }
+    }
+    expect(tournament.groupStage!.groups.map(({ finished }) => finished.length)).toEqual([6, 6]);
+    const name = tournament.groupStage!.groups[1]!.table[0]!.name;
+    tournament = readTournament(await call("PUT", `/tournaments/${ID}/players/${lineOf(tournament, name)}`, { name: "Zed", expectedVersion: tournament.version }));
+    expect(lineOf(tournament, "Zed")).not.toBeNull();
+  });
 
   it("POST /tournament-codes/check: nothing to read, before the code is used", async () => {
     expect(await call("POST", "/tournament-codes/check", { code: TOURNAMENT_CODE })).toBeFalsy();

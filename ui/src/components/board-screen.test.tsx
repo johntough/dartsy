@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import BoardScreen from "@/components/board-screen";
 import { BOARD_MATCH_KEY, BOARD_TOKEN_KEY } from "@/lib/board-device";
 import { api, fakeTournament, resetFakes, toasts, undrawnTournament } from "@/test/fakes";
+import { groupsTournament } from "@/test/fake-groups";
 import { type FakeTournament, fillBoards, moveInSchedule } from "@/test/fake-tournaments";
 
 /*
@@ -65,6 +66,34 @@ async function winLeg() {
 
 const saves = () => api.requests.filter(({ method }) => method === "PUT");
 const asks = () => api.requests.filter(({ method, path }) => method === "GET" && path === "/board").length;
+
+describe("a tournament with groups (group-tournaments, D21, D46)", () => {
+  it("says who marks the match and what's after it, and that the result goes into the table", async () => {
+    cup = groupsTournament({
+      scoring: { startingScore: 301, boardCount: 2, liveViewing: true },
+      calls: { marker: { kind: "player", seat: 0, name: "Ann" }, upNext: { top: "Ann", bottom: "Dan", marker: { kind: "player", seat: 2, name: "Cat" } } },
+    }, { bestOf: 1 });
+    api.tournaments = [cup];
+    scan();
+    await heading(/Bob.*Cat/);
+    expect(screen.getByText("Marker: Ann")).toBeInTheDocument();
+    expect(screen.getByText("After this: Ann v Dan. Marker: Cat")).toBeInTheDocument();
+
+    await start("Bob");
+    await winLeg();
+
+    expect(await screen.findByText("The result goes straight into the table.")).toBeInTheDocument();
+  });
+
+  it("says when a marker is needed, and nothing of what isn't known", async () => {
+    cup = groupsTournament({ calls: { marker: { kind: "needed" }, upNext: { top: "Ann", bottom: "Dan", marker: null } } });
+    api.tournaments = [cup];
+    scan();
+    await heading(/Bob.*Cat/);
+    expect(screen.getByText("Marker needed")).toBeInTheDocument();
+    expect(screen.getByText("After this: Ann v Dan")).toBeInTheDocument();
+  });
+});
 
 describe("pairing a device", () => {
   it("swaps the link's code for a token, taking it out of the address, and shows the board's next match", async () => {

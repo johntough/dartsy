@@ -9,6 +9,7 @@ import MatchScorer from "@/components/match-scorer";
 import { Button } from "@/components/ui/button";
 import { useBoard } from "@/hooks/use-board";
 import { useWakeLock } from "@/hooks/use-wake-lock";
+import { groupOfRound } from "@/lib/tournament-groups";
 
 /**
  * Board mode (/board): a device that scores one board of a tournament, without signing in (spec:
@@ -68,6 +69,7 @@ export default function BoardScreen() {
   }
 
   const name = `Board ${board}`;
+  const isInGroup = view !== undefined && "match" in view && groupOfRound(view.match.round) !== null;
   if (scorer.isGameStarted) {
     const unsaved = trouble === "unsaved" && "Not saved yet. Trying again…";
     return (
@@ -75,7 +77,7 @@ export default function BoardScreen() {
         scorer={scorer}
         onLeave={nextMatch}
         leaveLabel="Next Match"
-        winNote="The result goes straight into the bracket."
+        winNote={`The result goes straight into the ${isInGroup ? "table" : "bracket"}.`}
         menu={
           <>
             <p className="mr-auto min-w-0 px-1 text-sm font-semibold" role="status">
@@ -126,7 +128,7 @@ export default function BoardScreen() {
       return (
         <Frame heading={heading} footer={footer}>
           {/* A match moved here starts afresh: the question of who throws first isn't left open from the last one. */}
-          <BoardNextMatch key={view.match.matchIndex} match={view.match} isStarting={isStarting} onStart={startMatch} />
+          <BoardNextMatch key={view.match.matchIndex} match={view.match} calls={view} isStarting={isStarting} onStart={startMatch} />
         </Frame>
       );
     case "waiting":

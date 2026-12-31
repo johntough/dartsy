@@ -2,6 +2,7 @@ import { newMatch } from "@/lib/match-requests";
 import type { Result, Side } from "@/lib/tournament";
 import type { Destination } from "@/lib/tournament-boards";
 import type { CreateTournamentRequest, TournamentEdit } from "@/lib/tournament-requests";
+import { renameSeat } from "@/test/fake-groups";
 import { normaliseKey } from "@/lib/venues";
 import { answerLeagues, type FakeLeague } from "@/test/fake-leagues";
 import {
@@ -500,7 +501,8 @@ export class FakeMatchEngine {
         tournament.corrected = [...(tournament.corrected ?? []), index];
       }
     } else if (method === "PUT" && segments[2] === "players") {
-      tournament.lines[Number(segments[3])] = change.name!;
+      if (tournament.groupStage) renameSeat(tournament.groupStage, Number(segments[3]), change.name!);
+      else tournament.lines[Number(segments[3])] = change.name!;
     } else {
       return json({ message: `No route for ${method} ${path}` }, 500);
     }

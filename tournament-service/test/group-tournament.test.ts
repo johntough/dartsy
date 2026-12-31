@@ -441,6 +441,20 @@ describe('running the groups on boards', () => {
     expect(StoredTournamentSchema.parse({ ...tournament, groupStage: before })).toEqual(groupTournament());
   });
 
+  it('lists the matches of each group that have finished, in order, and what its board plays next', async () => {
+    seed();
+    const of = async () => (await groups()).map(({ finished, next }) => ({ finished, next }));
+    // 3 and 9 are on the boards.
+    expect(await of()).toEqual([{ finished: [], next: 4 }, { finished: [], next: 10 }]);
+    for (const index of [5, 9, 3]) await enter(index, top);
+    expect(await of()).toEqual([{ finished: [5, 3], next: 6 }, { finished: [9], next: 11 }]);
+    // Ann, who won match 5, is removed: it doesn't count.
+    await remove(0);
+    expect((await of())[0]).toEqual({ finished: [3], next: 8 });
+    repository.store(refreshGroups(groupTournament({ results: groupsPlayed(groupTournament()) }) as GroupTournament));
+    expect((await of()).map(({ next }) => next)).toEqual([null, null]);
+  });
+
   it('is only for a tournament with groups', async () => {
     repository.store(storedTournament());
     expect(await statusOf(bull('1', [0, 1]))).toBe(400);

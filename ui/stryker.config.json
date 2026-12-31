@@ -55,6 +55,7 @@
     "src/lib/administrators.ts",
     "src/lib/tournament.ts",
     "src/lib/tournament-boards.ts",
+    "src/lib/tournament-groups.ts",
     "src/lib/pairing-code.ts",
     "src/lib/board-device.ts",
     "src/lib/board-client.ts",

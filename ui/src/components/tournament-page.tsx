@@ -12,6 +12,7 @@ import { useToast } from "@/hooks/use-toast";
 import { getAccessToken } from "@/lib/auth";
 import { saveReturnTo } from "@/lib/return-to";
 import { administratorsPath, watchPath } from "@/lib/tournament";
+import { groupPath, tabPath } from "@/lib/tournament-groups";
 
 type Visitor = "checking" | "signedOut" | "signedIn";
 
@@ -22,7 +23,7 @@ type Visitor = "checking" | "signedOut" | "signedIn";
  */
 export default function TournamentPage() {
   const { toast } = useToast();
-  const { game, back, open } = useApp();
+  const { game, adjust, back, open } = useApp();
   const query = useSearchParams();
   const tournamentId = query.get("id") ?? "";
   // Whether there's a session, known before the player is loaded: so a visitor with none is asked to log in at once,
@@ -65,6 +66,11 @@ export default function TournamentPage() {
           onBack={() => back("/tournaments")}
           onWatch={(matchIndex) => open(watchPath(tournamentId, matchIndex))}
           onAdministrators={() => open(administratorsPath(tournamentId))}
+          tab={query.get("tab")}
+          group={query.get("group")}
+          onTab={(tab) => adjust(tabPath(tournamentId, tab))}
+          onGroup={(group) => open(groupPath(tournamentId, group))}
+          onBackToGroups={() => back(tabPath(tournamentId, "groups"))}
         />
       </TabScreen>
     );

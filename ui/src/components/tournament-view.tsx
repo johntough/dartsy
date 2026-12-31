@@ -3,8 +3,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { CalendarDays, ChevronRight, Loader2, MapPin, Share2, Trophy, User } from "lucide-react";
 import RenamePlayerDialog from "@/components/rename-player-dialog";
-import TournamentBracket from "@/components/tournament-bracket";
+import TournamentBracket, { type MatchOpener } from "@/components/tournament-bracket";
 import TournamentChampionSheet from "@/components/tournament-champion-sheet";
+import { GroupPage, GroupTables, OnNow, TournamentTabs } from "@/components/tournament-groups";
 import TournamentManagePanel from "@/components/tournament-manage-panel";
 import TournamentMatchSheet from "@/components/tournament-match-sheet";
 import TournamentMatchStats from "@/components/tournament-match-stats";
@@ -15,8 +16,9 @@ import { Button } from "@/components/ui/button";
 import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import { useShare } from "@/hooks/use-share";
 import { type ChangeOutcome, useTournament } from "@/hooks/use-tournament";
-import { type BracketMatch, lineOf, scoringText, type Tournament, tournamentPath } from "@/lib/tournament";
+import { type BracketMatch, drawnPlayers, lineOf, scoringText, type Tournament, tournamentPath } from "@/lib/tournament";
 import { type Destination, findMatch, isWatchable } from "@/lib/tournament-boards";
+import { allRounds, groupPath, isTournamentTab, knockoutWait, openingTab, type TournamentTab } from "@/lib/tournament-groups";
 import type { TournamentEdit } from "@/lib/tournament-requests";
 import { formatStart, type Phase, phaseOf } from "@/lib/tournament-time";
 
@@ -28,20 +30,43 @@ interface TournamentViewProps {
   onWatch?: (matchIndex: number) => void;
   /** Opens who runs it (spec: group-tournaments, D52). */
   onAdministrators?: () => void;
+  /** Which tab of one with groups is showing, or which group's page (spec: group-tournaments, D26, D49), from the address. */
+  tab?: string | null;
+  group?: string | null;
+  onTab?: (tab: TournamentTab) => void;
+  onGroup?: (group: number) => void;
+  /** Back from a group's page. */
+  onBackToGroups?: () => void;
 }
+
+/** For what the page it's on doesn't do. */
+const nothing = () => {};
 
 /**
  * A tournament, for anyone signed in, kept up to date (spec: tournaments, D16, D18, D19, D21): a summary until its draw
  * is made, then its bracket (tournament-board-scoring, D29). Whoever runs it has a panel to manage it, and can enter
  * results and rename players; everyone else sees it read-only. If it's scored on boards, anyone can open a match and its stats.
  */
-export default function TournamentView({ tournamentId, onBack, onWatch = () => {}, onAdministrators = () => {} }: TournamentViewProps) {
+export default function TournamentView({
+  tournamentId,
+  onBack,
+  onWatch = nothing,
+  onAdministrators = nothing,
+  tab = null,
+  group = null,
+  onTab = nothing,
+  onGroup = nothing,
+  onBackToGroups = nothing,
+}: TournamentViewProps) {
   const { state, isSaving, retry, refresh, makeDraw, edit, saveResult, rename, remove, setBoardCount, moveMatch, unpair } =
     useTournament(tournamentId);
   /** The match whose stats have taken the bracket's place. */
   const [statsIndex, setStatsIndex] = useState<number | null>(null);
   const isShowingStats = statsIndex !== null;
-  useHeadingFocus(isShowingStats ? "stats" : state.kind);
+  const groupCount = state.kind === "ready" ? (state.tournament.groupStage?.groups.length ?? 0) : 0;
+  // A group there isn't is no group: the tournament's own page.
+  const shownGroup = group !== null && /^[1-8]$/.test(group) && Number(group) <= groupCount ? Number(group) : null;
+  useHeadingFocus(isShowingStats ? "stats" : shownGroup !== null ? `group ${shownGroup}` : state.kind);
 
   // The stats start at the top, and going back returns to where the bracket was.
   const bracketScroll = useRef(0);
@@ -54,6 +79,19 @@ export default function TournamentView({ tournamentId, onBack, onWatch = () => {
     window.scrollTo(0, 0);
     return () => window.scrollTo(0, bracketScroll.current);
   }, [isShowingStats]);
+
+  // So does a group's page.
+  const groupsScroll = useRef(0);
+  const openGroup = (chosen: number) => {
+    groupsScroll.current = window.scrollY;
+    onGroup(chosen);
+  };
+  const isShowingGroup = shownGroup !== null;
+  useLayoutEffect(() => {
+    if (!isShowingGroup) return;
+    window.scrollTo(0, 0);
+    return () => window.scrollTo(0, groupsScroll.current);
+  }, [isShowingGroup]);
 
   if (state.kind !== "ready") {
     return (
@@ -104,6 +142,11 @@ export default function TournamentView({ tournamentId, onBack, onWatch = () => {
           onViewStats={viewStats}
           onWatch={onWatch}
           onAdministrators={onAdministrators}
+          tab={isTournamentTab(tab) ? tab : null}
+          group={shownGroup}
+          onTab={onTab}
+          onGroup={openGroup}
+          onBackToGroups={onBackToGroups}
         />
       </div>
     </>
@@ -128,6 +171,11 @@ interface DetailsProps {
   onViewStats: (matchIndex: number) => void;
   onWatch: (matchIndex: number) => void;
   onAdministrators: () => void;
+  tab: TournamentTab | null;
+  group: number | null;
+  onTab: (tab: TournamentTab) => void;
+  onGroup: (group: number) => void;
+  onBackToGroups: () => void;
 }
 
 const STATUS: Record<Phase, { label: string; className: string }> = {
@@ -153,6 +201,11 @@ function Details({
   onViewStats,
   onWatch,
   onAdministrators,
+  tab,
+  group,
+  onTab,
+  onGroup,
+  onBackToGroups,
 }: DetailsProps) {
   const shareLink = useShare();
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
@@ -165,107 +218,43 @@ function Details({
   // A live match of a tournament with live viewing is watched, but by whoever runs it, whose sheet has the way to it.
   const isWatched = (match: BracketMatch) => !isAdministrator && isWatchable(tournament, match);
   // As last loaded, so what's open keeps up with the boards. A match whose player was taken back out of it closes.
-  const found = selectedIndex === null ? undefined : findMatch(tournament.rounds, selectedIndex);
+  const found = selectedIndex === null ? undefined : findMatch(allRounds(tournament), selectedIndex);
   const selected = found?.match.state === "ready" || found?.match.state === "played" ? found : undefined;
   const closeMatch = () => setSelectedIndex(null);
 
   const isDrawn = tournament.status !== "upcoming";
-  const drawnPlayers = (tournament.rounds[0]?.matches ?? [])
-    .flatMap((match) => [match.top, match.bottom])
-    .filter((name) => name !== null);
+  const groupStage = isDrawn ? tournament.groupStage : undefined;
+  const isComplete = tournament.status === "complete";
+  // Where it opened, if the address doesn't say: it doesn't move on by itself while someone's reading it.
+  const [openedOn, setOpenedOn] = useState<TournamentTab | null>(null);
+  if (openedOn === null && groupStage !== undefined) setOpenedOn(openingTab(tournament));
+  // On now goes once it's all over.
+  const chosenTab = tab === "now" && isComplete ? null : tab;
+  const shownTab = groupStage === undefined ? "knockout" : (chosenTab ?? openedOn ?? openingTab(tournament));
+  const canOpen = isScored || isAdministrator;
+  const opener: MatchOpener = {
+    opens: (match) => (isWatched(match) ? "watch" : isScored ? "match" : "result"),
+    onSelect: (match) => (isWatched(match) ? onWatch(match.index) : setSelectedIndex(match.index)),
+  };
+  const isShowingMatches = shownTab === "now" || tournament.rounds.length > 0;
   const status = STATUS[phaseOf(tournament, new Date())];
 
   const share = () =>
     shareLink({
       title: tournament.name,
-      path: tournamentPath(tournament.tournamentId),
+      path: group === null ? tournamentPath(tournament.tournamentId) : groupPath(tournament.tournamentId, group),
       copied: "Anyone signed in to Dartsy can open it.",
     });
 
-  return (
-    <TournamentScreen title={tournament.name} backLabel="Back to Tournaments" onBack={onBack} wide>
-      <div className="mb-4 space-y-3 px-2">
-        <ul className="flex flex-wrap gap-x-5 gap-y-1 text-muted-foreground">
-          <li className="flex items-center gap-1.5">
-            <MapPin className="h-4 w-4" aria-hidden />
-            <span className="sr-only">Venue: </span>
-            {tournament.venueName}
-          </li>
-          <li className="flex items-center gap-1.5">
-            <CalendarDays className="h-4 w-4" aria-hidden />
-            <span className="sr-only">Starts: </span>
-            {formatStart(tournament.startsAt)}
-          </li>
-          <li className="flex items-center gap-1.5">
-            <User className="h-4 w-4" aria-hidden />
-            Run by {tournament.creatorName}
-          </li>
-          <li>{tournament.playerCount} players</li>
-          {isDrawn && tournament.scoring !== null && <li>{scoringText(tournament.scoring)}</li>}
-        </ul>
-        <div className="flex flex-wrap items-center gap-3">
-          <span className={`rounded-full px-3 py-1 text-sm font-semibold ${status.className}`}>{status.label}</span>
-          <Button variant="outline" onClick={share} className="ml-auto h-11">
-            <Share2 className="mr-2 h-5 w-5" />
-            Share
-          </Button>
-        </div>
-        {isAdministrator && (
-          <TournamentManagePanel
-            tournament={tournament}
-            isSaving={isSaving}
-            onMakeDraw={onMakeDraw}
-            onEdit={onEdit}
-            onDelete={onDelete}
-            onSetBoardCount={onSetBoardCount}
-            onUnpair={onUnpair}
-            onRefresh={onRefresh}
-            onAdministrators={onAdministrators}
-          />
-        )}
-        {tournament.champion !== null && (
-          <button
-            type="button"
-            onClick={() => setShowsChampion(true)}
-            className="flex w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-md bg-primary p-4 text-primary-foreground hover:bg-primary/90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-          >
-            <Trophy className="h-8 w-8 shrink-0" aria-hidden />
-            <span className="text-xl font-bold">
-              <span className="sr-only">Champion: </span>
-              {tournament.champion} wins!
-            </span>
-            <span className="flex items-center text-base underline underline-offset-4">
-              View stats
-              <ChevronRight className="h-5 w-5" aria-hidden />
-            </span>
-          </button>
-        )}
-        {tournament.status === "inProgress" && (isScored || isAdministrator) && (
-          <p className="text-sm text-muted-foreground">
-            {!isScored
-              ? "Select a match to enter its result."
-              : isAdministrator
-                ? "Select a match to enter its result, move it to another board or put it on hold."
-                : "Select a match to see more about it."}
-          </p>
-        )}
-      </div>
+  const shareButton = (
+    <Button variant="outline" onClick={share} className="ml-auto h-11">
+      <Share2 className="mr-2 h-5 w-5" />
+      Share
+    </Button>
+  );
 
-      {isDrawn ? (
-        <TournamentBracket
-          rounds={tournament.rounds}
-          onSelectMatch={
-            isScored || isAdministrator
-              ? (match) => (isWatched(match) ? onWatch(match.index) : setSelectedIndex(match.index))
-              : undefined
-          }
-          opens={isScored ? "match" : "result"}
-          isWatched={isWatched}
-        />
-      ) : (
-        <TournamentSummary tournament={tournament} />
-      )}
-
+  const dialogs = (
+    <>
       {selected !== undefined && renaming === null && isScored && (
         <TournamentMatchSheet
           key={selected.match.index}
@@ -303,7 +292,7 @@ function Details({
       {renaming !== null && (
         <RenamePlayerDialog
           name={renaming}
-          others={drawnPlayers.filter((player) => player !== renaming)}
+          others={drawnPlayers(tournament).filter((player) => player !== renaming)}
           isSaving={isSaving}
           onSave={async (name) => {
             const line = lineOf(tournament, renaming);
@@ -326,6 +315,108 @@ function Details({
           onClose={() => setShowsChampion(false)}
         />
       )}
+    </>
+  );
+
+  if (groupStage !== undefined && group !== null) {
+    return (
+      <TournamentScreen title={groupStage.groups[group - 1]!.name} backLabel="Back to Groups" onBack={onBackToGroups} wide>
+        <div className="mb-4 flex flex-wrap items-center gap-3 px-2">
+          <p className="min-w-0 text-muted-foreground wrap-break-word">{tournament.name}</p>
+          {shareButton}
+        </div>
+        <GroupPage tournament={{ ...tournament, groupStage }} group={group} opener={opener} />
+        {dialogs}
+      </TournamentScreen>
+    );
+  }
+
+  return (
+    <TournamentScreen title={tournament.name} backLabel="Back to Tournaments" onBack={onBack} wide>
+      <div className="mb-4 space-y-3 px-2">
+        <ul className="flex flex-wrap gap-x-5 gap-y-1 text-muted-foreground">
+          <li className="flex items-center gap-1.5">
+            <MapPin className="h-4 w-4" aria-hidden />
+            <span className="sr-only">Venue: </span>
+            {tournament.venueName}
+          </li>
+          <li className="flex items-center gap-1.5">
+            <CalendarDays className="h-4 w-4" aria-hidden />
+            <span className="sr-only">Starts: </span>
+            {formatStart(tournament.startsAt)}
+          </li>
+          <li className="flex items-center gap-1.5">
+            <User className="h-4 w-4" aria-hidden />
+            Run by {tournament.creatorName}
+          </li>
+          <li>{tournament.playerCount} players</li>
+          {isDrawn && tournament.scoring !== null && <li>{scoringText(tournament.scoring)}</li>}
+        </ul>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className={`rounded-full px-3 py-1 text-sm font-semibold ${status.className}`}>{status.label}</span>
+          {shareButton}
+        </div>
+        {isAdministrator && (
+          <TournamentManagePanel
+            tournament={tournament}
+            isSaving={isSaving}
+            onMakeDraw={onMakeDraw}
+            onEdit={onEdit}
+            onDelete={onDelete}
+            onSetBoardCount={onSetBoardCount}
+            onUnpair={onUnpair}
+            onRefresh={onRefresh}
+            onAdministrators={onAdministrators}
+          />
+        )}
+        {tournament.champion !== null && (
+          <button
+            type="button"
+            onClick={() => setShowsChampion(true)}
+            className="flex w-full flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-md bg-primary p-4 text-primary-foreground hover:bg-primary/90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          >
+            <Trophy className="h-8 w-8 shrink-0" aria-hidden />
+            <span className="text-xl font-bold">
+              <span className="sr-only">Champion: </span>
+              {tournament.champion} wins!
+            </span>
+            <span className="flex items-center text-base underline underline-offset-4">
+              View stats
+              <ChevronRight className="h-5 w-5" aria-hidden />
+            </span>
+          </button>
+        )}
+        {tournament.status === "inProgress" && shownTab === "groups" && (
+          <p className="text-sm text-muted-foreground">Select a group to see its matches.</p>
+        )}
+        {tournament.status === "inProgress" && shownTab !== "groups" && isShowingMatches && canOpen && (
+          <p className="text-sm text-muted-foreground">
+            {!isScored
+              ? "Select a match to enter its result."
+              : isAdministrator
+                ? "Select a match to enter its result, move it to another board or put it on hold."
+                : "Select a match to see more about it."}
+          </p>
+        )}
+      </div>
+
+      {groupStage !== undefined && <TournamentTabs tab={shownTab} isComplete={isComplete} onChange={onTab} />}
+      {groupStage !== undefined && shownTab === "groups" && <GroupTables stage={groupStage} onOpen={onGroup} />}
+      {shownTab === "now" && <OnNow tournament={tournament} opener={opener} />}
+      {groupStage !== undefined && shownTab === "knockout" && tournament.rounds.length === 0 && (
+        <p className="mx-2 rounded-md bg-muted p-4 text-center text-lg">{knockoutWait(groupStage)}</p>
+      )}
+      {!isDrawn && <TournamentSummary tournament={tournament} />}
+      {shownTab === "knockout" && tournament.rounds.length > 0 && (
+        <TournamentBracket
+          rounds={tournament.rounds}
+          onSelectMatch={canOpen ? opener.onSelect : undefined}
+          opens={isScored ? "match" : "result"}
+          isWatched={isWatched}
+        />
+      )}
+
+      {dialogs}
     </TournamentScreen>
   );
 }

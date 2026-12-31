@@ -14,7 +14,8 @@ import {
 import { Button } from "@/components/ui/button";
 import type { ChangeOutcome } from "@/hooks/use-tournament";
 import { type BracketMatch, type BracketRound, type Result, scoreText, type Tournament } from "@/lib/tournament";
-import { boardChoices, type Destination, isLive, isWatchable, matchStatus, resultLock } from "@/lib/tournament-boards";
+import { type Destination, isLive, isWatchable, matchStatus } from "@/lib/tournament-boards";
+import { markerText, matchLock, movesFor } from "@/lib/tournament-groups";
 import { cn } from "@/lib/utils";
 
 interface TournamentMatchSheetProps {
@@ -51,10 +52,10 @@ export default function TournamentMatchSheet({
   onClose,
 }: TournamentMatchSheetProps) {
   const [panel, setPanel] = useState<"match" | "result" | "move" | "abandon">("match");
-  const lock = resultLock(tournament.rounds, match);
+  const lock = matchLock(tournament, match);
   const live = isLive(match);
   const canMove = match.state === "ready" && !live;
-  const choices = canMove ? boardChoices(tournament, match) : [];
+  const choices = canMove ? movesFor(tournament, match) : [];
 
   const move = async (to: Destination) => {
     if ((await onMove(to)) !== "failed") onClose();
@@ -99,7 +100,7 @@ export default function TournamentMatchSheet({
     return (
       <Frame title="Move to which board?" description={`${match.top} v ${match.bottom}`} onClose={back}>
         <div className="space-y-2">
-          {choices.map(({ board, waiting }) => (
+          {choices.map(({ board, waiting, swaps }) => (
             <Button
               key={board}
               variant="outline"
@@ -110,7 +111,7 @@ export default function TournamentMatchSheet({
               Board {board}
               {waiting !== null && (
                 <span className="text-sm font-normal text-muted-foreground">
-                  {match.schedule?.state === "waiting" ? "Swaps with" : "Back to the queue:"} {waiting.top} v {waiting.bottom}
+                  {swaps ? "Swaps with" : "Back to the queue:"} {waiting.top} v {waiting.bottom}
                 </span>
               )}
             </Button>
@@ -125,6 +126,7 @@ export default function TournamentMatchSheet({
     );
   }
 
+  const marker = match.state === "ready" ? markerText(match.marker) : null;
   const score = match.result ?? (match.schedule?.state === "live" ? match.schedule.legs : undefined);
   return (
     <Frame title={round.name} description={`Best of ${round.bestOf}`} onClose={onClose}>
@@ -159,6 +161,8 @@ export default function TournamentMatchSheet({
           : (matchStatus(match) ?? (match.state === "ready" ? "Waiting for a free board" : "Finished"))}
       </p>
 
+      {marker !== null && <p className="text-center wrap-break-word">{marker}</p>}
+
       <div className="space-y-2">
         {isWatchable(tournament, match) && (
           <Action icon={Eye} onClick={onWatch} disabled={false} primary>
@@ -181,6 +185,9 @@ export default function TournamentMatchSheet({
               <p className="text-center text-sm text-muted-foreground">
                 The result can&apos;t be changed while the winner&apos;s next match is being played.
               </p>
+            )}
+            {lock === "knockoutStarted" && (
+              <p className="text-center text-sm text-muted-foreground">Group results can&apos;t be changed once the knockout has started.</p>
             )}
             {choices.length > 0 && (
               <Action icon={Move} onClick={() => setPanel("move")} disabled={isSaving}>

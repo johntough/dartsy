@@ -1,5 +1,6 @@
 import { z } from "@/lib/zod";
 import { MatchSchema, normaliseRestored } from "@/lib/match-storage";
+import { type Marker, MarkerSchema } from "@/lib/tournament";
 import type { MatchData } from "@/lib/types";
 import { applyVisit } from "@/lib/visit";
 
@@ -80,6 +81,17 @@ export const BoardMatchSchema = z.object({
 
 export type BoardMatch = z.infer<typeof BoardMatchSchema>;
 
+/** Who marks a board's match, and the match after it, in a tournament with groups (spec: group-tournaments, D46). */
+const calls = {
+  marker: MarkerSchema.nullable().optional(),
+  upNext: z.object({ top: z.string(), bottom: z.string(), marker: MarkerSchema.nullable() }).nullable().optional(),
+};
+
+export interface BoardCalls {
+  marker?: Marker | null | undefined;
+  upNext?: { top: string; bottom: string; marker: Marker | null } | null | undefined;
+}
+
 const VisitSchema = z.object({ score: z.number(), dartsAtDouble: z.number() });
 
 /**
@@ -97,7 +109,7 @@ export type CurrentLeg = z.infer<typeof CurrentLegSchema>;
 const about = { tournamentName: z.string(), board: z.number(), liveViewing: z.boolean() };
 
 const BoardViewSchema = z.discriminatedUnion("state", [
-  z.object({ ...about, state: z.literal("next"), match: BoardMatchSchema }),
+  z.object({ ...about, ...calls, state: z.literal("next"), match: BoardMatchSchema }),
   z.object({
     ...about,
     state: z.literal("live"),
@@ -113,7 +125,7 @@ const BoardViewSchema = z.discriminatedUnion("state", [
  * board kept, which the device's next send must be above: 0 if none.
  */
 export type BoardView = { tournamentName: string; board: number; liveViewing: boolean } & (
-  | { state: "next"; match: BoardMatch }
+  | ({ state: "next"; match: BoardMatch } & BoardCalls)
   | { state: "live"; match: BoardMatch; matchState: MatchData; seq: number }
   | { state: "waiting" | "allComplete" | "closed" | "notDrawn" }
 );
