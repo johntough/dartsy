@@ -86,11 +86,16 @@ async function expectNoViolations(page: Page, screen: string, title?: string) {
     .analyze();
   const serious = violations.filter((v) => v.impact === "serious" || v.impact === "critical" || STRUCTURE.includes(v.id));
   // A match card's label says what its layout shows ("Ann against Bob. Waiting on Board 2"), so it isn't word for word
-  // the text on it, which this rule asks for.
-  const isMatchCard = (html: string) => /aria-label="[^"]*\. (View match|Enter result|Change result|Watch live)"/.test(html);
-  const summary = serious.flatMap((v) =>
-    v.nodes.filter((n) => !(v.id === "label-content-name-mismatch" && isMatchCard(n.html))).map((n) => `${v.impact} ${v.id}: ${n.target.join(" ")}: ${n.failureSummary?.replace(/\s+/g, " ")} ${n.html}`),
-  );
+  // the text on it, which this rule asks for. Read from the page, as axe cuts long labels short.
+  const isMatchCard = async (selector: string) =>
+    /\. (View match|Enter result|Change result|Watch live)$/.test((await page.locator(selector).getAttribute("aria-label")) ?? "");
+  const summary: string[] = [];
+  for (const v of serious) {
+    for (const n of v.nodes) {
+      if (v.id === "label-content-name-mismatch" && (await isMatchCard(n.target.join(" ")))) continue;
+      summary.push(`${v.impact} ${v.id}: ${n.target.join(" ")}: ${n.failureSummary?.replace(/\s+/g, " ")} ${n.html}`);
+    }
+  }
   // Soft: one run reports every screen's problems.
   expect.soft(summary, `axe on ${screen}`).toEqual([]);
 }
@@ -664,6 +669,14 @@ test("the screens of a tournament with groups, on a small phone too", async ({ p
     groupsTournament({ tournamentId: second, results: groupResults(), creatorSubject: "sub-alice" }),
     // Three in a circle: nearest the bull is needed.
     groupsTournament({ tournamentId: second.replace(/2$/, "3"), results: groupResults().with(7, { top: 0, bottom: 2 }) }),
+    // The same, but averages separate them; and a semi-final is on hold.
+    groupsTournament(
+      { tournamentId: second.replace(/2$/, "4"), results: groupResults().with(7, { top: 0, bottom: 2 }), schedule: { 0: { state: "held" } }, creatorSubject: "sub-alice" },
+      {
+        groups: [[...groups[0]!.slice(0, 4)], ["Eve", "Fay", "Gus", "Hal"]],
+        totals: { 3: { top: [900, 30], bottom: [1002, 30] }, 5: { top: [1002, 45], bottom: [900, 45] } },
+      },
+    ),
   ];
   const path = "/tournament?id=00000000-0000-4000-8000-000000000001";
   const checks: [string, string, () => Promise<void>][] = [
@@ -673,6 +686,8 @@ test("the screens of a tournament with groups, on a small phone too", async ({ p
     ["no-knockout", `${path}&tab=knockout`, () => expect(page.getByText(/^The knockout draw will be shown/)).toBeVisible()],
     ["knockout", `/tournament?id=${second}`, () => expect(page.getByRole("group", { name: "The draw" })).toBeVisible()],
     ["bull", `/tournament?id=${second.replace(/2$/, "3")}&tab=groups`, () => expect(page.getByText("Nearest the bull needed: Ann, Bob and Cat.")).toBeVisible()],
+    ["average", `/tournament?id=${second.replace(/2$/, "4")}&tab=groups`, () => expect(page.getByText(/^Level after head to head, so separated by 3-dart average: Cat, Wolfeschlegelsteinhausen and Bartholomew/)).toBeVisible()],
+    ["held", `/tournament?id=${second.replace(/2$/, "4")}&tab=now`, () => expect(page.getByRole("region", { name: "On hold" }).getByRole("listitem")).toHaveCount(1)],
   ];
   const size = page.viewportSize()!;
   for (const [name, address, isShown] of checks) {
@@ -699,7 +714,7 @@ test.describe("a public tournament, signed out", () => {
   test("its tabs, a group's page and a live match, on a small phone too", async ({ page, api }) => {
     const path = "/tournament?id=00000000-0000-4000-8000-000000000001";
     const groups = [["Bartholomew Featherstonehaugh", "Wolfeschlegelsteinhausen", "Cat", "Dan"], ["Eve", "Fay", "Gus", "Hal"]];
-    api.tournaments = [groupsTournament({ schedule: { 3: { state: "live", board: 1, legs: { top: 1, bottom: 0 } } } }, { groups })];
+    api.tournaments = [groupsTournament({ schedule: { 3: { state: "live", board: 1, legs: { top: 1, bottom: 0 } }, 5: { state: "held" } } }, { groups })];
     const size = page.viewportSize()!;
     for (const [name, query] of [["groups", ""], ["now", "&tab=now"], ["knockout", "&tab=knockout"], ["group", "&group=1"]] as const) {
       await page.setViewportSize(size);

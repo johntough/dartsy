@@ -58,22 +58,10 @@ type TableRules = Pick<GroupStage, 'bestOf' | 'advancing' | 'totals' | 'bulls'>;
  * Points, then leg difference, then the same in only the matches between those still level (D11); then 3-dart average, if
  * they all have one (D12); then nearest the bull, if that's been thrown for (D35).
  */
-export function groupTable(group: Group, { bestOf, advancing, totals, bulls }: TableRules): GroupRow[] {
-  const { seats, matches } = group;
-  // A void match has no result.
-  const played = matches.flatMap(({ match: { result }, top, bottom }) =>
-    result === null ? [] : [{ homeId: String(top), awayId: String(bottom), score: legsOf(result, bestOf) }],
-  );
-  const records = standings(seats.map(({ seat, name }) => ({ teamId: String(seat), name })), played, POINTS).map((record) => {
-    const player = seats.find(({ seat }) => String(seat) === record.teamId)!;
-    return { ...record, player, average: averageOf(group, totals, player.seat) };
-  });
-  const separated = groupBy(records, (a, b) => a.position - b.position)
-    .flatMap((level) => {
-      const averages = new Map(level.map(({ player, average }) => [player.seat, average]));
-      if ([...averages.values()].includes(null)) return [level];
-      return groupBy(level, (a, b) => averages.get(b.player.seat)! - averages.get(a.player.seat)!);
-    })
+export function groupTable(group: Group, rules: TableRules): GroupRow[] {
+  const { advancing, bulls } = rules;
+  const separated = afterHeadToHead(group, rules)
+    .flatMap(byAverage)
     .flatMap((level) => {
       const bull = bulls.find((order) => isSameSeats(order, level.map(({ player }) => player.seat)));
       if (bull === undefined) return [level.map((row) => ({ ...row, isByBull: false }))];
@@ -94,6 +82,39 @@ export function groupTable(group: Group, { bestOf, advancing, totals, bulls }: T
     isThrough: lastPlace(rows, row) <= advancing,
   }));
 }
+
+/** Its players in order, those still level after head to head together (D11). */
+function afterHeadToHead(group: Group, { bestOf, totals }: Pick<TableRules, 'bestOf' | 'totals'>) {
+  const { seats, matches } = group;
+  // A void match has no result.
+  const played = matches.flatMap(({ match: { result }, top, bottom }) =>
+    result === null ? [] : [{ homeId: String(top), awayId: String(bottom), score: legsOf(result, bestOf) }],
+  );
+  const records = standings(seats.map(({ seat, name }) => ({ teamId: String(seat), name })), played, POINTS).map((record) => {
+    const player = seats.find(({ seat }) => String(seat) === record.teamId)!;
+    return { ...record, player, average: averageOf(group, totals, player.seat) };
+  });
+  return groupBy(records, (a, b) => a.position - b.position);
+}
+
+/** Players still level, separated by their averages if they all have one (D12). */
+function byAverage<Row extends { average: number | null }>(level: Row[]): Row[][] {
+  if (level.some(({ average }) => average === null)) return [level];
+  return groupBy(level, (a, b) => b.average! - a.average!);
+}
+
+/**
+ * The seats level after head to head that averages separated, or some of them (D12), as the table has them, so that it can
+ * say why they're in that order. None until every match is played: before that, most of those level haven't all met.
+ */
+export function averageSeats(group: Group, table: readonly GroupRow[], rules: Pick<TableRules, 'bestOf' | 'totals'>): number[][] {
+  if (isLeftToPlay(group)) return [];
+  return afterHeadToHead(group, rules)
+    .filter((level) => byAverage(level).length > 1)
+    .map((level) => table.filter(({ seat }) => level.some(({ player }) => player.seat === seat)).map(({ seat }) => seat));
+}
+
+const isLeftToPlay = ({ matches }: Group) => matches.some(({ match }) => match.state === 'ready');
 
 /** Over the matches that count: not those against a player since removed. */
 function averageOf({ matches }: Group, totals: GroupStage['totals'], seat: number): number | null {
@@ -132,8 +153,8 @@ function lastPlace(rows: readonly { position: number }[], { position }: { positi
  * to be settled before there can be a knockout (D35, D36). That's so even if they all go through, as they'd meet
  * different opponents.
  */
-export function levelSeats({ matches }: Group, table: readonly GroupRow[], advancing: number): number[][] {
-  if (matches.some(({ match }) => match.state === 'ready')) return [];
+export function levelSeats(group: Group, table: readonly GroupRow[], advancing: number): number[][] {
+  if (isLeftToPlay(group)) return [];
   const positions = new Set(table.filter((row) => row.isShared && row.position <= advancing).map((row) => row.position));
   return [...positions].map((position) => table.filter((row) => row.position === position).map((row) => row.seat));
 }

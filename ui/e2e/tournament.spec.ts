@@ -300,7 +300,7 @@ test.describe("signed out", () => {
 });
 
 test("follows a tournament with groups: its tables, a group's page, what's on now, and its knockout", async ({ page, api }) => {
-  const cup = groupsTournament({ tournamentId: ID, results: [...Array(3).fill(null), { top: 2, bottom: 1 }, ...Array(11).fill(null)] });
+  const cup = groupsTournament({ tournamentId: ID, creatorSubject: "sub-alice", results: [...Array(3).fill(null), { top: 2, bottom: 1 }, ...Array(11).fill(null)] });
   api.tournaments = [cup];
   await page.goto(`/tournament?id=${ID}`);
 
@@ -319,6 +319,13 @@ test("follows a tournament with groups: its tables, a group's page, what's on no
   await page.getByRole("tab", { name: "On now" }).click();
   await expect(page).toHaveURL(`${APP_URL}tournament?id=${ID}&tab=now`);
   await expect(page.getByRole("listitem", { name: "Board 1" }).getByRole("button", { name: "Group 1: Ann against Dan. Waiting on Board 1. View match" })).toBeVisible();
+
+  // One put on hold is still there to find.
+  await page.getByRole("listitem", { name: "Board 1" }).getByRole("button", { name: /^Group 1: Ann against Dan/ }).click();
+  await page.getByRole("button", { name: "Put on Hold" }).click();
+  await page.getByRole("region", { name: "On hold" }).getByRole("button", { name: "Group 1: Ann against Dan. On hold. View match" }).click();
+  await page.getByRole("button", { name: "Put Back in the Queue" }).click();
+  await expect(page.getByRole("region", { name: "On hold" })).toBeHidden();
 
   await page.getByRole("tab", { name: "Knockout" }).click();
   await expect(page.getByText("The knockout draw will be shown once every group match has been played.")).toBeVisible();

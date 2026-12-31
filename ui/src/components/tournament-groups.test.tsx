@@ -215,6 +215,22 @@ describe("On now", () => {
     expect(matches(region("Waiting for a board"))).toEqual(["Semi-finals: Eve against Bob. View match"]);
   });
 
+  it("lists the matches on hold, for whoever runs it to put back", async () => {
+    await show(groupsTournament({ ...MINE, schedule: { 5: { state: "held" } } }), `${PATH}&tab=now`);
+    expect(matches(region("On hold"))).toEqual(["Group 1: Ann against Bob. On hold. View match"]);
+    expect(within(region("On hold")).getByText("Select a match to put it back in the queue.")).toBeInTheDocument();
+
+    await userEvent.click(within(region("On hold")).getByRole("button"));
+    await userEvent.click(within(sheet()).getByRole("button", { name: "Put Back in the Queue" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "On hold" })).toBeNull());
+  });
+
+  it("lists the matches on hold for anyone, without saying they can be put back", async () => {
+    await show(groupsTournament({ schedule: { 5: { state: "held" } } }), `${PATH}&tab=now`);
+    expect(matches(region("On hold"))).toHaveLength(1);
+    expect(screen.queryByText("Select a match to put it back in the queue.")).toBeNull();
+  });
+
   it("goes once it's all over", async () => {
     await show(groupsTournament({ results: groupResults([TOP, TOP, TOP]) }), `${PATH}&tab=now`);
     expect(tabs()).toEqual(["Groups", "Knockout"]);

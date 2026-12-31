@@ -131,7 +131,7 @@ export default function RunATournamentPage() {
         <GuideList>
           <li>
             <Ui>A player isn&apos;t ready:</Ui> <Ui>Put on Hold</Ui> gives the board to another match. <Ui>Put Back in the Queue</Ui> when
-            they are.
+            they are. With groups, matches on hold are listed under <Ui>On now</Ui>.
           </li>
           <li>
             <Ui>A player doesn&apos;t turn up:</Ui> enter the result as a walkover.

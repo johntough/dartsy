@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Advancing, GroupStage } from '../src/group-setup';
-import { type Group, groupTable, isSameSeats, levelSeats } from '../src/group-table';
+import { type Group, averageSeats, groupTable, isSameSeats, levelSeats } from '../src/group-table';
 import { type Result, toMatch } from '../src/tournament-bracket';
 
 const NAMES = ['Ann', 'Bob', 'Cat', 'Dan', 'Eve'];
@@ -114,6 +114,26 @@ describe('3-dart averages (D12, D13)', () => {
     // The same to 2 decimal places: 3 times 100/6, and 3 times 50001/3000.
     const close = { 0: { top: [100, 6], bottom: [10, 6] }, 1: { top: [10, 6], bottom: [50001, 3000] } } satisfies GroupStage['totals'];
     expect(order(groupOf(3, ...circle), 2, { totals: close })).toEqual(['1= Ann*', '1= Cat*', '3 Bob']);
+  });
+
+  it('say who they separated, best first, once every match is played', () => {
+    const separated = (group: Group, change: Partial<GroupStage>) => averageSeats(group, groupTable(group, rules(2, 3, change)), rules(2, 3, change));
+    const all = { 0: { top: [90, 6], bottom: [80, 6] }, 1: { top: [80, 6], bottom: [100, 6] } } satisfies GroupStage['totals'];
+    // Dan lost to them all, so was never level.
+    const beatDan: [number, number, Result][] = [[0, 3, won()], [1, 3, won()], [2, 3, won()]];
+    expect(separated(groupOf(4, ...circle, ...beatDan), { totals: all })).toEqual([[12, 10, 11]]);
+    // As level as they'll be, but for their matches with Dan.
+    expect(separated(groupOf(4, ...circle, [0, 3, null], [1, 3, null], [2, 3, null]), { totals: all })).toEqual([]);
+    // Not all of them have one.
+    expect(separated(groupOf(3, ...circle), { totals: { 0: all[0] } })).toEqual([]);
+    // Two are still level, then separated by the bull.
+    const close = { 0: { top: [100, 6], bottom: [10, 6] }, 1: { top: [10, 6], bottom: [100, 6] } } satisfies GroupStage['totals'];
+    expect(separated(groupOf(3, ...circle), { totals: close, bulls: [[12, 10]] })).toEqual([[12, 10, 11]]);
+    // The same average for all, which separates nobody.
+    const same = { 0: { top: [60, 3], bottom: [60, 3] }, 1: { top: [60, 3], bottom: [60, 3] } } satisfies GroupStage['totals'];
+    expect(separated(groupOf(3, ...circle), { totals: same })).toEqual([]);
+    // Head to head separates two.
+    expect(separated(groupOf(2, [0, 1, won()]), { totals: { 0: all[0] } })).toEqual([]);
   });
 
   it('never put anyone above someone with more points or legs', () => {
