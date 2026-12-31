@@ -575,7 +575,7 @@ test("the screens of a tournament scored on boards", async ({ page, api }) => {
         legsWon: 2,
         legsLost: 1,
         run: [
-          { matchIndex: 0, round: "Semi-finals", opponent: "Bob", legs: { won: 2, lost: 1 }, hasStats: true },
+          { matchIndex: 0, round: "Semi-finals", opponent: "Bob", legs: { won: 2, lost: 1 }, hasStats: true, totals: { score: 1242, darts: 39 } },
           { matchIndex: 2, round: "Final", opponent: "Cat", legs: null, hasStats: false },
         ],
         stats: {
@@ -640,7 +640,13 @@ test("the screens of a tournament scored on boards", async ({ page, api }) => {
   await page.getByRole("button", { name: /Ann wins!/ }).click();
   await expect(page.getByText("From 1 of 2 matches")).toBeVisible();
   await expectNoViolations(page, "the winner's stats");
-  await shot("champion");
+  await expect(page).toHaveURL(/&view=winner$/);
+  await page.screenshot({ path: test.info().outputPath("champion.png"), fullPage: true });
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 568 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.screenshot({ path: test.info().outputPath("champion-320.png") });
+  await page.setViewportSize(size);
 
   await page.goto("/tournaments/new");
   await enterCode(page, TOURNAMENT_CODE);

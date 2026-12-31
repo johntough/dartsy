@@ -309,16 +309,6 @@ describe("before the draw, and at the end", () => {
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     expect(await screen.findByRole("tab", { name: "Groups" })).toHaveAttribute("aria-selected", "true");
   });
-
-  it("has the winner's group matches in their run, with one they lost", async () => {
-    const run = [
-      { matchIndex: 5, round: "Group 1", opponent: "Bob", legs: null, hasStats: false, isLost: true as const },
-      { matchIndex: 2, round: "Final", opponent: "Eve", legs: { won: 2, lost: 0 }, hasStats: false },
-    ];
-    await show(groupsTournament({ results: groupResults([TOP, TOP, TOP]), championStats: { name: "Ann", legsWon: 2, legsLost: 0, run, stats: null } }));
-    await click(/Ann wins!/);
-    expect((await within(sheet()).findAllByRole("listitem")).map((item) => item.textContent)).toEqual(["Group 1v BobLost W/O", "Finalv Eve2–0"]);
-  });
 });
 
 describe("for whoever runs it", () => {

@@ -92,8 +92,9 @@ describe("without signing in", () => {
     show(groupsTournament({ results: groupResults([TOP, TOP, TOP]), stats, championStats: { name: "Ann", legsWon: 2, legsLost: 0, run, stats: null } }));
     await title("Friday Groups");
     await click(/Ann wins!/);
-    expect(await within(sheet()).findByText("v Eve")).toBeInTheDocument();
-    await userEvent.click(within(sheet()).getByRole("button", { name: "Close" }));
+    expect(await screen.findByText("v Eve")).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole("button", { name: "Back to Tournament" })[0]!);
+    await title("Friday Groups");
 
     await userEvent.click(screen.getByRole("tab", { name: "Groups" }));
     await click("Group 1");

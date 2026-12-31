@@ -223,7 +223,7 @@ describe("the winner's stats", () => {
     const drawOnly = { ...champion, run: [{ ...run(false), legs: null }], stats: null };
     expect(readChampion(drawOnly)).toEqual(drawOnly);
     // A group match can be lost (group-tournaments, D25).
-    const lost = { ...champion, run: [{ ...run(true), isLost: true }] };
+    const lost = { ...champion, run: [{ ...run(true), isLost: true, totals: { score: 1002, darts: 33 } }] };
     expect(readChampion(lost)).toEqual(lost);
     expect(() => readChampion({ ...champion, stats: { ...stats, bestLeg: undefined } })).toThrow();
   });

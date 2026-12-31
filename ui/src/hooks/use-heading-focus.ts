@@ -1,10 +1,10 @@
 import { useEffect, useRef } from "react";
 
-/** Whether nothing useful has the focus: what had it has gone, or is a dialog on its way out. */
+/** Whether nothing useful has the focus: what had it has gone, is in a screen now hidden, or is a dialog on its way out. */
 function isFocusLost(): boolean {
   const active = document.activeElement;
   // The screen itself has it when the last one shown had no heading (it was loading).
-  return active === null || active === document.body || active.matches("main") || active.closest('[role$="dialog"][data-state="closed"]') !== null;
+  return active === null || active === document.body || active.matches("main") || active.closest("[hidden]") !== null || active.closest('[role$="dialog"][data-state="closed"]') !== null;
 }
 
 /**

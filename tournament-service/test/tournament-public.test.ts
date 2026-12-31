@@ -142,6 +142,7 @@ describe('the stats without signing in', () => {
     expect(match).toEqual(bodyOf(await call('GET', `/tournaments/${ID}/matches/2/stats`)));
     const champion = bodyOf(await visit(`${ID}/champion`));
     expect(champion).toMatchObject({ name: 'Ann', stats: { matchesCounted: 2 }, run: [{ round: 'Group 1' }, {}, {}, {}, { round: 'Final' }] });
+    expect(champion.run.at(-1).totals).toEqual({ score: expect.any(Number), darts: expect.any(Number) });
     expect(champion).toEqual(bodyOf(await call('GET', `/tournaments/${ID}/champion`)));
     expect((await visit(`${ID}/matches/0/stats`)).statusCode).toBe(404);
     expect((await visit(`${ID}/matches/99/stats`)).statusCode).toBe(400);

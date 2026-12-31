@@ -75,7 +75,8 @@ const Value = ({ value, better, side }: { value: string | number; better: boolea
   );
 };
 
-const Bar = ({ share, better, side }: { share: number; better: boolean; side: "left" | "right" }) => (
+/** A figure's bar, filled from the side given. */
+export const Bar = ({ share, better, side }: { share: number; better: boolean; side: "left" | "right" }) => (
   <div className={cn("flex h-2 overflow-hidden rounded-full bg-muted", side === "left" ? "justify-end" : "justify-start")}>
     <div
       className={cn("rounded-full", better ? "bg-primary" : "bg-muted-foreground/45")}
@@ -113,7 +114,7 @@ const StatRow = ({
 );
 
 /** The legs each player has won, as Match History shows them: green for the one ahead, red behind, grey when level. */
-const Legs = ({ won, highlight, behind }: { won: number; highlight: boolean; behind: boolean }) => (
+export const Legs = ({ won, highlight, behind }: { won: number; highlight: boolean; behind: boolean }) => (
   <span
     className={cn(
       "flex h-8 w-8 items-center justify-center rounded-md text-base font-bold text-white",

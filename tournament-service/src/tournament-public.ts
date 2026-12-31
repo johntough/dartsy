@@ -150,6 +150,7 @@ export const PublicChampionSchema = z.object({
       legs: z.object({ won: z.number(), lost: z.number() }).nullable(),
       hasStats: z.boolean(),
       isLost: z.literal(true).optional(),
+      totals: z.object({ score: z.number(), darts: z.number() }).optional(),
     }),
   ),
   stats: z

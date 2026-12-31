@@ -13,7 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useTournament } from "@/hooks/use-tournament";
 import { getAccessToken } from "@/lib/auth";
 import { saveReturnTo } from "@/lib/return-to";
-import { administratorsPath, watchPath } from "@/lib/tournament";
+import { administratorsPath, tournamentPath, watchPath, winnerPath } from "@/lib/tournament";
 import { groupPath, tabPath, type TournamentTab } from "@/lib/tournament-groups";
 
 type Visitor = "checking" | "signedOut" | "signedIn";
@@ -62,9 +62,12 @@ export default function TournamentPage() {
   const places = {
     tab: query.get("tab"),
     group: query.get("group"),
+    isWinner: query.get("view") === "winner",
     onTab: (tab: TournamentTab) => adjust(tabPath(tournamentId, tab)),
     onGroup: (group: number) => open(groupPath(tournamentId, group)),
     onBackToGroups: () => back(tabPath(tournamentId, "groups")),
+    onWinner: () => open(winnerPath(tournamentId)),
+    onBackToTournament: () => back(tournamentPath(tournamentId)),
   };
 
   if (game.isLoggedIn) {
@@ -96,7 +99,7 @@ export default function TournamentPage() {
   );
 }
 
-interface VisitedTournamentProps extends Pick<TournamentViewProps, "tournamentId" | "tab" | "group" | "onTab" | "onGroup" | "onBackToGroups"> {
+interface VisitedTournamentProps extends Omit<TournamentViewProps, "onBack" | "onWatch" | "onAdministrators"> {
   onLogIn: () => void;
   onWatch: (matchIndex: number) => void;
 }

@@ -615,9 +615,10 @@ await expect(viewer.getByLabel(new RegExp(`${winners[0]} 1, \\S+ 0.*Live`))).toB
   await viewer.getByRole("button", { name: new RegExp(`^Final: .*${champion} 2.*View stats$`) }).click();
   await viewer.getByRole("button", { name: "Back to Tournament" }).last().click();
   await viewer.getByRole("button", { name: new RegExp(`${champion} wins!`) }).click();
-  await expect(viewer.getByText("Highest Checkout")).toBeVisible();
+  await expect(viewer.getByText("Highest checkout")).toBeVisible();
   // Every match was scored in Dartsy, so there's none to say is missing.
   await expect(viewer.getByText(/^From \d of/)).toHaveCount(0);
+  await expect(viewer.getByRole("region", { name: "Matches" }).getByText(/^\d+\.\d\d avg/).first()).toBeVisible();
 
   // None of it is in anyone's own stats.
   await openHome(page);
@@ -819,6 +820,10 @@ test("a tournament with groups goes from its creation to its champion, and can b
   expect(champion).toBeTruthy();
   await visitor.goto(`/tournament?id=${id}`);
   await expect(visitor.getByRole("button", { name: new RegExp(`${champion} wins!`) })).toBeVisible();
+  // The winner's own link opens for them too.
+  await visitor.goto(`/tournament?id=${id}&view=winner`);
+  await expect(visitor.getByRole("heading", { level: 2, name: champion })).toBeVisible();
+  await expect(visitor.getByText("Matches won")).toBeVisible();
 
   // Made private on screen, it's gone for them at once.
   await page.reload();

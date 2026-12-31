@@ -13,19 +13,20 @@ interface TournamentMatchStatsProps {
   matchIndex: number;
   /** For someone who isn't signed in. */
   isPublic: boolean;
+  backLabel: string;
   onBack: () => void;
 }
 
 /** A match a board scored, leg by leg, as the match history shows one (spec: tournament-board-scoring, D6). */
-export default function TournamentMatchStats({ tournamentId, matchIndex, isPublic, onBack }: TournamentMatchStatsProps) {
+export default function TournamentMatchStats({ tournamentId, matchIndex, isPublic, backLabel, onBack }: TournamentMatchStatsProps) {
   const load = useCallback(() => fetchMatchStats(tournamentId, matchIndex, isPublic), [tournamentId, matchIndex, isPublic]);
   const { state, retry } = useLoaded(load);
 
   if (state.kind === "ready") {
-    return <MatchHistoryDetail match={state.value} onBack={onBack} backLabel="Back to Tournament" />;
+    return <MatchHistoryDetail match={state.value} onBack={onBack} backLabel={backLabel} />;
   }
   return (
-    <TournamentScreen title="Match Stats" backLabel="Back to Tournament" onBack={onBack}>
+    <TournamentScreen title="Match Stats" backLabel={backLabel} onBack={onBack}>
       {state.kind === "loading" ? (
         <div className="flex justify-center py-8" role="status" aria-label="Loading the match's stats">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
