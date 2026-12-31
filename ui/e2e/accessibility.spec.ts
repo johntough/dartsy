@@ -693,6 +693,32 @@ test("the screens of a tournament with groups, on a small phone too", async ({ p
   await expectNoViolations(page, "a group match, for its organiser");
 });
 
+test.describe("a public tournament, signed out", () => {
+  test.use({ signedIn: false });
+
+  test("its tabs, a group's page and a live match, on a small phone too", async ({ page, api }) => {
+    const path = "/tournament?id=00000000-0000-4000-8000-000000000001";
+    const groups = [["Bartholomew Featherstonehaugh", "Wolfeschlegelsteinhausen", "Cat", "Dan"], ["Eve", "Fay", "Gus", "Hal"]];
+    api.tournaments = [groupsTournament({ schedule: { 3: { state: "live", board: 1, legs: { top: 1, bottom: 0 } } } }, { groups })];
+    const size = page.viewportSize()!;
+    for (const [name, query] of [["groups", ""], ["now", "&tab=now"], ["knockout", "&tab=knockout"], ["group", "&group=1"]] as const) {
+      await page.setViewportSize(size);
+      await page.goto(`${path}${query}`);
+      await expect(page.getByRole("heading", { level: 1, name: name === "group" ? "Group 1" : "Friday Groups" })).toBeVisible();
+      await expectNoViolations(page, `a public tournament: ${name}`);
+      await page.setViewportSize({ width: 320, height: 568 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      await page.screenshot({ path: test.info().outputPath(`public-${name}-320.png`), fullPage: true });
+    }
+    await page.getByRole("button", { name: /^Group 1: Wolfeschlegelsteinhausen 1, Cat 0/ }).click();
+    await expect(page.getByRole("button", { name: "Log in to Watch Live" })).toBeVisible();
+    await expectNoViolations(page, "a public tournament's live match");
+    // The sheet doesn't scroll sideways, so the long name doesn't push the legs out of sight.
+    expect(await page.getByRole("alertdialog").evaluate((sheet) => sheet.scrollWidth <= sheet.clientWidth)).toBe(true);
+    await page.screenshot({ path: test.info().outputPath("public-live-320.png") });
+  });
+});
+
 test("running a tournament's groups, on a small phone too", async ({ page, api }) => {
   const long = "Bartholomew Featherstonehaugh";
   const groups = [[long, "Wolfeschlegelsteinhausen", "Cat", "Dan"], ["Eve", "Fay", "Gus", "Hal"]];

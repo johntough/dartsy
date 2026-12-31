@@ -89,6 +89,8 @@ export interface TournamentView {
     /** Empty before the draw. */
     groups: GroupView[];
   };
+  /** Only for one with groups: whether anyone with the link can view it once it's drawn (spec: group-tournaments, D30). */
+  isPublic?: boolean;
   /** Null for a draw-only tournament. */
   scoring: { startingScore: number; boardCount: number; liveViewing: boolean } | null;
   /** For whoever runs it, of a scored tournament: each open board, and any closed one still playing its last match. */
@@ -133,7 +135,7 @@ export function toView(
       bestOf: bestOfForRound(tournament.format, round, rounds),
       matches: matches.slice(roundStart(round, size), roundStart(round + 1, size)),
     })),
-    ...(hasGroups(tournament) && { groupStage: groupStageView(tournament, shown) }),
+    ...(hasGroups(tournament) && { isPublic: tournament.isPublic === true, groupStage: groupStageView(tournament, shown) }),
     scoring:
       scoring === undefined
         ? null

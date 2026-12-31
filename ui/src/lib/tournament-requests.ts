@@ -1,9 +1,10 @@
-import { asJson, send } from "@/lib/api-request";
+import { asJson, readOpenly, send } from "@/lib/api-request";
 import {
   type Format,
   type InvitedTo,
   readInvitedTo,
   readNewInvitation,
+  readPublicTournament,
   readTournament,
   readTournamentPage,
   readVenues,
@@ -56,6 +57,22 @@ export async function createTournament(request: CreateTournamentRequest): Promis
 
 export async function fetchTournament(tournamentId: string): Promise<Tournament> {
   const response = await send(tournamentUrl(tournamentId), {}, "load the tournament");
+  return readTournament(await response.json());
+}
+
+/** The same without signing in: a 404 unless it's drawn and anyone with the link can view it (spec: group-tournaments, D31). */
+export async function fetchPublicTournament(tournamentId: string): Promise<Tournament> {
+  const response = await readOpenly(tournamentUrl(tournamentId), "load the tournament");
+  return readPublicTournament(await response.json());
+}
+
+/** Says who can view it: anyone with the link, or signed-in players only (D30). */
+export async function setVisibility(tournamentId: string, isPublic: boolean, version: number): Promise<Tournament> {
+  const response = await send(
+    `${tournamentUrl(tournamentId)}/visibility`,
+    asJson("PUT", { isPublic, expectedVersion: version }),
+    "change who can view the tournament",
+  );
   return readTournament(await response.json());
 }
 
@@ -132,15 +149,19 @@ export async function unpairBoard(tournamentId: string, board: number): Promise<
   await send(`${tournamentUrl(tournamentId)}/boards/${board}/pairing`, { method: "DELETE" }, "unpair the board");
 }
 
-/** A match a board scored, as the match history has one: the player is the top one. */
-export async function fetchMatchStats(tournamentId: string, matchIndex: number): Promise<MatchHistoryDetail> {
-  const response = await send(`${tournamentUrl(tournamentId)}/matches/${matchIndex}/stats`, {}, "load the match's stats");
+/** A match a board scored, as the match history has one: the player is the top one. `isPublic`: without signing in. */
+export async function fetchMatchStats(tournamentId: string, matchIndex: number, isPublic = false): Promise<MatchHistoryDetail> {
+  const path = `${tournamentUrl(tournamentId)}/matches/${matchIndex}/stats`;
+  const what = "load the match's stats";
+  const response = await (isPublic ? readOpenly(path, what) : send(path, {}, what));
   return readMatchHistoryDetail(await response.json());
 }
 
-/** The winner's whole tournament. */
-export async function fetchChampion(tournamentId: string): Promise<Champion> {
-  const response = await send(`${tournamentUrl(tournamentId)}/champion`, {}, "load the winner's stats");
+/** The winner's whole tournament. `isPublic`: without signing in. */
+export async function fetchChampion(tournamentId: string, isPublic = false): Promise<Champion> {
+  const path = `${tournamentUrl(tournamentId)}/champion`;
+  const what = "load the winner's stats";
+  const response = await (isPublic ? readOpenly(path, what) : send(path, {}, what));
   return readChampion(await response.json());
 }
 

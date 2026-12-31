@@ -57,3 +57,6 @@ export async function authFetch(input: RequestInfo | URL, init: RequestInit = {}
   if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`);
   return fetch(input, { ...init, headers });
 }
+
+/** Calls match-engine as nobody, for what's public: it works for someone whose session can't be read. */
+export const openFetch = (input: string): Promise<Response> => fetch(input);

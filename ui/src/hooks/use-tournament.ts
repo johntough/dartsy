@@ -8,6 +8,7 @@ import {
   chooseMarker,
   deleteTournament,
   editTournament,
+  fetchPublicTournament,
   fetchTournament,
   makeDraw,
   moveMatch,
@@ -16,6 +17,7 @@ import {
   removePlayer,
   renamePlayer,
   setBoardCount,
+  setVisibility,
   type TournamentEdit,
   unpairBoard,
 } from "@/lib/tournament-requests";
@@ -45,9 +47,10 @@ export type TournamentState =
  * A tournament, kept up to date (spec: tournaments, D12, D16): loaded again every minute while the page is visible
  * (every 30 seconds while its matches are scored on boards) and whenever it becomes visible again, so a phone left on the draw catches up when it's picked up. The creator's
  * changes return the tournament as changed. A change made from an out-of-date copy (409: another device got there
- * first) loads the tournament again and says so, rather than overwriting the other change.
+ * first) loads the tournament again and says so, rather than overwriting the other change. `isPublic`: as someone who isn't
+ * signed in sees it, and can't change it.
  */
-export function useTournament(tournamentId: string) {
+export function useTournament(tournamentId: string, isPublic = false) {
   const { toast } = useToast();
   const [state, setState] = useState<TournamentState>({ kind: "loading" });
   const [isSaving, setIsSaving] = useState(false);
@@ -62,7 +65,7 @@ export function useTournament(tournamentId: string) {
 
   const load = useCallback(async () => {
     try {
-      show(await fetchTournament(tournamentId));
+      show(await (isPublic ? fetchPublicTournament : fetchTournament)(tournamentId));
     } catch (error) {
       console.error("Couldn't load the tournament", error);
       // Once it's shown, a failed refresh leaves it showing: the next one will catch up.
@@ -70,7 +73,7 @@ export function useTournament(tournamentId: string) {
         hasStatus(error, 404) ? { kind: "notFound" } : current.kind === "ready" ? current : { kind: "error" },
       );
     }
-  }, [tournamentId, show]);
+  }, [tournamentId, isPublic, show]);
 
   useEffect(() => {
     void load();
@@ -146,6 +149,8 @@ export function useTournament(tournamentId: string) {
       change("Change the Boards", (version) => setBoardCount(tournamentId, boardCount, version)),
     moveMatch: (matchIndex: number, to: Destination) =>
       change("Move the Match", (version) => moveMatch(tournamentId, matchIndex, to, version)),
+    setVisibility: (isPublicNow: boolean) =>
+      change("Change Who Can View", (version) => setVisibility(tournamentId, isPublicNow, version)),
     recordBull: (group: number, seats: number[]) =>
       change("Save Nearest the Bull", (version) => recordBull(tournamentId, group, seats, version)),
     chooseMarker: (matchIndex: number, marker: number | "volunteer") =>

@@ -30,7 +30,11 @@ export const authModule = {
     if (session.error) throw session.error;
     return session.token;
   },
-  authFetch: (input: RequestInfo | URL, init?: RequestInit) => api.fetch(input, init),
+  authFetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (session.error) throw session.error;
+    return api.fetch(input, init);
+  },
+  openFetch: (input: string) => api.fetch(input),
   getIdToken: async () => {
     if (session.error) throw session.error;
     return session.token === undefined ? undefined : `id-${session.token}`;

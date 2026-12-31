@@ -1,11 +1,13 @@
 import { notFound } from '@dartsy/shared/http';
 import type { BoardRepository } from './board-service';
-import { type TournamentRepository, loadTournament, parseIndex } from './tournament';
+import type { StoredTournament } from './tournament-bracket';
+import { type PublicChampion, PublicChampionSchema, type PublicMatchDetail, PublicMatchDetailSchema } from './tournament-public';
+import { type TournamentRepository, loadPublicTournament, loadTournament, parseIndex } from './tournament';
 import { type ChampionView, championRun, toChampionView } from './tournament-champion';
 import { type MatchDetail, toMatchDetail } from './tournament-match-detail';
 import { groupRun, knockoutOf, matchesOf } from './tournament-matches';
 
-/** The stats of matches scored on boards (spec: tournament-board-scoring, D6, D33). Anyone signed in may read them. */
+/** The stats of matches scored on boards (spec: tournament-board-scoring, D6, D33). Anyone signed in may read them, and anyone at all if the tournament is public. */
 export class TournamentStatsService {
   constructor(
     private readonly tournaments: Pick<TournamentRepository, 'find'>,
@@ -14,7 +16,16 @@ export class TournamentStatsService {
 
   /** One match's, or a 404 if it has none: not finished, or its result was entered by hand. */
   async match(tournamentId: string, matchIndex: string): Promise<MatchDetail> {
-    const tournament = await loadTournament(this.tournaments, tournamentId);
+    return this.matchOf(await loadTournament(this.tournaments, tournamentId), matchIndex);
+  }
+
+  /** The same for someone who isn't signed in (spec: group-tournaments, D31). */
+  async publicMatch(tournamentId: string, matchIndex: string): Promise<PublicMatchDetail> {
+    return PublicMatchDetailSchema.parse(await this.matchOf(await loadPublicTournament(this.tournaments, tournamentId), matchIndex));
+  }
+
+  private async matchOf(tournament: StoredTournament, matchIndex: string): Promise<MatchDetail> {
+    const { tournamentId } = tournament;
     const index = parseIndex(matchIndex, tournament.results.length, 'match');
     const scored = tournament.scoring?.scored.includes(index) ? await this.boards.findMatch(tournamentId, index) : undefined;
     // Corrected since the tournament was read, its stats are gone.
@@ -25,7 +36,16 @@ export class TournamentStatsService {
 
   /** The winner's whole tournament, or a 404 until there is a winner. */
   async champion(tournamentId: string): Promise<ChampionView> {
-    const tournament = await loadTournament(this.tournaments, tournamentId);
+    return this.championOf(await loadTournament(this.tournaments, tournamentId));
+  }
+
+  /** The same for someone who isn't signed in (spec: group-tournaments, D31). */
+  async publicChampion(tournamentId: string): Promise<PublicChampion> {
+    return PublicChampionSchema.parse(await this.championOf(await loadPublicTournament(this.tournaments, tournamentId)));
+  }
+
+  private async championOf(tournament: StoredTournament): Promise<ChampionView> {
+    const { tournamentId } = tournament;
     if (tournament.status !== 'complete') throw notFound(`Tournament ${tournamentId} has no winner yet`);
     const matches = knockoutOf(tournament);
     const run = championRun(matches);

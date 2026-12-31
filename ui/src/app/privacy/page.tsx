@@ -61,6 +61,9 @@ export default function PrivacyPage() {
           <Item name="Tournaments">
             any signed-in player can see a tournament, including its players&apos; names and results, and the name of whoever created
             it. They can also watch its live matches, if it has live viewing. If you help to run one, the others running it see your name.
+            Once the draw is made for a tournament with groups, anyone with its link can see it without signing in, unless those
+            running it turn that off. That includes players&apos; names, results and statistics, but not who runs it. We ask search
+            engines not to list these pages.
           </Item>
           <Item name="Leagues">
             once a league&apos;s season has started, any signed-in player can see it. Unless its administrators turn that off, so can

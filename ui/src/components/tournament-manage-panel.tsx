@@ -15,6 +15,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import type { ChangeOutcome } from "@/hooks/use-tournament";
 import type { Tournament } from "@/lib/tournament";
 import type { TournamentEdit } from "@/lib/tournament-requests";
@@ -30,6 +32,8 @@ interface TournamentManagePanelProps {
   onUnpair: (board: number) => void;
   onRefresh: () => void;
   onAdministrators: () => void;
+  /** Whether anyone with the link can view it (spec: group-tournaments, D30). */
+  onSetVisibility: (isPublic: boolean) => void;
 }
 
 /**
@@ -47,6 +51,7 @@ export default function TournamentManagePanel({
   onUnpair,
   onRefresh,
   onAdministrators,
+  onSetVisibility,
 }: TournamentManagePanelProps) {
   const [confirming, setConfirming] = useState<"draw" | "delete" | null>(null);
   const [editing, setEditing] = useState<Tournament | null>(null);
@@ -87,6 +92,28 @@ export default function TournamentManagePanel({
           </Button>
         )}
       </div>
+
+      {tournament.isPublic !== undefined && (
+        <div className="mt-3 space-y-1 border-t pt-3">
+          <div className="flex min-h-11 items-center justify-between gap-4">
+            <Label htmlFor="isPublic" className="text-base">
+              Anyone with the link can view
+            </Label>
+            <Switch
+              id="isPublic"
+              checked={tournament.isPublic}
+              onCheckedChange={onSetVisibility}
+              disabled={isSaving}
+              aria-describedby="isPublicNote"
+            />
+          </div>
+          <p id="isPublicNote" className="text-sm text-muted-foreground">
+            {tournament.isPublic
+              ? `${isDrawn ? "Anyone" : "Once the draw is made, anyone"} can see this tournament, including players' names. Turn this off to show it only to signed-in Dartsy players.`
+              : "Only signed-in Dartsy players can see this tournament."}
+          </p>
+        </div>
+      )}
 
       {tournament.scoring !== null && tournament.boards !== undefined && tournament.status !== "complete" && (
         <TournamentBoardsPanel

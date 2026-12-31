@@ -11,12 +11,14 @@ import { fetchMatchStats } from "@/lib/tournament-requests";
 interface TournamentMatchStatsProps {
   tournamentId: string;
   matchIndex: number;
+  /** For someone who isn't signed in. */
+  isPublic: boolean;
   onBack: () => void;
 }
 
 /** A match a board scored, leg by leg, as the match history shows one (spec: tournament-board-scoring, D6). */
-export default function TournamentMatchStats({ tournamentId, matchIndex, onBack }: TournamentMatchStatsProps) {
-  const load = useCallback(() => fetchMatchStats(tournamentId, matchIndex), [tournamentId, matchIndex]);
+export default function TournamentMatchStats({ tournamentId, matchIndex, isPublic, onBack }: TournamentMatchStatsProps) {
+  const load = useCallback(() => fetchMatchStats(tournamentId, matchIndex, isPublic), [tournamentId, matchIndex, isPublic]);
   const { state, retry } = useLoaded(load);
 
   if (state.kind === "ready") {

@@ -276,11 +276,26 @@ test.describe("signed out", () => {
 
     await page.goto(`/tournament?id=${ID}`);
     await expect(page.getByText("Log in to see the draw and follow the results.")).toBeVisible();
-    expect(api.requests).toEqual([]);
+    // All it asks is whether anyone can view it.
+    expect(new Set(api.requests.map(({ method, path }) => `${method} ${path}`))).toEqual(new Set([`GET /public/tournaments/${ID}`]));
     await page.getByRole("button", { name: "Login" }).click();
 
     await expect(page).toHaveURL(`${APP_URL.replace(/\/$/, "")}/tournament?id=${ID}`);
     await expect(page.getByRole("heading", { name: "Friday Knockout" })).toBeVisible();
+  });
+
+  test("a public tournament with groups can be followed, but not watched live", async ({ page, api }) => {
+    api.tournaments = [groupsTournament({ tournamentId: ID, schedule: { 3: { state: "live", board: 1, legs: { top: 1, bottom: 0 } } } })];
+    await page.goto(`/tournament?id=${ID}`);
+    await expect(page.getByRole("heading", { level: 1, name: "Friday Groups" })).toBeVisible();
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+
+    await page.getByRole("button", { name: "Group 1" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Group 1" })).toBeVisible();
+    await page.reload();
+    await page.getByRole("button", { name: /^Group 1: Bob 1, Cat 0/ }).click();
+    await expect(page.getByRole("alertdialog").getByRole("button", { name: "Log in to Watch Live" })).toBeVisible();
+    expect(api.requests.every(({ path }) => path.startsWith("/public/tournaments/"))).toBe(true);
   });
 });
 

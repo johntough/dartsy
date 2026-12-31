@@ -25,7 +25,7 @@ import type { MatchData } from "@/lib/types";
  */
 export default function WatchScreen() {
   return (
-    <TaskScreen>
+    <TaskScreen returnTo={`/tournament/watch?${useSearchParams()}`}>
       <Watch />
     </TaskScreen>
   );

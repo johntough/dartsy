@@ -128,8 +128,8 @@ const GroupSchema = z.object({
   matches: z.array(MatchSchema),
   /** Seats that need nearest the bull to separate them. */
   level: z.array(z.array(z.number())),
-  /** Those it has separated, best first. */
-  bulls: z.array(z.array(z.number())),
+  /** Those it has separated, best first. Not sent to someone who isn't signed in, who can't change it. */
+  bulls: z.array(z.array(z.number())).default([]),
   /** The matches played, in the order they finished. */
   finished: z.array(z.number()),
   /** What its board plays after the match it has. */
@@ -176,6 +176,8 @@ const TournamentSchema = z
     rounds: z.array(RoundSchema),
     /** Only for a tournament with groups before its knockout (spec: group-tournaments). No groups before the draw. */
     groupStage: z.object({ groupCount: z.number(), advancing: z.number(), bestOf: z.number(), groups: z.array(GroupSchema) }).optional(),
+    /** With groups only: whether anyone with the link can view it once it's drawn, without signing in (D30). */
+    isPublic: z.boolean().optional(),
     /** Null for a draw-only tournament. `liveViewing`: its live matches can be watched (spec: tournament-live-viewing). */
     scoring: z.object({ startingScore: z.number(), boardCount: z.number(), liveViewing: z.boolean() }).nullable(),
     /** A scored tournament's, for those who run it only: the open boards, and a closed one still playing its last match. */
@@ -217,6 +219,15 @@ export type Venue = z.infer<typeof VenueSchema>;
 /** A tournament, with its bracket once drawn: GET /tournaments/{id}, and what POST and PUT return. Throws if it isn't one. */
 export function readTournament(json: unknown): Tournament {
   return TournamentSchema.parse(json);
+}
+
+/**
+ * GET /public/tournaments/{id}: one with groups, drawn, as someone who isn't signed in sees it (spec: group-tournaments,
+ * D31). It isn't told who runs it, nor what only matters before the draw. Throws if it isn't one.
+ */
+export function readPublicTournament(json: unknown): Tournament {
+  const unsent = { venueKey: "", creatorName: "", isCreator: false, manage: null, format: { kind: "fixed", bestOf: 1 }, players: [], isPublic: true };
+  return TournamentSchema.parse({ ...z.looseObject({}).parse(json), ...unsent });
 }
 
 /** A new invitation's code, returned this once, and the tournament with it. Throws if it isn't one. */

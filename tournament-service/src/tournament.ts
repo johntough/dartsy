@@ -34,6 +34,7 @@ import {
   outcomeOf,
   placeOf,
 } from './tournament-matches';
+import { type PublicTournament, PublicTournamentSchema, requirePublic } from './tournament-public';
 import { type Destination, correctResult, isLive, isLocked, moveMatch, reschedule } from './tournament-schedule';
 import { type TournamentView, toView } from './tournament-view';
 import { type Venue, VenueNameSchema } from './venue';
@@ -176,12 +177,17 @@ export const CreateTournamentRequestSchema = z.object({
   scoring: CreateScoringSchema.optional(),
   /** Absent: a knockout alone. Instead of `scoring`. */
   groupStage: GroupStageRequestSchema.optional(),
+  /** With groups only: whether anyone with the link can view it once it's drawn. Absent: they can (spec: group-tournaments, D30). */
+  isPublic: z.boolean().optional(),
   /** Lets the caller create it, and is used up by it (spec: creation-codes, D1). */
   code: CodeSchema,
 })
   .refine(playersFit, DOES_NOT_FIT)
   .refine(({ scoring, groupStage }) => scoring === undefined || groupStage === undefined, {
     message: 'Groups are always scored on boards',
+  })
+  .refine(({ isPublic, groupStage }) => isPublic === undefined || groupStage !== undefined, {
+    message: 'Only a tournament with groups can be public',
   });
 
 export type CreateTournamentRequest = z.infer<typeof CreateTournamentRequestSchema>;
@@ -234,6 +240,11 @@ export const MoveMatchRequestSchema = z.object({
 });
 
 export type MoveMatchRequest = z.infer<typeof MoveMatchRequestSchema>;
+
+/** PUT /tournaments/{tournamentId}/visibility. */
+export const VisibilityRequestSchema = z.object({ isPublic: z.boolean(), expectedVersion: VersionSchema });
+
+export type VisibilityRequest = z.infer<typeof VisibilityRequestSchema>;
 
 /** A player, by their seat in the groups. */
 const SeatSchema = z.number().int().min(0).max(MAX_GROUP_PLAYERS - 1);
@@ -305,6 +316,7 @@ export const StoredTournamentSchema = z.object({
   champion: z.string().optional(),
   scoring: ScoringSchema.optional(),
   groupStage: GroupStageSchema.optional(),
+  isPublic: z.boolean().optional(),
   administrators: z.array(z.object({ adminId: z.string(), subject: z.string(), name: z.string() })).optional(),
   invitations: z
     .array(z.object({ invitationId: z.string(), codeHash: z.string(), createdAt: z.string(), expiresAt: z.string() }))
@@ -466,6 +478,8 @@ const TournamentIdSchema = z.uuid();
 export const FORGET_BUDGET_MS = 5_000;
 /** How often a change that isn't based on what the caller saw is tried, when someone else changes the tournament meanwhile. */
 const SAVE_ATTEMPTS = 3;
+/** Whoever isn't signed in: no account has this subject. */
+const NOBODY = '';
 const IndexSchema = z.string().regex(/^(0|[1-9]\d{0,3})$/).transform(Number);
 
 export class TournamentService {
@@ -506,7 +520,7 @@ export class TournamentService {
       ...(request.scoring !== undefined && {
         scoring: { ...request.scoring, schedule: {}, held: [], scored: [], corrected: [] },
       }),
-      ...(request.groupStage !== undefined && undrawnGroups(request.groupStage)),
+      ...(request.groupStage !== undefined && { ...undrawnGroups(request.groupStage), isPublic: request.isPublic ?? true }),
     };
     const outcome = await this.repository.create(tournament, codeHash);
     if (outcome === 'created') {
@@ -535,6 +549,24 @@ export class TournamentService {
   /** Any signed-in caller may read any tournament (D10). */
   async find(tournamentId: string, subject: string): Promise<TournamentView> {
     return this.view(await loadTournament(this.repository, tournamentId), subject);
+  }
+
+  /**
+   * A tournament for someone who isn't signed in (spec: group-tournaments, D30, D31), read as it is now: making it private
+   * takes effect at once.
+   */
+  async findPublic(tournamentId: string): Promise<PublicTournament> {
+    const tournament = await loadPublicTournament(this.repository, tournamentId);
+    return PublicTournamentSchema.parse(await this.view(tournament, NOBODY));
+  }
+
+  /** Whether anyone with the link can view it once it's drawn (D30): changed at any time. Its administrators only. */
+  async setVisibility(tournamentId: string, subject: string, request: VisibilityRequest): Promise<TournamentView> {
+    const tournament = requireGroups(await this.loadToChange(tournamentId, subject, request.expectedVersion));
+    const { isPublic } = request;
+    const view = await this.save(tournament, { ...tournament, isPublic }, subject);
+    logger.info(`Tournament ${tournamentId} is ${isPublic ? 'public' : 'private'}`, { event: 'tournament_visibility_changed', tournamentId });
+    return view;
   }
 
   /** Changes the date, time and players before the draw (D30). Its administrators only. */
@@ -958,6 +990,12 @@ export function requireScoring(tournament: StoredTournament): Scoring {
     throw badRequest(`Tournament ${tournament.tournamentId} isn't scored on boards`);
   }
   return tournament.scoring;
+}
+
+/** A tournament anyone may see, as it is now; or the 404 that requirePublic gives, whatever the ID. */
+export async function loadPublicTournament(repository: Pick<TournamentRepository, 'find'>, tournamentId: string): Promise<GroupTournament> {
+  const isId = TournamentIdSchema.safeParse(tournamentId).success;
+  return requirePublic(tournamentId, isId ? await repository.find(tournamentId, true) : undefined);
 }
 
 function requireGroups(tournament: StoredTournament): GroupTournament {

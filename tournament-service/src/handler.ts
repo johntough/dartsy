@@ -13,7 +13,7 @@ import { VisitsRequestSchema } from './board-live';
 import { DynamoDbBoardRepository } from './board-repository';
 import { BoardService, PairRequestSchema, StartMatchRequestSchema } from './board-service';
 import { loadConfig, logger } from './config';
-import type { DeviceRouteKey, RouteKey } from './routes';
+import type { DeviceRouteKey, PublicRouteKey, RouteKey } from './routes';
 import {
   BoardCountRequestSchema,
   CheckCodeRequestSchema,
@@ -27,6 +27,7 @@ import {
   RemovePlayerRequestSchema,
   RenamePlayerRequestSchema,
   TournamentService,
+  VisibilityRequestSchema,
 } from './tournament';
 import { DynamoDbTournamentRepository } from './tournament-repository';
 import { LiveMatchService } from './tournament-live';
@@ -35,7 +36,8 @@ import { TournamentStatsService } from './tournament-stats';
 /*
  * Lambda entry point for tournaments and venues, behind the same API Gateway HTTP API as match-engine (payload format
  * 2.0), with one route per endpoint (routes.ts). The tables below are every route this service answers: the first has a
- * JWT authorizer on each, and the second is for the devices that score boards, which aren't signed in. shared's createApiHandler does the rest (caller, route matching, errors, the request log line).
+ * JWT authorizer on each, the second is for the devices that score boards, which aren't signed in, and the third is for
+ * anyone at all. shared's createApiHandler does the rest (caller, route matching, errors, the request log line).
  */
 
 export interface Services {
@@ -61,6 +63,7 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
   'PUT /tournaments/{tournamentId}/matches/{matchIndex}/marker': chooseMatchMarker,
   'PUT /tournaments/{tournamentId}/groups/{group}/bull': recordGroupBull,
   'PUT /tournaments/{tournamentId}/boards': setTournamentBoards,
+  'PUT /tournaments/{tournamentId}/visibility': setTournamentVisibility,
   'POST /tournaments/{tournamentId}/boards/{board}/pairing': offerBoardPairing,
   'DELETE /tournaments/{tournamentId}/boards/{board}/pairing': unpairBoard,
   'GET /tournaments/{tournamentId}/matches/{matchIndex}/stats': getTournamentMatchStats,
@@ -85,6 +88,13 @@ const deviceRoutes: Record<DeviceRouteKey, DeviceRouteHandler<Services>> = {
   'POST /board/matches/{matchIndex}/start': startBoardMatch,
   'PUT /board/matches/{matchIndex}': saveBoardMatch,
   'PUT /board/matches/{matchIndex}/visits': saveBoardVisits,
+};
+
+/** Without an authorizer, for people who aren't signed in: each answers only for a tournament that's public. */
+const publicRoutes: Record<PublicRouteKey, DeviceRouteHandler<Services>> = {
+  'GET /public/tournaments/{tournamentId}': getPublicTournament,
+  'GET /public/tournaments/{tournamentId}/matches/{matchIndex}/stats': getPublicMatchStats,
+  'GET /public/tournaments/{tournamentId}/champion': getPublicChampion,
 };
 
 /**
@@ -174,6 +184,12 @@ async function setTournamentBoards({ event, caller, params }: ApiRequest, { tour
   return json(200, await tournamentService.setBoardCount(params.tournamentId!, caller.subject, request));
 }
 
+/** Who can view it: anyone with the link, or signed-in players only (spec: group-tournaments, D30). */
+async function setTournamentVisibility({ event, caller, params }: ApiRequest, { tournamentService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, VisibilityRequestSchema);
+  return json(200, await tournamentService.setVisibility(params.tournamentId!, caller.subject, request));
+}
+
 async function offerBoardPairing({ caller, params }: ApiRequest, { boardService }: Services): Promise<HttpResponse> {
   return json(201, await boardService.offerPairing(params.tournamentId!, params.board!, caller.subject));
 }
@@ -199,6 +215,18 @@ async function getTournamentChampion({ params }: ApiRequest, { statsService }: S
 }
 
 type DeviceRequest = Omit<ApiRequest, 'caller'>;
+
+async function getPublicTournament({ params }: DeviceRequest, { tournamentService }: Services): Promise<HttpResponse> {
+  return json(200, await tournamentService.findPublic(params.tournamentId!));
+}
+
+async function getPublicMatchStats({ params }: DeviceRequest, { statsService }: Services): Promise<HttpResponse> {
+  return json(200, await statsService.publicMatch(params.tournamentId!, params.matchIndex!));
+}
+
+async function getPublicChampion({ params }: DeviceRequest, { statsService }: Services): Promise<HttpResponse> {
+  return json(200, await statsService.publicChampion(params.tournamentId!));
+}
 
 async function pairBoard({ event }: DeviceRequest, { boardService }: Services): Promise<HttpResponse> {
   return json(200, await boardService.pair(parseBody(event, PairRequestSchema).pairing));
@@ -279,7 +307,7 @@ async function listVenueTournaments({ event, params }: ApiRequest, { tournamentS
 
 /** Creates a handler over the given services. Tests pass services built on fakes; Lambda uses the ones below. */
 export function createHandler(services: Services) {
-  return createApiHandler(routes, services, logger, deviceRoutes);
+  return createApiHandler(routes, services, logger, { ...deviceRoutes, ...publicRoutes });
 }
 
 // Created once per execution environment, so warm invocations reuse the client and its connections. Its endpoint, region

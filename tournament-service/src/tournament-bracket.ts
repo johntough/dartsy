@@ -97,6 +97,11 @@ export interface StoredTournament {
    * out from the groups, and `results` has both (tournament-matches.ts). Always scored on boards, with live viewing.
    */
   groupStage?: GroupStage;
+  /**
+   * Whether anyone with the link can view it once it's drawn, without signing in (spec: group-tournaments, D30). Only one
+   * with groups can be: absent for a knockout alone.
+   */
+  isPublic?: boolean;
   /** Those the creator has invited to help run it, and invitations not used yet (spec: group-tournaments, D52). */
   administrators?: TournamentAdministrator[];
   invitations?: TournamentInvitation[];

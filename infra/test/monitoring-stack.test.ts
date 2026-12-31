@@ -87,7 +87,7 @@ describe('MonitoringStack', () => {
     expect(others).toEqual([]);
     expect(filter!.Properties).toMatchObject({
       LogGroupName: '/aws/lambda/dartsy-tournament-service',
-      FilterPattern: '{ ($.event = "request") && ($.route = "GET /tournaments/{tournamentId}") }',
+      FilterPattern: '{ ($.event = "request") && (($.route = "GET /tournaments/{tournamentId}") || ($.route = "GET /public/tournaments/{tournamentId}")) }',
       MetricTransformations: [{ MetricNamespace: 'Dartsy', MetricName: 'BracketRequests', MetricValue: '1' }],
     });
     expect(alarm('dartsy-bracket-requests-high')).toMatchObject({

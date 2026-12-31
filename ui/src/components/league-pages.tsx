@@ -1,14 +1,13 @@
 "use client";
 
-import type { ReactNode } from "react";
 import { useParams, usePathname, useSearchParams } from "next/navigation";
 import { useApp } from "@/components/app-provider";
-import Header from "@/components/header";
 import InvitationScreen, { type InvitationKind } from "@/components/invitation-screen";
 import LeagueAdministrators from "@/components/league-administrators";
 import LeagueHome from "@/components/league-home";
 import LeagueList from "@/components/league-list";
 import TabScreen from "@/components/tab-screen";
+import VisitorScreen from "@/components/visitor-screen";
 import { useLogIn } from "@/hooks/use-log-in";
 import { leaguePath } from "@/lib/league";
 import { acceptInvitation, checkInvitation, type LeagueList as List } from "@/lib/league-requests";
@@ -28,17 +27,6 @@ export function LeaguesScreen() {
         onCreate={() => open("/leagues/new")}
       />
     </TabScreen>
-  );
-}
-
-/** A page for someone who isn't signed in: a way to, and no bottom bar. */
-function VisitorScreen({ onLogIn, children }: { onLogIn: () => void; children: ReactNode }) {
-  const { game } = useApp();
-  return (
-    <div className="flex min-h-[100dvh] w-full flex-col bg-secondary">
-      <Header isLoggedIn={false} showsLogin profile={game.profile} onLogin={onLogIn} onLogout={game.handleLogout} />
-      <main className="flex w-full flex-1 flex-col items-center">{children}</main>
-    </div>
   );
 }
 

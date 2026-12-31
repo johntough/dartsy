@@ -1,11 +1,12 @@
 import { chooseMarker, moveInGroups, refreshGroups } from "../../../tournament-service/src/group-schedule";
 import { type GroupStage, undrawnStage } from "../../../tournament-service/src/group-setup";
+import { PublicChampionSchema, PublicMatchDetailSchema, PublicTournamentSchema, requirePublic } from "../../../tournament-service/src/tournament-public";
 import type { Scoring } from "../../../tournament-service/src/tournament-bracket";
 import { type GroupTournament, groupsOf, hasKnockoutStarted } from "../../../tournament-service/src/tournament-matches";
 import { toView } from "../../../tournament-service/src/tournament-view";
 import type { BracketMatch, Tournament } from "@/lib/tournament";
 import type { Destination } from "@/lib/tournament-boards";
-import { type FakeTournament, fakeTournament } from "@/test/fake-tournaments";
+import { type FakeTournament, fakeTournament, view } from "@/test/fake-tournaments";
 
 /*
  * The groups of the fake match-engine's tournaments (spec: group-tournaments), with tournament-service's own code for
@@ -114,6 +115,20 @@ export function groupStageView(tournament: FakeTournament): Pick<Tournament, "pl
   return { playerCount, status, champion, players, rounds, groupStage } as ReturnType<typeof groupStageView>;
 }
 
+/** GET /public/tournaments/{id}…, with the fields tournament-service sends; undefined for its 404. */
+export function publicAnswer(tournament: FakeTournament | undefined, segments: readonly string[]): unknown {
+  if (tournament?.groupStage === undefined) return undefined;
+  const shown = view(tournament, "");
+  try {
+    requirePublic(tournament.tournamentId, { ...stored(tournament), isPublic: tournament.isPublic === true, status: shown.status });
+  } catch {
+    return undefined;
+  }
+  if (segments.length === 0) return PublicTournamentSchema.parse(shown);
+  if (segments[0] === "champion") return PublicChampionSchema.optional().parse(tournament.championStats);
+  return PublicMatchDetailSchema.optional().parse(tournament.stats?.[Number(segments[1])]);
+}
+
 /** Seats are numbered across the groups. */
 export function renameSeat(stage: FakeGroupStage, seat: number, name: string): void {
   let first = 0;
@@ -139,6 +154,7 @@ export function groupsTournament(change: Partial<FakeTournament> = {}, stage: Pa
     name: "Friday Groups",
     results: Array(15).fill(null),
     scoring: { startingScore: 501, boardCount: 2, liveViewing: true },
+    isPublic: true,
     groupStage: { ...undrawnStage({ maxPlayers: 24, groupCount: 2, advancing: 2, bestOf: 3 }), groups: GROUPS.map((group) => [...group]), ...stage },
     ...change,
   });

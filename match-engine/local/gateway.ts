@@ -13,7 +13,7 @@ import { type IncomingMessage, type ServerResponse, createServer } from 'node:ht
 import { createRemoteJWKSet } from 'jose';
 import { routeMatcher } from '@dartsy/shared/routes';
 import { PUBLIC_ROUTE_KEYS, ROUTE_KEYS as LEAGUE_ROUTE_KEYS } from '../../league-service/src/routes';
-import { DEVICE_ROUTE_KEYS, ROUTE_KEYS as TOURNAMENT_ROUTE_KEYS } from '../../tournament-service/src/routes';
+import { DEVICE_ROUTE_KEYS, PUBLIC_ROUTE_KEYS as PUBLIC_TOURNAMENT_ROUTE_KEYS, ROUTE_KEYS as TOURNAMENT_ROUTE_KEYS } from '../../tournament-service/src/routes';
 import { ROUTE_KEYS } from '../src/routes';
 import { type AuthorizerSettings, authorize, issuerFor } from './jwt-authorizer';
 import { oneAtATime } from './one-at-a-time';
@@ -42,7 +42,7 @@ const functions = [
   { url: requiredEnv('FUNCTION_URL'), matchRoute: routeMatcher<string>(ROUTE_KEYS), invokeSerially: oneAtATime() },
   {
     url: requiredEnv('TOURNAMENT_FUNCTION_URL'),
-    matchRoute: routeMatcher<string>([...TOURNAMENT_ROUTE_KEYS, ...DEVICE_ROUTE_KEYS]),
+    matchRoute: routeMatcher<string>([...TOURNAMENT_ROUTE_KEYS, ...DEVICE_ROUTE_KEYS, ...PUBLIC_TOURNAMENT_ROUTE_KEYS]),
     invokeSerially: oneAtATime(),
   },
   {
@@ -52,7 +52,7 @@ const functions = [
   },
 ];
 /** Routes without the JWT authorizer: a device's function checks its credential, and a public one needs none. */
-const openRoutes = new Set<string>([...DEVICE_ROUTE_KEYS, ...PUBLIC_ROUTE_KEYS]);
+const openRoutes = new Set<string>([...DEVICE_ROUTE_KEYS, ...PUBLIC_ROUTE_KEYS, ...PUBLIC_TOURNAMENT_ROUTE_KEYS]);
 const region = process.env.AWS_REGION || 'eu-west-2';
 const port = Number(process.env.PORT || '8080');
 

@@ -1,4 +1,4 @@
-import { authFetch, MATCH_ENGINE_URL } from "@/lib/auth";
+import { authFetch, MATCH_ENGINE_URL, openFetch } from "@/lib/auth";
 
 /*
  * Requests to the HTTP API that every service shares. A failed one throws an ApiRequestError, whose status tells a
@@ -20,7 +20,15 @@ export const hasStatus = (error: unknown, status: number) => error instanceof Ap
 
 /** Sends a request as the signed-in player. `what` completes "Couldn't …" in the error, for the log. */
 export async function send(path: string, init: RequestInit, what: string): Promise<Response> {
-  const response = await authFetch(`${MATCH_ENGINE_URL}${path}`, init);
+  return checked(await authFetch(`${MATCH_ENGINE_URL}${path}`, init), what);
+}
+
+/** Reads something public, under /public, without signing in. */
+export async function readOpenly(path: string, what: string): Promise<Response> {
+  return checked(await openFetch(`${MATCH_ENGINE_URL}/public${path}`), what);
+}
+
+function checked(response: Response, what: string): Response {
   if (!response.ok) throw new ApiRequestError(`Couldn't ${what}: HTTP ${response.status}`, response.status);
   return response;
 }

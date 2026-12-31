@@ -8,7 +8,7 @@ import { Architecture, CfnPermission, Function, Runtime } from 'aws-cdk-lib/aws-
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import type { Construct } from 'constructs';
 import { CODES_PARTITION } from '../../shared/src/creation-codes.ts';
-import { DEVICE_ROUTE_KEYS, ROUTE_KEYS } from '../../tournament-service/src/routes.ts';
+import { DEVICE_ROUTE_KEYS, PUBLIC_ROUTE_KEYS, ROUTE_KEYS } from '../../tournament-service/src/routes.ts';
 import {
   LIVE_CHANNEL_NAMESPACE,
   LIVE_EVENTS_API_NAME,
@@ -241,6 +241,8 @@ export class TournamentServiceStack extends Stack {
     // The devices that score boards aren't signed in. The function checks their own tokens (board-service.ts), as a token
     // can be revoked at any moment, which an authorizer's cache would delay.
     for (const routeKey of DEVICE_ROUTE_KEYS) addRoute(routeKey, { authorizationType: 'NONE' });
+    // For people who aren't signed in: read-only, and only tournaments whose administrators let anyone view them.
+    for (const routeKey of PUBLIC_ROUTE_KEYS) addRoute(routeKey, { authorizationType: 'NONE' });
 
     // For the watch screen (NEXT_PUBLIC_LIVE_EVENTS_URL on the Amplify app, set by hand: spec D14, D16).
     new CfnOutput(this, 'LiveEventsHttpDns', { value: liveEvents.httpDns });
