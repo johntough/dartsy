@@ -300,7 +300,12 @@ Each PR can be merged alone. The new type stays hidden in the wizard until PR 7.
    - The signed-in view of a tournament with groups gains `isPublic`, so that sharing its link can say who can open it.
    - The signed-out page asks for the public tournament first. On a 404 it asks the visitor to log in, as before.
    - `dartsy-bracket-requests-high` counts the public route too.
-7. **UI: creating.** The wizard, edit dialog and guide. This turns it on.
+7. **UI: creating.** The wizard, edit dialog and guide. This turns it on. As built:
+   - The type is a pair of radio buttons at the top of the details step. The other steps are as D1 to D4 say.
+   - `ui/src/lib/group-setup.ts` repeats what fits, so that only valid choices are offered. Its test compares it with tournament-service's rules for every number of players.
+   - If a choice stops fitting, only the part that doesn't fit moves to its default (D5), in the wizard and the edit dialog alike.
+   - Edit covers the date, time, players, groups and formats. The name and venue can't be changed, as for a knockout.
+   - **Make the Draw** is disabled until every board is paired, and says which aren't.
 8. **A trial with 8 players and 2 real boards** before anyone else is given it.
 
 ## Out of scope

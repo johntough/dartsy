@@ -25,6 +25,12 @@ describe("nameProblem", () => {
     expect(nameProblem(name, others)).toBe(problem);
   });
 
+  it("refuses a name past a lower maximum, as groups have", () => {
+    expect(nameProblem("Cat", ["Ann", "Bob"], 2)).toBe("This tournament can have at most 2 players");
+    expect(nameProblem("Cat", ["Ann", "Bob"], 3)).toBeNull();
+    expect(addNames(["Ann"], "Bob\nCat", 2)).toEqual({ names: ["Ann", "Bob"], refused: [{ name: "Cat", problem: "This tournament can have at most 2 players" }] });
+  });
+
   it("refuses a name once there are 512 players, but not at 511", () => {
     expect(nameProblem("New", many(511))).toBeNull();
     expect(nameProblem("New", many(512))).toBe("A tournament can have at most 512 players");

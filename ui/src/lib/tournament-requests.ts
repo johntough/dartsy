@@ -36,12 +36,17 @@ export interface CreateTournamentRequest {
   players: string[];
   /** Absent: draw only. `liveViewing`: Draw, scoring & live viewing (tournament-live-viewing, D4). */
   scoring?: { startingScore: number; boardCount: number; liveViewing?: true };
+  /** Groups before the knockout, whose format is `format`. Instead of `scoring` (spec: group-tournaments, D1). */
+  groupStage?: { maxPlayers: number; groupCount: number; advancing: number; bestOf: number; startingScore: number };
+  /** With groups only: whether anyone with the link can view it once it's drawn (D30). */
+  isPublic?: boolean;
   /** Used up by creating it (spec: creation-codes, D1). */
   code: string;
 }
 
-/** What can be changed before the draw (D30). */
-export type TournamentEdit = Pick<CreateTournamentRequest, "startsAt" | "players">;
+/** What can be changed before the draw (D30): with groups, always those and the knockout's format too (group-tournaments, D5). */
+export type TournamentEdit = Pick<CreateTournamentRequest, "startsAt" | "players"> &
+  (Required<Pick<CreateTournamentRequest, "groupStage" | "format">> | { groupStage?: never; format?: never });
 
 const tournamentUrl = (tournamentId: string) => `/tournaments/${encodeURIComponent(tournamentId)}`;
 const query = (parameters: Record<string, string | null>) => {

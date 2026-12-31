@@ -56,6 +56,9 @@ export default function TournamentManagePanel({
   const [confirming, setConfirming] = useState<"draw" | "delete" | null>(null);
   const [editing, setEditing] = useState<Tournament | null>(null);
   const isDrawn = tournament.status !== "upcoming";
+  const { groupStage } = tournament;
+  // Each group has a match waiting for its board as soon as it's drawn (spec: group-tournaments, D6).
+  const unpaired = isDrawn || groupStage === undefined ? [] : (tournament.boards ?? []).filter(({ paired }) => !paired).map(({ board }) => board);
   const close = (open: boolean) => !open && setConfirming(null);
 
   return (
@@ -66,7 +69,12 @@ export default function TournamentManagePanel({
       <div className="flex flex-wrap gap-2">
         {!isDrawn && (
           <>
-            <Button onClick={() => setConfirming("draw")} disabled={isSaving} className="h-12 px-5 text-base">
+            <Button
+              onClick={() => setConfirming("draw")}
+              disabled={isSaving || unpaired.length > 0}
+              aria-describedby={unpaired.length > 0 ? "unpairedNote" : undefined}
+              className="h-12 px-5 text-base"
+            >
               <Shuffle className="mr-2 h-5 w-5" />
               Make the Draw
             </Button>
@@ -92,6 +100,11 @@ export default function TournamentManagePanel({
           </Button>
         )}
       </div>
+      {unpaired.length > 0 && (
+        <p id="unpairedNote" className="mt-2 text-sm text-muted-foreground">
+          Pair every board before making the draw. Not paired yet: {unpaired.map((board) => `Board ${board}`).join(", ")}.
+        </p>
+      )}
 
       {tournament.isPublic !== undefined && (
         <div className="mt-3 space-y-1 border-t pt-3">
@@ -144,7 +157,9 @@ export default function TournamentManagePanel({
           <AlertDialogHeader>
             <AlertDialogTitle>Make the draw?</AlertDialogTitle>
             <AlertDialogDescription>
-              {tournament.playerCount} players will be drawn at random. Players can&apos;t be added or removed afterwards.
+              {groupStage === undefined
+                ? `${tournament.playerCount} players will be drawn at random. Players can't be added or removed afterwards.`
+                : `${tournament.playerCount} players will be drawn at random into ${groupStage.groupCount} groups. Make it once everyone has arrived: it can't be undone, and players can't be added afterwards.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

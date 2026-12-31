@@ -452,6 +452,137 @@ describe("TournamentWizard", () => {
     });
   });
 
+  describe("groups, then a knockout (group-tournaments, D1-D5, D32)", () => {
+    const EIGHT = ["Ann", "Bob", "Cat", "Dan", "Eve", "Fay", "Gus", "Hal"];
+    const choose = (name: string) => userEvent.click(screen.getByRole("radio", { name }));
+    const paste = async (...names: string[]) => {
+      act(() => playerBox().focus());
+      await userEvent.paste(names.join("\n"));
+    };
+    const press = async (slider: string, keys: string) => {
+      act(() => screen.getByRole("slider", { name: slider }).focus());
+      await userEvent.keyboard(keys);
+    };
+    const many = (count: number) => Array.from({ length: count }, (_, i) => `Player ${i + 1}`);
+    const sent = () => api.requests.find((request) => request.method === "POST" && request.path === "/tournaments")!.body;
+
+    it("asks for what it needs instead of the scoring, in 4 steps", async () => {
+      await renderWizard();
+      expect(screen.getByRole("radio", { name: "Knockout" })).toBeChecked();
+      await choose("Groups, then knockout");
+
+      expect(screen.getByText(/^Step 2 of 4/)).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Scoring" })).toBeNull();
+      expect(screen.queryByText("Tournaments are visible to all Dartsy players.")).toBeNull();
+      expect(screen.getAllByRole("slider").map((slider) => [slider.getAttribute("aria-label"), slider.getAttribute("aria-valuenow")])).toEqual([
+        ["Maximum players", "24"],
+        ["Group matches: best of", "3"],
+        ["Knockout matches: best of", "5"],
+      ]);
+      expect(screen.getByRole("switch", { name: "Anyone with the link can view" })).toBeChecked();
+      await userEvent.click(screen.getByRole("switch", { name: "Keep format throughout the knockout" }));
+      expect(screen.getByText("Earlier rounds apply if 16 players go through, quarter-finals if 8 or more do.")).toBeInTheDocument();
+
+      await choose("Knockout");
+      expect(screen.getByText(/^Step 2 of 3/)).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Scoring" })).toBeInTheDocument();
+    });
+
+    it("sends what's chosen, the defaults if nothing is", async () => {
+      const { onCreated } = await renderWizard();
+      await choose("Groups, then knockout");
+      await toPlayers();
+      expect(screen.getByText(/^Players' names will be public/)).toBeInTheDocument();
+      await paste(...EIGHT.slice(0, 7));
+      expect(screen.getByText(/^7 players \(8–24\)/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+      await paste("Hal\n");
+      await click("Next");
+      expect(screen.getByText("Step 4 of 4: Groups")).toBeInTheDocument();
+      expect(screen.getByText("8 players: 2 groups of 4. 2 boards, 6 matches on each. The top 2 in each group go through to the semi-finals.")).toBeInTheDocument();
+      await click("Create Tournament");
+
+      await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
+      expect(sent()).toEqual({
+        tournamentId: expect.any(String),
+        name: expect.any(String),
+        venueName: "The Bell",
+        startsAt: expect.any(String),
+        format: { kind: "fixed", bestOf: 5 },
+        players: EIGHT,
+        code: TOURNAMENT_CODE,
+        groupStage: { maxPlayers: 24, groupCount: 2, advancing: 2, bestOf: 3, startingScore: 501 },
+        isPublic: true,
+      });
+      expect(onCreated.mock.calls[0]![0]).toMatchObject({ status: "upcoming", isPublic: true, scoring: { boardCount: 2, liveViewing: true } });
+    });
+
+    it("sends every choice made", async () => {
+      await renderWizard();
+      // Chosen for a knockout, then left behind.
+      await userEvent.click(screen.getByRole("tab", { name: "Draw and scoring" }));
+      await choose("Groups, then knockout");
+      await press("Maximum players", "{ArrowRight}");
+      await press("Group matches: best of", "{ArrowRight}");
+      await press("Knockout matches: best of", "{ArrowRight}");
+      await userEvent.click(screen.getByRole("tab", { name: "301" }));
+      await userEvent.click(screen.getByRole("switch", { name: "Anyone with the link can view" }));
+      expect(screen.getByRole("switch", { name: "Anyone with the link can view" })).toHaveAccessibleDescription(/^Only signed-in Dartsy players can see it/);
+      await toPlayers();
+      expect(screen.queryByText(/^Players' names will be public/)).toBeNull();
+      await paste(...many(24));
+      await click("Next");
+      const options = (label: string) => within(screen.getByRole("tablist", { name: label })).getAllByRole("tab").map((tab) => tab.textContent);
+      expect(options("Number of groups")).toEqual(["4", "8"]);
+      expect(options("Go through from each group")).toEqual(["1", "2", "4"]);
+      await userEvent.click(screen.getByRole("tab", { name: "8" }));
+      expect(options("Go through from each group")).toEqual(["1", "2"]);
+      await userEvent.click(screen.getByRole("tab", { name: "1" }));
+      expect(screen.getByText(/^24 players: 8 groups of 3\. 8 boards, 3 matches on each\. The winner/)).toBeInTheDocument();
+      await click("Create Tournament");
+
+      await waitFor(() => expect(api.tournaments).toHaveLength(2));
+      expect(sent()).toMatchObject({
+        format: { kind: "fixed", bestOf: 7 },
+        groupStage: { maxPlayers: 25, groupCount: 8, advancing: 1, bestOf: 5, startingScore: 301 },
+        isPublic: false,
+      });
+      expect(sent()).not.toHaveProperty("scoring");
+    });
+
+    it("moves to the default, and says so, if the players no longer fit what was chosen", async () => {
+      await renderWizard();
+      await choose("Groups, then knockout");
+      await toPlayers();
+      await paste(...many(24));
+      await click("Next");
+      await userEvent.click(screen.getByRole("tab", { name: "8" }));
+      expect(screen.queryByText(/doesn't fit/)).toBeNull();
+      await click("Back");
+      await click("Remove Player 1");
+      await click("Next");
+
+      expect(screen.getByText("What you chose before doesn't fit 23 players, so the groups have changed.")).toBeInTheDocument();
+      expect(screen.getByText(/^23 players: 3 groups of 6 and 1 of 5\./)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("tab", { name: "1" }));
+      expect(screen.queryByText(/doesn't fit/)).toBeNull();
+    });
+
+    it("takes no more than the maximum, and says so if it's lowered below those entered", async () => {
+      await renderWizard();
+      await choose("Groups, then knockout");
+      await toPlayers();
+      await paste(...many(25));
+      expect(screen.getByText("This tournament can have at most 24 players")).toBeInTheDocument();
+      expect(players()).toHaveLength(24);
+      await click("Back");
+      await press("Maximum players", "{ArrowLeft}{ArrowLeft}");
+      await click("Next");
+      expect(screen.getByText("That's 2 too many. Remove some players, or raise the maximum.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    });
+  });
+
   it("still takes a venue when the saved venues can't be loaded", async () => {
     api.fail("GET", /^\/venues$/, 500);
     await renderWizard();

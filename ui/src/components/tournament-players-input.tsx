@@ -13,16 +13,27 @@ import { type AddedNames, addNames } from "@/lib/tournament-names";
 interface TournamentPlayersInputProps {
   players: string[];
   onChange: (players: string[]) => void;
+  /** The fewest and most there can be: a knockout's, unless it has groups. */
+  min?: number;
+  max?: number;
+  /** Whether anyone at all will be able to see them (spec: group-tournaments, D32). */
+  isPublic?: boolean;
 }
 
 /** A tournament's players before the draw (spec: tournaments, D3, D4): typed one at a time or pasted as a list. */
-export default function TournamentPlayersInput({ players, onChange }: TournamentPlayersInputProps) {
+export default function TournamentPlayersInput({
+  players,
+  onChange,
+  min = MIN_PLAYERS,
+  max = MAX_PLAYERS,
+  isPublic = false,
+}: TournamentPlayersInputProps) {
   const [typed, setTyped] = useState("");
   const [refused, setRefused] = useState<AddedNames["refused"]>([]);
   const nameInput = useRef<HTMLInputElement>(null);
 
   const add = (input: string) => {
-    const result = addNames(players, input);
+    const result = addNames(players, input, max);
     onChange(result.names);
     setRefused(result.refused);
     if (result.refused.length === 0) setTyped("");
@@ -72,9 +83,17 @@ export default function TournamentPlayersInput({ players, onChange }: Tournament
         </ul>
       )}
       <p className="text-muted-foreground" aria-live="polite">
-        {players.length} {players.length === 1 ? "player" : "players"} ({MIN_PLAYERS}–{MAX_PLAYERS}). Paste a list to add
+        {players.length} {players.length === 1 ? "player" : "players"} ({min}–{max}). Paste a list to add
         several at once.
       </p>
+      {players.length > max && (
+        <p className="text-sm text-red-700 dark:text-red-300" role="status">
+          That&apos;s {players.length - max} too many. Remove some players, or raise the maximum.
+        </p>
+      )}
+      {isPublic && (
+        <p className="text-sm font-medium">Players&apos; names will be public. A first name and initial is enough, such as Ann B.</p>
+      )}
       <PlayerNamesNote />
       <ul className="divide-y rounded-md border" aria-label="Players">
         {[...players].reverse().map((player) => (

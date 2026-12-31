@@ -10,15 +10,15 @@ import { MAX_PLAYERS } from "@/lib/tournament";
 /** Letters, digits, spaces and punctuation: no control or invisible formatting characters. */
 export const PRINTABLE = /^[^\p{C}]+$/u;
 
-/** Why a name can't be added, or null if it can. `others` are the names already in the list. */
-export function nameProblem(name: string, others: readonly string[]): string | null {
+/** Why a name can't be added, or null if it can. `others` are the names already in the list, which can have `max`. */
+export function nameProblem(name: string, others: readonly string[], max = MAX_PLAYERS): string | null {
   const trimmed = name.trim();
   if (trimmed === "") return "Enter a name";
   if (trimmed.length > NAME_MAX_LENGTH) return `Names can be at most ${NAME_MAX_LENGTH} characters`;
   if (!PRINTABLE.test(trimmed)) return "Names can't contain special characters";
   if (trimmed.toLowerCase() === "bye") return '"Bye" is kept for empty slots in the draw';
   if (others.some((other) => other.toLowerCase() === trimmed.toLowerCase())) return `${trimmed} is already in the list`;
-  if (others.length >= MAX_PLAYERS) return `A tournament can have at most ${MAX_PLAYERS} players`;
+  if (others.length >= max) return `${max === MAX_PLAYERS ? "A" : "This"} tournament can have at most ${max} players`;
   return null;
 }
 
@@ -39,13 +39,13 @@ export interface AddedNames {
  * spreadsheet). Blank lines are skipped. Each name is checked against the list as it grows, so a pasted duplicate is
  * refused too.
  */
-export function addNames(names: readonly string[], input: string): AddedNames {
+export function addNames(names: readonly string[], input: string, max = MAX_PLAYERS): AddedNames {
   const added = [...names];
   const refused: AddedNames["refused"] = [];
   for (const line of input.split(/\r?\n|\t/)) {
     const name = line.trim();
     if (name === "") continue;
-    const problem = nameProblem(name, added);
+    const problem = nameProblem(name, added, max);
     if (problem === null) added.push(name);
     else refused.push({ name, problem });
   }

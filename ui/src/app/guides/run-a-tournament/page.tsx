@@ -14,8 +14,8 @@ export default function RunATournamentPage() {
         <>
           <li>A Dartsy account. You sign in with Google.</li>
           <li>A tournament code. Each one makes one tournament.</li>
-          <li>Your players&apos; names: at least 4.</li>
-          <li>To score on your boards, a phone or tablet for each, with an internet connection.</li>
+          <li>Your players&apos; names: at least 4, or 8 to 48 if you want groups first.</li>
+          <li>To score on your boards, a phone or tablet for each, with an internet connection. Groups need this.</li>
         </>
       }
     >
@@ -25,11 +25,16 @@ export default function RunATournamentPage() {
           created, so you can stop and come back.
         </p>
         <p>
+          Choose <Ui>Knockout</Ui>, or <Ui>Groups, then knockout</Ui>, where everyone plays the others in their group before the best go
+          through. You can&apos;t change this once the tournament is created.
+        </p>
+        <p>
           Then give it a name, a venue, a date and a time, and choose how many legs each match is the best of. For longer matches in
-          the later rounds, turn off <Ui>Keep format throughout tournament</Ui>.
+          the later rounds, turn off <Ui>Keep format throughout</Ui>.
         </p>
       </Step>
       <Step number={2} title="Choose how it's scored" picture={PICTURES.tournamentScoring}>
+        <p>Skip this if you chose groups: they&apos;re always scored on boards, with live viewing.</p>
         <GuideList>
           <li>
             <Ui>Draw only:</Ui> you enter each match&apos;s result yourself.
@@ -48,10 +53,16 @@ export default function RunATournamentPage() {
           Type each name and select <Ui>Add</Ui>, or paste a whole list at once. Then select <Ui>Create Tournament</Ui>.
         </p>
         <p>
-          Until you make the draw, <Ui>Edit</Ui> lets you add or remove players and change the date and time.
+          With groups, select <Ui>Next</Ui> first to see how your players are split. You can change the number of groups, and how many go
+          through from each. Each group needs its own board.
         </p>
         <p>
-          <Ui>Share</Ui> sends the tournament&apos;s link. Anyone signed in to Dartsy can open it.
+          Until you make the draw, <Ui>Edit</Ui> lets you add or remove players and change the date and time, and the groups and format if
+          it has groups.
+        </p>
+        <p>
+          <Ui>Share</Ui> sends the tournament&apos;s link. Anyone signed in to Dartsy can open it. If it has groups, so can anyone else once
+          the draw is made, unless you turn off <Ui>Anyone with the link can view</Ui>.
         </p>
       </Step>
       <Step number={4} title="Get some help">
@@ -65,7 +76,8 @@ export default function RunATournamentPage() {
         <p>
           When everyone&apos;s here, select <Ui>Make the Draw</Ui>. Players are drawn at random, and some get a bye if the numbers need it.
         </p>
-        <p>Players can&apos;t be added or removed after this, but you can still correct a name: open their match and select the pencil.</p>
+        <p>With groups, pair every board first (step 6), then make the draw.</p>
+        <p>Players can&apos;t be added after this, or removed from a knockout, but you can still correct a name: open their match and select the pencil.</p>
       </Step>
       <Step number={6} title="Pair your boards" picture={PICTURES.tournamentBoards}>
         <p>
@@ -89,7 +101,32 @@ export default function RunATournamentPage() {
           <Ui>Draw only:</Ui> select a match in the draw, enter each player&apos;s legs and select <Ui>Save Result</Ui>.
         </p>
       </Step>
-      <Step number={8} title="If something goes wrong" picture={PICTURES.tournamentMatch}>
+      <Step number={8} title="Run the groups" picture={PICTURES.tournamentGroups}>
+        <p>Skip this if you chose a knockout.</p>
+        <GuideList>
+          <li>
+            <Ui>Tables:</Ui> a win is 2 points. Players level on points are separated by leg difference, then their matches against each
+            other, then their average.
+          </li>
+          <li>
+            <Ui>Nearest the bull:</Ui> if they&apos;re still level and it decides who goes through, you&apos;re asked to have them throw for it.
+            Select <Ui>Record Nearest the Bull</Ui>, then the players, nearest first.
+          </li>
+          <li>
+            <Ui>Markers:</Ui> Dartsy chooses who marks each match, and the board&apos;s device names them. If it says a marker is needed, find
+            a volunteer. To choose someone else, open the match and select <Ui>Change Marker</Ui>.
+          </li>
+          <li>
+            <Ui>A player leaves:</Ui> open their group and select <Ui>Remove a Player</Ui>. None of their matches count, and it can&apos;t be
+            undone. Once the knockout has started, enter a walkover instead.
+          </li>
+          <li>
+            <Ui>One group is slow:</Ui> once another group has finished, open a waiting match and move it to that group&apos;s board.
+          </li>
+        </GuideList>
+        <p>The knockout appears once every group match has been played.</p>
+      </Step>
+      <Step number={9} title="If something goes wrong" picture={PICTURES.tournamentMatch}>
         <p>Select the match in the draw to see what you can do. Some of these are only for matches scored on boards.</p>
         <GuideList>
           <li>
@@ -110,7 +147,7 @@ export default function RunATournamentPage() {
           </li>
         </GuideList>
       </Step>
-      <Step number={9} title="See who won">
+      <Step number={10} title="See who won">
         <p>
           The winner appears at the top once the final has a result. Select their name to see every match they played, with their stats if
           you scored on boards.

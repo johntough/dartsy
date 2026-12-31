@@ -720,3 +720,112 @@ test("a live-viewing match watched visit by visit, through a device that takes o
   await expect(page).toHaveURL(new RegExp(`/tournament\\?id=${tournamentId}$`));
   await Promise.all([running.close(), first.context().close(), second.context().close()]);
 });
+
+// The whole of a tournament with groups (spec: group-tournaments): made and drawn on screen, with one match scored by a
+// device and the rest entered through the API, as every change has its own test elsewhere.
+test("a tournament with groups goes from its creation to its champion, and can be followed without signing in", async ({ page, request, browser }) => {
+  const signedIn = page.waitForRequest((sent) => sent.headers().authorization?.startsWith("Bearer ") ?? false);
+  await openHome(page);
+  const organiser = { authorization: (await signedIn).headers().authorization! };
+  const call = async (method: string, path: string, headers: Record<string, string>, data?: unknown) =>
+    request.fetch(`${STACK.matchEngine}${path}`, { method, headers, ...(data !== undefined && { data }) });
+
+  await page.goto("/tournaments/new");
+  await enterCode(page, await newCode("tournament"));
+  await page.getByRole("radio", { name: "Groups, then knockout" }).check();
+  await page.getByRole("textbox", { name: "Tournament name" }).fill("Group Cup");
+  await page.getByRole("combobox", { name: "Venue" }).fill("Stack Groups");
+  await page.getByRole("combobox", { name: "Venue" }).press("Escape");
+  await page.getByLabel("Date").fill(dateLimits(new Date()).min);
+  await page.getByLabel("Time").fill("00:00");
+  // Best of 1 throughout.
+  for (const stage of ["Group matches", "Knockout matches"]) await page.getByRole("slider", { name: `${stage}: best of` }).press("Home");
+  await page.getByRole("button", { name: "Next" }).click();
+  const name = page.getByRole("textbox", { name: "Player name" });
+  for (const typed of ["Ann", "Bob", "Cat", "Dan", "Eve", "Fay", "Gus", "Hal"]) {
+    await name.fill(typed);
+    await name.press("Enter");
+  }
+  await page.getByRole("button", { name: "Next" }).click();
+  await page.getByRole("button", { name: "Create Tournament" }).click();
+  await expect(page).toHaveURL(/\/tournament\?id=[0-9a-f-]{36}$/);
+  await expect(page.getByRole("button", { name: "Make the Draw" })).toBeDisabled();
+
+  const id = new URL(page.url()).searchParams.get("id")!;
+  const tournament = `/tournaments/${id}`;
+  const devices: Record<string, string>[] = [];
+  for (const board of [1, 2]) {
+    const { pairing } = await (await call("POST", `${tournament}/boards/${board}/pairing`, organiser)).json();
+    const { token } = await (await call("POST", "/boards/pair", {}, { pairing })).json();
+    devices.push({ authorization: `Board ${token}` });
+  }
+  expect((await call("GET", `/public${tournament}`, {})).status()).toBe(404);
+  await page.reload();
+  await page.getByRole("button", { name: "Make the Draw" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Make the Draw" }).click();
+  await expect(page.getByRole("table", { name: "Group 2" })).toBeVisible();
+
+  // Someone who isn't signed in follows it, and is asked to log in to watch the match that's started.
+  const [device] = devices as [Record<string, string>];
+  const { match } = await (await call("GET", "/board", device)).json();
+  const { matchState } = await (await call("POST", `/board/matches/${match.matchIndex}/start`, device, { firstThrower: "top" })).json();
+  const context = await browser.newContext();
+  const visitor = await context.newPage();
+  await visitor.goto(`/tournament?id=${id}&tab=now`);
+  await visitor.getByRole("button", { name: /Live on Board 1\. View match$/ }).click();
+  await expect(visitor.getByRole("button", { name: "Log in to Watch Live" })).toBeVisible();
+  const winner = { legsWon: 1, highestCheckout: 141, bestLeg: 9, oneHundredAndEightyCount: 2, oneHundredAndFortyCount: 1, totalMatchScore: 501, totalMatchDartsThrown: 9 };
+  const played = {
+    ...matchState,
+    matchStatus: "COMPLETED",
+    initiatorUserMatchState: { ...matchState.initiatorUserMatchState, ...winner },
+    challengedUserMatchState: { ...matchState.challengedUserMatchState, totalMatchScore: 120, totalMatchDartsThrown: 6 },
+    legs: [{ starter: "initiator", winner: "initiator", checkoutDarts: 3, initiator: [180, 180, 141], challenged: [60, 60] }],
+  };
+  expect((await call("PUT", `/board/matches/${match.matchIndex}`, device, played)).status()).toBe(204);
+  expect(await (await call("GET", `/public${tournament}/matches/${match.matchIndex}/stats`, {})).json()).toMatchObject({ won: true, legs: [{}] });
+
+  // The rest by hand. Whoever is named first wins, so each group finishes in the order it was drawn.
+  const read = async () => (await call("GET", tournament, organiser)).json();
+  const change = async (method: string, path: string, data: object) => {
+    const response = await call(method, `${tournament}${path}`, organiser, { ...data, expectedVersion: (await read()).version });
+    expect(response.status(), `${method} ${path}`).toBe(200);
+    return response.json();
+  };
+  type Match = { index: number; state: string };
+  const play = async (matches: Match[]) => {
+    for (const { index } of matches.filter(({ state }) => state === "ready")) await change("PUT", `/matches/${index}`, { result: { top: 1, bottom: 0 } });
+  };
+  const [one, two] = (await read()).groupStage.groups;
+  await play(two.matches);
+  // Group 2's board is free, so it takes one of Group 1's; and one of Group 1 goes home.
+  // Nobody can be on two boards, so it's a match between the two who aren't in Group 1's next one.
+  type Placed = Match & { top: string; bottom: string; schedule: { state: string } | null };
+  const groupOne = async (): Promise<Placed[]> => (await read()).groupStage.groups[0].matches;
+  await play((await groupOne()).filter(({ schedule }) => schedule?.state === "waiting"));
+  const matches = await groupOne();
+  const next = matches.find(({ schedule }) => schedule?.state === "waiting")!;
+  const waiting = matches.find(({ state, top, bottom }) => state === "ready" && ![top, bottom].some((player) => [next.top, next.bottom].includes(player)))!;
+  const moved = await change("PUT", `/matches/${waiting.index}/schedule`, { to: { board: 2 } });
+  expect(moved.groupStage.groups[0].matches.find(({ index }: Match) => index === waiting.index).schedule).toEqual({ state: "waiting", board: 2 });
+  const last = Math.max(...one.table.map(({ seat }: { seat: number }) => seat));
+  expect((await change("DELETE", `/players/${last}`, {})).groupStage.groups[0].removed).toHaveLength(1);
+  await play((await read()).groupStage.groups[0].matches);
+
+  const knockout = await read();
+  expect(knockout.rounds.map(({ matches }: { matches: Match[] }) => matches.length)).toEqual([2, 1]);
+  await play(knockout.rounds[0].matches);
+  await play((await read()).rounds[1].matches);
+  const { champion } = await read();
+  expect(champion).toBeTruthy();
+  await visitor.goto(`/tournament?id=${id}`);
+  await expect(visitor.getByRole("button", { name: new RegExp(`${champion} wins!`) })).toBeVisible();
+
+  // Made private on screen, it's gone for them at once.
+  await page.reload();
+  await page.getByRole("switch", { name: "Anyone with the link can view" }).click();
+  await expect(page.getByText("Only signed-in Dartsy players can see this tournament.")).toBeVisible();
+  await visitor.reload();
+  await expect(visitor.getByRole("heading", { name: "A Dartsy Tournament" })).toBeVisible();
+  await context.close();
+});

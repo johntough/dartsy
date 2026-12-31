@@ -25,6 +25,7 @@ export const PICTURES = {
   practice: { name: "practice", height: 1232, alt: "The four practice games: Round the Board, Bob's 27, 121 Finish and Cricket" },
   tournament: { name: "tournament", height: 1232, alt: "A knockout's draw, with one match being played" },
   tournamentScoring: { name: "tournament-scoring", height: 1280, alt: "Choosing how a new tournament is scored, its starting score and its number of boards" },
+  tournamentGroups: { name: "tournament-groups", height: 1560, alt: "A tournament's groups: a table for each, with who's going through marked" },
   tournamentPlayers: { name: "tournament-players", height: 1200, alt: "Adding a new tournament's players" },
   tournamentBoards: { name: "tournament-boards", height: 1200, alt: "Managing a tournament: how many boards it has, and the match on Board 1" },
   tournamentMatch: { name: "tournament-match", height: 1280, alt: "A match opened from the draw, with buttons to enter its result or put it on hold" },
