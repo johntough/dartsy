@@ -893,10 +893,13 @@ jobs:
           cache-dependency-path: |
             ui/package-lock.json
             league-service/package-lock.json
-      # The fake match-engine works out a league's stats with league-service's own code, which imports @dartsy/shared: this
-      # links it. Nothing here needs its dev dependencies.
+            tournament-service/package-lock.json
+      # The fake match-engine works out a league's stats with league-service's own code, and a tournament's groups with
+      # tournament-service's, which import @dartsy/shared: these link it. Nothing here needs their dev dependencies.
       - run: npm ci --no-audit --no-fund --omit=dev
         working-directory: league-service
+      - run: npm ci --no-audit --no-fund --omit=dev
+        working-directory: tournament-service
       - run: npm ci --no-audit --no-fund
       # The image's browsers are the ones this Playwright version needs, so this does nothing. After a Dependabot bump of
       # @playwright/test that the image's tag hasn't caught up with, it downloads the new version's browsers (from

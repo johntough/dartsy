@@ -41,6 +41,10 @@ describe("return after sign-in", () => {
   });
 
   it.each([
+    `${PATH}&tab=groups`,
+    `${PATH}&tab=now`,
+    `${PATH}&tab=knockout`,
+    `${PATH}&group=8`,
     "/leagues/eastwick",
     "/leagues/ewd",
     "/leagues/EWDL",
@@ -62,6 +66,9 @@ describe("return after sign-in", () => {
     "https://evil.example/tournament?id=00000000-0000-4000-8000-000000000001",
     "//evil.example/tournament?id=00000000-0000-4000-8000-000000000001",
     "/tournament?id=00000000-0000-4000-8000-000000000001&next=https://evil.example",
+    `${PATH}&tab=other`,
+    `${PATH}&group=9`,
+    `${PATH}&group=1&tab=now`,
     "/tournament?id=not-a-uuid",
     "/tournament?id=00000000-0000-4000-8000-0000000000011",
     "//evil.example/leagues/eastwick",

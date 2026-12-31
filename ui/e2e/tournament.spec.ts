@@ -1,5 +1,6 @@
 import { dateLimits } from "../src/lib/tournament-time";
 import { historyMatch, TOURNAMENT_CODE } from "../src/test/fake-match-engine";
+import { groupResults, groupsTournament } from "../src/test/fake-groups";
 import { fakeTournament, fillBoards, saveVisits, startOnBoard, tournamentInvitationCode, undrawnTournament } from "../src/test/fake-tournaments";
 import { answer, CORS, enterCode, expect, openHome, openTab, test, tokens } from "./fixtures";
 import { APP_URL, COGNITO } from "./settings";
@@ -281,4 +282,34 @@ test.describe("signed out", () => {
     await expect(page).toHaveURL(`${APP_URL.replace(/\/$/, "")}/tournament?id=${ID}`);
     await expect(page.getByRole("heading", { name: "Friday Knockout" })).toBeVisible();
   });
+});
+
+test("follows a tournament with groups: its tables, a group's page, what's on now, and its knockout", async ({ page, api }) => {
+  const cup = groupsTournament({ tournamentId: ID, results: [...Array(3).fill(null), { top: 2, bottom: 1 }, ...Array(11).fill(null)] });
+  api.tournaments = [cup];
+  await page.goto(`/tournament?id=${ID}`);
+
+  await expect(page.getByRole("tab", { name: "Groups" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "Group 1" }).click();
+  await expect(page).toHaveURL(`${APP_URL}tournament?id=${ID}&group=1`);
+  await expect(page.getByRole("region", { name: "Fixtures" }).getByRole("listitem")).toHaveCount(5);
+  await expect(page.getByRole("region", { name: "Results" }).getByRole("button", { name: "Group 1: Bob 2, Cat 1. View match" })).toBeVisible();
+
+  // A refresh keeps the group, and Back returns to the tabs.
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Group 1" })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(`${APP_URL}tournament?id=${ID}`);
+
+  await page.getByRole("tab", { name: "On now" }).click();
+  await expect(page).toHaveURL(`${APP_URL}tournament?id=${ID}&tab=now`);
+  await expect(page.getByRole("listitem", { name: "Board 1" }).getByRole("button", { name: "Group 1: Ann against Dan. Waiting on Board 1. View match" })).toBeVisible();
+
+  await page.getByRole("tab", { name: "Knockout" }).click();
+  await expect(page.getByText("The knockout draw will be shown once every group match has been played.")).toBeVisible();
+  cup.results = groupResults();
+  fillBoards(cup);
+  cup.version++;
+  await page.reload();
+  await expect(page.getByRole("button", { name: /^Semi-finals: Ann against Fay/ })).toBeVisible();
 });

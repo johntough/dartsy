@@ -1,4 +1,5 @@
 import type { GroupSettings } from './group-setup';
+import { nextOnBoard } from './group-schedule';
 import { type MarkerView, markerView } from './markers';
 import { type GroupRow, type Seat, groupTable, levelSeats } from './group-table';
 import { type ManageView, manageView } from './tournament-administrators';
@@ -15,7 +16,7 @@ import {
   roundName,
   roundStart,
 } from './tournament-bracket';
-import { groupsOf, hasGroups, knockoutOf, outcomeOf } from './tournament-matches';
+import { type GroupTournament, groupsOf, hasGroups, knockoutOf, outcomeOf } from './tournament-matches';
 
 /** A tournament as it's sent to someone signed in, with its tables and bracket worked out. Pure. */
 
@@ -53,6 +54,10 @@ export interface GroupView {
   matches: BracketRound['matches'];
   /** Seats still level for a place that goes through, once every match is played: nearest the bull is needed (D35). */
   level: number[][];
+  /** The matches that have been played, by number, in the order they finished (spec: group-tournaments, D47). */
+  finished: number[];
+  /** The match its board plays after the one it has (D28), by number. Null if there's none, or none that can be yet. */
+  next: number | null;
 }
 
 /** GET /tournaments/{tournamentId}: the tournament with its bracket worked out (D11), as the caller sees it. */
@@ -95,7 +100,7 @@ export function toView(
   // Stryker disable next-line ArrayDeclaration: an element that isn't a board is never found, so it's the same as none.
   boards: readonly BoardStatus[] = [],
 ): TournamentView {
-  const { scoring, groupStage } = tournament;
+  const { scoring } = tournament;
   const manage = manageView(tournament, callerSubject);
   const bracket = knockoutOf(tournament);
   const size = bracket.length + 1;
@@ -126,29 +131,35 @@ export function toView(
       bestOf: bestOfForRound(tournament.format, round, rounds),
       matches: matches.slice(roundStart(round, size), roundStart(round + 1, size)),
     })),
-    ...(groupStage !== undefined && {
-      groupStage: {
-        maxPlayers: groupStage.maxPlayers,
-        groupCount: groupStage.groupCount,
-        advancing: groupStage.advancing,
-        bestOf: groupStage.bestOf,
-        groups: groupsOf(groupStage, tournament.results).map((group): GroupView => {
-          const table = groupTable(group, groupStage);
-          return {
-            name: group.name,
-            table,
-            removed: group.removed,
-            matches: group.matches.map(({ match }) => shown(match)),
-            level: levelSeats(group, table, groupStage.advancing),
-          };
-        }),
-      },
-    }),
+    ...(hasGroups(tournament) && { groupStage: groupStageView(tournament, shown) }),
     scoring:
       scoring === undefined
         ? null
         : { startingScore: scoring.startingScore, boardCount: scoring.boardCount, liveViewing: scoring.liveViewing === true },
     ...(scoring !== undefined && manage !== null && { boards: boardViews(scoring, boards) }),
+  };
+}
+
+function groupStageView(tournament: GroupTournament, shown: (match: BracketMatch) => GroupView['matches'][number]): NonNullable<TournamentView['groupStage']> {
+  const { groupStage, results } = tournament;
+  return {
+    maxPlayers: groupStage.maxPlayers,
+    groupCount: groupStage.groupCount,
+    advancing: groupStage.advancing,
+    bestOf: groupStage.bestOf,
+    groups: groupsOf(groupStage, results).map((group, i) => {
+      const table = groupTable(group, groupStage);
+      const played = group.matches.filter(({ match }) => match.state === 'played').map(({ match }) => match.index);
+      return {
+        name: group.name,
+        table,
+        removed: group.removed,
+        matches: group.matches.map(({ match }) => shown(match)),
+        level: levelSeats(group, table, groupStage.advancing),
+        finished: groupStage.finished.filter((index) => played.includes(index)),
+        next: nextOnBoard(tournament, i + 1) ?? null,
+      };
+    }),
   };
 }
 

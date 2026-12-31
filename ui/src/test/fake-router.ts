@@ -77,7 +77,7 @@ function useLocation(): string {
 if (typeof window !== "undefined") {
   const replaceState = window.history.replaceState.bind(window.history);
   window.history.replaceState = (state, unused, href) =>
-    String(href).startsWith("/leagues") ? router.replace(String(href)) : replaceState(state, unused, href);
+    /^\/(leagues|tournament)/.test(String(href)) ? router.replace(String(href)) : replaceState(state, unused, href);
 }
 
 export const navigationModule = {

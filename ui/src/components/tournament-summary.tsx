@@ -6,6 +6,8 @@ import { alphabetical } from "@/lib/tournament-names";
  * who's playing, from A to Z so that it doesn't look like a draw. The bracket takes its place once the draw is made.
  */
 export default function TournamentSummary({ tournament }: { tournament: Tournament }) {
+  const { groupStage } = tournament;
+  const knockoutPlayers = groupStage === undefined ? tournament.playerCount : groupStage.groupCount * groupStage.advancing;
   return (
     <div className="space-y-6 px-2">
       <p className="rounded-md bg-muted p-4 text-center text-lg">The draw hasn&apos;t been made yet.</p>
@@ -14,7 +16,12 @@ export default function TournamentSummary({ tournament }: { tournament: Tourname
           Format
         </h2>
         <ul className="space-y-1 text-lg">
-          {formatLines(tournament.format, tournament.playerCount).map((line) => (
+          {groupStage !== undefined && (
+            <li>
+              {groupStage.groupCount} groups: best of {groupStage.bestOf}, top {groupStage.advancing} through to the knockout
+            </li>
+          )}
+          {formatLines(tournament.format, knockoutPlayers).map((line) => (
             <li key={line}>{line}</li>
           ))}
           {tournament.scoring !== null && <li>{scoringText(tournament.scoring)}</li>}

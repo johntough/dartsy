@@ -85,7 +85,7 @@ function Stats({ champion, onViewMatch }: { champion: Champion; onViewMatch: (ma
         </h3>
         <ol className="divide-y rounded-md border">
           {run.map((match) => {
-            const score = match.legs === null ? "W/O" : `${match.legs.won}–${match.legs.lost}`;
+            const score = match.legs === null ? (match.isLost ? "Lost W/O" : "W/O") : `${match.legs.won}–${match.legs.lost}`;
             const row = (
               <>
                 <span className="min-w-0 flex-1 text-left">

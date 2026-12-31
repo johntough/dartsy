@@ -84,7 +84,7 @@ export function boardChoices({ rounds, scoring }: Pick<Tournament, "rounds" | "s
 }
 
 /** The open boards, 1 to `count`. */
-function boardNumbers(count: number): number[] {
+export function boardNumbers(count: number): number[] {
   return Array.from({ length: count }, (_, i) => i + 1);
 }
 
@@ -120,6 +120,8 @@ const ChampionSchema = z.object({
       opponent: z.string(),
       legs: z.object({ won: z.number(), lost: z.number() }).nullable(),
       hasStats: z.boolean(),
+      /** A group match they lost: the only kind a winner can. */
+      isLost: z.literal(true).optional(),
     }),
   ),
   /** Totals over the matches scored on a board. Null if none was. */

@@ -4,6 +4,7 @@ import { bobs27HistoryGame, cricketHistoryGame, finish121HistoryGame, historyMat
 import { HOME_TITLE } from "../src/lib/site";
 import { GUIDES } from "../src/lib/guides";
 import { dateLimits } from "../src/lib/tournament-time";
+import { groupResults, groupsTournament } from "../src/test/fake-groups";
 import { draftSeason, fakeLeague, fakePlayOff, fakeResult, INVITATION_CODE, LEAGUE_ID, SEASON_ID } from "../src/test/fake-leagues";
 import { fakeTournament, saveVisits, startOnBoard, tournamentInvitationCode, undrawnTournament } from "../src/test/fake-tournaments";
 import { enter, enterCode, expect, openHome, openTab, startMatch, test, winLegAsPlayer1 } from "./fixtures";
@@ -647,6 +648,49 @@ test("the screens of a tournament scored on boards", async ({ page, api }) => {
   await expect(page.getByText(/anyone signed in can watch a live match/)).toBeVisible();
   await expectNoViolations(page, "create: with live viewing");
   await page.screenshot({ path: test.info().outputPath("wizard-live-viewing.png"), fullPage: true });
+});
+
+test("the screens of a tournament with groups, on a small phone too", async ({ page, api }) => {
+  // Long names, and the widest numbers there can be: they all fit (group-tournaments, D27).
+  const groups = [["Bartholomew Featherstonehaugh", "Wolfeschlegelsteinhausen", "Cat", "Dan", "Eve", "Fay", "Gus", "Hal"], ["Ivy", "Jon", "Kim", "Lee", "Mia", "Ned", "Oli", "Pat"]];
+  const first = { top: 2, bottom: 0 };
+  // Everything in Group 1 but its last match.
+  const results = Array(59).fill(null).fill(first, 3, 30);
+  const totals = Object.fromEntries(Array.from({ length: 27 }, (_, i) => [i + 3, { top: [1002, 20] as [number, number], bottom: [900, 21] as [number, number] }]));
+  const stage = { groups, totals, removed: [15] };
+  const second = "00000000-0000-4000-8000-000000000002";
+  api.tournaments = [
+    groupsTournament({ results, schedule: { 31: { state: "live", board: 2, legs: { top: 1, bottom: 0 } } } }, stage),
+    groupsTournament({ tournamentId: second, results: groupResults(), creatorSubject: "sub-alice" }),
+    // Three in a circle: nearest the bull is needed.
+    groupsTournament({ tournamentId: second.replace(/2$/, "3"), results: groupResults().with(7, { top: 0, bottom: 2 }) }),
+  ];
+  const path = "/tournament?id=00000000-0000-4000-8000-000000000001";
+  const checks: [string, string, () => Promise<void>][] = [
+    ["groups", path, () => expect(page.getByRole("table")).toHaveCount(2)],
+    ["group", `${path}&group=1`, () => expect(page.getByRole("region", { name: "Results" })).toBeVisible()],
+    ["now", `${path}&tab=now`, () => expect(page.getByText("Live · Board 2")).toBeVisible()],
+    ["no-knockout", `${path}&tab=knockout`, () => expect(page.getByText(/^The knockout draw will be shown/)).toBeVisible()],
+    ["knockout", `/tournament?id=${second}`, () => expect(page.getByRole("group", { name: "The draw" })).toBeVisible()],
+    ["bull", `/tournament?id=${second.replace(/2$/, "3")}&tab=groups`, () => expect(page.getByText("Nearest the bull needed: Ann, Bob and Cat.")).toBeVisible()],
+  ];
+  const size = page.viewportSize()!;
+  for (const [name, address, isShown] of checks) {
+    await page.setViewportSize(size);
+    await page.goto(address);
+    await isShown();
+    await expectNoViolations(page, `a tournament with groups: ${name}`);
+    await page.screenshot({ path: test.info().outputPath(`${name}.png`), fullPage: true });
+    await page.setViewportSize({ width: 320, height: 568 });
+    // Neither the page nor a table is wider than the screen; the bracket scrolls inside itself.
+    const widest = () => page.evaluate(() => Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll("table")].map((table) => table.getBoundingClientRect().right)));
+    await expect.poll(widest).toBeLessThanOrEqual(320);
+    await page.screenshot({ path: test.info().outputPath(`${name}-320.png`), fullPage: true });
+  }
+  await page.goto(`/tournament?id=${second}&group=1`);
+  await page.getByRole("button", { name: /^Group 1: Bob 2, Cat 0/ }).click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await expectNoViolations(page, "a group match, for its organiser");
 });
 
 test("the screens for setting up a league", async ({ page, api }) => {

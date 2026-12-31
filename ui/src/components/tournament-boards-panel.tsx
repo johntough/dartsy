@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { type Board, MAX_BOARDS, type Tournament } from "@/lib/tournament";
 import { isLive, lastSeenText, matchOnBoard } from "@/lib/tournament-boards";
+import { allRounds, areGroupsPlayed } from "@/lib/tournament-groups";
 
 interface TournamentBoardsPanelProps {
   tournament: Tournament;
@@ -44,6 +45,8 @@ export default function TournamentBoardsPanel({
   const [pairing, setPairing] = useState<number | null>(null);
   const [unpairing, setUnpairing] = useState<number | null>(null);
   const boardToPair = boards.find(({ board }) => board === pairing);
+  // Each group has its own board until they've all been played (spec: group-tournaments, D20).
+  const isFixed = !areGroupsPlayed(tournament);
   const now = new Date();
 
   return (
@@ -58,7 +61,7 @@ export default function TournamentBoardsPanel({
             size="icon"
             className="h-11 w-11"
             aria-label="One board fewer"
-            disabled={isSaving || boardCount === 1}
+            disabled={isSaving || isFixed || boardCount === 1}
             onClick={() => onSetBoardCount(boardCount - 1)}
           >
             <Minus className="h-5 w-5" />
@@ -71,16 +74,17 @@ export default function TournamentBoardsPanel({
             size="icon"
             className="h-11 w-11"
             aria-label="One board more"
-            disabled={isSaving || boardCount === MAX_BOARDS}
+            disabled={isSaving || isFixed || boardCount === MAX_BOARDS}
             onClick={() => onSetBoardCount(boardCount + 1)}
           >
             <Plus className="h-5 w-5" />
           </Button>
         </div>
       </div>
+      {isFixed && <p className="mb-2 text-sm text-muted-foreground">One for each group, until every group match has been played.</p>}
       <ul className="grid gap-2 lg:grid-cols-2" aria-label="Boards">
         {boards.map(({ board, paired, lastSeenAt }) => {
-          const match = matchOnBoard(tournament.rounds, board);
+          const match = matchOnBoard(allRounds(tournament), board);
           return (
             <li key={board} className="flex flex-wrap items-center gap-2 rounded-md border p-3" aria-label={`Board ${board}`}>
               <div className="min-w-40 flex-1">

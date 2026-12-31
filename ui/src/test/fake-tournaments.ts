@@ -1,11 +1,13 @@
 import type { Invitation } from "@/lib/administrators";
 import type { BracketMatch, Format, Result, Side, Tournament, TournamentSummary, Venue } from "@/lib/tournament";
-import { toBoard } from "@/lib/board-device";
+import { type BoardCalls, toBoard } from "@/lib/board-device";
 import { newMatch } from "@/lib/match-requests";
 import { legsPlayed } from "@/lib/match-storage";
 import type { Champion, Destination } from "@/lib/tournament-boards";
+import { allRounds } from "@/lib/tournament-groups";
 import type { HistoryPlayer, MatchData, MatchHistoryDetail, UserMatchState } from "@/lib/types";
 import { normaliseKey } from "@/lib/venues";
+import { groupStageView, type FakeGroupStage, moveInGroupStage, refreshGroupStage } from "@/test/fake-groups";
 
 /*
  * Tournaments for the fake match-engine (fake-match-engine.ts): a small model of tournament-service's, enough to answer
@@ -53,6 +55,10 @@ export interface FakeTournament {
   /** The token of each board's device that paired itself, and how each match it started stands. */
   tokens?: Record<number, string>;
   played?: Record<number, MatchData>;
+  /** With groups before its knockout: `results` then has every match, and `lines` is empty. Before the draw, its groups are. */
+  groupStage?: FakeGroupStage;
+  /** What GET /board adds for one with groups. */
+  calls?: BoardCalls;
   /** What GET .../champion answers. */
   championStats?: Champion;
 }
@@ -123,6 +129,7 @@ export function view(tournament: FakeTournament, callerSubject: string): Tournam
       }),
     }),
   };
+  if (tournament.groupStage !== undefined) return { ...details, ...scored, isCreator, manage, ...groupStageView(tournament) };
   if (tournament.players !== undefined) {
     const { players } = tournament;
     return { ...details, ...scored, isCreator, manage, playerCount: players.length, status: "upcoming", champion: null, players, rounds: [] };
@@ -185,6 +192,7 @@ export function view(tournament: FakeTournament, callerSubject: string): Tournam
  */
 export function fillBoards(tournament: FakeTournament): void {
   if (tournament.scoring === undefined || tournament.players !== undefined) return;
+  if (tournament.groupStage !== undefined) return refreshGroupStage(tournament);
   const schedule = (tournament.schedule ??= {});
   const ready = view(tournament, "").rounds.flatMap(({ matches }) => matches).filter(({ state }) => state === "ready");
   for (const [index, place] of Object.entries(schedule)) {
@@ -200,6 +208,7 @@ export function fillBoards(tournament: FakeTournament): void {
 
 /** PUT .../matches/{index}/schedule, for what the UI offers: a waiting match it's sent to swaps places with it. */
 export function moveInSchedule(tournament: FakeTournament, index: number, to: Destination): void {
+  if (tournament.groupStage !== undefined) return moveInGroupStage(tournament, index, to);
   const schedule = (tournament.schedule ??= {});
   const from = schedule[index];
   if (to === "queue") delete schedule[index];
@@ -220,7 +229,7 @@ export function moveInSchedule(tournament: FakeTournament, index: number, to: De
 /** What a board has to show, as GET /board answers: from where the matches are. */
 export function boardView(tournament: FakeTournament, board: number): Record<string, unknown> {
   const about = { tournamentName: tournament.name, board, liveViewing: tournament.scoring!.liveViewing === true };
-  const { rounds, status } = view(tournament, "");
+  const { rounds, status, groupStage } = view(tournament, "");
   const placed = Object.entries(tournament.schedule ?? {}).find(([, place]) => "board" in place && place.board === board);
   if (placed === undefined) {
     if (board > tournament.scoring!.boardCount) return { ...about, state: "closed" };
@@ -231,10 +240,10 @@ export function boardView(tournament: FakeTournament, board: number): Record<str
     return { ...about, state: isLeft ? "waiting" : "allComplete" };
   }
   const matchIndex = Number(placed[0]);
-  const round = rounds.find(({ matches }) => matches.some(({ index }) => index === matchIndex))!;
+  const round = allRounds({ rounds, groupStage }).find(({ matches }) => matches.some(({ index }) => index === matchIndex))!;
   const { top, bottom } = round.matches.find(({ index }) => index === matchIndex)!;
   const match = { matchIndex, top, bottom, round: round.name, bestOf: round.bestOf, startingScore: tournament.scoring!.startingScore };
-  if (placed[1].state === "waiting") return { ...about, state: "next", match };
+  if (placed[1].state === "waiting") return { ...about, ...tournament.calls, state: "next", match };
   // The leg under way, with live viewing (tournament-live-viewing, D18). It's dropped at each leg's end.
   const leg = about.liveViewing ? tournament.currentLegs?.[matchIndex] : undefined;
   const live = { ...about, state: "live", match, matchState: tournament.played![matchIndex] };
@@ -247,7 +256,7 @@ export function boardView(tournament: FakeTournament, board: number): Record<str
  */
 export function liveView(tournament: FakeTournament, index: number): Record<string, unknown> | undefined {
   if (tournament.scoring?.liveViewing !== true) return undefined;
-  const round = view(tournament, "").rounds.find(({ matches }) => matches.some((match) => match.index === index))!;
+  const round = allRounds(view(tournament, "")).find(({ matches }) => matches.some((match) => match.index === index))!;
   const { top, bottom, state, schedule } = round.matches.find((match) => match.index === index)!;
   const match =
     top === null || bottom === null
@@ -369,7 +378,7 @@ export function fakeTournament(change: Partial<FakeTournament> = {}): FakeTourna
     venueName,
     startsAt: "2026-12-11T19:00:00.000Z",
     format: { kind: "fixed", bestOf: 3 },
-    results: Array(lines.length - 1).fill(null),
+    results: Array(Math.max(lines.length - 1, 0)).fill(null),
     version: 1,
     ...rest,
     lines,

@@ -58,6 +58,18 @@ const ScheduleSchema = z.discriminatedUnion("state", [
   z.object({ state: z.literal("held") }),
 ]);
 
+/** Who marks a match of a tournament with groups (spec: group-tournaments, D38-D46). */
+export const MarkerSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("player"), seat: z.number(), name: z.string() }),
+  z.object({ kind: z.literal("volunteer") }),
+  /** On a board, with nobody free: the director finds a volunteer. */
+  z.object({ kind: z.literal("needed") }),
+  /** The loser of the later of the two matches of this round that lead to it: not known yet. */
+  z.object({ kind: z.literal("loserOf"), round: z.string() }),
+]);
+
+export type Marker = z.infer<typeof MarkerSchema>;
+
 const MatchSchema = z.object({
   index: z.number(),
   /** The player, or null: a bye in a `bye` match, not yet known in a `waiting` one. */
@@ -65,13 +77,16 @@ const MatchSchema = z.object({
   bottom: z.string().nullable(),
   result: ResultSchema.nullable(),
   winner: SideSchema.nullable(),
-  state: z.enum(["bye", "waiting", "ready", "played"]),
+  /** `void`: a group match of a player since removed, which doesn't count. */
+  state: z.enum(["bye", "waiting", "ready", "played", "void"]),
   // The rest is sent for a scored tournament only (tournament-board-scoring, D8).
   schedule: ScheduleSchema.nullable().default(null),
   /** Its result replaced one a board scored, so its stats are gone (D11). */
   corrected: z.boolean().default(false),
   /** Scored on a board, so it has stats (D6). */
   hasStats: z.boolean().default(false),
+  /** Only in a tournament with groups. Null if there's nobody yet. */
+  marker: MarkerSchema.nullable().optional(),
 });
 
 export type BracketMatch = z.infer<typeof MatchSchema>;
@@ -79,6 +94,44 @@ export type BracketMatch = z.infer<typeof MatchSchema>;
 const RoundSchema = z.object({ name: z.string(), bestOf: z.number(), matches: z.array(MatchSchema) });
 
 export type BracketRound = z.infer<typeof RoundSchema>;
+
+const SeatSchema = z.object({ seat: z.number(), name: z.string() });
+
+const GroupRowSchema = z.object({
+  seat: z.number(),
+  name: z.string(),
+  position: z.number(),
+  isShared: z.boolean(),
+  won: z.number(),
+  lost: z.number(),
+  legDifference: z.number(),
+  points: z.number(),
+  /** 3-dart average over the matches a board scored. Null if there are none. */
+  average: z.number().nullable(),
+  /** Level with others but for nearest the bull. */
+  isByBull: z.boolean(),
+  /** In a place that goes through, as the table stands. */
+  isThrough: z.boolean(),
+});
+
+export type GroupRow = z.infer<typeof GroupRowSchema>;
+
+const GroupSchema = z.object({
+  name: z.string(),
+  table: z.array(GroupRowSchema),
+  /** Removed since the draw. */
+  removed: z.array(SeatSchema),
+  /** In the order they're played. */
+  matches: z.array(MatchSchema),
+  /** Seats that need nearest the bull to separate them. */
+  level: z.array(z.array(z.number())),
+  /** The matches played, in the order they finished. */
+  finished: z.array(z.number()),
+  /** What its board plays after the match it has. */
+  next: z.number().nullable(),
+});
+
+export type Group = z.infer<typeof GroupSchema>;
 
 /** A board as its organiser sees it. The times are null until a device is paired. */
 const BoardSchema = z.object({
@@ -114,15 +167,17 @@ const TournamentSchema = z
     version: z.number(),
     /** Before the draw, in the order entered. Empty once it's made. */
     players: z.array(z.string()),
-    /** Empty before the draw. */
+    /** Empty before the draw, and until the groups are decided if it has them. */
     rounds: z.array(RoundSchema),
+    /** Only for a tournament with groups before its knockout (spec: group-tournaments). No groups before the draw. */
+    groupStage: z.object({ groupCount: z.number(), advancing: z.number(), bestOf: z.number(), groups: z.array(GroupSchema) }).optional(),
     /** Null for a draw-only tournament. `liveViewing`: its live matches can be watched (spec: tournament-live-viewing). */
     scoring: z.object({ startingScore: z.number(), boardCount: z.number(), liveViewing: z.boolean() }).nullable(),
     /** A scored tournament's, for those who run it only: the open boards, and a closed one still playing its last match. */
     boards: z.array(BoardSchema).optional(),
   })
-  .refine(({ status, rounds }) => (status === "upcoming") === (rounds.length === 0), {
-    message: "A tournament has rounds once it's drawn, and none before",
+  .refine(({ status, rounds, groupStage }) => (status === "upcoming") === (rounds.length === 0 && !groupStage?.groups.length), {
+    message: "A tournament has rounds or groups once it's drawn, and none before",
   });
 
 export type Tournament = z.infer<typeof TournamentSchema>;
@@ -242,14 +297,24 @@ export function watchPath(tournamentId: string, matchIndex: number): string {
 
 /**
  * The line in the draw a player was drawn on, to rename them (D28): the server addresses a player by line, and the
- * first round has every player, each name once. Null for a name that isn't in the draw. Only once it's drawn.
+ * first round has every player, each name once; with groups, it's their seat. Null for a name that isn't in the draw.
+ * Only once it's drawn.
  */
 export function lineOf(tournament: Tournament, name: string): number | null {
+  if (tournament.groupStage !== undefined) return seatsOf(tournament.groupStage.groups).find((player) => player.name === name)?.seat ?? null;
   for (const match of tournament.rounds[0]!.matches) {
     if (match.top === name) return 2 * match.index;
     if (match.bottom === name) return 2 * match.index + 1;
   }
   return null;
+}
+
+const seatsOf = (groups: readonly Group[]) => groups.flatMap(({ table, removed }) => [...table, ...removed]);
+
+/** Everyone in the draw, once it's made. */
+export function drawnPlayers({ groupStage, rounds }: Pick<Tournament, "groupStage" | "rounds">): string[] {
+  if (groupStage !== undefined) return seatsOf(groupStage.groups).map(({ name }) => name);
+  return (rounds[0]?.matches ?? []).flatMap((match) => [match.top, match.bottom]).filter((name) => name !== null);
 }
 
 /** A group of tournaments at one venue, in the order the list shows them. */

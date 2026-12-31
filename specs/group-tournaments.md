@@ -1,6 +1,6 @@
 # Spec: Group tournaments (round-robin groups, then a knockout)
 
-**Status:** Agreed with the user 2026-12-30. Rollout steps 1 to 4 are built. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*), `specs/tournament-live-viewing.md` (LV-D*n*) and `specs/leagues.md` (L-D*n*).
+**Status:** Agreed with the user 2026-12-30. Rollout steps 1 to 5 are built. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*), `specs/tournament-live-viewing.md` (LV-D*n*) and `specs/leagues.md` (L-D*n*).
 
 ## Goal
 
@@ -285,7 +285,12 @@ Each PR can be merged alone. The new type stays hidden in the wizard until PR 7.
    - In the knockout, a substitute marker is whoever went out last, but not by a walkover.
    - `PUT …/bull` takes the players' seats, best first, and `PUT …/marker` a seat or `volunteer`. All three new routes take `expectedVersion`.
 4. **Administrators**, server and UI. It needs nothing from the other steps, so it can come sooner, and helps today's knockouts at once. (Built second, sharing leagues' screens for administrators and invitations.)
-5. **UI: following.** The three tabs and the group page.
+5. **UI: following.** The three tabs and the group page. As built:
+   - `?tab=groups|now|knockout` and `?group=2`, on the tournament's page. Without a tab it opens as D26 says, then stays there while it's being read.
+   - Each group in `GET /tournaments/{id}` gains `finished` (its matches in the order they finished) and `next` (what its board plays after the match it has), so that the UI doesn't work them out again.
+   - On now also lists knockout matches on hold under "Waiting for a board".
+   - The director can enter results, hold and move matches, and rename players from any of these screens. **Recording nearest the bull, choosing a marker and removing a player have routes but no screens yet**: they're needed before step 7 turns this on.
+   - A board shows its match's marker, and the next match and its marker, before the match starts, not during it.
 6. **Public viewing.** Routes, page and switch.
 7. **UI: creating.** The wizard, edit dialog and guide. This turns it on.
 8. **A trial with 8 players and 2 real boards** before anyone else is given it.
