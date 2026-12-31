@@ -137,6 +137,14 @@ describe("readTournament", () => {
   });
 });
 
+describe("readTournament, with groups", () => {
+  it("has nobody separated by averages if the service doesn't say", () => {
+    const { groupStage, ...rest } = view(groupsTournament(), "");
+    const groups = groupStage!.groups.map((group) => ({ ...group, byAverage: undefined }));
+    expect(readTournament({ ...rest, groupStage: { ...groupStage!, groups } }).groupStage!.groups.map(({ byAverage }) => byAverage)).toEqual([[], []]);
+  });
+});
+
 describe("readPublicTournament", () => {
   it("fills in what someone who isn't signed in isn't sent", () => {
     const cup = groupsTournament({ creatorSubject: "sub-bob" });
