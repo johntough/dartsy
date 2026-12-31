@@ -198,7 +198,7 @@ function PlacedCard({ placed: { round, match }, opener, showsRound = false, show
     <>
       {showsRound && <p className="mb-1 text-sm text-muted-foreground">{round.name}</p>}
       <div style={{ height: CARD_HEIGHT }}>
-        <MatchCard round={round} match={match} opens={opener.opens(match)} onSelect={() => opener.onSelect(match)} />
+        <MatchCard round={round} match={match} opener={opener} />
       </div>
       {marker !== null && <p className="mt-1 px-1 text-sm wrap-break-word">{marker}</p>}
     </>

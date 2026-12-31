@@ -612,8 +612,7 @@ await expect(viewer.getByLabel(new RegExp(`${winners[0]} 1, \\S+ 0.*Live`))).toB
 
   // The viewer opens a match's stats, and the winner's for the whole tournament.
   await viewer.reload();
-  await viewer.getByRole("button", { name: new RegExp(`^Final: .*${champion} 2.*View match$`) }).click();
-  await viewer.getByRole("button", { name: "View Stats" }).click();
+  await viewer.getByRole("button", { name: new RegExp(`^Final: .*${champion} 2.*View stats$`) }).click();
   await viewer.getByRole("button", { name: "Back to Tournament" }).last().click();
   await viewer.getByRole("button", { name: new RegExp(`${champion} wins!`) }).click();
   await expect(viewer.getByText("Highest Checkout")).toBeVisible();

@@ -88,7 +88,7 @@ async function expectNoViolations(page: Page, screen: string, title?: string) {
   // A match card's label says what its layout shows ("Ann against Bob. Waiting on Board 2"), so it isn't word for word
   // the text on it, which this rule asks for. Read from the page, as axe cuts long labels short.
   const isMatchCard = async (selector: string) =>
-    /\. (View match|Enter result|Change result|Watch live)$/.test((await page.locator(selector).getAttribute("aria-label")) ?? "");
+    /\. (View match|View stats|Enter result|Change result|Watch live)$/.test((await page.locator(selector).getAttribute("aria-label")) ?? "");
   const summary: string[] = [];
   for (const v of serious) {
     for (const n of v.nodes) {
@@ -702,6 +702,11 @@ test("the screens of a tournament with groups, on a small phone too", async ({ p
     await expect.poll(widest).toBeLessThanOrEqual(320);
     await page.screenshot({ path: test.info().outputPath(`${name}-320.png`), fullPage: true });
   }
+  // Still 320 px wide: who marks each match fits below it, so the draw doesn't scroll up and down.
+  await page.goto(`/tournament?id=${second}`);
+  const draw = page.getByRole("group", { name: "The draw" });
+  await expect(draw.getByText("Marker: loser of the later semi-final")).toBeVisible();
+  expect(await draw.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(true);
   await page.goto(`/tournament?id=${second}&group=1`);
   await page.getByRole("button", { name: /^Group 1: Bob 2, Cat 0/ }).click();
   await expect(page.getByRole("alertdialog")).toBeVisible();

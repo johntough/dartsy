@@ -16,6 +16,7 @@ import {
   isTournamentTab,
   knockoutWait,
   listed,
+  markerDue,
   markerText,
   matchLock,
   markerChoices,
@@ -239,6 +240,18 @@ describe("markerText (D46)", () => {
     [undefined, null],
   ] as const)("says %j as %j", (marker, text) => {
     expect(markerText(marker)).toBe(text);
+  });
+});
+
+describe("markerDue (D46)", () => {
+  it("is who marks a match until it starts", () => {
+    const tournament = show({ results: groupResults(), schedule: { 0: { state: "waiting", board: 1 }, 1: live(2) } });
+    expect(markerDue(match(tournament, 0))).toMatch(/^Marker: /);
+    expect(markerDue(match(tournament, 1))).toBeNull();
+    expect(markerDue(match(tournament, 2))).toBe("Marker: loser of the later semi-final");
+    // Played, though its marker is still known.
+    expect(markerDue({ ...match(tournament, 0), state: "played", schedule: null })).toBeNull();
+    expect(markerDue(match(knockoutAlone(), 0))).toBeNull();
   });
 });
 

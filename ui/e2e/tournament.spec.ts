@@ -175,6 +175,18 @@ test("runs a tournament scored on boards: its boards, its queue, and the stats o
   await expect(page.getByRole("group", { name: /^Final: Ann against to be decided/ })).toBeVisible();
 });
 
+test("opens a finished match's stats straight from someone else's bracket", async ({ page, api }) => {
+  const cup = fakeTournament({ tournamentId: ID, scoring: { startingScore: 501, boardCount: 1 }, results: [{ top: 2, bottom: 1 }, null, null], stats: { 0: historyMatch("m", new Date().toISOString()) } });
+  api.tournaments = [cup];
+  await page.goto(`${APP_URL}tournament?id=${ID}`);
+  await expect(page.getByText("Select a finished match to see its stats.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Semi-finals: Cat against Dan/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Semi-finals: Ann 2, Bob 1. View stats" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /vs Bob$/ })).toBeVisible();
+  await page.getByRole("button", { name: "Back to Tournament" }).last().click();
+  await expect(page.getByRole("group", { name: "The draw" })).toBeVisible();
+});
+
 test("watches someone else's match from the bracket as its board scores it, visit by visit", async ({ page, api }) => {
   const cup = fakeTournament({ tournamentId: ID, scoring: { startingScore: 301, boardCount: 1, liveViewing: true } });
   api.tournaments = [cup];

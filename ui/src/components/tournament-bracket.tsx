@@ -1,18 +1,14 @@
 "use client";
 
-import { bracketHeight, CARD_HEIGHT, cardTop } from "@/lib/bracket-layout";
+import { bracketHeight, CARD_HEIGHT, cardTop, MARKER_HEIGHT } from "@/lib/bracket-layout";
 import { type BracketMatch, type BracketRound, scoreText, type Side } from "@/lib/tournament";
-import { matchStatus } from "@/lib/tournament-boards";
+import { type MatchAction, matchStatus } from "@/lib/tournament-boards";
+import { markerDue } from "@/lib/tournament-groups";
 import { cn } from "@/lib/utils";
 
 interface TournamentBracketProps {
   rounds: BracketRound[];
-  /** Set if a match with both players can be opened: by its creator, or by anyone if it's scored on boards. */
-  onSelectMatch?: (match: BracketMatch) => void;
-  /** What opening one does, for a screen reader: its result to enter or change, or the match itself. */
-  opens?: "result" | "match";
-  /** Matches that open to be watched as they're played (spec: tournament-live-viewing, D15). */
-  isWatched?: (match: BracketMatch) => boolean;
+  opener: MatchOpener;
 }
 
 /**
@@ -20,10 +16,12 @@ interface TournamentBracketProps {
  * scrolling both ways. The winner's row is filled in the primary colour, with the score in a badge; a bye is a dashed
  * card with "Bye" in italics. On a phone each column is most of the screen's width, so the next round shows at the
  * edge as a cue to scroll. In a tournament scored on boards, a line under the players says which board a match is on
- * (tournament-board-scoring, D15).
+ * (tournament-board-scoring, D15). If it had groups first, who's due to mark each match is below it until it starts
+ * (group-tournaments, D46).
  */
-export default function TournamentBracket({ rounds, onSelectMatch, opens = "result", isWatched }: TournamentBracketProps) {
-  const height = bracketHeight(rounds[0]!.matches.length);
+export default function TournamentBracket({ rounds, opener }: TournamentBracketProps) {
+  const below = rounds.some(({ matches }) => matches.some((match) => markerDue(match) !== null)) ? MARKER_HEIGHT : 0;
+  const height = bracketHeight(rounds[0]!.matches.length, below);
   return (
     // Focusable, so the draw can be scrolled with the keyboard when it's wider than the screen.
     <div
@@ -44,18 +42,14 @@ export default function TournamentBracket({ rounds, onSelectMatch, opens = "resu
                 <li
                   key={match.index}
                   className="absolute inset-x-0"
-                  style={{ top: cardTop(roundIndex, position), height: CARD_HEIGHT }}
+                  style={{ top: cardTop(roundIndex, position, below), height: CARD_HEIGHT }}
                 >
                   <MatchCard
                     round={round}
                     match={match}
-                    opens={isWatched?.(match) === true ? "watch" : opens}
-                    onSelect={
-                      onSelectMatch && (match.state === "ready" || match.state === "played")
-                        ? () => onSelectMatch(match)
-                        : undefined
-                    }
+                    opener={opener}
                   />
+                  {markerDue(match) !== null && <p className="mt-1 px-1 text-xs wrap-break-word">{markerDue(match)}</p>}
                 </li>
               ))}
             </ol>
@@ -82,25 +76,30 @@ export function matchLabel(round: BracketRound, match: BracketMatch): string {
 /** The legs won so far in a match being played. */
 const liveLegs = ({ schedule }: BracketMatch) => (schedule?.state === "live" ? (schedule.legs ?? null) : null);
 
-const ACTION = { watch: "Watch live", match: "View match", change: "Change result", enter: "Enter result" };
+/** What selecting a match does, for a screen reader. */
+const ACTION = { watch: "Watch live", stats: "View stats", match: "View match" };
+
+const actionText = (action: MatchAction, { state }: BracketMatch) =>
+  action !== "result" ? ACTION[action] : state === "played" ? "Change result" : "Enter result";
 
 const STATUS_STYLE = { live: "bg-red-600 text-white", waiting: "bg-muted text-foreground", held: "bg-amber-200 text-amber-950" };
 
 /** What selecting a match does, wherever it's shown (spec: group-tournaments, D50). */
 export interface MatchOpener {
-  opens: (match: BracketMatch) => MatchCardProps["opens"];
+  /** Null for one with nothing to open, which can't be selected. */
+  opens: (match: BracketMatch) => MatchAction | null;
   onSelect: (match: BracketMatch) => void;
 }
 
 interface MatchCardProps {
   round: BracketRound;
   match: BracketMatch;
-  opens: "result" | "match" | "watch";
-  onSelect?: () => void;
+  opener: MatchOpener;
 }
 
 /** Also how a group's matches are shown (spec: group-tournaments, D47). */
-export function MatchCard({ round, match, opens, onSelect }: MatchCardProps) {
+export function MatchCard({ round, match, opener }: MatchCardProps) {
+  const action = opener.opens(match);
   const status = matchStatus(match);
   const isBye = match.state === "bye";
   const rows = (
@@ -123,7 +122,7 @@ export function MatchCard({ round, match, opens, onSelect }: MatchCardProps) {
     "flex h-full w-full flex-col overflow-hidden rounded-md border-2 text-left",
     isBye ? "border-dashed border-muted-foreground/40" : "border-border",
   );
-  if (onSelect === undefined) {
+  if (action === null) {
     return (
       <div className={frame} aria-label={matchLabel(round, match)} role="group">
         {rows}
@@ -133,8 +132,8 @@ export function MatchCard({ round, match, opens, onSelect }: MatchCardProps) {
   return (
     <button
       type="button"
-      onClick={onSelect}
-      aria-label={`${matchLabel(round, match)}. ${ACTION[opens === "result" ? (match.state === "played" ? "change" : "enter") : opens]}`}
+      onClick={() => opener.onSelect(match)}
+      aria-label={`${matchLabel(round, match)}. ${actionText(action, match)}`}
       className={cn(frame, "hover:border-primary focus-visible:border-primary focus-visible:outline-hidden")}
     >
       {rows}

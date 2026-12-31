@@ -97,8 +97,7 @@ describe("without signing in", () => {
 
     await userEvent.click(screen.getByRole("tab", { name: "Groups" }));
     await click("Group 1");
-    await click(/^Group 1: Bob 2, Cat 0/);
-    await userEvent.click(within(sheet()).getByRole("button", { name: "View Stats" }));
+    await click("Group 1: Bob 2, Cat 0. View stats");
     expect((await screen.findAllByRole("button", { name: /^Back to Tournament/ }))[0]).toBeInTheDocument();
     expect(api.requests.map(({ path }) => path)).toEqual(expect.arrayContaining([`/public/tournaments/${ID}/champion`, `/public/tournaments/${ID}/matches/3/stats`]));
     expect(api.requests.every(({ path }) => path.startsWith("/public/"))).toBe(true);

@@ -18,7 +18,7 @@ import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import { useShare } from "@/hooks/use-share";
 import { type ChangeOutcome, useTournament } from "@/hooks/use-tournament";
 import { type BracketMatch, drawnPlayers, lineOf, scoringText, type Tournament, tournamentPath } from "@/lib/tournament";
-import { type Destination, findMatch, isWatchable } from "@/lib/tournament-boards";
+import { type Destination, findMatch, matchAction } from "@/lib/tournament-boards";
 import {
   allRounds,
   bullTies,
@@ -57,7 +57,8 @@ const nothing = () => {};
 /**
  * A tournament, for anyone signed in, kept up to date (spec: tournaments, D16, D18, D19, D21): a summary until its draw
  * is made, then its bracket (tournament-board-scoring, D29). Whoever runs it has a panel to manage it, and can enter
- * results and rename players; everyone else sees it read-only. If it's scored on boards, anyone can open a match and its stats.
+ * results and rename players; everyone else sees it read-only. If it's scored on boards, they can watch its live matches and open the
+ * stats of those that have been played.
  */
 export default function TournamentView(props: TournamentViewProps) {
   return <LoadedTournament {...props} loaded={useTournament(props.tournamentId)} />;
@@ -257,9 +258,6 @@ function Details({
   const isScored = tournament.scoring !== null;
   // Its creator, or someone they invited (spec: group-tournaments, D51).
   const isAdministrator = tournament.manage !== null;
-  // A live match of a tournament with live viewing is watched; but for whoever runs it, or isn't signed in, its sheet has the
-  // way to it.
-  const isWatched = (match: BracketMatch) => !isAdministrator && !isVisitor && isWatchable(tournament, match);
   // As last loaded, so what's open keeps up with the boards. A match whose player was taken back out of it closes.
   const found = selectedIndex === null ? undefined : findMatch(allRounds(tournament), selectedIndex);
   const selected = found?.match.state === "ready" || found?.match.state === "played" ? found : undefined;
@@ -283,8 +281,13 @@ function Details({
   const shownTab = groupStage === undefined ? "knockout" : (chosenTab ?? openedOn ?? openingTab(tournament));
   const canOpen = isScored || isAdministrator;
   const opener: MatchOpener = {
-    opens: (match) => (isWatched(match) ? "watch" : isScored ? "match" : "result"),
-    onSelect: (match) => (isWatched(match) ? onWatch(match.index) : setSelectedIndex(match.index)),
+    opens: (match) => matchAction(tournament, match, isVisitor),
+    onSelect: (match) => {
+      const action = matchAction(tournament, match, isVisitor);
+      if (action === "watch") onWatch(match.index);
+      else if (action === "stats") onViewStats(match.index);
+      else setSelectedIndex(match.index);
+    },
   };
   const isShowingMatches = shownTab === "now" || tournament.rounds.length > 0;
   const status = STATUS[phaseOf(tournament, new Date())];
@@ -513,7 +516,9 @@ function Details({
               ? "Select a match to enter its result."
               : isAdministrator
                 ? "Select a match to enter its result, move it to another board or put it on hold."
-                : "Select a match to see more about it."}
+                : tournament.scoring?.liveViewing === true
+                  ? "Select a live match to watch it, or a finished one to see its stats."
+                  : "Select a finished match to see its stats."}
           </p>
         )}
       </div>
@@ -526,12 +531,7 @@ function Details({
       )}
       {!isDrawn && <TournamentSummary tournament={tournament} />}
       {shownTab === "knockout" && tournament.rounds.length > 0 && (
-        <TournamentBracket
-          rounds={tournament.rounds}
-          onSelectMatch={canOpen ? opener.onSelect : undefined}
-          opens={isScored ? "match" : "result"}
-          isWatched={isWatched}
-        />
+        <TournamentBracket rounds={tournament.rounds} opener={opener} />
       )}
 
       {dialogs}

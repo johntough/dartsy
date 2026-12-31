@@ -38,8 +38,9 @@ interface TournamentMatchSheetProps {
 }
 
 /**
- * A match of a tournament scored on boards (spec: tournament-board-scoring, D16): who's in it and how it stands, and
- * its stats if a board scored it, for anyone. Whoever runs it can also enter or correct its result, put it on hold or
+ * A match of a tournament scored on boards (spec: tournament-board-scoring, D16), for those who run it: who's in it, how it
+ * stands, and its stats if a board scored it. For someone who isn't signed in, it's a live match, with the way to log in and
+ * watch it (spec: group-tournaments, D50). Whoever runs it can enter or correct its result, put it on hold or
  * back in the queue, move it to another board, and abandon it while it's being played. Only what's possible now is
  * offered; the match is the latest one loaded, so that changes while the sheet is open.
  */

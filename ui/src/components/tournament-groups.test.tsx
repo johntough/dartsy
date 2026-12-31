@@ -48,7 +48,7 @@ const rows = (table: HTMLElement) => within(table).getAllByRole("row").slice(1).
 const region = (name: string) => screen.getByRole("region", { name });
 const board = (number: number) => screen.getByRole("listitem", { name: `Board ${number}` });
 /** What's in a list or section, by its matches' names. */
-const matches = (within_: HTMLElement) => within(within_).getAllByRole("button").map((button) => button.getAttribute("aria-label"));
+const matches = (within_: HTMLElement) => [...within_.querySelectorAll("button[aria-label], [role=group][aria-label]")].map((card) => card.getAttribute("aria-label"));
 const sheet = () => screen.getByRole("alertdialog");
 
 describe("the Groups tab", () => {
@@ -120,14 +120,14 @@ describe("a group's page", () => {
     expect(screen.getAllByRole("table")).toHaveLength(1);
     expect(matches(region("Fixtures"))).toEqual([
       "Group 1: Ann 1, Cat 0. Live on Board 1. Watch live",
-      "Group 1: Ann against Bob. On hold. View match",
-      "Group 1: Cat against Dan. View match",
-      "Group 1: Bob against Dan. View match",
+      "Group 1: Ann against Bob. On hold",
+      "Group 1: Cat against Dan",
+      "Group 1: Bob against Dan",
     ]);
     expect(within(region("Fixtures")).getAllByText(/^Marker/).map((marker) => marker.textContent)).toEqual([
       expect.stringMatching(/^Marker: (Bob|Dan)$/), "Marker: Dan", "Marker: Bob", "Marker: Cat",
     ]);
-    expect(matches(region("Results"))).toEqual(["Group 1: Bob 2, Cat 0. View match", "Group 1: Ann 2, Dan 1. View match"]);
+    expect(matches(region("Results"))).toEqual(["Group 1: Bob 2, Cat 0", "Group 1: Ann 2, Dan 1"]);
     expect(within(region("Results")).queryByText(/Marker/)).toBeNull();
 
     await userEvent.click(screen.getAllByRole("button", { name: "Back to Groups" })[0]!);
@@ -171,6 +171,16 @@ describe("a group's page", () => {
     expect(screen.queryByRole("region", { name: "Results" })).toBeNull();
   });
 
+  it("opens a finished match's stats straight away for anyone who doesn't run it, and comes back", async () => {
+    await show(groupsTournament({ results: groupResults(), stats: { 3: historyMatch("m", "2026-12-11T20:00:00.000Z") } }), `${PATH}&group=1`);
+    await click("Group 1: Bob 2, Cat 0. View stats");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await userEvent.click((await screen.findAllByRole("button", { name: /^Back/ }))[0]!);
+    expect(await screen.findByRole("heading", { level: 1, name: "Group 1" })).toBeInTheDocument();
+    // One entered by hand has nothing to open.
+    expect(screen.getByRole("group", { name: "Group 1: Ann 2, Dan 0" })).toBeInTheDocument();
+  });
+
   it("is shared by its own link", async () => {
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     await show(groupsTournament(), `${PATH}&group=2`);
@@ -192,10 +202,10 @@ describe("On now", () => {
   it("has each board's match and marker, and the next", async () => {
     await show(groupsTournament({ schedule: { 3: live(1), 9: { state: "waiting", board: 2 } } }), `${PATH}&tab=now`);
 
-    expect(matches(board(1))).toEqual(["Group 1: Bob 1, Cat 0. Live on Board 1. Watch live", "Group 1: Ann against Dan. View match"]);
+    expect(matches(board(1))).toEqual(["Group 1: Bob 1, Cat 0. Live on Board 1. Watch live", "Group 1: Ann against Dan"]);
     expect(within(board(1)).getAllByText(/^Marker/).map((text) => text.textContent)).toEqual(["Marker: Ann", "Marker: Cat"]);
     expect(within(board(1)).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(["Now", "Next"]);
-    expect(matches(board(2))).toEqual(["Group 2: Fay against Gus. Waiting on Board 2. View match"]);
+    expect(matches(board(2))).toEqual(["Group 2: Fay against Gus. Waiting on Board 2"]);
     expect(within(board(2)).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)).toEqual(["Next"]);
     expect(screen.queryByRole("region", { name: "Waiting for a board" })).toBeNull();
 
@@ -211,8 +221,8 @@ describe("On now", () => {
   it("lists the knockout's matches that wait for a board", async () => {
     const scoring = { startingScore: 501, boardCount: 1, liveViewing: true as const };
     await show(groupsTournament({ results: groupResults(), scoring }), `${PATH}&tab=now`);
-    expect(matches(board(1))).toEqual(["Semi-finals: Ann against Fay. Waiting on Board 1. View match"]);
-    expect(matches(region("Waiting for a board"))).toEqual(["Semi-finals: Eve against Bob. View match"]);
+    expect(matches(board(1))).toEqual(["Semi-finals: Ann against Fay. Waiting on Board 1"]);
+    expect(matches(region("Waiting for a board"))).toEqual(["Semi-finals: Eve against Bob"]);
   });
 
   it("lists the matches on hold, for whoever runs it to put back", async () => {
@@ -249,15 +259,27 @@ describe("the Knockout tab", () => {
   });
 
   it("opens by itself once the groups have been played", async () => {
-    await show(groupsTournament({ results: groupResults() }));
+    await show(groupsTournament({ ...MINE, results: groupResults() }));
     expect(tab("Knockout")).toHaveAttribute("aria-selected", "true");
     expect(matches(screen.getByRole("group", { name: "The draw" }))).toEqual([
       "Semi-finals: Ann against Fay. Waiting on Board 1. View match",
       "Semi-finals: Eve against Bob. Waiting on Board 2. View match",
+      "Final: to be decided against to be decided",
     ]);
-    // Who marks it isn't in the bracket, but is on its sheet.
     await click(/Ann against Fay/);
     expect(within(sheet()).getByText("Marker: Hal")).toBeInTheDocument();
+  });
+
+  it("says who's due to mark each match until it starts, for anyone", async () => {
+    const markers = () => within(screen.getByRole("group", { name: "The draw" })).queryAllByText(/^Marker/).map((marker) => marker.textContent);
+    const cup = groupsTournament({ results: groupResults() });
+    await show(cup);
+    expect(markers()).toEqual(["Marker: Hal", "Marker: Dan", "Marker: loser of the later semi-final"]);
+
+    cup.schedule = { ...cup.schedule, 0: live(1) };
+    cup.version++;
+    act(() => window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(markers()).toEqual(["Marker: Dan", "Marker: loser of the later semi-final"]));
   });
 
   it("doesn't take the place of the groups while someone's reading them", async () => {
@@ -375,7 +397,7 @@ describe("for whoever runs it", () => {
     expect(await screen.findByRole("listitem", { name: "Board 3" })).toBeInTheDocument();
   });
 
-  it("opens the stats of a match a board scored, and comes back to the group", async () => {
+  it("opens the stats of a match a board scored from its sheet, and comes back to the group", async () => {
     await show(groupsTournament({ ...MINE, results: Array(15).fill(null).with(3, TOP), stats: { 3: historyMatch("m", "2026-12-11T20:00:00.000Z") } }), `${PATH}&group=1`);
     await openMatch(/Bob 2, Cat 0/);
     await userEvent.click(within(sheet()).getByRole("button", { name: "View Stats" }));
@@ -582,7 +604,7 @@ describe("choosing a marker, for whoever runs it (D42, D45)", () => {
 
   it("isn't offered to someone following", async () => {
     await show(groupsTournament(), `${PATH}&group=1`);
-    await click(/Ann against Bob/);
-    expect(within(sheet()).queryByRole("button", { name: /Marker/ })).toBeNull();
+    expect(screen.getByRole("group", { name: "Group 1: Ann against Bob" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Ann against Bob|Marker/ })).toBeNull();
   });
 });
