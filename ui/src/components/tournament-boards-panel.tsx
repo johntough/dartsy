@@ -46,7 +46,7 @@ export default function TournamentBoardsPanel({
   const [unpairing, setUnpairing] = useState<number | null>(null);
   const boardToPair = boards.find(({ board }) => board === pairing);
   // Each group has its own board until they've all been played (spec: group-tournaments, D20).
-  const isFixed = !areGroupsPlayed(tournament);
+  const isFixed = tournament.groupStage !== undefined && (tournament.status === "upcoming" || !areGroupsPlayed(tournament));
   const now = new Date();
 
   return (

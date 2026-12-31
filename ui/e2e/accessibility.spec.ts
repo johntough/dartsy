@@ -719,6 +719,47 @@ test.describe("a public tournament, signed out", () => {
   });
 });
 
+test("setting up a tournament with groups, on a small phone too", async ({ page, api }) => {
+  const size = page.viewportSize()!;
+  const check = async (name: string) => {
+    await page.setViewportSize(size);
+    await expectNoViolations(page, `setting up groups: ${name}`);
+    await page.setViewportSize({ width: 320, height: 568 });
+    const fits = () => page.evaluate(() => [document.documentElement, ...document.querySelectorAll("[role=alertdialog], [role=tab], main *:has(> button)")].every((element) => element.scrollWidth <= element.clientWidth));
+    await expect.poll(fits, name).toBe(true);
+    await page.screenshot({ path: test.info().outputPath(`setup-${name}-320.png`), fullPage: true });
+    await page.setViewportSize(size);
+  };
+  await page.goto("/tournaments/new");
+  await enterCode(page, TOURNAMENT_CODE);
+  await page.getByRole("radio", { name: "Groups, then knockout" }).check();
+  await check("details");
+  await page.getByRole("switch", { name: "Anyone with the link can view" }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: test.info().outputPath("setup-details-end.png") });
+  await page.getByRole("combobox", { name: "Venue" }).fill("The Crown");
+  await page.getByRole("combobox", { name: "Venue" }).press("Escape");
+  await page.getByLabel("Date").fill(dateLimits(new Date()).max);
+  await page.getByLabel("Time").fill("19:30");
+  await page.getByRole("button", { name: "Next" }).click();
+  const players = Array.from({ length: 24 }, (_, i) => `Player ${i + 1}`);
+  for (const name of players) {
+    await page.getByRole("textbox", { name: "Player name" }).fill(name);
+    await page.getByRole("textbox", { name: "Player name" }).press("Enter");
+  }
+  await check("players");
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText(/^24 players: 4 groups of 6/)).toBeVisible();
+  await check("groups");
+
+  api.tournaments = [groupsTournament({ creatorSubject: "sub-alice", players }, { groups: [], groupCount: 4 })];
+  await page.goto("/tournament?id=00000000-0000-4000-8000-000000000001");
+  await expect(page.getByText(/^Pair every board/)).toBeVisible();
+  await check("undrawn");
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await check("edit");
+});
+
 test("running a tournament's groups, on a small phone too", async ({ page, api }) => {
   const long = "Bartholomew Featherstonehaugh";
   const groups = [[long, "Wolfeschlegelsteinhausen", "Cat", "Dan"], ["Eve", "Fay", "Gus", "Hal"]];

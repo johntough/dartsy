@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { Trophy } from "lucide-react";
 import Choice from "@/components/choice";
 import CreationCodeInput from "@/components/creation-code-input";
+import TournamentFormatInput, { DEFAULT_FORMAT, StartingScoreInput, toFormat } from "@/components/tournament-format-input";
+import { TournamentGroupOptionsInput, TournamentSplitInput } from "@/components/tournament-groups-input";
 import TournamentPlayersInput from "@/components/tournament-players-input";
 import TournamentStartInput from "@/components/tournament-start-input";
 import { Button } from "@/components/ui/button";
@@ -18,11 +20,11 @@ import VenueCombobox from "@/components/venue-combobox";
 import { useCreationCode } from "@/hooks/use-creation-code";
 import { useToast } from "@/hooks/use-toast";
 import { hasStatus } from "@/lib/api-request";
+import { DEFAULT_GROUP_BEST_OF, DEFAULT_MAX_PLAYERS, type GroupSplit, MIN_GROUP_PLAYERS, splitFor } from "@/lib/group-setup";
 import {
-  type Format,
   MAX_BOARDS,
+  MAX_PLAYERS,
   MIN_PLAYERS,
-  STARTING_SCORES,
   TOURNAMENT_NAME_MAX_LENGTH,
   type Tournament,
   type Venue,
@@ -37,9 +39,8 @@ interface TournamentWizardProps {
   onCancel: () => void;
 }
 
-const STEP_NAMES = { 1: "Code", 2: "Name, venue, date and format", 3: "Players" };
+const STEP_NAMES = { 1: "Code", 2: "Name, venue, date and format", 3: "Players", 4: "Groups" };
 
-const DEFAULT_BEST_OF = 5;
 const DEFAULT_BOARDS = 4;
 
 const DRAW_ONLY = "Draw only";
@@ -54,6 +55,11 @@ const SCORING_NOTES: Record<string, string> = {
     "As Draw and scoring, and anyone signed in can watch a live match from the bracket, visit by visit. This can't be changed later, but the number of boards can.",
 };
 
+const TYPES = [
+  { hasGroups: false, name: "Knockout", note: "Lose a match and you're out." },
+  { hasGroups: true, name: "Groups, then knockout", note: "Everyone plays the others in their group, and the best go through. For 8 to 48 players, with a board for each group." },
+];
+
 /** "Tournament 16 Dec": a name to start from, which the creator will usually change. */
 function defaultName(): string {
   return `Tournament ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
@@ -61,24 +67,26 @@ function defaultName(): string {
 
 /**
  * Making a tournament (spec: tournaments, D1-D4, D24; tournament-board-scoring, D1, D27, D28; tournament-live-viewing,
- * D4; creation-codes, D11): the code that lets them, then its name, venue, date, time, format and whether its matches are
- * scored on boards, then its players. The draw comes later, from the tournament's own page. Going back from the players
+ * D4; creation-codes, D11; group-tournaments, D1-D4): the code that lets them, then its type, name, venue, date, time,
+ * format and whether its matches are scored on boards, then its players, then how they're split if it has groups. The draw comes later, from the tournament's own page. Going back from the players
  * keeps them. The tournament's ID is made when the wizard opens, so if the request fails after it was stored, trying again
  * returns the same tournament rather than making a second one.
  */
 export default function TournamentWizard({ onCreated, onCancel }: TournamentWizardProps) {
   const { toast } = useToast();
   const [tournamentId] = useState(() => crypto.randomUUID());
-  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const creationCode = useCreationCode("tournament");
   const [name, setName] = useState(defaultName);
   const [venueName, setVenueName] = useState("");
   const [venues, setVenues] = useState<Venue[] | null>(null);
   // Both empty to start with, so they're always a choice (D27).
   const [start, setStart] = useState<StartInputs>({ date: "", time: "" });
-  const [keepFormat, setKeepFormat] = useState(true);
-  const [bestOf, setBestOf] = useState(DEFAULT_BEST_OF);
-  const [rounds, setRounds] = useState({ earlierRounds: 3, quarterFinal: 5, semiFinal: 7, final: 9 });
+  const [hasGroups, setHasGroups] = useState(false);
+  const [groupOptions, setGroupOptions] = useState({ maxPlayers: DEFAULT_MAX_PLAYERS, bestOf: DEFAULT_GROUP_BEST_OF });
+  const [chosenSplit, setChosenSplit] = useState<GroupSplit | null>(null);
+  const [isPublic, setIsPublic] = useState(true);
+  const [format, setFormat] = useState(DEFAULT_FORMAT);
   const [scoringChoice, setScoringChoice] = useState(DRAW_ONLY);
   const [boardCount, setBoardCount] = useState(DEFAULT_BOARDS);
   const [startingScore, setStartingScore] = useState<number>(501);
@@ -108,7 +116,9 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
   const startsAt = toStartsAt(start);
   const canGoOn = trimmedName !== "" && venueChosen && startsAt !== null && startProblem === null;
 
-  const format: Format = keepFormat ? { kind: "fixed", bestOf } : { kind: "byRound", ...rounds };
+  const [fewest, most] = hasGroups ? [MIN_GROUP_PLAYERS, groupOptions.maxPlayers] : [MIN_PLAYERS, MAX_PLAYERS];
+  const hasEnough = players.length >= fewest && players.length <= most;
+  const lastStep = hasGroups ? 4 : 3;
 
   const submitCode = async () => {
     if (await creationCode.check()) setStep(2);
@@ -125,10 +135,14 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
           name: trimmedName,
           venueName: venue?.displayName ?? venueName.trim(),
           startsAt,
-          format,
+          format: toFormat(format),
           players,
           code: creationCode.code,
-          ...(isScored && {
+          ...(hasGroups && {
+            groupStage: { ...groupOptions, ...splitFor(players.length, chosenSplit)!, startingScore },
+            isPublic,
+          }),
+          ...(!hasGroups && isScored && {
             scoring: { startingScore, boardCount, ...(scoringChoice === LIVE_VIEWING && { liveViewing: true as const }) },
           }),
         }),
@@ -152,12 +166,37 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
         <div className="min-h-0 flex-1 overflow-y-auto">
           {/* Cancel and Back are at the bottom, with Next: a form's buttons, together. */}
           <ScreenHeading icon={Trophy} title="New Tournament" />
-          <StepBar step={step} of={3} name={STEP_NAMES[step]} />
+          <StepBar step={step} of={lastStep} name={STEP_NAMES[step]} />
           <CardContent className="px-4 pt-5 sm:px-6">
             {step === 1 ? (
               <CreationCodeInput kind="tournament" {...creationCode.input} onEnter={submitCode} />
             ) : step === 2 ? (
               <div className="space-y-6">
+                <fieldset className="space-y-2">
+                  <legend className="mb-2 text-lg font-medium">Type</legend>
+                  {TYPES.map((type) => (
+                    <label
+                      key={type.name}
+                      className="flex cursor-pointer items-start gap-3 rounded-md border p-4 has-checked:border-primary has-checked:bg-muted"
+                    >
+                      <input
+                        type="radio"
+                        name="tournamentType"
+                        checked={hasGroups === type.hasGroups}
+                        onChange={() => setHasGroups(type.hasGroups)}
+                        aria-label={type.name}
+                        aria-describedby={`type-${type.hasGroups}`}
+                        className="mt-1 h-5 w-5 shrink-0 accent-primary"
+                      />
+                      <span>
+                        <span className="block text-lg">{type.name}</span>
+                        <span id={`type-${type.hasGroups}`} className="block text-sm text-muted-foreground">
+                          {type.note}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
                 <div className="space-y-2">
                   <Label htmlFor="tournamentName" className="text-lg">
                     Tournament name
@@ -174,84 +213,75 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
                 </div>
                 <VenueCombobox venues={venues} value={venueName} onChange={setVenueName} />
                 <TournamentStartInput value={start} onChange={setStart} problem={startProblem} />
-                <div className="flex items-center justify-between gap-4 rounded-md border p-4">
-                  <Label htmlFor="keepFormat" className="text-lg">
-                    Keep format throughout tournament
-                  </Label>
-                  <Switch id="keepFormat" checked={keepFormat} onCheckedChange={setKeepFormat} />
-                </div>
-                {keepFormat ? (
-                  <BestOfSlider label="Best of" value={bestOf} onChange={setBestOf} large />
+                {hasGroups ? (
+                  <>
+                    <TournamentGroupOptionsInput
+                      value={{ ...groupOptions, format, startingScore }}
+                      onChange={({ format: nextFormat, startingScore: nextScore, ...options }) => {
+                        setFormat(nextFormat);
+                        setStartingScore(nextScore);
+                        setGroupOptions(options);
+                      }}
+                    />
+                    <div className="space-y-2 rounded-md border p-4">
+                      <div className="flex items-center justify-between gap-4">
+                        <Label htmlFor="isPublic" className="text-lg">
+                          Anyone with the link can view
+                        </Label>
+                        <Switch id="isPublic" checked={isPublic} onCheckedChange={setIsPublic} aria-describedby="isPublicNote" />
+                      </div>
+                      <p id="isPublicNote" className="text-sm text-muted-foreground">
+                        {isPublic
+                          ? "Once the draw is made, players' names and results are public. You can change this at any time."
+                          : "Only signed-in Dartsy players can see it. You can change this at any time."}
+                      </p>
+                    </div>
+                  </>
                 ) : (
-                  <div className="space-y-5">
-                    <BestOfSlider
-                      label="Earlier rounds"
-                      value={rounds.earlierRounds}
-                      onChange={(earlierRounds) => setRounds({ ...rounds, earlierRounds })}
-                    />
-                    <BestOfSlider
-                      label="Quarter-finals"
-                      value={rounds.quarterFinal}
-                      onChange={(quarterFinal) => setRounds({ ...rounds, quarterFinal })}
-                    />
-                    <BestOfSlider
-                      label="Semi-finals"
-                      value={rounds.semiFinal}
-                      onChange={(semiFinal) => setRounds({ ...rounds, semiFinal })}
-                    />
-                    <BestOfSlider label="Final" value={rounds.final} onChange={(final) => setRounds({ ...rounds, final })} />
-                    <p className="text-sm text-muted-foreground">
-                      Earlier rounds apply with 9 or more players, quarter-finals with 5 or more.
-                    </p>
-                  </div>
+                  <>
+                    <TournamentFormatInput value={format} onChange={setFormat} />
+                    <section aria-labelledby="scoringChoice" className="space-y-4 rounded-md border p-4">
+                      <h2 id="scoringChoice" className="text-lg font-medium">
+                        Scoring
+                      </h2>
+                      <Choice
+                        label="Scoring"
+                        options={[DRAW_ONLY, SCORED, LIVE_VIEWING]}
+                        value={scoringChoice}
+                        onChange={setScoringChoice}
+                        className="grid-cols-3"
+                        wrap
+                      />
+                      <p className="text-sm text-muted-foreground">{SCORING_NOTES[scoringChoice]}</p>
+                      {isScored && (
+                        <>
+                          <StartingScoreInput value={startingScore} onChange={setStartingScore} />
+                          <div className="space-y-2">
+                            <div className="flex items-baseline justify-between">
+                              <span className="text-lg">Boards</span>
+                              <span className="text-lg font-semibold">{boardCount}</span>
+                            </div>
+                            <Slider
+                              aria-label="Number of boards"
+                              value={[boardCount]}
+                              min={1}
+                              max={MAX_BOARDS}
+                              step={1}
+                              onValueChange={([next]) => setBoardCount(next!)}
+                              className="h-8"
+                            />
+                          </div>
+                        </>
+                      )}
+                    </section>
+                    <p className="text-sm text-muted-foreground">Tournaments are visible to all Dartsy players.</p>
+                  </>
                 )}
-                <section aria-labelledby="scoringChoice" className="space-y-4 rounded-md border p-4">
-                  <h2 id="scoringChoice" className="text-lg font-medium">
-                    Scoring
-                  </h2>
-                  <Choice
-                    label="Scoring"
-                    options={[DRAW_ONLY, SCORED, LIVE_VIEWING]}
-                    value={scoringChoice}
-                    onChange={setScoringChoice}
-                    className="grid-cols-3"
-                    wrap
-                  />
-                  <p className="text-sm text-muted-foreground">{SCORING_NOTES[scoringChoice]}</p>
-                  {isScored && (
-                    <>
-                      <div className="space-y-2">
-                        <span className="text-lg">Starting score</span>
-                        <Choice
-                          label="Starting score"
-                          options={STARTING_SCORES.map(String)}
-                          value={String(startingScore)}
-                          onChange={(score) => setStartingScore(Number(score))}
-                          className="grid-cols-4"
-                        />
-                      </div>
-                      <div className="space-y-2">
-                        <div className="flex items-baseline justify-between">
-                          <span className="text-lg">Boards</span>
-                          <span className="text-lg font-semibold">{boardCount}</span>
-                        </div>
-                        <Slider
-                          aria-label="Number of boards"
-                          value={[boardCount]}
-                          min={1}
-                          max={MAX_BOARDS}
-                          step={1}
-                          onValueChange={([next]) => setBoardCount(next!)}
-                          className="h-8"
-                        />
-                      </div>
-                    </>
-                  )}
-                </section>
-                <p className="text-sm text-muted-foreground">Tournaments are visible to all Dartsy players.</p>
               </div>
+            ) : step === 3 ? (
+              <TournamentPlayersInput players={players} onChange={setPlayers} min={fewest} max={most} isPublic={hasGroups && isPublic} />
             ) : (
-              <TournamentPlayersInput players={players} onChange={setPlayers} />
+              <TournamentSplitInput players={players.length} chosen={chosenSplit} onChoose={setChosenSplit} />
             )}
           </CardContent>
         </div>
@@ -259,9 +289,9 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
           <CardFooter className="flex justify-between gap-3 border-t p-4 sm:p-6">
             <Button
               variant="outline"
-              onClick={step === 1 ? onCancel : () => setStep(step === 3 ? 2 : 1)}
+              onClick={step === 1 ? onCancel : () => setStep((step - 1) as 1 | 2 | 3)}
               disabled={isCreating}
-              className="h-14 px-5 text-lg sm:px-8"
+              className="h-14 px-4 text-lg sm:px-8"
             >
               {step === 1 ? "Cancel" : "Back"}
             </Button>
@@ -273,11 +303,15 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
               <Button onClick={() => setStep(3)} disabled={!canGoOn} className="h-14 px-8 text-lg">
                 Next
               </Button>
+            ) : step < lastStep ? (
+              <Button onClick={() => setStep(4)} disabled={!hasEnough} className="h-14 px-8 text-lg">
+                Next
+              </Button>
             ) : (
               <Button
                 onClick={create}
-                disabled={players.length < MIN_PLAYERS || isCreating}
-                className="h-14 px-5 text-lg sm:px-8"
+                disabled={!hasEnough || isCreating}
+                className="h-14 min-w-0 px-3 text-lg sm:px-8"
               >
                 {isCreating ? "Creating…" : "Create Tournament"}
               </Button>
@@ -286,41 +320,5 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
         </div>
       </Card>
     </main>
-  );
-}
-
-interface BestOfSliderProps {
-  label: string;
-  value: number;
-  onChange: (value: number) => void;
-  /** The single best of, shown big as in the match wizard. */
-  large?: boolean;
-}
-
-/** Odd numbers of legs from 1 to 31, as the match wizard allows (D1). */
-function BestOfSlider({ label, value, onChange, large = false }: BestOfSliderProps) {
-  return (
-    <div className={large ? "space-y-6 pt-2 text-center" : "space-y-2"}>
-      {large ? (
-        <div className="space-y-2">
-          <h2 className="text-xl font-medium">{label}</h2>
-          <p className="text-7xl font-bold text-primary">{value}</p>
-        </div>
-      ) : (
-        <div className="flex items-baseline justify-between">
-          <span className="text-lg">{label}</span>
-          <span className="text-lg font-semibold">Best of {value}</span>
-        </div>
-      )}
-      <Slider
-        aria-label={large ? "Best of" : `${label}: best of`}
-        value={[value]}
-        min={1}
-        max={31}
-        step={2}
-        onValueChange={([next]) => onChange(next!)}
-        className="h-8"
-      />
-    </div>
   );
 }

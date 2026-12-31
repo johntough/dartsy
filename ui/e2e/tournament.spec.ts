@@ -329,6 +329,35 @@ test("follows a tournament with groups: its tables, a group's page, what's on no
   await expect(page.getByRole("button", { name: /^Semi-finals: Ann against Fay/ })).toBeVisible();
 });
 
+test("creates a tournament with groups, pairs its boards and makes the draw", async ({ page, api }) => {
+  await page.goto("/tournaments/new");
+  await enterCode(page, TOURNAMENT_CODE);
+  await page.getByRole("radio", { name: "Groups, then knockout" }).check();
+  await page.getByRole("combobox", { name: "Venue" }).fill("The Crown");
+  await page.getByRole("combobox", { name: "Venue" }).press("Escape");
+  await page.getByLabel("Date").fill(dateLimits(new Date()).max);
+  await page.getByLabel("Time").fill("19:30");
+  await page.getByRole("button", { name: "Next" }).click();
+  const name = page.getByRole("textbox", { name: "Player name" });
+  for (const typed of ["Ann", "Bob", "Cat", "Dan", "Eve", "Fay", "Gus", "Hal"]) {
+    await name.fill(typed);
+    await name.press("Enter");
+  }
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText(/^8 players: 2 groups of 4\./)).toBeVisible();
+  await page.getByRole("button", { name: "Create Tournament" }).click();
+
+  const draw = page.getByRole("button", { name: "Make the Draw" });
+  await expect(page.getByText("Not paired yet: Board 1, Board 2.")).toBeVisible();
+  await expect(draw).toBeDisabled();
+  const now = new Date().toISOString();
+  api.tournaments.at(-1)!.paired = { 1: { pairedAt: now, lastSeenAt: now }, 2: { pairedAt: now, lastSeenAt: now } };
+  await page.reload();
+  await draw.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Make the Draw" }).click();
+  await expect(page.getByRole("table", { name: "Group 2" })).toBeVisible();
+});
+
 test("runs a tournament with groups: chooses a marker, removes a player, and records nearest the bull", async ({ page, api }) => {
   // Ann, Bob and Cat beat each other in a circle once the last match, Ann against Cat, is entered.
   const cup = groupsTournament({ tournamentId: ID, creatorSubject: "sub-alice", results: groupResults().with(7, null) });

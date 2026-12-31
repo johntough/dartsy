@@ -2,7 +2,7 @@ import { newMatch } from "@/lib/match-requests";
 import type { Result, Side } from "@/lib/tournament";
 import type { Destination } from "@/lib/tournament-boards";
 import type { CreateTournamentRequest, TournamentEdit } from "@/lib/tournament-requests";
-import { chooseInGroupStage, publicAnswer, recordInGroupStage, removeFromGroupStage, renameSeat } from "@/test/fake-groups";
+import { chooseInGroupStage, drawGroupStage, publicAnswer, recordInGroupStage, removeFromGroupStage, undrawnGroups, renameSeat } from "@/test/fake-groups";
 import { normaliseKey } from "@/lib/venues";
 import { answerLeagues, type FakeLeague } from "@/test/fake-leagues";
 import {
@@ -415,6 +415,7 @@ export class FakeMatchEngine {
         format: request.format,
         players: request.players,
         ...(request.scoring && { scoring: request.scoring }),
+        ...(request.groupStage && { ...undrawnGroups(request.players, request.groupStage), isPublic: request.isPublic ?? true }),
         lines: [],
         results: [],
         version: 1,
@@ -491,11 +492,16 @@ export class FakeMatchEngine {
     if (method === "PUT" && segments.length === 2) {
       if (tournament.players === undefined) return json({ message: "Bad Request" }, 400);
       Object.assign(tournament, { startsAt: change.startsAt, players: change.players });
+      if (change.groupStage) Object.assign(tournament, { format: change.format, ...undrawnGroups(change.players!, change.groupStage) });
     } else if (method === "POST" && segments[2] === "draw") {
       if (tournament.players === undefined) return json({ message: "Bad Request" }, 400);
-      tournament.lines = drawInOrder(tournament.players);
-      tournament.results = Array(tournament.lines.length - 1).fill(null);
-      delete tournament.players;
+      if (tournament.groupStage) {
+        drawGroupStage(tournament);
+      } else {
+        tournament.lines = drawInOrder(tournament.players);
+        tournament.results = Array(tournament.lines.length - 1).fill(null);
+        delete tournament.players;
+      }
     } else if (method === "PUT" && segments[2] === "boards") {
       tournament.scoring!.boardCount = change.boardCount!;
     } else if (method === "PUT" && segments[2] === "visibility") {

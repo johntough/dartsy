@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import sharp from "sharp";
 import { historyMatch, LEAGUE_CODE, TOURNAMENT_CODE } from "../src/test/fake-match-engine";
 import { fakeLeague, fakeResult, type FakeSeason, SEASON_ID } from "../src/test/fake-leagues";
+import { groupsTournament } from "../src/test/fake-groups";
 import { fakeTournament } from "../src/test/fake-tournaments";
 import { fixturesPath } from "../src/lib/league";
 import { dateLimits } from "../src/lib/tournament-time";
@@ -153,6 +154,16 @@ for (const dark of [false, true]) {
         await player.press("Enter");
       }
       await take(page, "tournament-players", 600);
+    });
+
+    test("a tournament with groups", async ({ page, api }) => {
+      const names = [["Chris L", "Priya S", "Sam W", "Jo B"], ["Dev P", "Alex M", "Rosa K", "Tom H"]];
+      const results = Array(15).fill(null).fill({ top: 2, bottom: 1 }, 3, 7).fill({ top: 2, bottom: 0 }, 9, 12);
+      const totals = Object.fromEntries([3, 4, 5, 6, 9, 10, 11].map((i) => [i, { top: [1002, 48 + i] as [number, number], bottom: [880, 54 + i] as [number, number] }]));
+      api.tournaments = [groupsTournament({ tournamentId: ID, name: "Friday Groups", results }, { groups: names, totals })];
+      await page.goto(`/tournament?id=${ID}`);
+      await expect(page.getByRole("table", { name: "Group 2" })).toBeVisible();
+      await take(page, "tournament-groups", 780);
     });
 
     test("a board", async ({ page, api }) => {

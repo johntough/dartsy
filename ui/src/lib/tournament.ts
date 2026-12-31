@@ -174,8 +174,8 @@ const TournamentSchema = z
     players: z.array(z.string()),
     /** Empty before the draw, and until the groups are decided if it has them. */
     rounds: z.array(RoundSchema),
-    /** Only for a tournament with groups before its knockout (spec: group-tournaments). No groups before the draw. */
-    groupStage: z.object({ groupCount: z.number(), advancing: z.number(), bestOf: z.number(), groups: z.array(GroupSchema) }).optional(),
+    /** Only for a tournament with groups before its knockout (spec: group-tournaments). No groups before the draw. `maxPlayers` only matters before it, so it isn't public. */
+    groupStage: z.object({ maxPlayers: z.number().optional(), groupCount: z.number(), advancing: z.number(), bestOf: z.number(), groups: z.array(GroupSchema) }).optional(),
     /** With groups only: whether anyone with the link can view it once it's drawn, without signing in (D30). */
     isPublic: z.boolean().optional(),
     /** Null for a draw-only tournament. `liveViewing`: its live matches can be watched (spec: tournament-live-viewing). */

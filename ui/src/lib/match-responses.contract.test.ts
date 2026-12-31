@@ -448,7 +448,7 @@ describe("tournament-service's responses, read by the UI", () => {
   it("a tournament with groups: its tables, matches and markers, then its knockout, and its boards' next matches", async () => {
     const players = ["Ann", "Bob", "Cat", "Dan", "Eve", "Fay", "Gus", "Hal"];
     const groupStage = { maxPlayers: 24, groupCount: 2, advancing: 2, bestOf: 1, startingScore: 501 };
-    const undrawn = readTournament(await call("POST", "/tournaments", {
+    let undrawn = readTournament(await call("POST", "/tournaments", {
       tournamentId: ID,
       name: "Friday Groups",
       venueName: "The Crown",
@@ -456,9 +456,16 @@ describe("tournament-service's responses, read by the UI", () => {
       format: { kind: "fixed", bestOf: 1 },
       players,
       groupStage,
+      isPublic: true,
       code: TOURNAMENT_CODE,
-    }));
+    } satisfies CreateTournamentRequest));
     expect(undrawn).toMatchObject({ status: "upcoming", groupStage: { groupCount: 2, groups: [] } });
+    // Everything about the groups can be changed until the draw.
+    const { startsAt: start } = undrawn;
+    const edit = { startsAt: start, players, format: { kind: "fixed", bestOf: 1 }, groupStage: { ...groupStage, maxPlayers: 12, startingScore: 301 } } satisfies TournamentEdit;
+    const edited = readTournament(await call("PUT", `/tournaments/${ID}`, { ...edit, expectedVersion: undrawn.version }));
+    expect(edited).toMatchObject({ groupStage: { maxPlayers: 12 }, scoring: { startingScore: 301 }, isPublic: true });
+    undrawn = readTournament(await call("PUT", `/tournaments/${ID}`, { ...edit, groupStage, expectedVersion: edited.version }));
     const tokens: string[] = [];
     for (const board of [1, 2]) {
       const pairing = readPairing(await call("POST", `/tournaments/${ID}/boards/${board}/pairing`));
@@ -510,7 +517,7 @@ describe("tournament-service's responses, read by the UI", () => {
     expect({ ...open, boards: undefined }).toEqual({
       ...tournament,
       ...unsent,
-      groupStage: { ...tournament.groupStage!, groups: tournament.groupStage!.groups.map((group) => ({ ...group, bulls: [] })) },
+      groupStage: { ...tournament.groupStage!, maxPlayers: undefined, groups: tournament.groupStage!.groups.map((group) => ({ ...group, bulls: [] })) },
     });
     const setVisibility = (isPublic: boolean) => call("PUT", `/tournaments/${ID}/visibility`, { isPublic, expectedVersion: tournament.version });
     tournament = readTournament(await setVisibility(false));

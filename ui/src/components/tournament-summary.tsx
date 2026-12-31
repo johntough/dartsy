@@ -22,7 +22,7 @@ export default function TournamentSummary({ tournament }: { tournament: Tourname
             </li>
           )}
           {formatLines(tournament.format, knockoutPlayers).map((line) => (
-            <li key={line}>{line}</li>
+            <li key={line}>{groupStage !== undefined && tournament.format.kind === "fixed" ? `Knockout: best of ${tournament.format.bestOf}` : line}</li>
           ))}
           {tournament.scoring !== null && <li>{scoringText(tournament.scoring)}</li>}
         </ul>
