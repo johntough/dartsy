@@ -1,6 +1,6 @@
 # Spec: Group tournaments (round-robin groups, then a knockout)
 
-**Status:** Agreed with the user 2026-12-30. Rollout steps 1, 2 and 4 are built. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*), `specs/tournament-live-viewing.md` (LV-D*n*) and `specs/leagues.md` (L-D*n*).
+**Status:** Agreed with the user 2026-12-30. Rollout steps 1 to 4 are built. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*), `specs/tournament-live-viewing.md` (LV-D*n*) and `specs/leagues.md` (L-D*n*).
 
 ## Goal
 
@@ -275,10 +275,15 @@ Each PR can be merged alone. The new type stays hidden in the wizard until PR 7.
 2. **tournament-service: groups.** Setup, draw, tables, knockout places and results by hand. As built:
    - The orders of play, with their markers, are fixed lists in `group-draw.ts`, as they number the matches.
    - Creating one needs 8 players who fit the groups, not only the draw. The edit (D5) takes the players, date, groups, starting score and both formats, but not the name or venue, as for a knockout today.
-   - Players level for a place that goes through hold the knockout back, and are listed as `level` in the group. **Until step 3 there's no average or nearest the bull to separate them.**
-   - Group matches don't go on boards until step 3. The knockout's do, as today.
+   - Players level for a place that goes through hold the knockout back, and are listed as `level` in the group.
    - The champion's run includes their group matches (D25), marked `isLost` for any they lost.
-3. **tournament-service: boards.** Scheduling, moving matches between boards, averages, nearest the bull, markers and removing a player.
+3. **tournament-service: boards.** Scheduling, moving matches between boards, averages, nearest the bull, markers and removing a player. As built:
+   - Matches put on boards automatically never take anyone who's playing or marking elsewhere. **The director's move can take someone who's marking** (D34): otherwise a group of 4 could never use a second board. The match they were marking then gets a substitute, or "Marker needed".
+   - Averages (D12) separate players only if all of those level have one. Head to head isn't tried again after them.
+   - A bull is kept only while exactly the same players are level, and recording it again replaces it (D35, D37).
+   - A removed player's matches show as void, and their stored results are kept (D15). Someone who's marking can be removed; someone in a live match can't.
+   - In the knockout, a substitute marker is whoever went out last, but not by a walkover.
+   - `PUT …/bull` takes the players' seats, best first, and `PUT …/marker` a seat or `volunteer`. All three new routes take `expectedVersion`.
 4. **Administrators**, server and UI. It needs nothing from the other steps, so it can come sooner, and helps today's knockouts at once. (Built second, sharing leagues' screens for administrators and invitations.)
 5. **UI: following.** The three tabs and the group page.
 6. **Public viewing.** Routes, page and switch.

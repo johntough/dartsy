@@ -98,8 +98,8 @@ caught, as a comment.
 ### tournament-service
 
 The same commands as match-engine, and coverage and mutation tests with the same rules (`tournament`,
-the other `tournament-*` files but the repository, the `board-*` ones but theirs, the `group-*` ones, `knockout-places`
-and `venue` are mutated).
+the other `tournament-*` files but the repository, the `board-*` ones but theirs, the `group-*` ones, `knockout-places`,
+`markers` and `venue` are mutated).
 
 - **`handler.test.ts`**: every tournament and venue route, driven by API Gateway events, over in-memory fakes.
 - **`tournament-draw.test.ts`, `tournament-bracket.test.ts`, `venue.test.ts`, `tournament.test.ts`**: tournaments
@@ -120,8 +120,10 @@ and `venue` are mutated).
   The repository's contract (`tournament-repository-contract.ts`) runs against the fake and DynamoDB Local.
 - **`group-*.test.ts`, `knockout-places.test.ts`, `tournament-matches.test.ts`**: groups, then a knockout
   (`specs/group-tournaments.md`): how many groups fit; the draw and the order of play for each size of group; tables,
-  and who is level for a place that goes through; who meets whom in the knockout, once every group is decided; what can
-  still be changed; and a whole tournament from creation to champion.
+  with averages and nearest the bull, and who is level for a place that goes through; who meets whom in the knockout, once
+  every group is decided; which board each match goes on and who marks it; removing a player; what can still be changed;
+  and a whole tournament from creation to champion. `group-schedule.simulation.test.ts` plays tournaments of 8 to 48 at
+  random, checking that nobody is ever in two places; the mutation tests leave it out, as it's slow.
 - **`tournament-schedule.test.ts`, `tournament-scoring-items.test.ts`**: which match goes on which board, after every
   kind of change and through a whole tournament; and how a board's stored item is read.
 - **`board-access.test.ts`, `board-service.test.ts`, `board-match.test.ts`**: the devices that score boards. Pairing

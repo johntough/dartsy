@@ -9,7 +9,7 @@ import { TournamentService } from '../src/tournament';
 import { LiveMatchService } from '../src/tournament-live';
 import { TournamentStatsService } from '../src/tournament-stats';
 import { type EventOptions, apiEvent } from './events';
-import { FakeBoardRepository, FakeCreatorNames, FakeTournamentRepository, RecordingPublisher, storedCode } from './fakes';
+import { FakeBoardRepository, FakeCreatorNames, FakeTournamentRepository, RecordingPublisher, groupTournament, groupsPlayed, storedCode } from './fakes';
 import { afterLegs } from './played-match';
 
 /*
@@ -315,6 +315,30 @@ describe('tournaments', () => {
     expect(response.statusCode).toBe(200);
     expect(bodyOf(response).rounds[0].matches[0].bottom).toBe('Rob');
     expect((await call('PUT', `/tournaments/${ID}/players/1`, { body: { name: '', expectedVersion: 3 } })).statusCode).toBe(400);
+  });
+
+  it("records nearest the bull, chooses a marker and removes a player, for whoever runs a tournament with groups", async () => {
+    tournaments.store(groupTournament({ tournamentId: ID }));
+    const send = (method: string, path: string, body: object, subject = 'alice') => call(method, `/tournaments/${ID}/${path}`, { subject, body });
+
+    const marked = await send('PUT', 'matches/3/marker', { marker: 'volunteer', expectedVersion: 1 });
+    expect(marked.statusCode).toBe(200);
+    expect(bodyOf(marked).groupStage.groups[0].matches[0].marker).toEqual({ kind: 'volunteer' });
+    const removed = await send('DELETE', 'players/3', { expectedVersion: 2 });
+    expect(removed.statusCode).toBe(200);
+    expect(bodyOf(removed).groupStage.groups[0].removed).toEqual([{ seat: 3, name: 'Dan' }]);
+    for (const [method, path, body] of [['PUT', 'matches/3/marker', { marker: 0 }], ['DELETE', 'players/2', {}], ['PUT', 'groups/1/bull', { seats: [0, 1] }]] as const) {
+      expect((await send(method, path, { ...body, expectedVersion: 3 }, 'bob')).statusCode).toBe(403);
+      expect((await send(method, path, body)).statusCode).toBe(400);
+      expect((await send(method, path, { ...body, expectedVersion: 1 })).statusCode).toBe(409);
+    }
+
+    // Ann, Bob and Cat beat each other in a circle.
+    const results = groupsPlayed(groupTournament()).with(7, { top: 0, bottom: 2 });
+    tournaments.store(groupTournament({ tournamentId: ID, results }));
+    const decided = await send('PUT', 'groups/1/bull', { seats: [2, 1, 0], expectedVersion: 1 });
+    expect(decided.statusCode).toBe(200);
+    expect(bodyOf(decided).rounds[0].matches[0].top).toBe('Cat');
   });
 
   it('DELETE /tournaments/{tournamentId} deletes for the creator only', async () => {

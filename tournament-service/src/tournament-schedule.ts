@@ -15,23 +15,27 @@ export type Destination = 'queue' | 'hold' | { board: number };
  * board, lowest first, gets the next ready match, in round order and from the top.
  */
 export function reschedule(matches: readonly BracketMatch[], scoring: Scoring): Scoring {
+  const { schedule, held } = stillReady(matches, scoring);
+  const taken = new Set(Object.values(schedule).map((entry) => entry.board));
+  const free = boardNumbers(scoring.boardCount).filter((board) => !taken.has(board));
+  // In match order, which is round order and then top to bottom.
+  const queue = matches.filter(({ state, index }) => state === 'ready' && !(index in schedule) && !held.includes(index)).map(({ index }) => index);
+  for (const [place, board] of free.entries()) {
+    const index = queue[place];
+    if (index !== undefined) schedule[index] = { board, state: 'waiting' };
+  }
+  return { ...scoring, schedule, held };
+}
+
+/** What's on the boards and on hold, without the matches that aren't ready any more or are waiting on a closed board. */
+export function stillReady(matches: readonly BracketMatch[], scoring: Scoring): Pick<Scoring, 'schedule' | 'held'> {
   const ready = new Set(matches.filter((match) => match.state === 'ready').map((match) => match.index));
   const schedule = Object.fromEntries(
     Object.entries(scoring.schedule).filter(
       ([index, entry]) => ready.has(Number(index)) && (entry.state === 'live' || entry.board <= scoring.boardCount),
     ),
   );
-  const held = scoring.held.filter((index) => ready.has(index));
-
-  const taken = new Set(Object.values(schedule).map((entry) => entry.board));
-  const free = boardNumbers(scoring.boardCount).filter((board) => !taken.has(board));
-  // In match order, which is round order and then top to bottom.
-  const queue = [...ready].filter((index) => !(index in schedule) && !held.includes(index));
-  for (const [place, board] of free.entries()) {
-    const index = queue[place];
-    if (index !== undefined) schedule[index] = { board, state: 'waiting' };
-  }
-  return { ...scoring, schedule, held };
+  return { schedule, held: scoring.held.filter((index) => ready.has(index)) };
 }
 
 /**

@@ -5,7 +5,7 @@ import type { LiveEvent, LivePublisher } from '../src/board-live';
 import type { BoardRepository, BoardWrite, PairedBoard, VisitsWrite } from '../src/board-service';
 import type { CreatorNames } from '@dartsy/shared/creator-names';
 import { type DiscardedScores, type ListRange, type TournamentRepository, type TournamentSummary, startOrder, toSummary } from '../src/tournament';
-import type { GroupStage } from '../src/group-setup';
+import { type GroupStage, undrawnStage } from '../src/group-setup';
 import type { BoardStatus, Result, Scoring, StoredTournament, TournamentStatus } from '../src/tournament-bracket';
 import { groupsOf } from '../src/tournament-matches';
 import type { Rng } from '../src/tournament-draw';
@@ -59,7 +59,7 @@ export function scoringOf(change: Partial<Scoring> = {}): Scoring {
 export function groupTournament(change: Partial<StoredTournament> = {}, stage: Partial<GroupStage> = {}): StoredTournament {
   const groups = [['Ann', 'Bob', 'Cat', 'Dan'], ['Eve', 'Fay', 'Gus', 'Hal']];
   return storedTournament({
-    groupStage: { maxPlayers: 24, groupCount: 2, advancing: 2, bestOf: 3, groups, ...stage },
+    groupStage: { ...undrawnStage({ maxPlayers: 24, groupCount: 2, advancing: 2, bestOf: 3 }), groups, ...stage },
     lines: [],
     results: Array(15).fill(null),
     playerCount: 8,
