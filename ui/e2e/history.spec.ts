@@ -49,6 +49,18 @@ test("opens a past match from the Stats tab and shows it leg by leg", async ({ p
   // The Back at the bottom, beneath the legs.
   await page.getByRole("button", { name: "Back to History" }).last().click();
   await expect(matches).toHaveCount(2);
+  // And with the browser's own Back, which a phone's gesture is.
+  await matches.first().click();
+  await expect(page.getByRole("heading", { name: "Leg 1" })).toBeVisible();
+  await page.goBack();
+  await expect(matches).toHaveCount(2);
+  // A refresh stays on the match.
+  await matches.first().click();
+  await expect(page.getByRole("heading", { name: "Leg 1" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Leg 1" })).toBeVisible();
+  await page.getByRole("button", { name: "Back to History" }).last().click();
+  await expect(matches).toHaveCount(2);
   // The Back at the top of the list, reached without scrolling past it.
   await page.getByRole("button", { name: "Back", exact: true }).first().click();
   await expect(page.getByRole("button", { name: "Lifetime Stats" })).toBeVisible();
