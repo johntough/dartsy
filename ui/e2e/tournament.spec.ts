@@ -199,20 +199,25 @@ test("opens a match's stats with nothing else shown in between", async ({ page, 
   await page.goto(`${APP_URL}tournament?id=${ID}`);
   const match = page.getByRole("button", { name: "Semi-finals: Ann 2, Bob 1. View stats" });
   await expect(match).toBeVisible();
-  // What's showing each time the browser draws.
+  // What's showing each time the browser draws, until it's the stats.
   await page.evaluate(() => {
     const seen: string[] = [];
     Object.assign(window, { seen });
     const look = () => {
       const shown = [...document.querySelectorAll("h1")].filter((heading) => heading.checkVisibility()).map((heading) => heading.textContent).join(" + ");
       if (seen.at(-1) !== shown) seen.push(shown);
-      requestAnimationFrame(look);
+      if (!shown.endsWith("vs Bob")) requestAnimationFrame(look);
     };
     look();
   });
+  // Held for several draws, so a loading card would be seen, but not for so long that there should be one.
+  const release = api.hold("GET", /stats$/);
   await match.click();
+  await page.waitForTimeout(100);
+  release();
   await expect(page.getByRole("heading", { level: 1, name: /vs Bob$/ })).toBeVisible();
-  expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(["Friday Knockout", "Won 2–1 vs Bob"]);
+  // The stats can be there before the next draw is noted. Anything seen in between stays in the list, and fails this.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(["Friday Knockout", "Won 2–1 vs Bob"]);
 });
 
 test("watches someone else's match from the bracket as its board scores it, visit by visit", async ({ page, api }) => {
