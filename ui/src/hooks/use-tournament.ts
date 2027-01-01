@@ -14,12 +14,14 @@ import {
   moveMatch,
   recordBull,
   recordResult,
+  register,
   removePlayer,
   renamePlayer,
   setBoardCount,
   setVisibility,
   type TournamentEdit,
   unpairBoard,
+  withdraw,
 } from "@/lib/tournament-requests";
 import type { Destination } from "@/lib/tournament-boards";
 
@@ -56,6 +58,8 @@ export function useTournament(tournamentId: string, isPublic = false) {
   const [isSaving, setIsSaving] = useState(false);
   // A refresh that started before a change finished mustn't put the older copy back.
   const latestVersion = useRef(0);
+  // Nor one that started before the player registered or withdrew, which don't change the version.
+  const ownChanges = useRef(0);
 
   const show = useCallback((tournament: Tournament) => {
     if (tournament.version < latestVersion.current) return;
@@ -64,8 +68,10 @@ export function useTournament(tournamentId: string, isPublic = false) {
   }, []);
 
   const load = useCallback(async () => {
+    const before = ownChanges.current;
     try {
-      show(await (isPublic ? fetchPublicTournament : fetchTournament)(tournamentId));
+      const loaded = await (isPublic ? fetchPublicTournament : fetchTournament)(tournamentId);
+      if (before === ownChanges.current) show(loaded);
     } catch (error) {
       console.error("Couldn't load the tournament", error);
       // Once it's shown, a failed refresh leaves it showing: the next one will catch up.
@@ -126,9 +132,34 @@ export function useTournament(tournamentId: string, isPublic = false) {
     }
   };
 
+  /**
+   * The player's own registration (spec: tournament-registration, D33): made from no version, so there's no out-of-date
+   * copy. "refused": a 409, which is for the name. Anything else may be because it has filled up, closed or been drawn, so
+   * it's loaded again.
+   */
+  const changeOwn = async (what: string, send: () => Promise<Tournament>): Promise<"saved" | "refused" | "failed"> => {
+    setIsSaving(true);
+    try {
+      const changed = await send();
+      ownChanges.current++;
+      show(changed);
+      return "saved";
+    } catch (error) {
+      console.error(`Couldn't ${what}`, error);
+      await load();
+      if (hasStatus(error, 409)) return "refused";
+      toast({ title: `Couldn't ${what}`, description: "Check the tournament and try again.", variant: "destructive" });
+      return "failed";
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   return {
     state,
     isSaving,
+    register: (name: string) => changeOwn("Register You", () => register(tournamentId, name)),
+    withdraw: () => changeOwn("Withdraw", () => withdraw(tournamentId)),
     retry,
     /** Loads it again now. */
     refresh: load,

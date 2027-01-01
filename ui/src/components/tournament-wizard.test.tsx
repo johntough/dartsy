@@ -323,7 +323,19 @@ describe("TournamentWizard", () => {
       await toPlayers();
       await click("Create Tournament");
       await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
-      expect(onCreated.mock.calls[0]![0]).toMatchObject({ players: [], playerCount: 0, registration: { maxPlayers: 32, isOpen: false } });
+      expect(onCreated.mock.calls[0]![0]).toMatchObject({ players: [], playerCount: 0, registration: { maxPlayers: 32, isOpen: true } });
+    });
+
+    it("can be left for only its director to add players to", async () => {
+      await renderWizard();
+      await toPlayers();
+      const open = () => screen.getByRole("switch", { name: "Players can register" });
+      expect(open()).toHaveAccessibleDescription(/^Anyone signed in to Dartsy can put their name down/);
+      await userEvent.click(open());
+      expect(open()).toHaveAccessibleDescription(/^Only you, and any administrators you invite, can add players/);
+      await click("Create Tournament");
+      await waitFor(() => expect(api.tournaments).toHaveLength(2));
+      expect(api.tournaments[1]!.isRegistrationOpen).toBe(false);
     });
 
     it("takes no more than the maximum, and says so if it's lowered below those entered", async () => {
@@ -368,6 +380,7 @@ describe("TournamentWizard", () => {
         format: { kind: "byRound", earlierRounds: 3, quarterFinal: 5, semiFinal: 7, final: 9 },
         players: ["Ann", "Bob", "Cat", "Dan", "Eve"],
         maxPlayers: 32,
+        isRegistrationOpen: true,
         code: TOURNAMENT_CODE,
       });
       expect(onCreated.mock.calls[0]![0]).toMatchObject({ name: "Friday Cup", playerCount: 5, isCreator: true, status: "upcoming", rounds: [] });
@@ -531,6 +544,7 @@ describe("TournamentWizard", () => {
         startsAt: expect.any(String),
         format: { kind: "fixed", bestOf: 5 },
         players: EIGHT,
+        isRegistrationOpen: true,
         code: TOURNAMENT_CODE,
         groupStage: { maxPlayers: 24, groupCount: 2, advancing: 2, bestOf: 3, startingScore: 501 },
         isPublic: true,

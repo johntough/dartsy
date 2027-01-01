@@ -9,6 +9,7 @@ import { BullDialog, BullPrompts, RemovePlayerDialog } from "@/components/tourna
 import TournamentManagePanel from "@/components/tournament-manage-panel";
 import TournamentMatchSheet from "@/components/tournament-match-sheet";
 import TournamentMatchStats from "@/components/tournament-match-stats";
+import TournamentRegistration from "@/components/tournament-registration";
 import TournamentResultDialog from "@/components/tournament-result-dialog";
 import TournamentScreen from "@/components/tournament-screen";
 import TournamentSummary from "@/components/tournament-summary";
@@ -44,6 +45,8 @@ export interface TournamentViewProps {
   onAdministrators?: () => void;
   /** Opens who's in it, before the draw (spec: tournament-registration, D16). */
   onPlayers?: () => void;
+  /** The signed-in player's, to register with. */
+  playerName?: string;
   /** Which tab of one with groups is showing, or which group's page (spec: group-tournaments, D26, D49), from the address. */
   tab?: string | null;
   group?: string | null;
@@ -89,6 +92,7 @@ export function LoadedTournament({
   onWatch = nothing,
   onAdministrators = nothing,
   onPlayers = nothing,
+  playerName = "",
   tab = null,
   group = null,
   isWinner = false,
@@ -101,7 +105,7 @@ export function LoadedTournament({
   onWinner = nothing,
   onBackToTournament = nothing,
 }: LoadedTournamentProps) {
-  const { state, isSaving, retry, refresh, makeDraw, edit, saveResult, rename, remove, setBoardCount, moveMatch, recordBull, chooseMarker, removePlayer, setVisibility, unpair } =
+  const { state, isSaving, retry, refresh, makeDraw, edit, saveResult, rename, remove, setBoardCount, moveMatch, recordBull, chooseMarker, removePlayer, setVisibility, unpair, register, withdraw } =
     loaded;
   // The stats take the page's place once they've loaded, so nothing else flashes up in between. From a link there's no
   // page to keep: they're shown as loading.
@@ -222,6 +226,9 @@ export function LoadedTournament({
           onWatch={onWatch}
           onAdministrators={onAdministrators}
           onPlayers={onPlayers}
+          playerName={playerName}
+          onRegister={register}
+          onWithdraw={withdraw}
           tab={isTournamentTab(tab) ? tab : null}
           group={shownGroup}
           onTab={onTab}
@@ -256,6 +263,9 @@ interface DetailsProps {
   onWatch: (matchIndex: number) => void;
   onAdministrators: () => void;
   onPlayers: () => void;
+  playerName: string;
+  onRegister: ReturnType<typeof useTournament>["register"];
+  onWithdraw: ReturnType<typeof useTournament>["withdraw"];
   tab: TournamentTab | null;
   group: number | null;
   onTab: (tab: TournamentTab) => void;
@@ -292,6 +302,9 @@ function Details({
   onWatch,
   onAdministrators,
   onPlayers,
+  playerName,
+  onRegister,
+  onWithdraw,
   tab,
   group,
   onTab,
@@ -515,6 +528,16 @@ function Details({
           <span className={`rounded-full px-3 py-1 text-sm font-semibold ${status.className}`}>{status.label}</span>
           {shareButton}
         </div>
+        {tournament.registration !== null && (
+          <TournamentRegistration
+            tournament={tournament}
+            registration={tournament.registration}
+            playerName={playerName}
+            isSaving={isSaving}
+            onRegister={onRegister}
+            onWithdraw={onWithdraw}
+          />
+        )}
         {isAdministrator && (
           <TournamentManagePanel
             tournament={tournament}

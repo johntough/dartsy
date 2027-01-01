@@ -9,6 +9,9 @@ import { expectedPlayers } from "@/lib/tournament-players";
 export default function TournamentSummary({ tournament }: { tournament: Tournament }) {
   const { groupStage } = tournament;
   const knockoutPlayers = groupStage === undefined ? expectedPlayers(tournament) : groupStage.groupCount * groupStage.advancing;
+  const { isOpen = false, registered = [] } = tournament.registration ?? {};
+  // Otherwise whoever runs it adds them all (spec: tournament-registration, D6).
+  const takesRegistrations = isOpen || registered.length > 0;
   return (
     <div className="space-y-6 px-2">
       <p className="rounded-md bg-muted p-4 text-center text-lg">The draw hasn&apos;t been made yet.</p>
@@ -28,22 +31,35 @@ export default function TournamentSummary({ tournament }: { tournament: Tourname
           {tournament.scoring !== null && <li>{scoringText(tournament.scoring)}</li>}
         </ul>
       </section>
-      <section aria-labelledby="summaryPlayers">
-        <h2 id="summaryPlayers" className="mb-2 text-xl font-semibold">
-          Players ({tournament.players.length})
-        </h2>
-        {tournament.players.length === 0 ? (
-          <p className="text-lg text-muted-foreground">Nobody has been added yet.</p>
-        ) : (
-          <ul aria-labelledby="summaryPlayers" className="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
-            {alphabetical(tournament.players).map((player) => (
-              <li key={player} className="truncate border-b py-2 text-lg">
-                {player}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {takesRegistrations ? (
+        <>
+          <Names id="summaryConfirmed" title="Confirmed" names={tournament.players} empty="Nobody yet. Players are confirmed when they arrive." />
+          <Names id="summaryRegistered" title="Registered" names={registered} empty="Nobody is waiting to be confirmed." />
+        </>
+      ) : (
+        <Names id="summaryPlayers" title="Players" names={tournament.players} empty="Nobody has been added yet." />
+      )}
     </div>
+  );
+}
+
+function Names({ id, title, names, empty }: { id: string; title: string; names: readonly string[]; empty: string }) {
+  return (
+    <section aria-labelledby={id}>
+      <h2 id={id} className="mb-2 text-xl font-semibold">
+        {title} ({names.length})
+      </h2>
+      {names.length === 0 ? (
+        <p className="text-lg text-muted-foreground">{empty}</p>
+      ) : (
+        <ul aria-labelledby={id} className="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
+          {alphabetical(names).map((name) => (
+            <li key={name} className="truncate border-b py-2 text-lg">
+              {name}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

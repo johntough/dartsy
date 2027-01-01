@@ -33,7 +33,8 @@ export default function PrivacyPage() {
             the statistics worked out from them, to show you your history.
           </Item>
           <Item name="Tournaments and leagues">
-            what their organisers enter: names, venues, players, fixtures, results and statistics, and which accounts run them.
+            what their organisers enter: names, venues, players, fixtures, results and statistics, and which accounts run them. If you
+            register for a tournament, the name you give and, until its draw is made, which account is yours.
           </Item>
           <Item name="Codes">
             if we give you a code to create a tournament or league, a note of who it was for and what it was used to create.
@@ -61,6 +62,7 @@ export default function PrivacyPage() {
           <Item name="Tournaments">
             any signed-in player can see a tournament, including its players&apos; names and results, and the name of whoever created
             it. They can also watch its live matches, if it has live viewing. If you help to run one, the others running it see your name.
+            If you join a reserve list, only those running the tournament see your name on it.
             Once the draw is made for a tournament with groups, anyone with its link can see it without signing in, unless those
             running it turn that off. That includes players&apos; names, results and statistics, but not who runs it. We ask search
             engines not to list these pages.
@@ -106,8 +108,9 @@ export default function PrivacyPage() {
           <Item name="Your account and history">until you delete your account.</Item>
           <Item name="A match in progress">deleted automatically, usually within a few days of when it was last saved.</Item>
           <Item name="Tournaments and leagues">
-            until their creator deletes them, or we do. If you delete your account, those you created or help run stay, without your
-            name.
+            until their creator deletes them, or we do. The link between your account and a name you registered with is deleted when the
+            draw is made, and our note of which tournaments you registered for the next time you look at upcoming tournaments. If you
+            delete your account, those you created or help run stay, without your name.
           </Item>
           <Item name="Logs">up to 30 days.</Item>
           <Item name="Notes about codes">for as long as we need to know who is testing Dartsy.</Item>
@@ -138,7 +141,8 @@ export default function PrivacyPage() {
         <p>You can change your name and country yourself, in your profile.</p>
         <p>
           You can also delete your account there. That deletes your sign-in, name, email address, statistics, match history and practice
-          games straight away, and replaces your name with &ldquo;Deleted player&rdquo; on the tournaments and leagues you run. We
+          games straight away, and replaces your name with &ldquo;Deleted player&rdquo; on the tournaments and leagues you run. It
+          also takes you off any tournament you&apos;ve registered for, unless you&apos;ve been confirmed or its draw has been made. We
           can&apos;t tell which names typed in as players are yours, or find results you entered for a league you no longer help run, so
           email us if you&apos;d like your name taken off those.
         </p>

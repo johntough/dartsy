@@ -351,7 +351,8 @@ describe("TournamentView", () => {
         expect(screen.getByRole("button", { name: "Make the Draw" })).toBeDisabled();
         // Both have a place, though only those confirmed are listed.
         expect(screen.getByText("4 players")).toBeInTheDocument();
-        expect(screen.getByRole("heading", { name: "Players (3)" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Confirmed (3)" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Registered (1)" })).toBeInTheDocument();
 
         Object.assign(stored(), { players: ["Ann", "Bob", "Cat", "Dan"], version: 2 });
         act(() => window.dispatchEvent(new Event("focus")));

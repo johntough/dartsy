@@ -2,8 +2,10 @@ import { asJson, readOpenly, send } from "@/lib/api-request";
 import {
   type Format,
   type InvitedTo,
+  type OwnRegistration,
   readInvitedTo,
   readNewInvitation,
+  readOwnRegistrations,
   readPublicTournament,
   readTournament,
   readTournamentPage,
@@ -37,6 +39,8 @@ export interface CreateTournamentRequest {
   players: string[];
   /** A knockout's only: one with groups has its maximum in `groupStage`. */
   maxPlayers?: number;
+  /** Whether players can register themselves (spec: tournament-registration, D24). */
+  isRegistrationOpen: boolean;
   /** Absent: draw only. `liveViewing`: Draw, scoring & live viewing (tournament-live-viewing, D4). */
   scoring?: { startingScore: number; boardCount: number; liveViewing?: true };
   /** Groups before the knockout, whose format is `format`. Instead of `scoring` (spec: group-tournaments, D1). */
@@ -106,10 +110,34 @@ export async function editTournament(tournamentId: string, edit: TournamentEdit,
   return readTournament(await response.json());
 }
 
+/** Gives the player a place, or puts them on the reserve list. A 409: someone in it has that name (spec: tournament-registration, D2). */
+export async function register(tournamentId: string, name: string): Promise<Tournament> {
+  const response = await send(`${tournamentUrl(tournamentId)}/registration`, asJson("POST", { name }), "register");
+  return readTournament(await response.json());
+}
+
+/** Takes the player off whichever list they're on (D4). */
+export async function withdraw(tournamentId: string): Promise<Tournament> {
+  const response = await send(`${tournamentUrl(tournamentId)}/registration`, { method: "DELETE" }, "withdraw");
+  return readTournament(await response.json());
+}
+
+/** Each tournament the player has registered for that hasn't been drawn (D8). */
+export async function fetchOwnRegistrations(): Promise<Map<string, OwnRegistration>> {
+  const response = await send("/tournament-registrations", {}, "load your registrations");
+  return readOwnRegistrations(await response.json());
+}
+
 /*
  * Who's in it before the draw (spec: tournament-registration, D17-D21), for those who run it. None names a version: if
  * someone else's change gets there first, tournament-service makes this one on top of it.
  */
+
+/** Whether players can register (D24), and how many can play. */
+export async function setRegistration(tournamentId: string, settings: { isOpen: boolean; maxPlayers: number }): Promise<Tournament> {
+  const response = await send(`${tournamentUrl(tournamentId)}/registration-settings`, asJson("PUT", settings), "change who can register");
+  return readTournament(await response.json());
+}
 
 /** Confirms that people who registered have turned up: all of them, but for any who have withdrawn. */
 export async function confirmRegistrations(tournamentId: string, registrationIds: string[]): Promise<Tournament> {

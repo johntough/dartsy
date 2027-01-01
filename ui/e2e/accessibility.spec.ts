@@ -788,6 +788,52 @@ test("setting up a tournament with groups, on a small phone too", async ({ page,
   await check("edit");
 });
 
+test("registering for a tournament, on a small phone too", async ({ page, api }) => {
+  const size = page.viewportSize()!;
+  // As long as names can be.
+  const long = (name: string) => `${name} Featherstonehaughs`.slice(0, 24);
+  const cup = undrawnTournament({
+    players: [long("Ann"), "Alice"],
+    registrations: [{ ...registrant("Bob"), name: long("Bob") }],
+    isRegistrationOpen: true,
+    maxPlayers: 4,
+  });
+  api.tournaments = [cup];
+  const check = async (name: string) => {
+    await page.setViewportSize(size);
+    await expectNoViolations(page, `registering for a tournament: ${name}`);
+    await page.setViewportSize({ width: 320, height: 568 });
+    const fits = () => page.evaluate(() => [document.documentElement, ...document.querySelectorAll("[role=alertdialog], main section")].filter((element) => element.scrollWidth > element.clientWidth).map(({ className }) => className));
+    await expect.poll(fits, name).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath(`registering-${name}-320.png`), fullPage: true });
+    await page.setViewportSize(size);
+  };
+  await page.goto(`/tournament?id=${cup.tournamentId}`);
+  await page.getByRole("button", { name: "Register", exact: true }).click();
+  await expect(page.getByText(/is already called Alice/)).toBeVisible();
+  await check("taken");
+  await page.getByRole("textbox", { name: "Your name" }).fill(long("Alice"));
+  await page.getByRole("alertdialog").getByRole("button", { name: "Register", exact: true }).click();
+  await expect(page.getByText(`You're registered as ${long("Alice")}`)).toBeVisible();
+  await check("registered");
+  await page.getByRole("button", { name: "Withdraw" }).click();
+  await check("withdraw");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Withdraw" }).click();
+  await expect(page.getByRole("button", { name: "Register", exact: true })).toBeVisible();
+
+  // Full: the reserve list, and its mark in the list of tournaments.
+  cup.registrations = [...cup.registrations!, { ...registrant("Cat"), name: long("Cat") }];
+  await page.reload();
+  await page.getByRole("button", { name: "Join the Reserve List" }).click();
+  await page.getByRole("textbox", { name: "Your name" }).fill(long("Alice"));
+  await page.getByRole("button", { name: "Join", exact: true }).click();
+  await expect(page.getByText("You're on the reserve list, 1 of 1")).toBeVisible();
+  await check("reserve");
+  await page.goto("/tournaments?tab=upcoming");
+  await expect(page.getByRole("button", { name: /^Friday Knockout.*Reserve/ })).toBeVisible();
+  await check("list");
+});
+
 test("a tournament's players before its draw, on a small phone too", async ({ page, api }) => {
   const size = page.viewportSize()!;
   // As long as names can be.

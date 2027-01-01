@@ -6,10 +6,13 @@ import {
   expectedPlayers,
   lowestMaximum,
   notConfirmed,
+  ownNameProblem,
   playerLimits,
   readMaximum,
+  registerOffer,
   removalText,
   tooMany,
+  withdrawalText,
 } from "@/lib/tournament-players";
 
 const many = (count: number) => Array.from({ length: count }, (_, i) => `Player ${i + 1}`);
@@ -20,6 +23,8 @@ const registration = (change: Partial<Registration> = {}): Registration => ({
   maxPlayers: 8,
   placesTaken: 8,
   registered: [],
+  isReserveListFull: false,
+  yours: null,
   lists: { registered: [], confirmed: [], reserves: [person("Zoe"), person("Yan")] },
   ...change,
 });
@@ -132,4 +137,35 @@ it("expects as many as there can be until there are enough with a place", () => 
   expect(expectedPlayers({ playerCount: 3, registration: registration({ maxPlayers: 32 }) })).toBe(32);
   expect(expectedPlayers({ playerCount: 4, registration: registration({ maxPlayers: 32 }) })).toBe(4);
   expect(expectedPlayers({ playerCount: 2, registration: null })).toBe(2);
+});
+
+describe("a player's own registration", () => {
+  it.each([
+    [{ placesTaken: 7 }, "place"],
+    [{ placesTaken: 8 }, "reserve"],
+    [{ placesTaken: 9 }, "reserve"],
+    [{ placesTaken: 8, isReserveListFull: true }, "full"],
+    [{ placesTaken: 7, isReserveListFull: true }, "place"],
+    [{ placesTaken: 7, isOpen: false }, "closed"],
+  ])("with %j, is offered: %s", (change, offer) => {
+    expect(registerOffer(registration(change))).toBe(offer);
+  });
+
+  it("can't take a name that's taken, or one no player can have", () => {
+    const problem = (name: string) => ownNameProblem(name, ["Ann", "Bob"]);
+    expect(problem(" ann ")).toBe("Someone in this tournament is already called ann. Try adding an initial.");
+    expect(problem("BOB")).toBe("Someone in this tournament is already called BOB. Try adding an initial.");
+    expect([problem("Zoe"), problem("Ann B")]).toEqual([null, null]);
+    expect(problem("")).toBe("Enter a name");
+    expect(problem("x".repeat(25))).toBe("Names can be at most 24 characters");
+  });
+
+  it("says what withdrawing costs", () => {
+    const text = (change: Partial<Registration>) => withdrawalText(registration({ yours: { state: "registered", name: "Ann" }, ...change }));
+    expect(text({ isOpen: false })).toBe("You can't register again, as registration is closed.");
+    expect(text({ placesTaken: 7 })).toBe("You can register again while there are places.");
+    expect(text({ placesTaken: 8 })).toMatch(/^Your place may go to a reserve\./);
+    expect(text({ placesTaken: 7, yours: { state: "reserve", name: "Ann", position: 1, of: 2 } })).toBe("If you come back, you'll go to the end of the reserve list.");
+    expect(text({ placesTaken: 7, yours: null })).toBe("You can register again while there are places.");
+  });
 });

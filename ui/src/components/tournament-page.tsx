@@ -88,6 +88,7 @@ export default function TournamentPage() {
           onBack={() => back("/tournaments")}
           onWatch={(matchIndex) => open(watchPath(tournamentId, matchIndex))}
           onAdministrators={() => open(administratorsPath(tournamentId))}
+          playerName={game.profile.name ?? ""}
           onPlayers={() => open(playersPath(tournamentId))}
           {...places}
         />
@@ -109,7 +110,7 @@ export default function TournamentPage() {
   );
 }
 
-interface VisitedTournamentProps extends Omit<TournamentViewProps, "onBack" | "onWatch" | "onAdministrators" | "onPlayers"> {
+interface VisitedTournamentProps extends Omit<TournamentViewProps, "onBack" | "onWatch" | "onAdministrators" | "onPlayers" | "playerName"> {
   onLogIn: () => void;
   onWatch: (matchIndex: number) => void;
 }
@@ -137,7 +138,7 @@ function LogInPrompt({ onLogIn }: { onLogIn: () => void }) {
       <div className="space-y-4">
         <Trophy className="mx-auto h-16 w-16 text-primary" />
         <h1 className="text-3xl font-bold">A Dartsy Tournament</h1>
-        <p className="mx-auto max-w-md text-xl text-muted-foreground">Log in to see the draw and follow the results.</p>
+        <p className="mx-auto max-w-md text-xl text-muted-foreground">Log in to register, see the draw and follow the results.</p>
         <Button size="lg" onClick={onLogIn} className="h-14 px-8 text-lg">
           <LogIn className="mr-2 h-5 w-5" />
           Login
