@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import jsQR from "jsqr";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHECK_MS, RENEW_MS } from "@/components/pairing-qr-sheet";
 import TournamentView from "@/components/tournament-view";
@@ -35,7 +36,12 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const renderView = () => render(<TournamentView tournamentId={ID} onBack={vi.fn()} />);
+/** Its stats are in the address, in the app (tournament-page.tsx). */
+function View() {
+  const [statsIndex, setStatsIndex] = useState<number | null>(null);
+  return <TournamentView tournamentId={ID} onBack={vi.fn()} statsIndex={statsIndex} onStats={setStatsIndex} onBackFromStats={() => setStatsIndex(null)} />;
+}
+const renderView = () => render(<View />);
 const stored = () => api.tournaments[0]!;
 const click = (name: string | RegExp) => userEvent.click(screen.getByRole("button", { name }));
 const sheet = () => screen.getByRole("alertdialog");

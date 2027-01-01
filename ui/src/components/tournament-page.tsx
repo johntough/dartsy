@@ -13,7 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useTournament } from "@/hooks/use-tournament";
 import { getAccessToken } from "@/lib/auth";
 import { saveReturnTo } from "@/lib/return-to";
-import { administratorsPath, tournamentPath, watchPath, winnerPath } from "@/lib/tournament";
+import { administratorsPath, statsPath, tournamentPath, watchPath, winnerPath } from "@/lib/tournament";
 import { groupPath, tabPath, type TournamentTab } from "@/lib/tournament-groups";
 
 type Visitor = "checking" | "signedOut" | "signedIn";
@@ -25,7 +25,7 @@ type Visitor = "checking" | "signedOut" | "signedIn";
  */
 export default function TournamentPage() {
   const { toast } = useToast();
-  const { game, adjust, back, open } = useApp();
+  const { game, adjust, back, deepen, open } = useApp();
   const query = useSearchParams();
   const tournamentId = query.get("id") ?? "";
   // Whether there's a session, known before the player is loaded: so a visitor with none is asked to log in at once,
@@ -59,14 +59,23 @@ export default function TournamentPage() {
     }
   };
 
+  // A match's stats are over whichever of these pages it was selected on, so its address adds to theirs.
+  const stats = query.get("stats");
+  const under = new URLSearchParams(query);
+  under.delete("stats");
+  const underPath = `/tournament?${under}`;
+
   const places = {
     tab: query.get("tab"),
     group: query.get("group"),
     isWinner: query.get("view") === "winner",
+    statsIndex: stats !== null && /^\d{1,4}$/.test(stats) ? Number(stats) : null,
+    onStats: (matchIndex: number) => deepen(statsPath(underPath, matchIndex)),
+    onBackFromStats: () => back(underPath),
     onTab: (tab: TournamentTab) => adjust(tabPath(tournamentId, tab)),
-    onGroup: (group: number) => open(groupPath(tournamentId, group)),
+    onGroup: (group: number) => deepen(groupPath(tournamentId, group)),
     onBackToGroups: () => back(tabPath(tournamentId, "groups")),
-    onWinner: () => open(winnerPath(tournamentId)),
+    onWinner: () => deepen(winnerPath(tournamentId)),
     onBackToTournament: () => back(tournamentPath(tournamentId)),
   };
 

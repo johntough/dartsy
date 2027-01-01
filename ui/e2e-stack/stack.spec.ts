@@ -499,7 +499,7 @@ test("a device's token scores its board and opens nothing else, until its organi
   await expect(page.getByText("Paired. Seen just now")).toBeVisible();
   await page.getByRole("button", { name: /^Semi-finals: \S+ 1, \S+ 0\. View match$/ }).click();
   await page.getByRole("button", { name: "View Stats" }).click();
-  await page.getByRole("button", { name: "Back to Tournament" }).last().click();
+  await page.getByRole("button", { name: "Back to Tournament", exact: true }).last().click();
   await page.getByRole("button", { name: /Waiting on Board 1\. View match$/ }).click();
   await page.getByRole("button", { name: "Put on Hold" }).click();
   await expect(page.getByRole("button", { name: /On hold\. View match$/ })).toBeVisible();
@@ -613,7 +613,7 @@ await expect(viewer.getByLabel(new RegExp(`${winners[0]} 1, \\S+ 0.*Live`))).toB
   // The viewer opens a match's stats, and the winner's for the whole tournament.
   await viewer.reload();
   await viewer.getByRole("button", { name: new RegExp(`^Final: .*${champion} 2.*View stats$`) }).click();
-  await viewer.getByRole("button", { name: "Back to Tournament" }).last().click();
+  await viewer.getByRole("button", { name: "Back to Tournament", exact: true }).last().click();
   await viewer.getByRole("button", { name: new RegExp(`${champion} wins!`) }).click();
   await expect(viewer.getByText("Highest checkout")).toBeVisible();
   // Every match was scored in Dartsy, so there's none to say is missing.

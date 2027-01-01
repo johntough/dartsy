@@ -19,6 +19,7 @@ import {
   scoreText,
   scoringText,
   STARTING_SCORES,
+  statsPath,
   TOURNAMENT_NAME_MAX_LENGTH,
   tournamentPath,
   watchPath,
@@ -231,6 +232,12 @@ describe("tournamentPath", () => {
   it("is the tournament page with the ID", () => {
     expect(tournamentPath("00000000-0000-4000-8000-000000000001")).toBe("/tournament?id=00000000-0000-4000-8000-000000000001");
     expect(tournamentPath("a b&c")).toBe("/tournament?id=a%20b%26c");
+  });
+});
+
+describe("statsPath", () => {
+  it("adds to the page the match was selected on", () => {
+    expect(statsPath(winnerPath("a"), 5)).toBe("/tournament?id=a&view=winner&stats=5");
   });
 });
 

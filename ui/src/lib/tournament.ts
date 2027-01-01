@@ -303,6 +303,9 @@ export function winnerPath(tournamentId: string): string {
   return `${tournamentPath(tournamentId)}&view=winner`;
 }
 
+/** A match's stats, over the tournament's page they were opened from: its own, a group's or its winner's (D6). */
+export const statsPath = (page: string, matchIndex: number) => `${page}&stats=${matchIndex}`;
+
 /** Where who runs a tournament is shown (spec: group-tournaments, D52). */
 export function administratorsPath(tournamentId: string): string {
   return `/tournament/administrators?id=${encodeURIComponent(tournamentId)}`;
