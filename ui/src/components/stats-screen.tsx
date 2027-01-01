@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { BarChart3, CircleDot, Crosshair, Flag, Loader2, Target, Trophy } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useApp } from "@/components/app-provider";
 import Bobs27HistoryPage from "@/components/bobs-27-history-page";
 import CricketHistoryPage from "@/components/cricket-history-page";
@@ -77,12 +78,18 @@ export function LifetimeStatsScreen() {
   );
 }
 
-/** The player's finished matches, Match History (/stats/matches), under Stats. */
+/** The player's finished matches, Match History (/stats/matches), under Stats. One of them is ?match=<its ID>. */
 export function MatchHistoryScreen() {
-  const { back } = useApp();
+  const { back, deepen } = useApp();
+  const matchId = useSearchParams().get("match");
   return (
     <TabScreen>
-      <GameHistoryPage onBack={() => back("/stats")} />
+      <GameHistoryPage
+        matchId={matchId}
+        onOpenMatch={(chosen) => deepen(`/stats/matches?match=${encodeURIComponent(chosen)}`)}
+        onBackToList={() => back("/stats/matches")}
+        onBack={() => back("/stats")}
+      />
     </TabScreen>
   );
 }

@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import GameHistoryPage from "@/components/game-history-page";
 import { api, historyMatch, resetFakes } from "@/test/fakes";
@@ -13,9 +14,15 @@ beforeEach(() => {
 
 const at = (day: number) => `2026-12-${String(day).padStart(2, "0")}T18:30:00.000Z`;
 
+/** The match is in the address, in the app (stats-screen.tsx). */
+function Page({ onBack }: { onBack: () => void }) {
+  const [matchId, setMatchId] = useState<string | null>(null);
+  return <GameHistoryPage matchId={matchId} onOpenMatch={setMatchId} onBackToList={() => setMatchId(null)} onBack={onBack} />;
+}
+
 function renderPage() {
   const onBack = vi.fn();
-  render(<GameHistoryPage onBack={onBack} />);
+  render(<Page onBack={onBack} />);
   return { onBack };
 }
 

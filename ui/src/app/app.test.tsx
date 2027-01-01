@@ -514,6 +514,51 @@ describe("the app", () => {
     expect(router.history).toEqual(["/", "/stats"]);
   });
 
+  it("leaves a past match with the browser's own Back, as a phone's gesture does", async () => {
+    api.history = [historyMatch("m1", "2026-12-10T18:30:00.000Z")];
+    await signedInHome();
+    await tab("Stats");
+    await click(/^Match History /);
+    await userEvent.click(await screen.findByRole("button", { name: /vs Bob/ }));
+    await screen.findByRole("heading", { name: "Leg 3" });
+    expect(router.history).toEqual(["/", "/stats", "/stats/matches", "/stats/matches?match=m1"]);
+
+    act(() => router.back());
+
+    expect(await screen.findByRole("list", { name: "Completed matches" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Leg 3" })).toBeNull();
+  });
+
+  it("opens the match selected last, and none once the history has been left", async () => {
+    api.history = [historyMatch("m2", "2026-12-10T18:30:00.000Z"), historyMatch("m1", "2026-12-09T18:30:00.000Z")];
+    openApp("/stats/matches");
+    const rows = within(await screen.findByRole("list", { name: "Completed matches" })).getAllByRole("button");
+    const releaseFirst = api.hold("GET", /m2$/);
+    await userEvent.click(rows[0]!);
+    const releaseSecond = api.hold("GET", /m1$/);
+    await userEvent.click(rows[1]!);
+    await act(async () => releaseFirst());
+    expect(router.location).toBe("/stats/matches");
+
+    await tab("Practice");
+    await act(async () => releaseSecond());
+    expect(router.location).toBe("/practice");
+  });
+
+  it("opens a past match again when its page is refreshed, and can try again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    api.history = [historyMatch("m1", "2026-12-10T18:30:00.000Z")];
+    api.fail("GET", /m1$/, 500);
+    openApp("/stats/matches?match=m1");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "Leg 3" })).toBeInTheDocument();
+    await clickFirst("Back to History");
+
+    expect(await screen.findByRole("list", { name: "Completed matches" })).toBeInTheDocument();
+    expect(router.history).toEqual(["/stats/matches"]);
+  });
+
   it("shows the Round the Board history from the Stats tab, and opens a game", async () => {
     api.roundTheBoardHistory = [roundTheBoardHistoryGame("g1", "2026-12-10T18:30:00.000Z")];
     await signedInHome();

@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, Loader2, Trophy } from "lucide-react";
+import CardScreen from "@/components/card-screen";
+import { Loading, LoadFailed } from "@/components/load-state";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import MatchHistoryDetail from "@/components/match-history-detail";
 import { useHeadingFocus } from "@/hooks/use-heading-focus";
+import { useLoaded } from "@/hooks/use-loaded";
 import {
   fetchMatchHistoryDetail,
   fetchMatchHistoryPage,
@@ -18,6 +21,12 @@ import type { MatchHistoryDetail as Detail, MatchHistoryEntry } from "@/lib/type
 import { cn } from "@/lib/utils";
 
 interface GameHistoryPageProps {
+  /** The match showing, from the address, or null for the list. */
+  matchId: string | null;
+  /** Shows a match, once it's loaded. */
+  onOpenMatch: (matchId: string) => void;
+  /** Back from a match. */
+  onBackToList: () => void;
   onBack: () => void;
 }
 
@@ -27,7 +36,7 @@ type ListState = { kind: "loading" } | { kind: "error" } | { kind: "ready"; matc
  * The signed-in player's completed matches, newest first, 20 at a time. Selecting one shows it leg by leg; going back
  * returns to the list as it was, without loading it again.
  */
-export default function GameHistoryPage({ onBack }: GameHistoryPageProps) {
+export default function GameHistoryPage({ matchId, onOpenMatch, onBackToList, onBack }: GameHistoryPageProps) {
   const [list, setList] = useState<ListState>({ kind: "loading" });
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [moreFailed, setMoreFailed] = useState(false);
@@ -72,8 +81,7 @@ export default function GameHistoryPage({ onBack }: GameHistoryPageProps) {
 
   // The match opens at the top, and going back returns to where the list was.
   const listScroll = useRef(0);
-  const shownMatch = selected !== null && typeof selected.detail === "object" ? selected.detail : null;
-  const isShowingMatch = shownMatch !== null;
+  const isShowingMatch = matchId !== null;
   useHeadingFocus(isShowingMatch);
   useLayoutEffect(() => {
     if (!isShowingMatch) return;
@@ -81,21 +89,35 @@ export default function GameHistoryPage({ onBack }: GameHistoryPageProps) {
     return () => window.scrollTo(0, listScroll.current);
   }, [isShowingMatch]);
 
+  // The match last selected, to open only that one, and none once the page has been left.
+  const opening = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      opening.current = null;
+    },
+    [],
+  );
+
   const open = async (matchId: string) => {
-    listScroll.current = window.scrollY;
+    opening.current = matchId;
     setSelected({ matchId, detail: "loading" });
     try {
       const detail = await fetchMatchHistoryDetail(matchId);
-      // Only if it's still the match on screen: Back may have been pressed meanwhile.
-      setSelected((current) => (current?.matchId === matchId ? { matchId, detail } : current));
+      if (opening.current !== matchId) return;
+      listScroll.current = window.scrollY;
+      setSelected({ matchId, detail });
+      onOpenMatch(matchId);
     } catch (error) {
       console.error(`Error loading match ${matchId}`, error);
       setSelected((current) => (current?.matchId === matchId ? { matchId, detail: "error" } : current));
     }
   };
 
-  if (shownMatch !== null) {
-    return <MatchHistoryDetail match={shownMatch} onBack={() => setSelected(null)} />;
+  if (matchId !== null) {
+    if (selected?.matchId === matchId && typeof selected.detail === "object") {
+      return <MatchHistoryDetail match={selected.detail} onBack={onBackToList} />;
+    }
+    return <LinkedMatch key={matchId} matchId={matchId} onBack={onBackToList} />;
   }
 
   return (
@@ -115,15 +137,10 @@ export default function GameHistoryPage({ onBack }: GameHistoryPageProps) {
           </div>
         </CardHeader>
         <CardContent className="px-2 sm:px-6">
-          {list.kind === "loading" && <Loading label="Loading your matches" />}
+          {list.kind === "loading" && <Loading what="your matches" />}
 
           {list.kind === "error" && (
-            <div className="flex flex-col items-center gap-4 py-8 text-center">
-              <p className="text-lg">Your match history couldn&apos;t be loaded.</p>
-              <Button variant="outline" onClick={retry} className="h-12 px-6 text-base">
-                Try again
-              </Button>
-            </div>
+            <LoadFailed text="Your match history couldn't be loaded." onRetry={retry} />
           )}
 
           {list.kind === "ready" && list.matches.length === 0 && (
@@ -169,11 +186,15 @@ export default function GameHistoryPage({ onBack }: GameHistoryPageProps) {
   );
 }
 
-function Loading({ label }: { label: string }) {
+/** A match that wasn't opened from the list, as when the page is refreshed: loaded here. */
+function LinkedMatch({ matchId, onBack }: { matchId: string; onBack: () => void }) {
+  const load = useCallback(() => fetchMatchHistoryDetail(matchId), [matchId]);
+  const { state, retry } = useLoaded(load);
+  if (state.kind === "ready") return <MatchHistoryDetail match={state.value} onBack={onBack} />;
   return (
-    <div className="flex justify-center py-8" role="status" aria-label={label}>
-      <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-    </div>
+    <CardScreen icon={Trophy} title="Match Stats" backLabel="Back to History" onBack={onBack}>
+      {state.kind === "loading" ? <Loading what="the match" /> : <LoadFailed text="This match couldn't be loaded." onRetry={retry} />}
+    </CardScreen>
   );
 }
 
