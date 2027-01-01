@@ -61,6 +61,7 @@
     "src/lib/board-device.ts",
     "src/lib/board-client.ts",
     "src/lib/tournament-names.ts",
+    "src/lib/tournament-players.ts",
     "src/lib/tournament-time.ts",
     "src/lib/venues.ts",
     "src/lib/creation-codes.ts",

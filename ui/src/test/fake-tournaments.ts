@@ -7,6 +7,7 @@ import type { Champion, Destination } from "@/lib/tournament-boards";
 import { allRounds } from "@/lib/tournament-groups";
 import type { HistoryPlayer, MatchData, MatchHistoryDetail, UserMatchState } from "@/lib/types";
 import { normaliseKey } from "@/lib/venues";
+import { type FakeRegistration, registrationOf } from "@/test/fake-registrations";
 import { groupStageView, type FakeGroupStage, moveInGroupStage, refreshGroupStage } from "@/test/fake-groups";
 
 /*
@@ -36,8 +37,12 @@ export interface FakeTournament {
   venueName: string;
   startsAt: string;
   format: Format;
-  /** Until the draw is made, when `lines` is empty. */
+  /** Those confirmed, until the draw is made, when `lines` is empty. */
   players?: string[];
+  /** Before the draw too: who registered, and a knockout's maximum (spec: tournament-registration). */
+  registrations?: FakeRegistration[];
+  isRegistrationOpen?: boolean;
+  maxPlayers?: number;
   lines: (string | null)[];
   results: (Result | null)[];
   version: number;
@@ -118,7 +123,8 @@ function manageView(tournament: FakeTournament, caller: string): Tournament["man
 /** The tournament as match-engine returns it, with its bracket worked out. */
 export function view(tournament: FakeTournament, callerSubject: string): Tournament {
   const { tournamentId, name, venueKey, venueName, creatorName, startsAt, format, version } = tournament;
-  const details = { tournamentId, name, venueKey, venueName, creatorName, startsAt, format, version };
+  const registration = registrationOf(tournament, callerSubject);
+  const details = { tournamentId, name, venueKey, venueName, creatorName, startsAt, format, version, registration };
   const isCreator = tournament.creatorSubject === callerSubject;
   const manage = manageView(tournament, callerSubject);
   const { scoring, schedule = {}, corrected = [], stats = {}, paired = {} } = tournament;
@@ -134,7 +140,7 @@ export function view(tournament: FakeTournament, callerSubject: string): Tournam
   if (tournament.groupStage !== undefined) return { ...details, ...scored, isCreator, manage, isPublic: tournament.isPublic === true, ...groupStageView(tournament) };
   if (tournament.players !== undefined) {
     const { players } = tournament;
-    return { ...details, ...scored, isCreator, manage, playerCount: players.length, status: "upcoming", champion: null, players, rounds: [] };
+    return { ...details, ...scored, isCreator, manage, playerCount: registration!.placesTaken, status: "upcoming", champion: null, players, rounds: [] };
   }
   const size = tournament.lines.length;
   const matches: BracketMatch[] = [];

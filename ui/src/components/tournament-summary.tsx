@@ -1,5 +1,6 @@
 import { formatLines, scoringText, type Tournament } from "@/lib/tournament";
 import { alphabetical } from "@/lib/tournament-names";
+import { expectedPlayers } from "@/lib/tournament-players";
 
 /**
  * A tournament before its draw (spec: tournament-board-scoring, D29), under its name, venue and start: its format, and
@@ -7,7 +8,7 @@ import { alphabetical } from "@/lib/tournament-names";
  */
 export default function TournamentSummary({ tournament }: { tournament: Tournament }) {
   const { groupStage } = tournament;
-  const knockoutPlayers = groupStage === undefined ? tournament.playerCount : groupStage.groupCount * groupStage.advancing;
+  const knockoutPlayers = groupStage === undefined ? expectedPlayers(tournament) : groupStage.groupCount * groupStage.advancing;
   return (
     <div className="space-y-6 px-2">
       <p className="rounded-md bg-muted p-4 text-center text-lg">The draw hasn&apos;t been made yet.</p>
@@ -29,15 +30,19 @@ export default function TournamentSummary({ tournament }: { tournament: Tourname
       </section>
       <section aria-labelledby="summaryPlayers">
         <h2 id="summaryPlayers" className="mb-2 text-xl font-semibold">
-          Players ({tournament.playerCount})
+          Players ({tournament.players.length})
         </h2>
-        <ul aria-labelledby="summaryPlayers" className="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
-          {alphabetical(tournament.players).map((player) => (
-            <li key={player} className="truncate border-b py-2 text-lg">
-              {player}
-            </li>
-          ))}
-        </ul>
+        {tournament.players.length === 0 ? (
+          <p className="text-lg text-muted-foreground">Nobody has been added yet.</p>
+        ) : (
+          <ul aria-labelledby="summaryPlayers" className="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
+            {alphabetical(tournament.players).map((player) => (
+              <li key={player} className="truncate border-b py-2 text-lg">
+                {player}
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </div>
   );

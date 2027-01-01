@@ -13,7 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useTournament } from "@/hooks/use-tournament";
 import { getAccessToken } from "@/lib/auth";
 import { saveReturnTo } from "@/lib/return-to";
-import { administratorsPath, statsPath, tournamentPath, watchPath, winnerPath } from "@/lib/tournament";
+import { administratorsPath, playersPath, statsPath, tournamentPath, watchPath, winnerPath } from "@/lib/tournament";
 import { groupPath, tabPath, type TournamentTab } from "@/lib/tournament-groups";
 
 type Visitor = "checking" | "signedOut" | "signedIn";
@@ -88,6 +88,7 @@ export default function TournamentPage() {
           onBack={() => back("/tournaments")}
           onWatch={(matchIndex) => open(watchPath(tournamentId, matchIndex))}
           onAdministrators={() => open(administratorsPath(tournamentId))}
+          onPlayers={() => open(playersPath(tournamentId))}
           {...places}
         />
       </TabScreen>
@@ -108,7 +109,7 @@ export default function TournamentPage() {
   );
 }
 
-interface VisitedTournamentProps extends Omit<TournamentViewProps, "onBack" | "onWatch" | "onAdministrators"> {
+interface VisitedTournamentProps extends Omit<TournamentViewProps, "onBack" | "onWatch" | "onAdministrators" | "onPlayers"> {
   onLogIn: () => void;
   onWatch: (matchIndex: number) => void;
 }

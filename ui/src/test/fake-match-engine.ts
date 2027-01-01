@@ -2,7 +2,7 @@ import { newMatch } from "@/lib/match-requests";
 import type { Result, Side } from "@/lib/tournament";
 import type { Destination } from "@/lib/tournament-boards";
 import type { CreateTournamentRequest, TournamentEdit } from "@/lib/tournament-requests";
-import { chooseInGroupStage, drawGroupStage, publicAnswer, recordInGroupStage, removeFromGroupStage, undrawnGroups, renameSeat } from "@/test/fake-groups";
+import { chooseInGroupStage, drawGroupStage, publicAnswer, recordInGroupStage, removeFromGroupStage, setUndrawnGroups, renameSeat } from "@/test/fake-groups";
 import { normaliseKey } from "@/lib/venues";
 import { answerLeagues, type FakeLeague } from "@/test/fake-leagues";
 import {
@@ -24,6 +24,7 @@ import {
   runs,
   tournamentInvitationCode,
 } from "@/test/fake-tournaments";
+import { changePlayers, settlePlayers } from "@/test/fake-registrations";
 import { scoreOf } from "@/lib/bobs-27";
 import { replay, type Thrower } from "@/lib/cricket";
 import { highestOf } from "@/lib/finish-121";
@@ -415,11 +416,13 @@ export class FakeMatchEngine {
         format: request.format,
         players: request.players,
         ...(request.scoring && { scoring: request.scoring }),
-        ...(request.groupStage && { ...undrawnGroups(request.players, request.groupStage), isPublic: request.isPublic ?? true }),
+        ...(request.maxPlayers !== undefined && { maxPlayers: request.maxPlayers }),
+        ...(request.groupStage && { isPublic: request.isPublic ?? true }),
         lines: [],
         results: [],
         version: 1,
       };
+      if (request.groupStage) setUndrawnGroups(tournament, request.groupStage);
       this.tournaments.push(tournament);
       return json(view(tournament, caller), 201);
     }
@@ -478,6 +481,13 @@ export class FakeMatchEngine {
       this.tournaments = this.tournaments.filter((stored) => stored !== tournament);
       return new Response(null, { status: 204 });
     }
+    // None of these names a version (spec: tournament-registration, D33).
+    const players = changePlayers(tournament, method, segments, body);
+    if (typeof players === "number") return json({ message: "Refused" }, players);
+    if (players) {
+      tournament.version++;
+      return json(view(tournament, caller));
+    }
     const change = body as {
       expectedVersion: number;
       result?: Result | null;
@@ -491,8 +501,14 @@ export class FakeMatchEngine {
     if (change.expectedVersion !== tournament.version) return json({ message: "Conflict" }, 409);
     if (method === "PUT" && segments.length === 2) {
       if (tournament.players === undefined) return json({ message: "Bad Request" }, 400);
-      Object.assign(tournament, { startsAt: change.startsAt, players: change.players });
-      if (change.groupStage) Object.assign(tournament, { format: change.format, ...undrawnGroups(change.players!, change.groupStage) });
+      tournament.startsAt = change.startsAt!;
+      if (change.groupStage) {
+        tournament.format = change.format!;
+        setUndrawnGroups(tournament, change.groupStage);
+      } else {
+        tournament.maxPlayers = change.maxPlayers!;
+        settlePlayers(tournament);
+      }
     } else if (method === "POST" && segments[2] === "draw") {
       if (tournament.players === undefined) return json({ message: "Bad Request" }, 400);
       if (tournament.groupStage) {
@@ -501,6 +517,7 @@ export class FakeMatchEngine {
         tournament.lines = drawInOrder(tournament.players);
         tournament.results = Array(tournament.lines.length - 1).fill(null);
         delete tournament.players;
+        delete tournament.registrations;
       }
     } else if (method === "PUT" && segments[2] === "boards") {
       tournament.scoring!.boardCount = change.boardCount!;

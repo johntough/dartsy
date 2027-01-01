@@ -33,7 +33,10 @@ export interface CreateTournamentRequest {
   /** An instant in UTC. */
   startsAt: string;
   format: Format;
+  /** Any number: more can be added until the draw (spec: tournament-registration). */
   players: string[];
+  /** A knockout's only: one with groups has its maximum in `groupStage`. */
+  maxPlayers?: number;
   /** Absent: draw only. `liveViewing`: Draw, scoring & live viewing (tournament-live-viewing, D4). */
   scoring?: { startingScore: number; boardCount: number; liveViewing?: true };
   /** Groups before the knockout, whose format is `format`. Instead of `scoring` (spec: group-tournaments, D1). */
@@ -44,9 +47,15 @@ export interface CreateTournamentRequest {
   code: string;
 }
 
-/** What can be changed before the draw (D30): with groups, always those and the knockout's format too (group-tournaments, D5). */
-export type TournamentEdit = Pick<CreateTournamentRequest, "startsAt" | "players"> &
-  (Required<Pick<CreateTournamentRequest, "groupStage" | "format">> | { groupStage?: never; format?: never });
+/**
+ * What can be changed before the draw (D30): the start, and a knockout's maximum, or with groups those and the knockout's
+ * format (group-tournaments, D5). Players are changed by themselves (spec: tournament-registration, D16).
+ */
+export type TournamentEdit = Pick<CreateTournamentRequest, "startsAt"> &
+  (
+    | (Required<Pick<CreateTournamentRequest, "groupStage" | "format">> & { maxPlayers?: never })
+    | (Required<Pick<CreateTournamentRequest, "maxPlayers">> & { groupStage?: never; format?: never })
+  );
 
 const tournamentUrl = (tournamentId: string) => `/tournaments/${encodeURIComponent(tournamentId)}`;
 const query = (parameters: Record<string, string | null>) => {
@@ -87,13 +96,50 @@ export async function fetchLiveMatch(tournamentId: string, matchIndex: string): 
   return readLiveMatch(await response.json());
 }
 
-/** Changes the start and players before the draw, made from `version` of the tournament. */
+/** Changes the start, maximum and groups before the draw, made from `version` of the tournament. */
 export async function editTournament(tournamentId: string, edit: TournamentEdit, version: number): Promise<Tournament> {
   const response = await send(
     tournamentUrl(tournamentId),
     asJson("PUT", { ...edit, expectedVersion: version }),
     "save the tournament",
   );
+  return readTournament(await response.json());
+}
+
+/*
+ * Who's in it before the draw (spec: tournament-registration, D17-D21), for those who run it. None names a version: if
+ * someone else's change gets there first, tournament-service makes this one on top of it.
+ */
+
+/** Confirms that people who registered have turned up: all of them, but for any who have withdrawn. */
+export async function confirmRegistrations(tournamentId: string, registrationIds: string[]): Promise<Tournament> {
+  const response = await send(`${tournamentUrl(tournamentId)}/registrations/confirm`, asJson("POST", { registrationIds }), "confirm the players");
+  return readTournament(await response.json());
+}
+
+/** Puts someone confirmed back on the registered list. */
+export async function unconfirmRegistration(tournamentId: string, registrationId: string): Promise<Tournament> {
+  const url = `${tournamentUrl(tournamentId)}/registrations/${encodeURIComponent(registrationId)}/unconfirm`;
+  const response = await send(url, { method: "POST" }, "move the player back");
+  return readTournament(await response.json());
+}
+
+/** Takes off someone who registered, whichever list they're on. */
+export async function removeRegistration(tournamentId: string, registrationId: string): Promise<Tournament> {
+  const url = `${tournamentUrl(tournamentId)}/registrations/${encodeURIComponent(registrationId)}`;
+  const response = await send(url, { method: "DELETE" }, "remove the player");
+  return readTournament(await response.json());
+}
+
+/** Adds players by hand, confirmed: all of them, or none. */
+export async function addPlayers(tournamentId: string, names: string[]): Promise<Tournament> {
+  const response = await send(`${tournamentUrl(tournamentId)}/players`, asJson("POST", { names }), "add the players");
+  return readTournament(await response.json());
+}
+
+/** Takes off someone added by hand. */
+export async function removeAddedPlayer(tournamentId: string, name: string): Promise<Tournament> {
+  const response = await send(`${tournamentUrl(tournamentId)}/players/remove`, asJson("POST", { name }), "remove the player");
   return readTournament(await response.json());
 }
 

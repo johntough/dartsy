@@ -49,8 +49,8 @@ export default function ActionDialog({
           }}
         >
           <AlertDialogHeader>
-            <AlertDialogTitle className="text-2xl">{title}</AlertDialogTitle>
-            <AlertDialogDescription>{description}</AlertDialogDescription>
+            <AlertDialogTitle className="text-2xl wrap-anywhere">{title}</AlertDialogTitle>
+            <AlertDialogDescription className="wrap-anywhere">{description}</AlertDialogDescription>
           </AlertDialogHeader>
           {children}
           <AlertDialogFooter className="gap-2">

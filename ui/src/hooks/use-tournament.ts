@@ -138,7 +138,7 @@ export function useTournament(tournamentId: string, isPublic = false) {
       ),
     makeDraw: () => change("Make the Draw", (version) => makeDraw(tournamentId, version)),
     /**
-     * From the copy the edit was started from, not the one showing now: an edit sends every player, so one made
+     * From the copy the edit was started from, not the one showing now: an edit sends all it can change, so one made
      * elsewhere since would be lost.
      */
     edit: (from: Tournament, edit: TournamentEdit) =>

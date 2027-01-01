@@ -34,7 +34,10 @@ const codeBox = () => screen.getByRole("textbox", { name: "Code" });
 const enterCode = (code: string) => userEvent.type(codeBox(), `${code}{Enter}`);
 const venueBox = () => screen.getByRole("combobox", { name: "Venue" });
 const playerBox = () => screen.getByRole("textbox", { name: "Player name" });
-const players = () => within(screen.getByRole("list", { name: "Players" })).queryAllByRole("listitem").map((li) => li.textContent);
+const players = () => {
+  const list = screen.queryByRole("list", { name: "Players" });
+  return list === null ? [] : within(list).getAllByRole("listitem").map((li) => li.textContent);
+};
 
 const dateBox = () => screen.getByLabelText("Date");
 const timeBox = () => screen.getByLabelText("Time");
@@ -257,7 +260,7 @@ describe("TournamentWizard", () => {
       await click("Add");
 
       expect(players()).toEqual(["Ann"]);
-      expect(screen.getByText(/^1 player \(/)).toBeInTheDocument();
+      expect(screen.getByText(/^1 player, of up to 32\. The draw needs at least 4\./)).toBeInTheDocument();
     });
 
     it("says why a name can't be added, and keeps it to correct", async () => {
@@ -315,14 +318,32 @@ describe("TournamentWizard", () => {
       expect(players()).toEqual(["Ann"]);
     });
 
-    it("needs 4 players", async () => {
-      await renderWizard();
+    it("needs no players, as they can be added until the draw", async () => {
+      const { onCreated } = await renderWizard();
       await toPlayers();
-      await addPlayers("Ann", "Bob", "Cat");
-      expect(screen.getByRole("button", { name: "Create Tournament" })).toBeDisabled();
+      await click("Create Tournament");
+      await waitFor(() => expect(onCreated).toHaveBeenCalledOnce());
+      expect(onCreated.mock.calls[0]![0]).toMatchObject({ players: [], playerCount: 0, registration: { maxPlayers: 32, isOpen: false } });
+    });
 
-      await addPlayers("Dan");
-      expect(screen.getByRole("button", { name: "Create Tournament" })).toBeEnabled();
+    it("takes no more than the maximum, and says so if it's lowered below those entered", async () => {
+      await renderWizard();
+      const maximum = () => screen.getByRole("textbox", { name: "Maximum players" });
+      const setMaximum = async (typed: string) => {
+        await userEvent.clear(maximum());
+        await userEvent.type(maximum(), typed);
+      };
+      await setMaximum("5");
+      await toPlayers();
+      await addPlayers("Ann", "Bob", "Cat", "Dan", "Eve", "Fay");
+      expect(screen.getByText("This tournament can have at most 5 players")).toBeInTheDocument();
+      await click("Back");
+      await setMaximum("3");
+      expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+      await setMaximum("4");
+      await click("Next");
+      expect(screen.getByText("That's 1 too many. Remove some players, or raise the maximum.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Create Tournament" })).toBeDisabled();
     });
   });
 
@@ -346,6 +367,7 @@ describe("TournamentWizard", () => {
         startsAt: toStartsAt({ date: DATE, time: "19:30" }),
         format: { kind: "byRound", earlierRounds: 3, quarterFinal: 5, semiFinal: 7, final: 9 },
         players: ["Ann", "Bob", "Cat", "Dan", "Eve"],
+        maxPlayers: 32,
         code: TOURNAMENT_CODE,
       });
       expect(onCreated.mock.calls[0]![0]).toMatchObject({ name: "Friday Cup", playerCount: 5, isCreator: true, status: "upcoming", rounds: [] });
@@ -494,8 +516,7 @@ describe("TournamentWizard", () => {
       await toPlayers();
       expect(screen.getByText(/^Players' names will be public/)).toBeInTheDocument();
       await paste(...EIGHT.slice(0, 7));
-      expect(screen.getByText(/^7 players \(8–24\)/)).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+      expect(screen.getByText(/^7 players, of up to 24\. The draw needs at least 8\./)).toBeInTheDocument();
       await paste("Hal\n");
       await click("Next");
       expect(screen.getByText("Step 4 of 4: Groups")).toBeInTheDocument();
@@ -515,6 +536,20 @@ describe("TournamentWizard", () => {
         isPublic: true,
       });
       expect(onCreated.mock.calls[0]![0]).toMatchObject({ status: "upcoming", isPublic: true, scoring: { boardCount: 2, liveViewing: true } });
+    });
+
+    it("works the groups out from the maximum with fewer than 8 players", async () => {
+      await renderWizard();
+      await choose("Groups, then knockout");
+      await toPlayers();
+      await paste("Ann\nBob");
+      await click("Next");
+      expect(screen.getByText(/^24 players: 4 groups of 6\./)).toBeInTheDocument();
+      expect(screen.getByText(/^That's if it's full\. Once 8 players are confirmed/)).toBeInTheDocument();
+      await click("Create Tournament");
+      await waitFor(() => expect(api.tournaments).toHaveLength(2));
+      expect(sent()).toMatchObject({ players: ["Ann", "Bob"], groupStage: { maxPlayers: 24, groupCount: 4 } });
+      expect(sent()).not.toHaveProperty("maxPlayers");
     });
 
     it("sends every choice made", async () => {

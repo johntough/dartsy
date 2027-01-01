@@ -43,11 +43,24 @@ describe("the draw", () => {
     expect(screen.getByRole("button", { name: "Make the Draw" })).toHaveAccessibleDescription("Pair every board before making the draw. Not paired yet: Board 2.");
   });
 
+  it("waits for 8 players to be confirmed, and for no more boards than they need", async () => {
+    await show({ players: EIGHT.slice(0, 7), paired: PAIRED, scoring: { startingScore: 501, boardCount: 4, liveViewing: true } }, { maxPlayers: 24 });
+    // 7 of 24 so far, so it's still 4 groups.
+    expect(screen.getByRole("button", { name: "Make the Draw" })).toHaveAccessibleDescription(
+      "The draw needs at least 8 confirmed players. You have 7. Pair every board before making the draw. Not paired yet: Board 3, Board 4.",
+    );
+    await click("Players");
+    await userEvent.type(await screen.findByRole("textbox", { name: "Player name" }), "Hal{Enter}");
+    await screen.findByText("Hal");
+    await userEvent.click(screen.getAllByRole("button", { name: "Back to the Tournament" })[0]!);
+    expect(await screen.findByRole("button", { name: "Make the Draw" })).toBeEnabled();
+  });
+
   it("says it can't be undone, then shows the groups", async () => {
     await show({ paired: PAIRED });
     expect(screen.queryByText(/^Pair every board/)).toBeNull();
     await click("Make the Draw");
-    expect(within(dialog()).getByText(/^8 players will be drawn at random into 2 groups\. Make it once everyone has arrived: it can't be undone/)).toBeInTheDocument();
+    expect(within(dialog()).getByText(/^8 players will be drawn at random into 2 groups, and the top 2 in each go through\. Make it once everyone has arrived: it can't be undone/)).toBeInTheDocument();
     await userEvent.click(within(dialog()).getByRole("button", { name: "Make the Draw" }));
     expect(await screen.findByRole("table", { name: "Group 2" })).toBeInTheDocument();
     expect(toasts).toEqual([]);
@@ -67,10 +80,15 @@ describe("editing", () => {
     const format = { kind: "byRound", earlierRounds: 1, quarterFinal: 3, semiFinal: 5, final: 7 } as const;
     await show({ format });
     await click("Edit");
-    expect(within(dialog()).getByText("The date, time, players, groups and format can be changed until the draw is made.")).toBeInTheDocument();
+    expect(within(dialog()).getByText(/^The date, time, maximum, groups and format can be changed until the draw is made\./)).toBeInTheDocument();
     await click("Save Changes");
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(edited()).toMatchObject({ players: EIGHT, format, groupStage: { maxPlayers: 24, groupCount: 2, advancing: 2, bestOf: 3, startingScore: 501 } });
+    expect(edited()).toEqual({
+      startsAt: expect.any(String),
+      format,
+      groupStage: { maxPlayers: 24, groupCount: 2, advancing: 2, bestOf: 3, startingScore: 501 },
+      expectedVersion: 1,
+    });
   });
 
   it("changes the groups and the format", async () => {
@@ -87,27 +105,24 @@ describe("editing", () => {
     expect(await screen.findByText("2 groups: best of 1, top 2 through to the knockout")).toBeInTheDocument();
   });
 
-  it("moves to groups that fit when the players change, and says so", async () => {
-    const twelve = [...EIGHT, "Ivy", "Jon", "Kim", "Lee"];
-    const cup = await show({ players: twelve }, { groupCount: 4 });
+  it("works the groups out from the maximum until 8 are confirmed, and says so", async () => {
+    const cup = await show({ players: ["Ann"] }, { groupCount: 4 });
     await click("Edit");
-    await click("Remove Lee");
-    expect(within(dialog()).getByText("What you chose before doesn't fit 11 players, so the groups have changed.")).toBeInTheDocument();
+    expect(within(dialog()).getByText(/^24 players: 4 groups of 6\./)).toBeInTheDocument();
+    expect(within(dialog()).getByText(/^That's if it's full\. Once 8 players are confirmed/)).toBeInTheDocument();
+    act(() => within(dialog()).getByRole("slider", { name: "Maximum players" }).focus());
+    await userEvent.keyboard("{Home}");
+    expect(within(dialog()).getByText("What you chose before doesn't fit 8 players, so the groups have changed.")).toBeInTheDocument();
     await click("Save Changes");
-    await waitFor(() => expect(cup.groupStage!.groupCount).toBe(2));
+    await waitFor(() => expect(cup.groupStage).toMatchObject({ maxPlayers: 8, groupCount: 2 }));
   });
 
-  it("can't be saved with too few players", async () => {
-    await show();
+  it("can't take the maximum below the places taken", async () => {
+    await show({ players: [...EIGHT, "Ivy", "Jon"] });
     await click("Edit");
-    await click("Remove Hal");
-    expect(within(dialog()).getByText("Groups need 8 to 48 players.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save Changes" })).toBeDisabled();
-  });
-
-  it.each([true, false])("says names will be public only if they will: %s", async (isPublic) => {
-    await show({ isPublic });
-    await click("Edit");
-    expect(within(dialog()).queryAllByText(/^Players' names will be public/)).toHaveLength(isPublic ? 1 : 0);
+    act(() => within(dialog()).getByRole("slider", { name: "Maximum players" }).focus());
+    await userEvent.keyboard("{Home}");
+    expect(within(dialog()).getByRole("slider", { name: "Maximum players" })).toHaveAttribute("aria-valuenow", "10");
+    expect(within(dialog()).queryByText(/^That's if it's full/)).toBeNull();
   });
 });

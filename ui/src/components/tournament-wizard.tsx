@@ -6,6 +6,7 @@ import Choice from "@/components/choice";
 import CreationCodeInput from "@/components/creation-code-input";
 import TournamentFormatInput, { DEFAULT_FORMAT, StartingScoreInput, toFormat } from "@/components/tournament-format-input";
 import { TournamentGroupOptionsInput, TournamentSplitInput } from "@/components/tournament-groups-input";
+import TournamentMaximumInput from "@/components/tournament-maximum-input";
 import TournamentPlayersInput from "@/components/tournament-players-input";
 import TournamentStartInput from "@/components/tournament-start-input";
 import { Button } from "@/components/ui/button";
@@ -20,15 +21,14 @@ import VenueCombobox from "@/components/venue-combobox";
 import { useCreationCode } from "@/hooks/use-creation-code";
 import { useToast } from "@/hooks/use-toast";
 import { hasStatus } from "@/lib/api-request";
-import { DEFAULT_GROUP_BEST_OF, DEFAULT_MAX_PLAYERS, type GroupSplit, MIN_GROUP_PLAYERS, splitFor } from "@/lib/group-setup";
+import { DEFAULT_GROUP_BEST_OF, DEFAULT_MAX_PLAYERS, type GroupSplit, playersToSplit, splitFor } from "@/lib/group-setup";
 import {
   MAX_BOARDS,
-  MAX_PLAYERS,
-  MIN_PLAYERS,
   TOURNAMENT_NAME_MAX_LENGTH,
   type Tournament,
   type Venue,
 } from "@/lib/tournament";
+import { playerLimits, readMaximum } from "@/lib/tournament-players";
 import { createTournament, fetchVenues } from "@/lib/tournament-requests";
 import { dateProblem, type StartInputs, toStartsAt } from "@/lib/tournament-time";
 import { canAddVenue, exactVenue } from "@/lib/venues";
@@ -42,6 +42,8 @@ interface TournamentWizardProps {
 const STEP_NAMES = { 1: "Code", 2: "Name, venue, date and format", 3: "Players", 4: "Groups" };
 
 const DEFAULT_BOARDS = 4;
+/** A knockout's (spec: tournament-registration, Q6). */
+const DEFAULT_KNOCKOUT_MAXIMUM = "32";
 
 const DRAW_ONLY = "Draw only";
 const SCORED = "Draw and scoring";
@@ -68,7 +70,7 @@ function defaultName(): string {
 /**
  * Making a tournament (spec: tournaments, D1-D4, D24; tournament-board-scoring, D1, D27, D28; tournament-live-viewing,
  * D4; creation-codes, D11; group-tournaments, D1-D4): the code that lets them, then its type, name, venue, date, time,
- * format and whether its matches are scored on boards, then its players, then how they're split if it has groups. The draw comes later, from the tournament's own page. Going back from the players
+ * format and whether its matches are scored on boards, then any players known of (spec: tournament-registration), then how they're split if it has groups. The draw comes later, from the tournament's own page. Going back from the players
  * keeps them. The tournament's ID is made when the wizard opens, so if the request fails after it was stored, trying again
  * returns the same tournament rather than making a second one.
  */
@@ -84,6 +86,7 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
   const [start, setStart] = useState<StartInputs>({ date: "", time: "" });
   const [hasGroups, setHasGroups] = useState(false);
   const [groupOptions, setGroupOptions] = useState({ maxPlayers: DEFAULT_MAX_PLAYERS, bestOf: DEFAULT_GROUP_BEST_OF });
+  const [typedMaximum, setTypedMaximum] = useState(DEFAULT_KNOCKOUT_MAXIMUM);
   const [chosenSplit, setChosenSplit] = useState<GroupSplit | null>(null);
   const [isPublic, setIsPublic] = useState(true);
   const [format, setFormat] = useState(DEFAULT_FORMAT);
@@ -114,10 +117,12 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
   const venueChosen = venueName.trim() !== "" && (exactVenue(venues ?? [], venueName) !== undefined || canAddVenue(venues ?? [], venueName));
   const startProblem = dateProblem(start.date, new Date());
   const startsAt = toStartsAt(start);
-  const canGoOn = trimmedName !== "" && venueChosen && startsAt !== null && startProblem === null;
+  const limits = playerLimits(hasGroups);
+  const maxPlayers = hasGroups ? groupOptions.maxPlayers : readMaximum(typedMaximum, limits.fewest, limits.most);
+  const canGoOn = trimmedName !== "" && venueChosen && startsAt !== null && startProblem === null && maxPlayers !== null;
 
-  const [fewest, most] = hasGroups ? [MIN_GROUP_PLAYERS, groupOptions.maxPlayers] : [MIN_PLAYERS, MAX_PLAYERS];
-  const hasEnough = players.length >= fewest && players.length <= most;
+  const isOverFull = maxPlayers !== null && players.length > maxPlayers;
+  const toSplit = playersToSplit(players.length, groupOptions.maxPlayers);
   const lastStep = hasGroups ? 4 : 3;
 
   const submitCode = async () => {
@@ -125,7 +130,7 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
   };
 
   const create = async () => {
-    if (startsAt === null) return;
+    if (startsAt === null || maxPlayers === null) return;
     setIsCreating(true);
     try {
       const venue = exactVenue(venues ?? [], venueName);
@@ -139,9 +144,10 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
           players,
           code: creationCode.code,
           ...(hasGroups && {
-            groupStage: { ...groupOptions, ...splitFor(players.length, chosenSplit)!, startingScore },
+            groupStage: { ...groupOptions, ...splitFor(toSplit, chosenSplit)!, startingScore },
             isPublic,
           }),
+          ...(!hasGroups && { maxPlayers }),
           ...(!hasGroups && isScored && {
             scoring: { startingScore, boardCount, ...(scoringChoice === LIVE_VIEWING && { liveViewing: true as const }) },
           }),
@@ -239,6 +245,7 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
                   </>
                 ) : (
                   <>
+                    <TournamentMaximumInput value={typedMaximum} onChange={setTypedMaximum} />
                     <TournamentFormatInput value={format} onChange={setFormat} />
                     <section aria-labelledby="scoringChoice" className="space-y-4 rounded-md border p-4">
                       <h2 id="scoringChoice" className="text-lg font-medium">
@@ -279,9 +286,9 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
                 )}
               </div>
             ) : step === 3 ? (
-              <TournamentPlayersInput players={players} onChange={setPlayers} min={fewest} max={most} isPublic={hasGroups && isPublic} />
+              <TournamentPlayersInput players={players} onChange={setPlayers} min={limits.fewest} max={maxPlayers!} isPublic={hasGroups && isPublic} />
             ) : (
-              <TournamentSplitInput players={players.length} chosen={chosenSplit} onChoose={setChosenSplit} />
+              <TournamentSplitInput players={toSplit} isExpected={toSplit !== players.length} chosen={chosenSplit} onChoose={setChosenSplit} />
             )}
           </CardContent>
         </div>
@@ -304,13 +311,13 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
                 Next
               </Button>
             ) : step < lastStep ? (
-              <Button onClick={() => setStep(4)} disabled={!hasEnough} className="h-14 px-8 text-lg">
+              <Button onClick={() => setStep(4)} disabled={isOverFull} className="h-14 px-8 text-lg">
                 Next
               </Button>
             ) : (
               <Button
                 onClick={create}
-                disabled={!hasEnough || isCreating}
+                disabled={isOverFull || isCreating}
                 className="h-14 min-w-0 px-3 text-lg sm:px-8"
               >
                 {isCreating ? "Creating…" : "Create Tournament"}

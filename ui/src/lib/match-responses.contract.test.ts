@@ -31,6 +31,7 @@ import {
   statsCoverage,
 } from "@/lib/tournament-boards";
 import { boardsNow, bullTies, groupMatches, groupOfRound, markerChoices, openingTab, removablePlayers } from "@/lib/tournament-groups";
+import { drawWaits, notConfirmed, playerLimits } from "@/lib/tournament-players";
 import type { CreateTournamentRequest, TournamentEdit } from "@/lib/tournament-requests";
 import { type Phase, phaseOf, toStartsAt } from "@/lib/tournament-time";
 import { boardNumber, boardOf, matchIndexOf, readBoardView, readToken, toBoard } from "@/lib/board-device";
@@ -82,6 +83,7 @@ const { createHandler: createTournamentHandler } = await import("../../../tourna
 const { TournamentService } = await import("../../../tournament-service/src/tournament");
 const { AdministratorService } = await import("../../../tournament-service/src/administrator-service");
 const { RegistrationService } = await import("../../../tournament-service/src/registration-service");
+const { playerLimits: playerLimitsOnServer } = await import("../../../tournament-service/src/tournament-registrations");
 const administratorLimits = await import("../../../tournament-service/src/tournament-administrators");
 const { BoardService } = await import("../../../tournament-service/src/board-service");
 const { TournamentStatsService } = await import("../../../tournament-service/src/tournament-stats");
@@ -464,7 +466,7 @@ describe("tournament-service's responses, read by the UI", () => {
     expect(undrawn).toMatchObject({ status: "upcoming", groupStage: { groupCount: 2, groups: [] } });
     // Everything about the groups can be changed until the draw.
     const { startsAt: start } = undrawn;
-    const edit = { startsAt: start, players, format: { kind: "fixed", bestOf: 1 }, groupStage: { ...groupStage, maxPlayers: 12, startingScore: 301 } } satisfies TournamentEdit;
+    const edit = { startsAt: start, format: { kind: "fixed", bestOf: 1 }, groupStage: { ...groupStage, maxPlayers: 12, startingScore: 301 } } satisfies TournamentEdit;
     const edited = readTournament(await call("PUT", `/tournaments/${ID}`, { ...edit, expectedVersion: undrawn.version }));
     expect(edited).toMatchObject({ groupStage: { maxPlayers: 12 }, scoring: { startingScore: 301 }, isPublic: true });
     undrawn = readTournament(await call("PUT", `/tournaments/${ID}`, { ...edit, groupStage, expectedVersion: edited.version }));
@@ -543,16 +545,50 @@ describe("tournament-service's responses, read by the UI", () => {
     expect(await call("POST", "/tournament-codes/check", { code: TOURNAMENT_CODE })).toBeFalsy();
   });
 
-  it("POST and PUT /tournaments, before the draw: the start and players, no rounds", async () => {
+  it("POST and PUT /tournaments, before the draw: the start, maximum and players, no rounds", async () => {
     const created = readTournament(await create());
 
     expect(created).toMatchObject({ tournamentId: ID, venueName: "The Rose & Crown", isCreator: true, status: "upcoming", rounds: [] });
     expect(created.players).toEqual(["Ann", "Bob", "Cat", "Dan", "Eve"]);
     expect(readTournament(await call("GET", `/tournaments/${ID}`))).toEqual(created);
 
-    const edit: TournamentEdit = { startsAt: startsAt(48), players: ["Ann", "Bob", "Cat", "Fay"] };
+    const edit: TournamentEdit = { startsAt: startsAt(48), maxPlayers: 16 };
     const edited = readTournament(await call("PUT", `/tournaments/${ID}`, { ...edit, expectedVersion: created.version }));
-    expect(edited).toMatchObject({ ...edit, playerCount: 4, version: 2 });
+    expect(edited).toMatchObject({ startsAt: edit.startsAt, registration: { maxPlayers: 16, placesTaken: 5 }, playerCount: 5, version: 2 });
+  });
+
+  it("who's in it before the draw: added, registered, confirmed, moved back and removed", async () => {
+    const path = `/tournaments/${ID}`;
+    const startsWith = { tournamentId: ID, name: "Friday Knockout", venueName: "The Crown", startsAt: startsAt(), format: { kind: "fixed", bestOf: 3 } } as const;
+    const empty = readTournament(await call("POST", "/tournaments", { ...startsWith, players: [], maxPlayers: 4, code: TOURNAMENT_CODE } satisfies CreateTournamentRequest));
+    expect(empty).toMatchObject({ players: [], playerCount: 0, registration: { isOpen: false, maxPlayers: 4, lists: { registered: [], confirmed: [], reserves: [] } } });
+
+    const added = readTournament(await call("POST", `${path}/players`, { names: ["Ann", "Bob"] }));
+    expect(added.registration!.lists!.confirmed).toEqual([{ registrationId: null, name: "Ann" }, { registrationId: null, name: "Bob" }]);
+    await call("PUT", `${path}/registration-settings`, { isOpen: true, maxPlayers: 4 });
+    for (const name of ["Cat", "Dan", "Eve"]) await call("POST", `${path}/registration`, { name }, `sub-${name}`);
+    const full = readTournament(await call("GET", path));
+    const lists = full.registration!.lists!;
+    expect([lists.registered, lists.reserves].map((list) => list.map(({ name }) => name))).toEqual([["Cat", "Dan"], ["Eve"]]);
+    // Nobody else is sent the reserves.
+    expect(readTournament(await call("GET", path, undefined, "sub-Cat")).registration).toMatchObject({ registered: ["Cat", "Dan"], lists: null });
+    expect(drawWaits(full)).toEqual(["The draw needs at least 4 confirmed players. You have 2."]);
+
+    const ids = lists.registered.map(({ registrationId }) => registrationId);
+    const confirmed = readTournament(await call("POST", `${path}/registrations/confirm`, { registrationIds: ids }));
+    expect(confirmed.players).toEqual(["Ann", "Bob", "Cat", "Dan"]);
+    expect([notConfirmed(lists.registered, confirmed.registration!.lists!), drawWaits(confirmed)]).toEqual([[], []]);
+    expect(readTournament(await call("POST", `${path}/registrations/${ids[0]}/unconfirm`)).registration!.registered).toEqual(["Cat"]);
+    // The reserve gets the place of whoever is removed.
+    expect(readTournament(await call("DELETE", `${path}/registrations/${ids[0]}`)).registration!.registered).toEqual(["Eve"]);
+    expect(readTournament(await call("POST", `${path}/players/remove`, { name: "Ann" })).players).toEqual(["Bob", "Dan"]);
+  });
+
+  it("the limits on a tournament's players are tournament-service's", () => {
+    for (const groups of [false, true]) {
+      const { min, max } = playerLimitsOnServer({ ...(groups && { groupStage: {} as never }) });
+      expect(playerLimits(groups)).toEqual({ fewest: min, most: max });
+    }
   });
 
   it("invites an administrator, who accepts, makes the draw and leaves", async () => {

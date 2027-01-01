@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addNames, alphabetical, nameProblem } from "@/lib/tournament-names";
+import { addNames, alphabetical, byName, nameProblem } from "@/lib/tournament-names";
 
 const many = (count: number) => Array.from({ length: count }, (_, i) => `Player ${i + 1}`);
 
@@ -31,6 +31,13 @@ describe("nameProblem", () => {
     expect(addNames(["Ann"], "Bob\nCat", 2)).toEqual({ names: ["Ann", "Bob"], refused: [{ name: "Cat", problem: "This tournament can have at most 2 players" }] });
   });
 
+  it("refuses someone who has registered, who's confirmed instead, whatever room there is", () => {
+    expect(nameProblem("ann ", ["Bob"], 8, ["Cat", "Ann"])).toBe("ann has registered: confirm them instead");
+    expect(nameProblem("Ann", ["Ann"], 8, ["Ann"])).toBe("Ann is already in the list");
+    expect(nameProblem("Dan", ["Bob"], 2, ["Cat", "Ann"])).toBeNull();
+    expect(addNames(["Bob"], "Ann\nDan", 8, ["Ann"])).toEqual({ names: ["Bob", "Dan"], refused: [{ name: "Ann", problem: "Ann has registered: confirm them instead" }] });
+  });
+
   it("refuses a name once there are 512 players, but not at 511", () => {
     expect(nameProblem("New", many(511))).toBeNull();
     expect(nameProblem("New", many(512))).toBe("A tournament can have at most 512 players");
@@ -47,6 +54,10 @@ describe("alphabetical", () => {
 
     expect(alphabetical(names)).toEqual(["Ann", "bob", "Dan", "Émile", "Fay", "Player 9", "Player 10"]);
     expect(names[0]).toBe("bob");
+  });
+
+  it("sorts people by name in the same order", () => {
+    expect([{ name: "bob" }, { name: "Ann" }].toSorted(byName)).toEqual([{ name: "Ann" }, { name: "bob" }]);
   });
 });
 

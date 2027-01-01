@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   administratorsPath,
   formatLines,
+  playersPath,
+  playersText,
   groupByVenue,
   invitationPath,
   isValidScore,
@@ -119,7 +121,9 @@ describe("readTournament", () => {
   it("reads one that isn't drawn: its players, and no rounds", () => {
     const undrawn = view(undrawnTournament(), "sub-bob");
 
-    expect(readTournament(undrawn)).toEqual(undrawn);
+    // But for what no screen uses yet.
+    const { isOpen, maxPlayers, placesTaken, registered, lists } = undrawn.registration!;
+    expect(readTournament(undrawn)).toEqual({ ...undrawn, registration: { isOpen, maxPlayers, placesTaken, registered, lists } });
     expect(undrawn).toMatchObject({ status: "upcoming", players: ["Dan", "Ann", "Cat", "Bob"], rounds: [] });
     expect(() => readTournament({ ...undrawn, rounds: tournament().rounds })).toThrow();
   });
@@ -127,6 +131,7 @@ describe("readTournament", () => {
   it.each([
     ["no rounds, though it's drawn", { rounds: [] }],
     ["no players list", { players: undefined }],
+    ["nothing about who's registered", { registration: undefined }],
     ["no start", { startsAt: undefined }],
     ["an unknown status", { status: "paused" }],
     ["an unknown format", { format: { kind: "league", bestOf: 3 } }],
@@ -245,6 +250,11 @@ describe("winnerPath", () => {
   it("is the winner's page of the tournament", () => {
     expect(winnerPath("a b&c")).toBe("/tournament?id=a%20b%26c&view=winner");
   });
+});
+
+it("counts players in words, and has a page for them", () => {
+  expect([0, 1, 2].map(playersText)).toEqual(["0 players", "1 player", "2 players"]);
+  expect(playersPath("a b&c")).toBe("/tournament/players?id=a%20b%26c");
 });
 
 describe("administratorsPath and invitationPath", () => {

@@ -1,6 +1,6 @@
 import { chooseMarker, moveInGroups, refreshGroups } from "../../../tournament-service/src/group-schedule";
 import { dealGroups, ORDER_OF_PLAY } from "../../../tournament-service/src/group-draw";
-import { fits, type GroupSettings, type GroupStage, knockoutSize, undrawnStage } from "../../../tournament-service/src/group-setup";
+import { fits, type GroupSettings, type GroupStage, knockoutSize, MIN_GROUP_PLAYERS, planFor, undrawnStage } from "../../../tournament-service/src/group-setup";
 import { PublicChampionSchema, PublicMatchDetailSchema, PublicTournamentSchema, requirePublic } from "../../../tournament-service/src/tournament-public";
 import type { Scoring } from "../../../tournament-service/src/tournament-bracket";
 import { type GroupTournament, groupsOf, hasKnockoutStarted } from "../../../tournament-service/src/tournament-matches";
@@ -8,6 +8,7 @@ import { toView } from "../../../tournament-service/src/tournament-view";
 import type { BracketMatch, Tournament } from "@/lib/tournament";
 import type { Destination } from "@/lib/tournament-boards";
 import type { CreateTournamentRequest } from "@/lib/tournament-requests";
+import { settlePlayers } from "@/test/fake-registrations";
 import { type FakeTournament, fakeTournament, view } from "@/test/fake-tournaments";
 
 /*
@@ -22,7 +23,7 @@ type Schedule = Record<number, NonNullable<BracketMatch["schedule"]>>;
 
 /** The fake as tournament-service would have stored it. A live match's attempt is its number, as it has only one. */
 function stored(tournament: FakeTournament): GroupTournament {
-  const { groupStage, scoring, schedule = {}, results, format, lines, players, corrected = [], stats = {} } = tournament;
+  const { groupStage, scoring, schedule = {}, results, format, lines, players, registrations = [], corrected = [], stats = {} } = tournament;
   const places = Object.entries(schedule);
   return {
     tournamentId: tournament.tournamentId,
@@ -37,7 +38,7 @@ function stored(tournament: FakeTournament): GroupTournament {
     format,
     lines,
     results,
-    playerCount: (players ?? groupStage!.groups.flat()).length,
+    playerCount: (players ?? groupStage!.groups.flat()).length + registrations.filter(({ state }) => state === "registered").length,
     ...(players !== undefined && { players }),
     groupStage: { ...groupStage!, totals: groupStage!.totals },
     scoring: {
@@ -81,22 +82,28 @@ export function moveInGroupStage(tournament: FakeTournament, index: number, to: 
 
 const refused = (what: string) => new Error(`The UI offered what tournament-service refuses: ${what}`);
 
-/** What POST and PUT /tournaments store of the groups asked for: a board for each, and live viewing. */
-export function undrawnGroups(players: readonly string[], request: NonNullable<CreateTournamentRequest["groupStage"]>): Pick<FakeTournament, "groupStage" | "scoring"> {
+/** What POST and PUT /tournaments store of the groups asked for, with live viewing and enough boards. */
+export function setUndrawnGroups(tournament: FakeTournament, request: NonNullable<CreateTournamentRequest["groupStage"]>): void {
+  const players = tournament.players!;
   const { startingScore, ...asked } = request;
   const settings = asked as GroupSettings;
-  if (!fits(players.length, settings)) throw refused(`${players.length} players in ${JSON.stringify(request)}`);
-  return { groupStage: undrawnStage(settings), scoring: { startingScore, boardCount: settings.groupCount, liveViewing: true } };
+  if (!fits(players.length < MIN_GROUP_PLAYERS ? settings.maxPlayers : players.length, settings)) {
+    throw refused(`${players.length} players in ${JSON.stringify(request)}`);
+  }
+  Object.assign(tournament, { groupStage: undrawnStage(settings), scoring: { startingScore, boardCount: settings.groupCount, liveViewing: true } });
+  settlePlayers(tournament);
 }
 
 /** POST .../draw: the players in the order given, dealt into groups in turn. */
 export function drawGroupStage(tournament: FakeTournament): void {
-  const stage = tournament.groupStage!;
+  const stage = { ...tournament.groupStage!, ...planFor(tournament.players!.length, tournament.groupStage!) };
   const boards = Array.from({ length: stage.groupCount }, (_, i) => i + 1);
   if (!boards.every((board) => tournament.paired?.[board])) throw refused("the draw, with a board not paired");
   const groups = dealGroups(tournament.players!, stage.groupCount, (max) => max - 1);
   const matches = groups.flatMap((group) => ORDER_OF_PLAY[group.length]!).length;
   delete tournament.players;
+  delete tournament.registrations;
+  tournament.scoring!.boardCount = stage.groupCount;
   Object.assign(tournament, { groupStage: { ...stage, groups }, results: Array(knockoutSize(stage) - 1 + matches).fill(null) });
   refreshGroupStage(tournament);
 }

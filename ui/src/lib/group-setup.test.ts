@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advancingFor, groupCountsFor, MAX_GROUP_PLAYERS, MIN_GROUP_PLAYERS, splitFor, splitText } from "@/lib/group-setup";
+import { advancingFor, groupCountsFor, MAX_GROUP_PLAYERS, MIN_GROUP_PLAYERS, playersToSplit, splitFor, splitText } from "@/lib/group-setup";
 import * as service from "../../../tournament-service/src/group-setup";
 
 const everyNumber = Array.from({ length: 60 }, (_, players) => players);
@@ -36,6 +36,15 @@ describe("splitFor", () => {
     expect(splitFor(23, { groupCount: 8, advancing: 1 })).toEqual({ groupCount: 4, advancing: 1 });
     expect(splitFor(7, { groupCount: 2, advancing: 2 })).toBeNull();
   });
+});
+
+it("works the groups out from those confirmed, once there are enough for any, as tournament-service does", () => {
+  expect([playersToSplit(7, 24), playersToSplit(8, 24), playersToSplit(0, 12)]).toEqual([24, 8, 12]);
+  for (let confirmed = 0; confirmed <= 24; confirmed++) {
+    const plan = service.planFor(confirmed, { maxPlayers: 24, groupCount: 8, advancing: 1, bestOf: 3 });
+    const chosen = splitFor(playersToSplit(confirmed, 24), { groupCount: 8, advancing: 1 })!;
+    expect(plan.groupCount, `${confirmed} confirmed`).toBe(chosen.groupCount);
+  }
 });
 
 describe("splitText", () => {

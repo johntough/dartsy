@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil, ShieldCheck, Shuffle, Trash2 } from "lucide-react";
+import { Pencil, ShieldCheck, Shuffle, Trash2, Users } from "lucide-react";
 import TournamentBoardsPanel from "@/components/tournament-boards-panel";
 import TournamentEditDialog from "@/components/tournament-edit-dialog";
 import {
@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import type { ChangeOutcome } from "@/hooks/use-tournament";
 import type { Tournament } from "@/lib/tournament";
+import { drawText, drawWaits } from "@/lib/tournament-players";
 import type { TournamentEdit } from "@/lib/tournament-requests";
 
 interface TournamentManagePanelProps {
@@ -32,13 +33,15 @@ interface TournamentManagePanelProps {
   onUnpair: (board: number) => void;
   onRefresh: () => void;
   onAdministrators: () => void;
+  /** Opens who's in it, before the draw (spec: tournament-registration, D16). */
+  onPlayers: () => void;
   /** Whether anyone with the link can view it (spec: group-tournaments, D30). */
   onSetVisibility: (isPublic: boolean) => void;
 }
 
 /**
  * What only those who run a tournament can do (spec: tournament-board-scoring, D17, D28, D30; group-tournaments, D51): make
- * the draw and edit it before then, and run the boards of a scored one until it's finished; and for its creator alone,
+ * the draw, and change it and its players before then, and run the boards of a scored one until it's finished; and for its creator alone,
  * delete it at any time. Never shown to anyone else, and tournament-service refuses anyone else.
  */
 export default function TournamentManagePanel({
@@ -51,14 +54,14 @@ export default function TournamentManagePanel({
   onUnpair,
   onRefresh,
   onAdministrators,
+  onPlayers,
   onSetVisibility,
 }: TournamentManagePanelProps) {
   const [confirming, setConfirming] = useState<"draw" | "delete" | null>(null);
   const [editing, setEditing] = useState<Tournament | null>(null);
   const isDrawn = tournament.status !== "upcoming";
-  const { groupStage } = tournament;
-  // Each group has a match waiting for its board as soon as it's drawn (spec: group-tournaments, D6).
-  const unpaired = isDrawn || groupStage === undefined ? [] : (tournament.boards ?? []).filter(({ paired }) => !paired).map(({ board }) => board);
+  const waits = isDrawn ? [] : drawWaits(tournament);
+  const { registration } = editing ?? tournament;
   const close = (open: boolean) => !open && setConfirming(null);
 
   return (
@@ -71,12 +74,16 @@ export default function TournamentManagePanel({
           <>
             <Button
               onClick={() => setConfirming("draw")}
-              disabled={isSaving || unpaired.length > 0}
-              aria-describedby={unpaired.length > 0 ? "unpairedNote" : undefined}
+              disabled={isSaving || waits.length > 0}
+              aria-describedby={waits.length > 0 ? "drawWaits" : undefined}
               className="h-12 px-5 text-base"
             >
               <Shuffle className="mr-2 h-5 w-5" />
               Make the Draw
+            </Button>
+            <Button variant="outline" onClick={onPlayers} className="h-12 text-base">
+              <Users className="mr-2 h-5 w-5" />
+              Players
             </Button>
             <Button variant="outline" onClick={() => setEditing(tournament)} disabled={isSaving} className="h-12 text-base">
               <Pencil className="mr-2 h-5 w-5" />
@@ -100,9 +107,9 @@ export default function TournamentManagePanel({
           </Button>
         )}
       </div>
-      {unpaired.length > 0 && (
-        <p id="unpairedNote" className="mt-2 text-sm text-muted-foreground">
-          Pair every board before making the draw. Not paired yet: {unpaired.map((board) => `Board ${board}`).join(", ")}.
+      {waits.length > 0 && (
+        <p id="drawWaits" className="mt-2 text-sm text-muted-foreground">
+          {waits.join(" ")}
         </p>
       )}
 
@@ -140,9 +147,9 @@ export default function TournamentManagePanel({
         />
       )}
 
-      {editing !== null && (
+      {editing !== null && registration !== null && (
         <TournamentEditDialog
-          tournament={editing}
+          tournament={{ ...editing, registration }}
           isSaving={isSaving}
           onSave={async (edit) => {
             if ((await onEdit(editing, edit)) !== "failed") setEditing(null);
@@ -156,11 +163,7 @@ export default function TournamentManagePanel({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Make the draw?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {groupStage === undefined
-                ? `${tournament.playerCount} players will be drawn at random. Players can't be added or removed afterwards.`
-                : `${tournament.playerCount} players will be drawn at random into ${groupStage.groupCount} groups. Make it once everyone has arrived: it can't be undone, and players can't be added afterwards.`}
-            </AlertDialogDescription>
+            <AlertDialogDescription>{drawText(tournament)}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="h-12">Not Yet</AlertDialogCancel>

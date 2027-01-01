@@ -7,7 +7,7 @@ import TournamentScreen from "@/components/tournament-screen";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { groupByVenue, type TournamentPage, type TournamentSummary, type Venue } from "@/lib/tournament";
+import { groupByVenue, playersText, type TournamentPage, type TournamentSummary, type Venue } from "@/lib/tournament";
 import { fetchTournaments, fetchVenueTournaments, fetchVenues } from "@/lib/tournament-requests";
 import { formatStart, type Phase, phaseOf } from "@/lib/tournament-time";
 import { matchVenues, VENUE_NAME_MAX_LENGTH } from "@/lib/venues";
@@ -295,7 +295,7 @@ function TournamentRows({ tournaments, onOpen }: { tournaments: TournamentSummar
             <span className="truncate text-lg font-semibold">{tournament.name}</span>
             <StatusText tournament={tournament} />
             <span className="text-sm text-muted-foreground">
-              {formatStart(tournament.startsAt)} · {tournament.playerCount} players
+              {formatStart(tournament.startsAt)} · {playersText(tournament.playerCount)}
             </span>
           </button>
         </li>

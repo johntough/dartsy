@@ -6,6 +6,7 @@ import InvitationScreen, { type InvitationKind } from "@/components/invitation-s
 import TabScreen, { TaskScreen } from "@/components/tab-screen";
 import TournamentAdministrators from "@/components/tournament-administrators";
 import TournamentList, { VenueTournaments } from "@/components/tournament-list";
+import TournamentPlayers from "@/components/tournament-players";
 import TournamentWizard from "@/components/tournament-wizard";
 import { tournamentPath } from "@/lib/tournament";
 import { acceptInvitation, checkInvitation } from "@/lib/tournament-requests";
@@ -75,6 +76,16 @@ export function TournamentAdministratorsScreen() {
   return (
     <TabScreen>
       <TournamentAdministrators key={tournamentId} tournamentId={tournamentId} />
+    </TabScreen>
+  );
+}
+
+/** Who's in a tournament before its draw (/tournament/players?id=…), under Tournaments. */
+export function TournamentPlayersScreen() {
+  const tournamentId = useSearchParams().get("id") ?? "";
+  return (
+    <TabScreen>
+      <TournamentPlayers key={tournamentId} tournamentId={tournamentId} />
     </TabScreen>
   );
 }
