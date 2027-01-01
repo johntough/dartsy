@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import TournamentList, { VenueTournaments } from "@/components/tournament-list";
 import type { Phase } from "@/lib/tournament-time";
+import { registrant } from "@/test/fake-registrations";
 import { api, fakeTournament, FUTURE, resetFakes, undrawnTournament } from "@/test/fakes";
 
 vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
@@ -92,6 +93,31 @@ describe("TournamentList", () => {
     await waitFor(() => expect(rows()).toHaveLength(2));
     expect(rows()[0]).toMatch(/^Cup 3Upcoming.*2099.* · 4 players$/);
     expect(rows()[1]).toMatch(/^Cup 4Upcoming.*2099.* · 5 players$/);
+  });
+
+  it("marks those the player has registered for, asking only for Upcoming", async () => {
+    const own = (state: "registered" | "confirmed" | "reserve") => [{ ...registrant("Alice", state), subject: "sub-alice" }];
+    api.tournaments = [
+      undrawnTournament({ tournamentId: id(1), name: "Cup 1", registrations: own("registered") }),
+      undrawnTournament({ tournamentId: id(2), name: "Cup 2", players: ["Alice"], registrations: own("confirmed") }),
+      undrawnTournament({ tournamentId: id(3), name: "Cup 3", registrations: own("reserve") }),
+      undrawnTournament({ tournamentId: id(4), name: "Cup 4" }),
+      tournament(5, "The Crown"),
+    ];
+    renderList("live");
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    const asked = () => api.requests.filter(({ path }) => path === "/tournament-registrations").length;
+    expect(asked()).toBe(0);
+    await chooseTab("Upcoming");
+    await waitFor(() => expect(rows().map((row) => row!.match(/^Cup \d(Registered|Confirmed|Reserve|Upcoming)/)![1])).toEqual(["Registered", "Confirmed", "Reserve", "Upcoming"]));
+    expect(asked()).toBe(1);
+  });
+
+  it("shows the list as usual if those can't be loaded", async () => {
+    api.fail("GET", /^\/tournament-registrations$/, 500);
+    api.tournaments = [undrawnTournament({ tournamentId: id(1), name: "Cup 1" })];
+    renderList("upcoming");
+    await waitFor(() => expect(rows()).toEqual([expect.stringMatching(/^Cup 1Upcoming/)]));
   });
 
   it("opens a tournament, and a venue from its heading", async () => {

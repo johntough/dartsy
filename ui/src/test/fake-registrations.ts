@@ -1,8 +1,13 @@
 import {
   confirm,
+  hasName,
   maxPlayersOf,
+  MAX_RESERVES,
   type Registration as StoredRegistration,
+  register,
+  registrationFor,
   registrationsOf,
+  reservesOf,
   registrationView,
   settle,
   takeOff,
@@ -47,12 +52,29 @@ export function registrationOf(tournament: FakeTournament, caller: string): Tour
   return tournament.players === undefined ? null : registrationView(stored(tournament), caller);
 }
 
+/** The player's own: POST and DELETE .../registration. Neither changes the version. A status for what's refused. */
+export function changeOwn(tournament: FakeTournament, method: string, caller: string, name: string): true | number {
+  if (tournament.players === undefined) return 400;
+  const now = stored(tournament);
+  const own = registrationFor(now, caller);
+  if (method === "DELETE") {
+    if (own?.state === "confirmed") return 400;
+    if (own !== undefined) keep(tournament, takeOff(now, own));
+    return true;
+  }
+  if (own !== undefined) return true;
+  if (tournament.isRegistrationOpen !== true || reservesOf(now).length >= MAX_RESERVES) return 400;
+  if (hasName(now, name)) return 409;
+  keep(tournament, register(now, { registrationId: `r-${caller}`, subject: caller, name }));
+  return true;
+}
+
 /**
  * The routes that change who's in it before the draw. False for one that isn't such a route; a status for what
  * tournament-service refuses.
  */
 export function changePlayers(tournament: FakeTournament, method: string, [, , list, id, action]: readonly string[], body: unknown): boolean | number {
-  const isOurs = list === "registrations" || (method === "POST" && list === "players");
+  const isOurs = list === "registrations" || list === "registration-settings" || (method === "POST" && list === "players");
   if (!isOurs) return false;
   if (tournament.players === undefined) return 400;
   const now = stored(tournament);
@@ -61,6 +83,12 @@ export function changePlayers(tournament: FakeTournament, method: string, [, , l
     keep(tournament, changed);
     return true;
   };
+  if (list === "registration-settings") {
+    const { isOpen, maxPlayers } = body as { isOpen: boolean; maxPlayers: number };
+    Object.assign(tournament, { isRegistrationOpen: isOpen }, tournament.groupStage ? { groupStage: { ...tournament.groupStage, maxPlayers } } : { maxPlayers });
+    settlePlayers(tournament);
+    return true;
+  }
   if (list === "players") {
     const { names = [], name } = body as { names?: string[]; name?: string };
     const taken = [...now.players, ...registrationsOf(now).map((other) => other.name)].map((other) => other.toLowerCase());

@@ -108,6 +108,19 @@ describe("the lists", () => {
   });
 });
 
+describe("whether players can register", () => {
+  it("is changed at any time, and keeps those who have", async () => {
+    const tournament = await show(cup());
+    const open = () => screen.getByRole("switch", { name: "Players can register" });
+    expect(open()).toBeChecked();
+    await userEvent.click(open());
+    await waitFor(() => expect(open()).not.toBeChecked());
+    expect(open()).toHaveAccessibleDescription("Only those running the tournament can add players. Anyone registered already stays.");
+    expect(sent()).toEqual([["PUT", "/registration-settings", { isOpen: false, maxPlayers: 5 }]]);
+    expect([tournament.isRegistrationOpen, names("Registered")]).toEqual([false, ["cat", "Dan", "Eve"]]);
+  });
+});
+
 describe("confirming", () => {
   it("is for those selected, one or several", async () => {
     await show(cup());

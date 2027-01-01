@@ -94,6 +94,7 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
   const [boardCount, setBoardCount] = useState(DEFAULT_BOARDS);
   const [startingScore, setStartingScore] = useState<number>(501);
   const [players, setPlayers] = useState<string[]>([]);
+  const [isRegistrationOpen, setIsRegistrationOpen] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
 
   useEffect(() => {
@@ -142,6 +143,7 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
           startsAt,
           format: toFormat(format),
           players,
+          isRegistrationOpen,
           code: creationCode.code,
           ...(hasGroups && {
             groupStage: { ...groupOptions, ...splitFor(toSplit, chosenSplit)!, startingScore },
@@ -286,7 +288,27 @@ export default function TournamentWizard({ onCreated, onCancel }: TournamentWiza
                 )}
               </div>
             ) : step === 3 ? (
-              <TournamentPlayersInput players={players} onChange={setPlayers} min={limits.fewest} max={maxPlayers!} isPublic={hasGroups && isPublic} />
+              <div className="space-y-6">
+                <div className="space-y-2 rounded-md border p-4">
+                  <div className="flex items-center justify-between gap-4">
+                    <Label htmlFor="isRegistrationOpen" className="text-lg">
+                      Players can register
+                    </Label>
+                    <Switch
+                      id="isRegistrationOpen"
+                      checked={isRegistrationOpen}
+                      onCheckedChange={setIsRegistrationOpen}
+                      aria-describedby="isRegistrationOpenNote"
+                    />
+                  </div>
+                  <p id="isRegistrationOpenNote" className="text-sm text-muted-foreground">
+                    {isRegistrationOpen
+                      ? "Anyone signed in to Dartsy can put their name down. You confirm who's arrived before the draw. You can change this at any time."
+                      : "Only you, and any administrators you invite, can add players. You can change this at any time."}
+                  </p>
+                </div>
+                <TournamentPlayersInput players={players} onChange={setPlayers} min={limits.fewest} max={maxPlayers!} isPublic={hasGroups && isPublic} />
+              </div>
             ) : (
               <TournamentSplitInput players={toSplit} isExpected={toSplit !== players.length} chosen={chosenSplit} onChoose={setChosenSplit} />
             )}

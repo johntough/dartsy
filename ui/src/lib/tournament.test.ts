@@ -14,6 +14,7 @@ import {
   MIN_PLAYERS,
   readInvitedTo,
   readNewInvitation,
+  readOwnRegistrations,
   readPublicTournament,
   readTournament,
   readTournamentPage,
@@ -56,6 +57,15 @@ describe("scoringText", () => {
   it("says the starting score and the boards", () => {
     expect(scoringText({ startingScore: 501, boardCount: 4 })).toBe("501, scored on 4 boards");
     expect(scoringText({ startingScore: 301, boardCount: 1 })).toBe("301, scored on 1 board");
+  });
+});
+
+describe("readOwnRegistrations", () => {
+  it("reads each by its tournament", () => {
+    const reserve = { tournamentId: "a", state: "reserve", name: "Ann", position: 1, of: 2 };
+    const confirmed = { tournamentId: "b", state: "confirmed", name: "Ann B" };
+    expect(readOwnRegistrations({ registrations: [reserve, confirmed] })).toEqual(new Map([["a", reserve], ["b", confirmed]]));
+    expect(() => readOwnRegistrations({ registrations: [{ ...reserve, position: undefined }] })).toThrow();
   });
 });
 
@@ -121,9 +131,7 @@ describe("readTournament", () => {
   it("reads one that isn't drawn: its players, and no rounds", () => {
     const undrawn = view(undrawnTournament(), "sub-bob");
 
-    // But for what no screen uses yet.
-    const { isOpen, maxPlayers, placesTaken, registered, lists } = undrawn.registration!;
-    expect(readTournament(undrawn)).toEqual({ ...undrawn, registration: { isOpen, maxPlayers, placesTaken, registered, lists } });
+    expect(readTournament(undrawn)).toEqual(undrawn);
     expect(undrawn).toMatchObject({ status: "upcoming", players: ["Dan", "Ann", "Cat", "Bob"], rounds: [] });
     expect(() => readTournament({ ...undrawn, rounds: tournament().rounds })).toThrow();
   });

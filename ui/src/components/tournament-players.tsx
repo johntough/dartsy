@@ -8,6 +8,8 @@ import { Loading, LoadFailed } from "@/components/load-state";
 import PlayerNameForm from "@/components/player-name-form";
 import TournamentScreen from "@/components/tournament-screen";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { useChange } from "@/hooks/use-change";
 import { useReloadable, useReloadOnReturn } from "@/hooks/use-reloadable";
 import { useToast } from "@/hooks/use-toast";
@@ -21,6 +23,7 @@ import {
   fetchTournament,
   removeAddedPlayer,
   removeRegistration,
+  setRegistration,
   unconfirmRegistration,
 } from "@/lib/tournament-requests";
 
@@ -133,6 +136,26 @@ function Lists({ tournament, registration, lists, onChanged, reload }: ListsProp
         <p className="text-muted-foreground wrap-break-word">{tournament.name}</p>
         <p className="text-lg" role="status">
           {placesTaken} of {maxPlayers} places taken
+        </p>
+      </div>
+
+      <div className="space-y-1 rounded-md border p-3">
+        <div className="flex min-h-11 items-center justify-between gap-4">
+          <Label htmlFor="isOpen" className="text-lg">
+            Players can register
+          </Label>
+          <Switch
+            id="isOpen"
+            checked={isOpen}
+            disabled={isSaving}
+            onCheckedChange={(next) => void change("Change Who Can Register", () => setRegistration(tournamentId, { isOpen: next, maxPlayers }))}
+            aria-describedby="isOpenNote"
+          />
+        </div>
+        <p id="isOpenNote" className="text-sm text-muted-foreground">
+          {isOpen
+            ? "Anyone signed in to Dartsy can put their name down, until the draw is made."
+            : "Only those running the tournament can add players. Anyone registered already stays."}
         </p>
       </div>
 

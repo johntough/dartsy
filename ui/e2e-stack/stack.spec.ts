@@ -287,7 +287,7 @@ test("a tournament is stored and drawn by tournament-service, takes a result fro
   await name.press("Enter");
   await expect(page.getByText("4 of 8 places taken")).toBeVisible();
   await page.getByRole("button", { name: "Back to the Tournament" }).last().click();
-  await expect(page.getByRole("list", { name: "Players (4)" }).getByText("Eve")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Confirmed (4)" }).getByText("Eve")).toBeVisible();
   const draw = page.waitForResponse((response) => /\/tournaments\/[0-9a-f-]+\/draw$/.test(response.url()) && response.request().method() === "POST");
   await page.getByRole("button", { name: "Make the Draw" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Make the Draw" }).click();
@@ -334,6 +334,70 @@ test("a tournament is stored and drawn by tournament-service, takes a result fro
   await page.getByRole("region", { name: "Venues found" }).getByRole("button", { name: new RegExp(`^${venue}`) }).click();
   await expect(page.getByRole("heading", { name: venue })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Stack Cup.*Live/ })).toBeVisible();
+});
+
+test("players register for a tournament, one from its reserve list, and are confirmed and drawn", async ({ page, browser }) => {
+  await openHome(page);
+  await page.goto("/tournaments/new");
+  await enterCode(page, await newCode("tournament"));
+  await page.getByRole("textbox", { name: "Tournament name" }).fill("Stack Open");
+  await page.getByRole("combobox", { name: "Venue" }).fill("The Stack");
+  await page.getByRole("combobox", { name: "Venue" }).press("Escape");
+  await page.getByLabel("Date").fill(dateLimits(new Date()).min);
+  await page.getByLabel("Time").fill("00:00");
+  await page.getByRole("textbox", { name: "Maximum players" }).fill("4");
+  await page.getByRole("button", { name: "Next" }).click();
+  const name = page.getByRole("textbox", { name: "Player name" });
+  for (const typed of ["Ann", "Bob", "Cat"]) {
+    await name.fill(typed);
+    await name.press("Enter");
+  }
+  await page.getByRole("button", { name: "Create Tournament" }).click();
+  await expect(page).toHaveURL(/\/tournament\?id=[0-9a-f-]{36}$/);
+
+  const openAs = async () => {
+    const context = await browser.newContext();
+    await storeSession(context, await newPlayer());
+    const opened = await context.newPage();
+    await opened.goto(page.url());
+    return opened;
+  };
+  const register = async (player: Page, offer: string, as: string) => {
+    await player.getByRole("button", { name: offer, exact: true }).click();
+    const dialog = player.getByRole("alertdialog");
+    await dialog.getByRole("button", { name: "Edit Name" }).click();
+    await dialog.getByRole("textbox", { name: "Your name" }).fill(as);
+    await dialog.getByRole("button", { name: /^(Register|Join)$/ }).click();
+  };
+  const [dan, eve] = [await openAs(), await openAs()];
+  await register(dan, "Register", "Dan");
+  await expect(dan.getByText("You're registered as Dan")).toBeVisible();
+  await eve.reload();
+  await register(eve, "Join the Reserve List", "Eve");
+  await expect(eve.getByText("You're on the reserve list, 1 of 1")).toBeVisible();
+
+  // Dan's place goes to Eve.
+  await dan.getByRole("button", { name: "Withdraw" }).click();
+  await dan.getByRole("alertdialog").getByRole("button", { name: "Withdraw" }).click();
+  await expect(dan.getByRole("button", { name: "Join the Reserve List" })).toBeVisible();
+  await eve.reload();
+  await expect(eve.getByText("You're registered as Eve")).toBeVisible();
+  await eve.goto("/tournaments?tab=upcoming");
+  await expect(eve.getByRole("button", { name: /^Stack Open.*Registered/ })).toBeVisible();
+
+  await page.getByRole("button", { name: "Players", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Select all" }).check();
+  await page.getByRole("button", { name: /^Confirm/ }).click();
+  await page.getByRole("button", { name: "Back to the Tournament" }).last().click();
+  await expect(page.getByRole("list", { name: "Confirmed (4)" }).getByText("Eve")).toBeVisible();
+  await page.getByRole("button", { name: "Make the Draw" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Make the Draw" }).click();
+  await expect(page.getByRole("region", { name: "Semi-finals" })).toBeVisible();
+
+  await eve.goto(page.url());
+  await expect(eve.getByRole("button", { name: /^Semi-finals: .*Eve/ }).or(eve.getByText("Eve", { exact: true })).first()).toBeVisible();
+  await expect(eve.getByRole("region", { name: "Your registration" })).toBeHidden();
+  for (const other of [dan, eve]) await other.context().close();
 });
 
 test("a league and its first season are stored by league-service, scheduled, taken live, and run with an invited administrator", async ({ page, player, browser }) => {

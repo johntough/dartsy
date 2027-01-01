@@ -24,7 +24,7 @@ import {
   runs,
   tournamentInvitationCode,
 } from "@/test/fake-tournaments";
-import { changePlayers, settlePlayers } from "@/test/fake-registrations";
+import { changeOwn, changePlayers, registrationOf, settlePlayers } from "@/test/fake-registrations";
 import { scoreOf } from "@/lib/bobs-27";
 import { replay, type Thrower } from "@/lib/cricket";
 import { highestOf } from "@/lib/finish-121";
@@ -163,6 +163,13 @@ export class FakeMatchEngine {
     if (method === "POST" && /^\/(tournaments|leagues)\/forgetMe$/.test(path)) return new Response(null, { status: 204 });
     const invited = path.match(/^\/tournament-invitations\/(check|accept)$/);
     if (invited) return this.answerInvitation(invited[1]!, (body as { code: string }).code);
+    if (method === "GET" && path === "/tournament-registrations") {
+      const registrations = this.tournaments.flatMap((tournament) => {
+        const own = registrationOf(tournament, this.user.idpSubject)?.yours;
+        return own ? [{ tournamentId: tournament.tournamentId, ...own }] : [];
+      });
+      return json({ registrations });
+    }
     if (/^\/(tournaments|venues)(\/|\?|$)/.test(path)) return this.answerTournaments(method, path, body);
     if (path.startsWith("/public/tournaments/")) {
       const [id, ...segments] = path.split("/").slice(3);
@@ -416,6 +423,7 @@ export class FakeMatchEngine {
         format: request.format,
         players: request.players,
         ...(request.scoring && { scoring: request.scoring }),
+        isRegistrationOpen: request.isRegistrationOpen,
         ...(request.maxPlayers !== undefined && { maxPlayers: request.maxPlayers }),
         ...(request.groupStage && { isPublic: request.isPublic ?? true }),
         lines: [],
@@ -440,6 +448,10 @@ export class FakeMatchEngine {
     if (method === "GET" && segments[2] === "matches" && segments[4] === "stats") {
       const stats = tournament.stats?.[Number(segments[3])];
       return stats ? json(stats) : json({ message: "Not Found" }, 404);
+    }
+    if (segments[2] === "registration") {
+      const own = changeOwn(tournament, method, caller, (body as { name: string } | undefined)?.name ?? "");
+      return own === true ? json(view(tournament, caller)) : json({ message: "Refused" }, own);
     }
     if (!runs(tournament, caller)) return json({ message: "Forbidden" }, 403);
     const isCreator = tournament.creatorSubject === caller;

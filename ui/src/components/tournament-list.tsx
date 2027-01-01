@@ -7,8 +7,9 @@ import TournamentScreen from "@/components/tournament-screen";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { groupByVenue, playersText, type TournamentPage, type TournamentSummary, type Venue } from "@/lib/tournament";
-import { fetchTournaments, fetchVenueTournaments, fetchVenues } from "@/lib/tournament-requests";
+import { groupByVenue, type OwnRegistration, playersText, type TournamentPage, type TournamentSummary, type Venue } from "@/lib/tournament";
+import { OWN_LABELS } from "@/lib/tournament-players";
+import { fetchOwnRegistrations, fetchTournaments, fetchVenueTournaments, fetchVenues } from "@/lib/tournament-requests";
 import { formatStart, type Phase, phaseOf } from "@/lib/tournament-time";
 import { matchVenues, VENUE_NAME_MAX_LENGTH } from "@/lib/venues";
 
@@ -51,6 +52,14 @@ export default function TournamentList({ tab, onTab, onOpenTournament, onOpenVen
       setVenues("failed");
     });
   }, []);
+
+  const [own, setOwn] = useState<ReadonlyMap<string, OwnRegistration>>(new Map());
+  const isUpcoming = shown === "upcoming";
+  useEffect(() => {
+    // Only a tournament before its draw has any (spec: tournament-registration, D8).
+    if (!isUpcoming) return;
+    fetchOwnRegistrations().then(setOwn, (error) => console.error("Couldn't load the player's registrations", error));
+  }, [isUpcoming]);
 
   const known = venues === "failed" ? [] : venues;
   const isSearching = query.trim() !== "";
@@ -141,7 +150,7 @@ export default function TournamentList({ tab, onTab, onOpenTournament, onOpenVen
                         )}
                         <ChevronRight className="h-5 w-5 text-muted-foreground" />
                       </button>
-                      <TournamentRows tournaments={group.tournaments} onOpen={onOpenTournament} />
+                      <TournamentRows tournaments={group.tournaments} own={own} onOpen={onOpenTournament} />
                     </section>
                   ))}
                 </div>
@@ -281,8 +290,18 @@ function PagedTournaments({ load, what, onNone, render }: PagedTournamentsProps)
   );
 }
 
-/** Each tournament: its name, date and time, its players, and Live, Upcoming or its champion. Selecting one opens it. */
-function TournamentRows({ tournaments, onOpen }: { tournaments: TournamentSummary[]; onOpen: (id: string) => void }) {
+interface TournamentRowsProps {
+  tournaments: TournamentSummary[];
+  /** Those the player has registered for. */
+  own?: ReadonlyMap<string, OwnRegistration>;
+  onOpen: (id: string) => void;
+}
+
+/**
+ * Each tournament: its name, date and time, its players, and Live, Upcoming (or where the player is in it) or its champion.
+ * Selecting one opens it.
+ */
+function TournamentRows({ tournaments, own, onOpen }: TournamentRowsProps) {
   return (
     <ul className="divide-y" aria-label="Tournaments">
       {tournaments.map((tournament) => (
@@ -293,7 +312,7 @@ function TournamentRows({ tournaments, onOpen }: { tournaments: TournamentSummar
             className="grid w-full grid-cols-[1fr_auto] items-center gap-x-4 px-2 py-3 text-left hover:bg-muted/50 focus-visible:bg-muted/50 sm:px-4"
           >
             <span className="truncate text-lg font-semibold">{tournament.name}</span>
-            <StatusText tournament={tournament} />
+            <StatusText tournament={tournament} own={own?.get(tournament.tournamentId)} />
             <span className="text-sm text-muted-foreground">
               {formatStart(tournament.startsAt)} · {playersText(tournament.playerCount)}
             </span>
@@ -304,12 +323,15 @@ function TournamentRows({ tournaments, onOpen }: { tournaments: TournamentSummar
   );
 }
 
-function StatusText({ tournament }: { tournament: TournamentSummary }) {
+function StatusText({ tournament, own }: { tournament: TournamentSummary; own: OwnRegistration | undefined }) {
   const phase = phaseOf(tournament, new Date());
   if (phase === "live") {
     return (
       <span className="row-span-2 rounded-full bg-red-600 px-3 py-1 text-sm font-semibold text-white">Live</span>
     );
+  }
+  if (phase === "upcoming" && own !== undefined) {
+    return <span className="row-span-2 rounded-full bg-primary px-3 py-1 text-sm font-semibold text-primary-foreground">{OWN_LABELS[own.state]}</span>;
   }
   if (phase === "upcoming") {
     return <span className="row-span-2 rounded-full bg-muted px-3 py-1 text-sm font-semibold">Upcoming</span>;

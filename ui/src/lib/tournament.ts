@@ -155,6 +155,15 @@ const RegistrantSchema = z.object({ registrationId: z.string(), name: z.string()
 /** Someone who registered, as whoever runs the tournament sees them. */
 export type Registrant = z.infer<typeof RegistrantSchema>;
 
+/** Where someone who registered is: a reserve with their place in that list, from 1 (spec: tournament-registration, R7). */
+const OwnRegistrationSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("registered"), name: z.string() }),
+  z.object({ state: z.literal("confirmed"), name: z.string() }),
+  z.object({ state: z.literal("reserve"), name: z.string(), position: z.number(), of: z.number() }),
+]);
+
+export type OwnRegistration = z.infer<typeof OwnRegistrationSchema>;
+
 /** Who's in a tournament before its draw, and how many can be (spec: tournament-registration). */
 const RegistrationSchema = z.object({
   /** Whether players can register themselves. */
@@ -164,6 +173,9 @@ const RegistrationSchema = z.object({
   placesTaken: z.number(),
   /** Those not confirmed yet, in the order they registered. */
   registered: z.array(z.string()),
+  isReserveListFull: z.boolean(),
+  /** The signed-in player's own, if they've registered. */
+  yours: OwnRegistrationSchema.nullable(),
   /** For those who run it only. Someone confirmed who was added by hand has no registration. */
   lists: z
     .object({
@@ -279,6 +291,12 @@ export function readInvitedTo(json: unknown): InvitedTo {
 /** A page of tournaments, in the order to show them: GET /tournaments and GET /venues/{key}/tournaments. Throws if it isn't one. */
 export function readTournamentPage(json: unknown): TournamentPage {
   return PageSchema.parse(json);
+}
+
+/** GET /tournament-registrations: where the signed-in player is in each tournament they've registered for. Throws if it isn't that. */
+export function readOwnRegistrations(json: unknown): Map<string, OwnRegistration> {
+  const own = z.object({ registrations: z.array(z.intersection(z.object({ tournamentId: z.string() }), OwnRegistrationSchema)) }).parse(json);
+  return new Map(own.registrations.map((registration) => [registration.tournamentId, registration]));
 }
 
 /** GET /venues. Throws if it isn't a list of venues. */

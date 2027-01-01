@@ -20,7 +20,7 @@ import { DOUBLES, hit, miss, newGame, roundTheBoardRequest, totalDarts } from "@
 import { applyVisit } from "@/lib/visit";
 import { MAX_ADMINISTRATORS, MAX_INVITATIONS } from "@/lib/administrators";
 import { saveReturnTo, takeReturnTo } from "@/lib/return-to";
-import { drawnPlayers, groupByVenue, invitationPath, lineOf, readInvitedTo, readNewInvitation, readPublicTournament, readTournament, readTournamentPage, readVenues, type Result, type Tournament } from "@/lib/tournament";
+import { drawnPlayers, groupByVenue, invitationPath, lineOf, readInvitedTo, readNewInvitation, readOwnRegistrations, readPublicTournament, readTournament, readTournamentPage, readVenues, type Result, type Tournament } from "@/lib/tournament";
 import {
   boardChoices,
   type Destination,
@@ -31,7 +31,7 @@ import {
   statsCoverage,
 } from "@/lib/tournament-boards";
 import { boardsNow, bullTies, groupMatches, groupOfRound, markerChoices, openingTab, removablePlayers } from "@/lib/tournament-groups";
-import { drawWaits, notConfirmed, playerLimits } from "@/lib/tournament-players";
+import { drawWaits, notConfirmed, playerLimits, registerOffer } from "@/lib/tournament-players";
 import type { CreateTournamentRequest, TournamentEdit } from "@/lib/tournament-requests";
 import { type Phase, phaseOf, toStartsAt } from "@/lib/tournament-time";
 import { boardNumber, boardOf, matchIndexOf, readBoardView, readToken, toBoard } from "@/lib/board-device";
@@ -446,6 +446,7 @@ describe("tournament-service's responses, read by the UI", () => {
       startsAt: startsAt(),
       format: { kind: "byRound", earlierRounds: 3, quarterFinal: 3, semiFinal: 5, final: 7 },
       players: ["Ann", "Bob", "Cat", "Dan", "Eve"],
+      isRegistrationOpen: false,
       code: TOURNAMENT_CODE,
     } satisfies CreateTournamentRequest);
 
@@ -461,6 +462,7 @@ describe("tournament-service's responses, read by the UI", () => {
       players,
       groupStage,
       isPublic: true,
+      isRegistrationOpen: false,
       code: TOURNAMENT_CODE,
     } satisfies CreateTournamentRequest));
     expect(undrawn).toMatchObject({ status: "upcoming", groupStage: { groupCount: 2, groups: [] } });
@@ -560,7 +562,7 @@ describe("tournament-service's responses, read by the UI", () => {
   it("who's in it before the draw: added, registered, confirmed, moved back and removed", async () => {
     const path = `/tournaments/${ID}`;
     const startsWith = { tournamentId: ID, name: "Friday Knockout", venueName: "The Crown", startsAt: startsAt(), format: { kind: "fixed", bestOf: 3 } } as const;
-    const empty = readTournament(await call("POST", "/tournaments", { ...startsWith, players: [], maxPlayers: 4, code: TOURNAMENT_CODE } satisfies CreateTournamentRequest));
+    const empty = readTournament(await call("POST", "/tournaments", { ...startsWith, players: [], maxPlayers: 4, isRegistrationOpen: false, code: TOURNAMENT_CODE } satisfies CreateTournamentRequest));
     expect(empty).toMatchObject({ players: [], playerCount: 0, registration: { isOpen: false, maxPlayers: 4, lists: { registered: [], confirmed: [], reserves: [] } } });
 
     const added = readTournament(await call("POST", `${path}/players`, { names: ["Ann", "Bob"] }));
@@ -570,7 +572,12 @@ describe("tournament-service's responses, read by the UI", () => {
     const full = readTournament(await call("GET", path));
     const lists = full.registration!.lists!;
     expect([lists.registered, lists.reserves].map((list) => list.map(({ name }) => name))).toEqual([["Cat", "Dan"], ["Eve"]]);
-    // Nobody else is sent the reserves.
+    // Each player's own, and nobody else is sent the reserves.
+    const own = async (who: string) => readTournament(await call("GET", path, undefined, who)).registration!;
+    expect(await own("sub-Eve")).toMatchObject({ yours: { state: "reserve", name: "Eve", position: 1, of: 1 }, isReserveListFull: false });
+    expect(registerOffer(await own("sub-Gus"))).toBe("reserve");
+    expect(readOwnRegistrations(await call("GET", "/tournament-registrations", undefined, "sub-Cat"))).toEqual(new Map([[ID, expect.objectContaining({ state: "registered", name: "Cat" })]]));
+    expect((await tournamentHandler(tournamentEvent("POST", `${path}/registration`, { subject: "sub-Gus", body: { name: "eve" } }))).statusCode).toBe(409);
     expect(readTournament(await call("GET", path, undefined, "sub-Cat")).registration).toMatchObject({ registered: ["Cat", "Dan"], lists: null });
     expect(drawWaits(full)).toEqual(["The draw needs at least 4 confirmed players. You have 2."]);
 
@@ -582,6 +589,7 @@ describe("tournament-service's responses, read by the UI", () => {
     // The reserve gets the place of whoever is removed.
     expect(readTournament(await call("DELETE", `${path}/registrations/${ids[0]}`)).registration!.registered).toEqual(["Eve"]);
     expect(readTournament(await call("POST", `${path}/players/remove`, { name: "Ann" })).players).toEqual(["Bob", "Dan"]);
+    expect(readTournament(await call("DELETE", `${path}/registration`, undefined, "sub-Eve")).registration).toMatchObject({ registered: [], yours: null });
   });
 
   it("the limits on a tournament's players are tournament-service's", () => {
@@ -668,6 +676,7 @@ describe("tournament-service's responses, read by the UI", () => {
       startsAt: startsAt(),
       format: { kind: "fixed", bestOf: 3 },
       players: ["Ann", "Bob", "Cat", "Dan"],
+      isRegistrationOpen: false,
       code: TOURNAMENT_CODE,
       scoring: { startingScore: 501, boardCount },
     } satisfies CreateTournamentRequest);
@@ -698,6 +707,7 @@ describe("tournament-service's responses, read by the UI", () => {
           startsAt: startsAt(),
           format: { kind: "fixed", bestOf: 3 },
           players: ["Ann", "Bob", "Cat", "Dan"],
+          isRegistrationOpen: false,
           code: TOURNAMENT_CODE,
           scoring: { startingScore: 501, boardCount: 1, liveViewing: true },
         } satisfies CreateTournamentRequest,
@@ -779,6 +789,7 @@ describe("tournament-service's responses, read by the UI", () => {
       startsAt: startsAt(),
       format: { kind: "fixed", bestOf: 3 },
       players: ["Ann", "Bob", "Cat", "Dan"],
+      isRegistrationOpen: false,
       code: TOURNAMENT_CODE,
       scoring: { startingScore: 501, boardCount: 2 },
     } satisfies CreateTournamentRequest);

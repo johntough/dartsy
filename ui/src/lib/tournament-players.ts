@@ -1,8 +1,10 @@
 import { MAX_GROUP_PLAYERS, MIN_GROUP_PLAYERS } from "@/lib/group-setup";
-import { MAX_PLAYERS, MIN_PLAYERS, playersText, type Registration, type Tournament } from "@/lib/tournament";
+import { MAX_PLAYERS, MIN_PLAYERS, type OwnRegistration, playersText, type Registration, type Tournament } from "@/lib/tournament";
+import { nameProblem } from "@/lib/tournament-names";
 
 /*
- * Who's in a tournament before its draw (spec: tournament-registration): what its director can do with the registered,
+ * Who's in a tournament before its draw (spec: tournament-registration): what a player can do about their own place, what its
+ * director can do with the registered,
  * confirmed and reserve lists, and what the draw is waiting for. tournament-service decides the same, so that nothing it
  * would refuse is offered.
  */
@@ -92,3 +94,36 @@ export function removalText(registration: Registration, from: ListName, hasRegis
 export function expectedPlayers({ playerCount, registration }: Pick<Tournament, "playerCount" | "registration">): number {
   return playerCount < MIN_PLAYERS && registration !== null ? registration.maxPlayers : playerCount;
 }
+
+/**
+ * What a player who hasn't registered can do (D9): take a place, join the reserve list, or nothing, as that's full too or
+ * registration is closed.
+ */
+export function registerOffer({ isOpen, maxPlayers, placesTaken, isReserveListFull }: Registration): "place" | "reserve" | "full" | "closed" {
+  if (!isOpen) return "closed";
+  if (placesTaken < maxPlayers) return "place";
+  return isReserveListFull ? "full" : "reserve";
+}
+
+/**
+ * Why a player can't register under a name, or null if they can (D2). `taken`: everyone they can see in it, and the names
+ * the server wouldn't take, as only it knows the reserves'.
+ */
+export function ownNameProblem(name: string, taken: readonly string[]): string | null {
+  const trimmed = name.trim();
+  if (taken.some((other) => other.toLowerCase() === trimmed.toLowerCase())) {
+    return `Someone in this tournament is already called ${trimmed}. Try adding an initial.`;
+  }
+  return nameProblem(name, taken);
+}
+
+/** What withdrawing will do (D4). Nobody else is told whether there are any reserves. */
+export function withdrawalText({ isOpen, maxPlayers, placesTaken, yours }: Registration): string {
+  if (!isOpen) return "You can't register again, as registration is closed.";
+  if (yours?.state === "reserve") return "If you come back, you'll go to the end of the reserve list.";
+  if (placesTaken < maxPlayers) return "You can register again while there are places.";
+  return "Your place may go to a reserve. If you come back, you'll go to the end of the reserve list.";
+}
+
+/** Where a player is, for the list of tournaments (D8). */
+export const OWN_LABELS: Record<OwnRegistration["state"], string> = { registered: "Registered", confirmed: "Confirmed", reserve: "Reserve" };

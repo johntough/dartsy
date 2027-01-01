@@ -51,6 +51,11 @@ export default function RunATournamentPage() {
       </Step>
       <Step number={3} title="Add the players" picture={PICTURES.tournamentPlayers}>
         <p>
+          With <Ui>Players can register</Ui> on, anyone signed in to Dartsy can open the tournament and put their own name down. When
+          it&apos;s full, they can join a reserve list, and the first reserve gets the next place that comes free. Turn it off to add
+          everyone yourself.
+        </p>
+        <p>
           Type each name and select <Ui>Add</Ui>, or paste a whole list at once. You don&apos;t need to know them all yet. Then select{" "}
           <Ui>Create Tournament</Ui>.
         </p>
@@ -77,7 +82,11 @@ export default function RunATournamentPage() {
       </Step>
       <Step number={5} title="Make the draw" picture={PICTURES.tournament}>
         <p>
-          When everyone&apos;s here, and anyone who isn&apos;t has been removed, select <Ui>Make the Draw</Ui>. Players are drawn at random, and some get a bye if the numbers need it.
+          If players registered, select <Ui>Players</Ui> as they arrive, tick those who are here and confirm them. <Ui>Select all</Ui>{" "}
+          ticks everyone. If someone hasn&apos;t turned up, you can confirm a reserve instead. Only confirmed players are drawn.
+        </p>
+        <p>
+          When everyone&apos;s confirmed, select <Ui>Make the Draw</Ui>. Players are drawn at random, and some get a bye if the numbers need it.
         </p>
         <p>With groups, pair every board first (step 6), then make the draw.</p>
         <p>Players can&apos;t be added after this, or removed from a knockout, but you can still correct a name: open their match and select the pencil.</p>

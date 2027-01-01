@@ -67,7 +67,7 @@ test("creates a tournament, makes its draw, enters its results to a champion, an
   await player.press("Enter");
   await expect(page.getByRole("list", { name: "Confirmed" }).getByText("Evie")).toBeVisible();
   await page.goBack();
-  await expect(page.getByRole("list", { name: "Players (5)" }).getByText("Evie")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Confirmed (5)" }).getByText("Evie")).toBeVisible();
 
   // The draw: 5 players in a bracket of 8, so 3 byes.
   await page.getByRole("button", { name: "Make the Draw" }).click();
@@ -330,7 +330,7 @@ test.describe("signed out", () => {
     });
 
     await page.goto(`/tournament?id=${ID}`);
-    await expect(page.getByText("Log in to see the draw and follow the results.")).toBeVisible();
+    await expect(page.getByText("Log in to register, see the draw and follow the results.")).toBeVisible();
     // All it asks is whether anyone can view it.
     expect(new Set(api.requests.map(({ method, path }) => `${method} ${path}`))).toEqual(new Set([`GET /public/tournaments/${ID}`]));
     await page.getByRole("button", { name: "Login" }).click();
