@@ -131,7 +131,7 @@ describe('routing and auth', () => {
   });
 
   it('returns 401, before routing, without an authorizer context or with an ID token', async () => {
-    users.users.set('alice', { idpSubject: 'alice', email: null, name: null, location: null, roles: null, lifetimeStats: null });
+    users.users.set('alice', { idpSubject: 'alice', email: null, name: null, location: null, roles: null, lifetimeStats: null, tournamentEmails: true });
 
     expect((await call('GET', '/user/me', { subject: null })).statusCode).toBe(401);
     expect((await call('GET', '/nowhere', { subject: null })).statusCode).toBe(401);
@@ -317,6 +317,7 @@ describe('/user/me', () => {
         location: null,
         roles: ['ROLE_USER'],
         lifetimeStats: null,
+        tournamentEmails: true,
       });
     }
     expect(userInfo.tokens).toEqual(['token-a']); // called exactly once, with the caller's token
@@ -333,13 +334,14 @@ describe('/user/me', () => {
       location: null,
       roles: ['ROLE_USER'],
       lifetimeStats: null,
+      tournamentEmails: true,
     });
 
     const response = await call('GET', '/user/me');
 
     expect(response.statusCode).toBe(200);
     const body = bodyOf(response);
-    expect(Object.keys(body)).toEqual(['idpSubject', 'email', 'name', 'location', 'roles', 'lifetimeStats']);
+    expect(Object.keys(body)).toEqual(['idpSubject', 'email', 'name', 'location', 'roles', 'lifetimeStats', 'tournamentEmails']);
     expect(body.location).toBeNull();
     expect(body).not.toHaveProperty('version');
   });
@@ -399,6 +401,7 @@ describe('PUT /user/me/profile', () => {
       location: null,
       roles: ['ROLE_USER'],
       lifetimeStats: { ...EMPTY_LIFETIME_STATS, gamesPlayed: 2 },
+      tournamentEmails: true,
     });
 
     const response = await call('PUT', '/user/me/profile', {
@@ -413,12 +416,28 @@ describe('PUT /user/me/profile', () => {
       location: 'GB',
       roles: ['ROLE_USER'],
       lifetimeStats: { ...EMPTY_LIFETIME_STATS, gamesPlayed: 2 },
+      tournamentEmails: true,
     });
     expect(users.users.has('user-b')).toBe(false);
   });
 
   it('returns 404 for an unregistered user', async () => {
     expect((await call('PUT', '/user/me/profile', { body: { name: 'New Name', location: 'GB' } })).statusCode).toBe(404);
+  });
+});
+
+describe('PUT /user/me/tournamentEmails', () => {
+  it("turns them off and on for the token's user, and returns 204", async () => {
+    users.users.set('alice', { idpSubject: 'alice', email: null, name: 'Alice', location: null, roles: null, lifetimeStats: null, tournamentEmails: true });
+    for (const isOn of [false, true]) {
+      expect((await call('PUT', '/user/me/tournamentEmails', { body: { isOn } })).statusCode).toBe(204);
+      expect(bodyOf(await call('GET', '/user/me'))).toMatchObject({ name: 'Alice', tournamentEmails: isOn });
+    }
+  });
+
+  it('returns 404 for an unregistered user, and 400 if it says neither', async () => {
+    expect((await call('PUT', '/user/me/tournamentEmails', { body: { isOn: false } })).statusCode).toBe(404);
+    expect((await call('PUT', '/user/me/tournamentEmails', { body: {} })).statusCode).toBe(400);
   });
 });
 
@@ -439,8 +458,8 @@ describe('GET /user/me/lifetimeStats', () => {
       dartsAtDouble: 3,
       doublesHit: 1,
     };
-    users.users.set('alice', { idpSubject: 'alice', email: null, name: null, location: null, roles: null, lifetimeStats: stats });
-    users.users.set('bob', { idpSubject: 'bob', email: null, name: null, location: null, roles: null, lifetimeStats: null });
+    users.users.set('alice', { idpSubject: 'alice', email: null, name: null, location: null, roles: null, lifetimeStats: stats, tournamentEmails: true });
+    users.users.set('bob', { idpSubject: 'bob', email: null, name: null, location: null, roles: null, lifetimeStats: null, tournamentEmails: true });
 
     const response = await call('GET', '/user/me/lifetimeStats');
 

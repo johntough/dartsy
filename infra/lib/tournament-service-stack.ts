@@ -4,18 +4,24 @@ import { CfnAuthorizer, CfnIntegration, CfnRoute, type CfnRouteProps } from 'aws
 import { AppSyncAuthorizationType, Code, EventApi } from 'aws-cdk-lib/aws-appsync';
 import { UserPool } from 'aws-cdk-lib/aws-cognito';
 import { Effect, PolicyDocument, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
-import { Architecture, CfnPermission, Function, Runtime } from 'aws-cdk-lib/aws-lambda';
+import { Architecture, CfnPermission, EventSourceMapping, Function, Runtime } from 'aws-cdk-lib/aws-lambda';
 import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
+import { Queue, QueueEncryption } from 'aws-cdk-lib/aws-sqs';
 import type { Construct } from 'constructs';
 import { CODES_PARTITION } from '../../shared/src/creation-codes.ts';
+import { EMAIL_ATTRIBUTES } from '../../tournament-service/src/email-attributes.ts';
 import { DEVICE_ROUTE_KEYS, PUBLIC_ROUTE_KEYS, ROUTE_KEYS } from '../../tournament-service/src/routes.ts';
 import {
+  EMAIL_DOMAIN,
   LIVE_CHANNEL_NAMESPACE,
   LIVE_EVENTS_API_NAME,
   TOURNAMENTS_BY_CREATOR_INDEX_NAME,
   TOURNAMENTS_BY_STATUS_INDEX_NAME,
   TOURNAMENTS_BY_VENUE_STARTS_AT_INDEX_NAME,
   TOURNAMENTS_TABLE_NAME,
+  TOURNAMENT_EMAILS_DLQ_NAME,
+  TOURNAMENT_EMAILS_FUNCTION_NAME,
+  TOURNAMENT_EMAILS_QUEUE_NAME,
   TOURNAMENT_SCORING_TABLE_NAME,
   TOURNAMENT_SERVICE_FUNCTION_NAME,
   USERS_TABLE_NAME,
@@ -29,6 +35,8 @@ export interface TournamentServiceStackProps extends StackProps {
   apiId: string;
   /** The Cognito user pool whose access tokens the API accepts. */
   userPoolId: string;
+  /** The site, for the links in emails. No slash at the end. */
+  appUrl: string;
   /** The UI's app client: the authorizer's audience. Tokens for any other client are rejected. */
   appClientId: string;
 }
@@ -42,6 +50,9 @@ export interface TournamentServiceStackProps extends StackProps {
  *
  * And live viewing's Event API (spec: tournament-live-viewing, D1, D2, D11), here beside the function that publishes
  * to it.
+ *
+ * And the emails to players who register (spec: tournament-registration, D25-D30): their queue, and the function that sends
+ * them. The queue is here, not in DartsyData, as it holds nothing that's kept: an email lost is a message not sent.
  */
 export class TournamentServiceStack extends Stack {
   readonly function: Function;
@@ -76,6 +87,8 @@ export class TournamentServiceStack extends Stack {
       code: Code.fromInline(readFileSync(new URL('./live-channel/handler.js', import.meta.url), 'utf8')),
     });
     liveChannels.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    const emailQueue = this.tournamentEmails(props.appUrl);
 
     const logGroupName = `/aws/lambda/${TOURNAMENT_SERVICE_FUNCTION_NAME}`;
     const logGroup = new LogGroup(this, 'LogGroup', {
@@ -158,6 +171,11 @@ export class TournamentServiceStack extends Stack {
               resources: [liveChannels.channelNamespaceArn],
             }),
             new PolicyStatement({
+              sid: 'QueueEmails',
+              actions: ['sqs:SendMessage'],
+              resources: [emailQueue.queueArn],
+            }),
+            new PolicyStatement({
               sid: 'WriteOwnLogs',
               actions: ['logs:CreateLogStream', 'logs:PutLogEvents'],
               resources: [
@@ -189,6 +207,7 @@ export class TournamentServiceStack extends Stack {
         DYNAMODB_VENUES_TABLE: VENUES_TABLE_NAME,
         DYNAMODB_TOURNAMENT_SCORING_TABLE: TOURNAMENT_SCORING_TABLE_NAME,
         LIVE_EVENTS_HTTP_DNS: liveEvents.httpDns,
+        TOURNAMENT_EMAILS_QUEUE_URL: emailQueue.queueUrl,
         NODE_OPTIONS: '--enable-source-maps',
       },
       role,
@@ -247,5 +266,112 @@ export class TournamentServiceStack extends Stack {
     // For the watch screen (NEXT_PUBLIC_LIVE_EVENTS_URL on the Amplify app, set by hand: spec D14, D16).
     new CfnOutput(this, 'LiveEventsHttpDns', { value: liveEvents.httpDns });
     new CfnOutput(this, 'LiveEventsRealtimeDns', { value: liveEvents.realtimeDns });
+  }
+
+  /**
+   * The queue of emails, and the function that sends them, with a role of its own: the only one that can read a player's
+   * address (D28) or send an email. Returns the queue.
+   */
+  private tournamentEmails(appUrl: string): Queue {
+    const timeout = Duration.seconds(10);
+    const deadLetterQueue = new Queue(this, 'EmailDeadLetterQueue', {
+      queueName: TOURNAMENT_EMAILS_DLQ_NAME,
+      fifo: true,
+      retentionPeriod: Duration.days(14),
+      encryption: QueueEncryption.SQS_MANAGED,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    const queue = new Queue(this, 'EmailQueue', {
+      queueName: TOURNAMENT_EMAILS_QUEUE_NAME,
+      fifo: true,
+      // 6 x the function's timeout, so a message isn't redelivered while it's still being sent.
+      visibilityTimeout: Duration.seconds(timeout.toSeconds() * 6),
+      encryption: QueueEncryption.SQS_MANAGED,
+      deadLetterQueue: { queue: deadLetterQueue, maxReceiveCount: 3 },
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+
+    const logGroupName = `/aws/lambda/${TOURNAMENT_EMAILS_FUNCTION_NAME}`;
+    const logGroup = new LogGroup(this, 'EmailLogGroup', {
+      logGroupName,
+      retention: RetentionDays.ONE_MONTH,
+      removalPolicy: RemovalPolicy.RETAIN,
+    });
+    const from = `notifications@${EMAIL_DOMAIN}`;
+    const role = new Role(this, 'EmailRole', {
+      roleName: `${TOURNAMENT_EMAILS_FUNCTION_NAME}-role`,
+      assumedBy: new ServicePrincipal('lambda.amazonaws.com'),
+      inlinePolicies: {
+        'tournament-emails': new PolicyDocument({
+          statements: [
+            new PolicyStatement({
+              sid: 'ConsumeEmailQueue',
+              actions: ['sqs:ReceiveMessage', 'sqs:DeleteMessage', 'sqs:GetQueueAttributes'],
+              resources: [queue.queueArn],
+            }),
+            // The Null check stops a GetItem without a projection, which returns the whole item, from passing vacuously.
+            new PolicyStatement({
+              sid: 'ReadOnlyAddressesAndTheSwitch',
+              actions: ['dynamodb:GetItem'],
+              resources: [this.formatArn({ service: 'dynamodb', resource: 'table', resourceName: USERS_TABLE_NAME })],
+              conditions: {
+                'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...EMAIL_ATTRIBUTES] },
+                Null: { 'dynamodb:Attributes': 'false' },
+              },
+            }),
+            new PolicyStatement({
+              sid: 'SendFromOneAddress',
+              actions: ['ses:SendEmail'],
+              resources: [this.formatArn({ service: 'ses', resource: 'identity', resourceName: EMAIL_DOMAIN })],
+              conditions: { StringEquals: { 'ses:FromAddress': from } },
+            }),
+            new PolicyStatement({
+              sid: 'WriteOwnLogs',
+              actions: ['logs:CreateLogStream', 'logs:PutLogEvents'],
+              resources: [
+                this.formatArn({
+                  service: 'logs',
+                  resource: 'log-group',
+                  resourceName: `${logGroupName}:*`,
+                  arnFormat: ArnFormat.COLON_RESOURCE_NAME,
+                }),
+              ],
+            }),
+          ],
+        }),
+      },
+    });
+    role.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    const fn = new Function(this, 'EmailFunction', {
+      functionName: TOURNAMENT_EMAILS_FUNCTION_NAME,
+      runtime: Runtime.NODEJS_26_X,
+      architecture: Architecture.ARM_64,
+      handler: 'email-handler.handler',
+      code: serviceCode('tournament-service', 'email-handler'),
+      memorySize: 256,
+      timeout,
+      environment: {
+        DYNAMODB_USERS_TABLE: USERS_TABLE_NAME,
+        EMAIL_FROM: `Dartsy <${from}>`,
+        EMAIL_REPLY_TO: `info@${EMAIL_DOMAIN}`,
+        APP_URL: appUrl,
+        NODE_OPTIONS: '--enable-source-maps',
+      },
+      role,
+      logGroup,
+    });
+    fn.applyRemovalPolicy(RemovalPolicy.RETAIN);
+
+    const trigger = new EventSourceMapping(this, 'EmailQueueTrigger', {
+      target: fn,
+      eventSourceArn: queue.queueArn,
+      // One at a time, so that one that fails is tried again by itself. Two at once, the fewest allowed, as SES limits how many are
+      // sent a second.
+      batchSize: 1,
+      maxConcurrency: 2,
+    });
+    trigger.applyRemovalPolicy(RemovalPolicy.RETAIN);
+    return queue;
   }
 }

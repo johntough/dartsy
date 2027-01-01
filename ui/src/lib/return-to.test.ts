@@ -32,6 +32,15 @@ describe("return after sign-in", () => {
     storage = new MemoryStorage();
   });
 
+  it("goes back to the profile, which every email links to, and nothing that only starts or ends like it", () => {
+    saveReturnTo("/profile", storage);
+    expect(takeReturnTo(storage)).toBe("/profile");
+    for (const path of ["/profile/other", "https://elsewhere.test/profile"]) {
+      saveReturnTo(path, storage);
+      expect(takeReturnTo(storage)).toBeNull();
+    }
+  });
+
   it("goes back to a tournament page once, then forgets it", () => {
     saveReturnTo(PATH, storage);
 

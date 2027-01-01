@@ -15,6 +15,7 @@ export const ROUTE_KEYS = [
   'PUT /user/me',
   'DELETE /user/me',
   'PUT /user/me/profile',
+  'PUT /user/me/tournamentEmails',
   'GET /user/me/lifetimeStats',
   'GET /user/me/matches',
   'GET /user/me/matches/{matchId}',

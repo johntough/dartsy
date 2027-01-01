@@ -13,6 +13,7 @@ import { VisitsRequestSchema } from './board-live';
 import { DynamoDbBoardRepository } from './board-repository';
 import { BoardService, PairRequestSchema, StartMatchRequestSchema } from './board-service';
 import { loadConfig, logger } from './config';
+import { notifierOf } from './email-publisher';
 import {
   AddPlayersRequestSchema,
   ConfirmRequestSchema,
@@ -388,13 +389,15 @@ const boards = new DynamoDbBoardRepository(documentClient, tables);
 // With the function's own role, whose credentials Lambda puts in the environment (spec: tournament-live-viewing, D2, D9).
 const publisher = livePublisherOf(config, fromEnv());
 
+const notifier = notifierOf(config);
+
 /** Waits for up to this long, at random. */
 const upTo = (mostMs: number) => wait(Math.random() * mostMs);
 
 export const handler = createHandler({
-  tournamentService: new TournamentService(tournaments, randomInt, undefined, publisher),
+  tournamentService: new TournamentService(tournaments, randomInt, undefined, publisher, notifier),
   administratorService: new AdministratorService(tournaments),
-  registrationService: new RegistrationService(tournaments, upTo),
+  registrationService: new RegistrationService(tournaments, upTo, notifier),
   boardService: new BoardService(tournaments, boards, upTo, undefined, publisher),
   statsService: new TournamentStatsService(tournaments, boards),
   liveService: new LiveMatchService(tournaments, boards),

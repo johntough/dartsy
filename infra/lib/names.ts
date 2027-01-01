@@ -18,6 +18,12 @@ export const MATCH_COMPLETION_FUNCTION_NAME = 'dartsy-match-completion';
 export const MATCH_ENGINE_FUNCTION_NAME = 'dartsy-match-engine';
 /** Created by CDK (not imported). */
 export const TOURNAMENT_SERVICE_FUNCTION_NAME = 'dartsy-tournament-service';
+/** Emails to players (spec: tournament-registration, D27), from tournament-service to a function that sends them. */
+export const TOURNAMENT_EMAILS_FUNCTION_NAME = 'dartsy-tournament-emails';
+export const TOURNAMENT_EMAILS_QUEUE_NAME = 'dartsy-tournament-emails.fifo';
+export const TOURNAMENT_EMAILS_DLQ_NAME = 'dartsy-tournament-emails-dlq.fifo';
+/** Verified in SES by hand, with its DKIM records in Route 53. */
+export const EMAIL_DOMAIN = 'dartsy.co.uk';
 
 // Round the Board (spec: round-the-board). Created by CDK, like the match history table.
 export const ROUND_THE_BOARD_HISTORY_TABLE_NAME = 'dartsy-round-the-board-history';

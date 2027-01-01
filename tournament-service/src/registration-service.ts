@@ -16,6 +16,7 @@ import {
 } from './tournament';
 import type { StoredTournament } from './tournament-bracket';
 import { MAX_PLAYERS } from './tournament-draw';
+import { NO_NOTIFIER, type RegistrationNotifier } from './registration-emails';
 import {
   MAX_RESERVES,
   type OwnRegistration,
@@ -83,6 +84,8 @@ export class RegistrationService {
     private readonly repository: Tournaments,
     /** Waits for up to this long, at random, so that changes that collided don't collide again. */
     private readonly pause: (mostMs: number) => Promise<void>,
+    /** Emails whoever a change affects (D26). */
+    private readonly notifier: RegistrationNotifier = NO_NOTIFIER,
   ) {}
 
   /**
@@ -218,7 +221,10 @@ export class RegistrationService {
       const stored = await loadTournament(this.repository, tournamentId, true);
       const change = decide(stored);
       if (change === undefined) return viewFor(this.repository, stored, subject);
-      if (await this.save(change, stored.version)) return viewFor(this.repository, change.tournament, subject);
+      if (await this.save(change, stored.version)) {
+        await this.notifier.changed(stored, change.tournament, subject);
+        return viewFor(this.repository, change.tournament, subject);
+      }
     }
     throw conflict(`Tournament ${tournamentId} kept changing`);
   }

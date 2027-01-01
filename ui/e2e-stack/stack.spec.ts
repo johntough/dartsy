@@ -336,7 +336,7 @@ test("a tournament is stored and drawn by tournament-service, takes a result fro
   await expect(page.getByRole("button", { name: /^Stack Cup.*Live/ })).toBeVisible();
 });
 
-test("players register for a tournament, one from its reserve list, and are confirmed and drawn", async ({ page, browser }) => {
+test("players register for a tournament, one from its reserve list, are emailed unless they turn that off, and are confirmed and drawn", async ({ page, browser }) => {
   await openHome(page);
   await page.goto("/tournaments/new");
   await enterCode(page, await newCode("tournament"));
@@ -355,9 +355,9 @@ test("players register for a tournament, one from its reserve list, and are conf
   await page.getByRole("button", { name: "Create Tournament" }).click();
   await expect(page).toHaveURL(/\/tournament\?id=[0-9a-f-]{36}$/);
 
-  const openAs = async () => {
+  const openAs = async (who: Awaited<ReturnType<typeof newPlayer>>) => {
     const context = await browser.newContext();
-    await storeSession(context, await newPlayer());
+    await storeSession(context, who);
     const opened = await context.newPage();
     await opened.goto(page.url());
     return opened;
@@ -369,7 +369,14 @@ test("players register for a tournament, one from its reserve list, and are conf
     await dialog.getByRole("textbox", { name: "Your name" }).fill(as);
     await dialog.getByRole("button", { name: /^(Register|Join)$/ }).click();
   };
-  const [dan, eve] = [await openAs(), await openAs()];
+  /** The subjects of the emails a player has been sent, once there are as many as this. */
+  const emailsTo = async ({ email }: { email: string }, count: number): Promise<{ subject: string; text: string; html: string }[]> => {
+    const read = async () => (await fetch(`${STACK.fakeSes}/e2e/emails?to=${encodeURIComponent(email)}`)).json() as Promise<{ subject: string; text: string; html: string }[]>;
+    await expect.poll(async () => (await read()).length, { timeout: 30_000 }).toBe(count);
+    return read();
+  };
+  const [danPlayer, evePlayer] = [await newPlayer(), await newPlayer()];
+  const [dan, eve] = [await openAs(danPlayer), await openAs(evePlayer)];
   await register(dan, "Register", "Dan");
   await expect(dan.getByText("You're registered as Dan")).toBeVisible();
   await eve.reload();
@@ -382,17 +389,40 @@ test("players register for a tournament, one from its reserve list, and are conf
   await expect(dan.getByRole("button", { name: "Join the Reserve List" })).toBeVisible();
   await eve.reload();
   await expect(eve.getByText("You're registered as Eve")).toBeVisible();
+
+  // Through the queue, to each player's own address: what happened to them, in order, with a link that opens it.
+  const toEve = await emailsTo(evePlayer, 2);
+  expect(toEve.map(({ subject }) => subject)).toEqual(["You're on the reserve list for Stack Open", "You have a place in Stack Open"]);
+  expect(toEve[1]!.text).toContain(page.url());
+  expect((await emailsTo(danPlayer, 1)).map(({ subject }) => subject)).toEqual(["You're registered for Stack Open"]);
+
+  // The logo, which the site serves to anyone's email app.
+  const logo = await fetch(toEve[1]!.html.match(/<img src="([^"]+)"/)![1]!);
+  expect([logo.status, logo.headers.get("content-type")]).toEqual([200, "image/png"]);
+
+  // Dan turns them off, where the emails link to, so hears nothing of what comes next.
+  const profile = toEve[1]!.text.split("\n").at(-1)!;
+  await dan.goto(profile);
+  await dan.getByRole("switch", { name: "Tournament emails" }).click();
+  await expect(dan.getByRole("switch", { name: "Tournament emails" })).not.toBeChecked();
+  await dan.reload();
+  await expect(dan.getByRole("switch", { name: "Tournament emails" })).not.toBeChecked();
+  await dan.goto(page.url());
+  await register(dan, "Join the Reserve List", "Dan");
+  await expect(dan.getByText("You're on the reserve list, 1 of 1")).toBeVisible();
   await eve.goto("/tournaments?tab=upcoming");
   await expect(eve.getByRole("button", { name: /^Stack Open.*Registered/ })).toBeVisible();
 
   await page.getByRole("button", { name: "Players", exact: true }).click();
   await page.getByRole("checkbox", { name: "Select all" }).check();
-  await page.getByRole("button", { name: /^Confirm/ }).click();
+  await page.getByRole("button", { name: /^Confirm \d+ Registration/ }).click();
   await page.getByRole("button", { name: "Back to the Tournament" }).last().click();
   await expect(page.getByRole("list", { name: "Confirmed (4)" }).getByText("Eve")).toBeVisible();
   await page.getByRole("button", { name: "Make the Draw" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Make the Draw" }).click();
   await expect(page.getByRole("region", { name: "Semi-finals" })).toBeVisible();
+  // Long since handled, as they go in order of arrival: still just the one.
+  expect((await emailsTo(danPlayer, 1)).length).toBe(1);
 
   await eve.goto(page.url());
   await expect(eve.getByRole("button", { name: /^Semi-finals: .*Eve/ }).or(eve.getByText("Eve", { exact: true })).first()).toBeVisible();

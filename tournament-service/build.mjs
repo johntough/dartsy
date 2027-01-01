@@ -1,4 +1,4 @@
-// Bundles the Lambda handler into a single ESM file, dist/handler.mjs.
+// Bundles the two Lambda handlers (the API's, and the one that sends emails) into single ESM files under dist/.
 // The AWS SDK is bundled too (not taken from the Lambda runtime), so its version is the one in package-lock.json.
 import path from 'node:path';
 import { build } from 'esbuild';
@@ -23,3 +23,4 @@ const options = {
 };
 
 await build({ ...options, entryPoints: ['src/handler.ts'], outfile: 'dist/handler.mjs' });
+await build({ ...options, entryPoints: ['src/email-handler.ts'], outfile: 'dist/email-handler.mjs' });

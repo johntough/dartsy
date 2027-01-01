@@ -339,6 +339,26 @@ describe("the app", () => {
     expect(router.history).toEqual(["/"]);
   });
 
+  it("turns tournament emails off and on straight away, without saving the rest of the profile", async () => {
+    await signedInHome();
+    await click(/Edit profile$/);
+    await userEvent.type(screen.getByLabelText("Player Name"), "x");
+    const emails = () => screen.getByRole("switch", { name: "Tournament emails" });
+    expect(emails()).toBeChecked();
+    expect(emails()).toHaveAccessibleDescription(/^When you register, get a place from the reserve list, or are taken off\./);
+
+    await userEvent.click(emails());
+    await waitFor(() => expect(emails()).not.toBeChecked());
+    expect(api.user).toMatchObject({ name: "Alice", tournamentEmails: false });
+    expect(screen.getByLabelText("Player Name")).toHaveValue("Alicex");
+
+    api.fail("PUT", /^\/user\/me\/tournamentEmails$/, 500);
+    await userEvent.click(emails());
+    await waitFor(() => expect(toasts).toContainEqual(expect.objectContaining({ title: "Couldn't Change Tournament Emails" })));
+    expect(emails()).not.toBeChecked();
+    expect(emails()).toBeEnabled();
+  });
+
   // The clear button is inside the form: it used to submit it, saving the old name and leaving the page.
   it("clears the name without saving, and goes back", async () => {
     await signedInHome();
@@ -1332,6 +1352,14 @@ describe("Tournaments", () => {
     // The list, not out of the app to the sign-in page.
     await clickFirst("Back to Tournaments");
     expect(router.history).toEqual(["/tournaments"]);
+  });
+
+  it("asks someone signed out to log in at the profile, which every email links to, and comes back to it", async () => {
+    session.token = undefined;
+    router.reset("/profile");
+    render(<App />);
+    await clickFirst("Login");
+    expect(sessionStorage.getItem(RETURN_TO_KEY)).toBe("/profile");
   });
 
   it("stays on Play after an ordinary sign-in", async () => {

@@ -52,8 +52,8 @@ export default function RunATournamentPage() {
       <Step number={3} title="Add the players" picture={PICTURES.tournamentPlayers}>
         <p>
           With <Ui>Players can register</Ui> on, anyone signed in to Dartsy can open the tournament and put their own name down. When
-          it&apos;s full, they can join a reserve list, and the first reserve gets the next place that comes free. Turn it off to add
-          everyone yourself.
+          it&apos;s full, they can join a reserve list, and the first reserve gets the next place that comes free. We email players when
+          they register, get a place, or are taken off. Turn it off to add everyone yourself.
         </p>
         <p>
           Type each name and select <Ui>Add</Ui>, or paste a whole list at once. You don&apos;t need to know them all yet. Then select{" "}

@@ -10,6 +10,7 @@ import AccessibilityLink from "@/components/accessibility-link";
 import ContactLink from "@/components/contact-link";
 import PrivacyLink from "@/components/privacy-link";
 import DeleteAccount from "@/components/delete-account";
+import TournamentEmailsSwitch from "@/components/tournament-emails-switch";
 import ScreenHeading from "@/components/screen-heading";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,11 +27,13 @@ interface ProfilePageProps {
     /** Called with the profile to save: its name trimmed, never empty. */
     onSave: (profile: PlayerProfile) => void;
     onCancel: () => void;
+    /** Turns tournament emails on or off, and saves that. */
+    onTournamentEmails: (isOn: boolean) => Promise<void>;
     /** Deletes the player's account. Returns whether it worked. */
     onDeleteAccount: () => Promise<boolean>;
 }
 
-export default function ProfilePage({ profile, setProfile, onSave, onCancel, onDeleteAccount }: ProfilePageProps) {
+export default function ProfilePage({ profile, setProfile, onSave, onCancel, onTournamentEmails, onDeleteAccount }: ProfilePageProps) {
   const nameInputRef = useRef<HTMLInputElement>(null);
   const trimmedName = profile.name.trim();
 
@@ -111,8 +114,10 @@ export default function ProfilePage({ profile, setProfile, onSave, onCancel, onD
               </div>
               <Button type="submit" disabled={!trimmedName} className="w-full h-14 text-lg">Save Profile</Button>
             </form>
-            {/* Outside the form: it changes straight away, and isn't saved with the profile but on this device. */}
-            <DarkModeSwitch id="darkMode" className="mt-6 rounded-md border p-4 sm:mt-8" />
+            {/* Outside the form, as both change straight away. */}
+            <TournamentEmailsSwitch isOn={profile.tournamentEmails} onChange={onTournamentEmails} />
+            {/* Kept on this device, not with the profile. */}
+            <DarkModeSwitch id="darkMode" className="mt-4 rounded-md border p-4" />
             <DeleteAccount onDelete={onDeleteAccount} />
             <div className="mt-4 text-center">
               <Link href={GUIDES_PATH} className="inline-flex min-h-11 items-center px-2 text-sm text-muted-foreground underline underline-offset-4">

@@ -99,8 +99,8 @@ describe('MonitoringStack', () => {
     });
   });
 
-  it('stays within the free tier: 9 standard alarms of one metric each, 2 dashboards', () => {
-    expect(alarms()).toHaveLength(9);
+  it('stays within the free tier: 10 standard alarms of one metric each, 2 dashboards', () => {
+    expect(alarms()).toHaveLength(10);
     for (const properties of alarms()) {
       expect(properties.Metrics).toBeUndefined();
       expect(properties.Period).toBe(properties.AlarmName === 'dartsy-bracket-requests-high' ? 3600 : 300);
@@ -108,17 +108,25 @@ describe('MonitoringStack', () => {
     template.resourceCountIs('AWS::CloudWatch::Dashboard', 2);
   });
 
-  it('notifies the topic when each alarm fires and when it clears, and treats no data as fine', () => {
+  it.each([
+    ['dartsy-email-bounces-high', 'Reputation.BounceRate', 0.02],
+    ['dartsy-email-complaints-high', 'Reputation.ComplaintRate', 0.001],
+  ])('%s: at the rate AWS asks senders to stay below, which stands until SES reports another', (name, metric, threshold) => {
+    expect(alarm(name)).toMatchObject({ Namespace: 'AWS/SES', MetricName: metric, Statistic: 'Maximum', Threshold: threshold, TreatMissingData: 'ignore' });
+    expect(alarm(name).Dimensions).toBeUndefined();
+  });
+
+  it('notifies the topic when each alarm fires and when it clears, and treats no data as fine, except for the rates SES reports', () => {
     for (const properties of alarms()) {
       expect(properties.AlarmActions).toEqual([{ Ref: expect.stringMatching(/^AlarmTopic/) }]);
       expect(properties.OKActions).toEqual(properties.AlarmActions);
-      expect(properties.TreatMissingData).toBe('notBreaching');
+      expect(properties.TreatMissingData).toBe(properties.Namespace === 'AWS/SES' ? 'ignore' : 'notBreaching');
       expect(properties.EvaluationPeriods).toBe(1);
       expect(properties.ComparisonOperator).toBe('GreaterThanThreshold');
     }
   });
 
-  it.each(['dartsy-match-completion-dlq.fifo', 'dartsy-round-the-board-complete-dlq.fifo'])(
+  it.each(['dartsy-match-completion-dlq.fifo', 'dartsy-round-the-board-complete-dlq.fifo', 'dartsy-tournament-emails-dlq.fifo'])(
     'alarms on any message in %s',
     (queue) => {
       expect(alarm(`${queue}-has-messages`)).toMatchObject({
@@ -142,31 +150,8 @@ describe('MonitoringStack', () => {
     },
   );
 
-  it.each(['dartsy-match-completion', 'dartsy-round-the-board-completion'])(
-    'alarms on any error in %s',
-    (name) => {
-      expect(alarm(`${name}-errors`)).toMatchObject({
-        Namespace: 'AWS/Lambda',
-        MetricName: 'Errors',
-        Dimensions: [{ Name: 'FunctionName', Value: name }],
-        Statistic: 'Sum',
-        Threshold: 0,
-      });
-    },
-  );
-
-  // Renumbered, CloudFormation would create each alarm under a name still in use, then delete it.
-  it('keeps the two errors alarms on the construct IDs they were first deployed with', () => {
-    const name = (id: string) =>
-      Object.entries(template.findResources('AWS::CloudWatch::Alarm')).find(([logicalId]) => logicalId.startsWith(id))?.[1]
-        .Properties.AlarmName;
-    expect(name('LambdaErrors0')).toBeUndefined();
-    expect(name('LambdaErrors1')).toBe('dartsy-match-completion-errors');
-    expect(name('LambdaErrors2')).toBe('dartsy-round-the-board-completion-errors');
-  });
-
-  it("leaves the API's functions to the 5xx alarm, which names each", () => {
-    expect(alarms().map((properties) => properties.AlarmName)).not.toContain('dartsy-match-engine-errors');
+  it("leaves functions' own errors to the 5xx alarm, which names each of the API's, and to the queues' alarms", () => {
+    expect(alarms().filter((properties) => properties.MetricName === 'Errors')).toEqual([]);
     expect(alarm('dartsy-api-5xx').AlarmDescription).toMatch(/match-engine, tournament-service or league-service/);
   });
 

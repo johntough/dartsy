@@ -47,6 +47,7 @@ matchEngine.addStackDependency(data);
 const tournamentService = new TournamentServiceStack(app, 'DartsyTournamentService', {
   env,
   description: "Dartsy tournament-service Lambda: tournaments and venues, on match-engine's HTTP API",
+  appUrl: 'https://www.dartsy.co.uk',
   apiId,
   userPoolId,
   appClientId,

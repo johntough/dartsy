@@ -18,6 +18,7 @@ import {
   type TournamentStatus,
   isValidResult,
 } from './tournament-bracket';
+import { NO_NOTIFIER, type RegistrationNotifier } from './registration-emails';
 import { administratorFor, runs } from './tournament-administrators';
 import { MAX_PLAYERS, MIN_PLAYERS, type Rng, makeDraw } from './tournament-draw';
 import {
@@ -543,6 +544,8 @@ export class TournamentService {
     private readonly clock: () => Date = () => new Date(),
     /** Tells a live-viewing tournament's viewers when a match is stopped (spec: tournament-live-viewing, D10). */
     private readonly publisher: LivePublisher = NO_LIVE_PUBLISHER,
+    /** Emails whoever gets a place from the reserve list (spec: tournament-registration, D26). */
+    private readonly notifier: RegistrationNotifier = NO_NOTIFIER,
   ) {}
 
   /**
@@ -650,7 +653,10 @@ export class TournamentService {
         ...(maxPlayers !== undefined && { maxPlayers }),
         ...(groupStage !== undefined && undrawnGroups(request.players === undefined ? withChoice(tournament, groupStage) : groupStage)),
       };
-      return this.trySave(tournament, settle(requireRoom(tournament, edited)), subject);
+      const settled = settle(requireRoom(tournament, edited));
+      const saved = await this.trySave(tournament, settled, subject);
+      if (saved !== undefined) await this.notifier.changed(tournament, settled, subject);
+      return saved;
     });
     logger.info(`Tournament ${tournamentId} edited`, { event: 'tournament_edited', tournamentId });
     return view;
@@ -1000,7 +1006,9 @@ export class TournamentService {
       return true;
     }
     const forgotten = forgetRegistrant(tournament as UndrawnTournament, registration);
-    return this.repository.removeRegistration(afterRegistering(forgotten), tournament!.version, subject);
+    const isSaved = await this.repository.removeRegistration(afterRegistering(forgotten), tournament!.version, subject);
+    if (isSaved) await this.notifier.changed(tournament!, forgotten, subject);
+    return isSaved;
   }
 
   /** Stores a change as the next version, if no other change got there first. */

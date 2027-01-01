@@ -17,6 +17,12 @@ export interface Config {
    * null where there's none (locally and in the e2e stack, D14), and nothing is published.
    */
   liveEventsHttpDns: string | null;
+  /** The queue of emails to players (spec: tournament-registration, D27), or null where none are sent, as locally. */
+  tournamentEmailsQueueUrl: string | null;
+  /** For the email function only: who the emails are from, where replies go, and the site they link to. */
+  emailFrom: string;
+  emailReplyTo: string;
+  appUrl: string;
   region: string;
 }
 
@@ -28,6 +34,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     venuesTableName: env.DYNAMODB_VENUES_TABLE || 'venues',
     tournamentScoringTableName: env.DYNAMODB_TOURNAMENT_SCORING_TABLE || 'tournament-scoring',
     liveEventsHttpDns: env.LIVE_EVENTS_HTTP_DNS || null,
+    tournamentEmailsQueueUrl: env.TOURNAMENT_EMAILS_QUEUE_URL || null,
+    emailFrom: env.EMAIL_FROM || 'Dartsy <notifications@dartsy.co.uk>',
+    emailReplyTo: env.EMAIL_REPLY_TO || 'info@dartsy.co.uk',
+    appUrl: env.APP_URL || 'http://localhost:3000',
     region: env.AWS_REGION || 'eu-west-2',
   };
 }

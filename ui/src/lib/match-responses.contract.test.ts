@@ -181,11 +181,14 @@ describe("match-engine's responses, read by the UI", () => {
       name: "Alice",
       email: "alice@example.com",
       location: null,
+      tournamentEmails: true,
     });
 
     await call("PUT", "/user/me/profile", profileUpdate({ name: "Alice B", location: "GB" }));
 
     expect(readProfile(await call("GET", "/user/me"))).toMatchObject({ name: "Alice B", location: "GB" });
+    await call("PUT", "/user/me/tournamentEmails", { isOn: false });
+    expect(readProfile(await call("GET", "/user/me"))).toMatchObject({ name: "Alice B", tournamentEmails: false });
   });
 
   it("GET /user/me/lifetimeStats: before any match, and with stats", async () => {

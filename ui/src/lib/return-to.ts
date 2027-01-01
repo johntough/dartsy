@@ -1,6 +1,6 @@
 /*
  * Getting back to a shared tournament or league after signing in (spec: tournaments, D17; leagues, D34, D39, D43;
- * group-tournaments, D53).
+ * group-tournaments, D53), and to the profile from an email (tournament-registration, D29).
  * Cognito always sends the browser back to the app's root, so the page keeps its own path here first, and the home page
  * goes back to it once the user is signed in. Only these paths on this site are ever followed: anything else in storage
  * (say, a path to another site) is ignored, so this can't be used to send someone elsewhere.
@@ -20,6 +20,8 @@ const PATHS = [
   /^\/tournaments\/join#[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.[\w-]{43}$/i,
   // "Sign in to play", on a league's page.
   /^\/practice$/,
+  // The link in every email to the switch that stops them.
+  /^\/profile$/,
 ];
 
 const isAllowed = (path: string) => PATHS.some((allowed) => allowed.test(path));

@@ -34,7 +34,8 @@ export default function PrivacyPage() {
           </Item>
           <Item name="Tournaments and leagues">
             what their organisers enter: names, venues, players, fixtures, results and statistics, and which accounts run them. If you
-            register for a tournament, the name you give and, until its draw is made, which account is yours.
+            register for a tournament, the name you give and, until its draw is made, which account is yours. We email you about
+            tournaments you register for, unless you turn that off.
           </Item>
           <Item name="Codes">
             if we give you a code to create a tournament or league, a note of who it was for and what it was used to create.
@@ -87,6 +88,8 @@ export default function PrivacyPage() {
         <List>
           <Item name="Amazon Web Services">
             hosts Dartsy and stores its data for us. Our database is in London. Web pages are delivered through its worldwide network.
+            It also sends our emails, from London, so it handles your address. If one can&apos;t be delivered, or is marked as spam, it
+            keeps the address on a list so that we don&apos;t email it again.
           </Item>
           <Item name="Google">
             signs you in, and so knows that you use Dartsy. What it does with that is covered by{" "}
@@ -138,7 +141,7 @@ export default function PrivacyPage() {
           You can ask for a copy of your data, or for it to be corrected, deleted, moved elsewhere or used less, and you can object to
           how we use it. Email <Email />.
         </p>
-        <p>You can change your name and country yourself, in your profile.</p>
+        <p>You can change your name and country yourself, in your profile, and turn off emails about tournaments.</p>
         <p>
           You can also delete your account there. That deletes your sign-in, name, email address, statistics, match history and practice
           games straight away, and replaces your name with &ldquo;Deleted player&rdquo; on the tournaments and leagues you run. It

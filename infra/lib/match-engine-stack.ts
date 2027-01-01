@@ -124,11 +124,11 @@ export class MatchEngineStack extends Stack {
             // Profile edits only: the function can't change roles, email or lifetimeStats (only match-completion
             // writes stats). The Null check stops a request naming no attributes passing ForAllValues vacuously.
             new PolicyStatement({
-              sid: 'EditOnlyNameAndLocation',
+              sid: 'EditOnlyProfile',
               actions: ['dynamodb:UpdateItem'],
               resources: [tableArn(USERS_TABLE_NAME)],
               conditions: {
-                'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['idpSubject', 'name', 'location'] },
+                'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['idpSubject', 'name', 'location', 'tournamentEmails'] },
                 Null: { 'dynamodb:Attributes': 'false' },
                 StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
               },

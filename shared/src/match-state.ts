@@ -124,6 +124,9 @@ export const ProfileUpdateSchema = z.object({
   location: javaString,
 });
 
+/** PUT /user/me/tournamentEmails: whether they're emailed about tournaments they register for. */
+export const TournamentEmailsSchema = z.object({ isOn: z.boolean() });
+
 /** Legs finished so far, by either player. Never goes down during a match. */
 export function legsPlayed(match: MatchState): number {
   return match.initiatorUserMatchState.legsWon + match.challengedUserMatchState.legsWon;

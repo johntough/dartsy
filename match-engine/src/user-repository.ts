@@ -1,5 +1,5 @@
 import { ConditionalCheckFailedException, DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { DeleteCommand, DynamoDBDocumentClient, GetCommand, PutCommand, UpdateCommand, type UpdateCommandInput } from '@aws-sdk/lib-dynamodb';
 import type { ProfileUpdate } from '@dartsy/shared/match-state';
 
 /** A user's lifetime stats, written only by match-completion-service. A missing field reads as 0. */
@@ -50,6 +50,8 @@ export interface StoredUser {
   location: string | null;
   roles: string[] | null;
   lifetimeStats: LifetimeStats | null;
+  /** Whether they're emailed about tournaments they register for (spec: tournament-registration, D29): on until turned off. */
+  tournamentEmails: boolean;
 }
 
 export interface NewUser {
@@ -69,6 +71,9 @@ export interface UserRepository {
   /** Changes only name and location, and only on an existing user. Returns false if there's no such user. */
   updateProfile(idpSubject: string, update: ProfileUpdate): Promise<boolean>;
 
+  /** Only on an existing user: returns false if there's no such user. */
+  setTournamentEmails(idpSubject: string, isOn: boolean): Promise<boolean>;
+
   /** Deletes the user, with their lifetime stats. Does nothing if there's no such user. */
   delete(idpSubject: string): Promise<void>;
 }
@@ -77,7 +82,8 @@ export interface UserRepository {
  * The shared "users" table, keyed by idpSubject (the Cognito sub).
  *
  * Two writers share each item and touch disjoint attributes (D7):
- * - this service creates the item (email, name, roles, version 1) and later changes only name and location;
+ * - this service creates the item (email, name, roles, version 1) and later changes only name, location and
+ *   tournamentEmails, which tournament-service's email function reads;
  * - match-completion-service changes only lifetimeStats and version, conditional on version.
  * A profile edit can't overwrite stats it never writes, so neither writer needs to lock against the other, and a
  * profile edit leaves version alone: version guards only lifetimeStats, which is what match-completion needs.
@@ -102,6 +108,7 @@ export class DynamoDbUserRepository implements UserRepository {
       location: stringOrNull(Item.location),
       roles: Item.roles === undefined || Item.roles === null ? null : Array.from(Item.roles as Iterable<string>),
       lifetimeStats: Item.lifetimeStats === undefined || Item.lifetimeStats === null ? null : readStats(Item.lifetimeStats),
+      tournamentEmails: Item.tournamentEmails !== false,
     };
   }
 
@@ -155,15 +162,34 @@ export class DynamoDbUserRepository implements UserRepository {
       .filter(Boolean)
       .join(' ');
 
+    return this.update(idpSubject, {
+      UpdateExpression: updateExpression,
+      ExpressionAttributeNames: { '#name': 'name', '#location': 'location' },
+      ...(Object.keys(values).length > 0 && { ExpressionAttributeValues: values }),
+    });
+  }
+
+  async setTournamentEmails(idpSubject: string, isOn: boolean): Promise<boolean> {
+    return this.update(idpSubject, {
+      UpdateExpression: 'SET #tournamentEmails = :isOn',
+      ExpressionAttributeNames: { '#tournamentEmails': 'tournamentEmails' },
+      ExpressionAttributeValues: { ':isOn': isOn },
+    });
+  }
+
+  /** Changes an existing user. False if there's no such user, rather than making one. */
+  private async update(
+    idpSubject: string,
+    change: Pick<UpdateCommandInput, 'UpdateExpression' | 'ExpressionAttributeNames' | 'ExpressionAttributeValues'>,
+  ): Promise<boolean> {
     try {
       await this.client.send(
         new UpdateCommand({
           TableName: this.tableName,
           Key: { idpSubject },
-          UpdateExpression: updateExpression,
+          ...change,
           ConditionExpression: 'attribute_exists(#idpSubject)',
-          ExpressionAttributeNames: { '#idpSubject': 'idpSubject', '#name': 'name', '#location': 'location' },
-          ...(Object.keys(values).length > 0 && { ExpressionAttributeValues: values }),
+          ExpressionAttributeNames: { ...change.ExpressionAttributeNames, '#idpSubject': 'idpSubject' },
         }),
       );
       return true;

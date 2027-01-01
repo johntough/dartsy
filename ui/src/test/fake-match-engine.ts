@@ -49,7 +49,7 @@ import type {
 
 export const MATCH_ENGINE_URL = "https://match-engine.test";
 
-export const ALICE: PlayerProfile = { idpSubject: "sub-alice", name: "Alice", email: "alice@example.com", location: "GB" };
+export const ALICE: PlayerProfile = { idpSubject: "sub-alice", name: "Alice", email: "alice@example.com", location: "GB", tournamentEmails: true };
 
 type Request = { method: string; path: string; body: unknown; authorization?: string };
 type Fault = { method: string; path: RegExp; result: number | "network" | Promise<void> };
@@ -195,6 +195,10 @@ export class FakeMatchEngine {
     if (route === "PUT /user/me/profile") {
       Object.assign(this.user, body);
       return json(this.user);
+    }
+    if (route === "PUT /user/me/tournamentEmails") {
+      this.user.tournamentEmails = (body as { isOn: boolean }).isOn;
+      return new Response(null, { status: 204 });
     }
     if (route === "GET /user/me/lifetimeStats") return json(this.lifetimeStats);
     const historyPage = path.match(/^\/user\/me\/matches(?:\?cursor=(\d+))?$/);

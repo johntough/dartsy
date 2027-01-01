@@ -2,7 +2,7 @@ import { CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-
 import { SQSClient } from '@aws-sdk/client-sqs';
 import { type ApiRequest, type RouteHandler, createApiHandler, parseBody } from '@dartsy/shared/api-handler';
 import { type HttpResponse, empty, json, notFound, text } from '@dartsy/shared/http';
-import { MatchConfigRequestSchema, MatchStateSchema, ProfileUpdateSchema } from '@dartsy/shared/match-state';
+import { MatchConfigRequestSchema, MatchStateSchema, ProfileUpdateSchema, TournamentEmailsSchema } from '@dartsy/shared/match-state';
 import { AccountDeletionService } from './account-deletion';
 import { Bobs27RequestSchema, Bobs27Service } from './bobs-27';
 import { Bobs27HistoryService } from './bobs-27-history';
@@ -61,6 +61,7 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
   'PUT /user/me': registerMe,
   'DELETE /user/me': deleteMe,
   'PUT /user/me/profile': updateProfile,
+  'PUT /user/me/tournamentEmails': setTournamentEmails,
   'GET /user/me/lifetimeStats': getLifetimeStats,
   'GET /user/me/matches': listMatchHistory,
   'GET /user/me/matches/{matchId}': getMatchHistory,
@@ -116,6 +117,12 @@ async function deleteMe({ event, caller }: ApiRequest, { accountDeletionService 
 
 async function updateProfile({ event, caller }: ApiRequest, { userService }: Services): Promise<HttpResponse> {
   await userService.updateProfile(caller.subject, parseBody(event, ProfileUpdateSchema));
+  return empty(204);
+}
+
+/** Turns the emails about tournaments they've registered for on or off (spec: tournament-registration, D29). */
+async function setTournamentEmails({ event, caller }: ApiRequest, { userService }: Services): Promise<HttpResponse> {
+  await userService.setTournamentEmails(caller.subject, parseBody(event, TournamentEmailsSchema).isOn);
   return empty(204);
 }
 

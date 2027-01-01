@@ -22,7 +22,7 @@ describe("readMatch", () => {
 });
 
 describe("readProfile", () => {
-  const user = { idpSubject: "sub-alice", name: "Alice", email: "alice@example.com", location: "GB" };
+  const user = { idpSubject: "sub-alice", name: "Alice", email: "alice@example.com", location: "GB", tournamentEmails: false };
 
   it("keeps the fields the UI uses, and drops the rest", () => {
     expect(readProfile({ ...user, lifetimeStats: {}, createdAt: "2026-01-01" })).toEqual(user);
@@ -34,6 +34,8 @@ describe("readProfile", () => {
       name: null,
       email: null,
       location: null,
+      // From a server that doesn't say: they're on unless turned off.
+      tournamentEmails: true,
     });
   });
 

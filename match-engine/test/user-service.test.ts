@@ -22,6 +22,7 @@ function storedUser(change: Partial<StoredUser> = {}): StoredUser {
     location: null,
     roles: ['ROLE_USER'],
     lifetimeStats: { ...EMPTY_LIFETIME_STATS },
+    tournamentEmails: true,
     ...change,
   };
 }
@@ -51,6 +52,7 @@ describe('findOrRegister', () => {
       location: null,
       roles: ['ROLE_USER'],
       lifetimeStats: null,
+      tournamentEmails: true,
     });
   });
 
@@ -100,6 +102,18 @@ describe('updateProfile', () => {
 
     await expect(promise).rejects.toBeInstanceOf(HttpError);
     await expect(promise).rejects.toMatchObject({ statusCode: 404 });
+  });
+});
+
+describe('setTournamentEmails', () => {
+  it('changes only that', async () => {
+    repository.users.set('player-1', storedUser());
+    await service.setTournamentEmails('player-1', false);
+    expect(repository.users.get('player-1')).toEqual(storedUser({ tournamentEmails: false }));
+  });
+
+  it('returns 404 for an unregistered user', async () => {
+    await expect(service.setTournamentEmails('player-1', false)).rejects.toMatchObject({ statusCode: 404 });
   });
 });
 

@@ -40,7 +40,7 @@ export class UserService {
 
     if (await this.userRepository.create(newUser)) {
       logger.info(`Created new user ${idpSubject}`, { event: 'user_created', subject: idpSubject });
-      return { ...newUser, location: null, lifetimeStats: null };
+      return { ...newUser, location: null, lifetimeStats: null, tournamentEmails: true };
     }
 
     // Another sign-in (e.g. a second browser tab) created this user between our read and our create.
@@ -55,6 +55,13 @@ export class UserService {
   /** Changes only name and location (D7). 404 if the caller hasn't registered. */
   async updateProfile(idpSubject: string, update: ProfileUpdate): Promise<void> {
     if (!(await this.userRepository.updateProfile(idpSubject, update))) {
+      throw notFound(`User not found with id: ${idpSubject}`);
+    }
+  }
+
+  /** 404 if the caller hasn't registered. */
+  async setTournamentEmails(idpSubject: string, isOn: boolean): Promise<void> {
+    if (!(await this.userRepository.setTournamentEmails(idpSubject, isOn))) {
       throw notFound(`User not found with id: ${idpSubject}`);
     }
   }

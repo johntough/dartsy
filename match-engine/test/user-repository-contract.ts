@@ -17,6 +17,7 @@ function storedUser(change: Partial<StoredUser> = {}): StoredUser {
     location: 'Leeds',
     roles: ['ROLE_USER'],
     lifetimeStats: STATS,
+    tournamentEmails: true,
     ...change,
   };
 }
@@ -54,7 +55,7 @@ export function userRepositoryContract(name: string, setUp: () => Promise<UserCo
 
       expect(await repository.create(newUser)).toBe(true);
 
-      expect(await repository.findById('player-1')).toEqual({ ...newUser, location: null, lifetimeStats: null });
+      expect(await repository.findById('player-1')).toEqual({ ...newUser, location: null, lifetimeStats: null, tournamentEmails: true });
     });
 
     it('creates a user with no email or name, who reads back with nulls', async () => {
@@ -77,6 +78,20 @@ export function userRepositoryContract(name: string, setUp: () => Promise<UserCo
       expect(await repository.updateProfile('player-1', { name: 'New Name', location: 'York' })).toBe(true);
 
       expect(await repository.findById('player-1')).toEqual(storedUser({ name: 'New Name', location: 'York' }));
+    });
+
+    it('turns tournament emails off and on, and changes nothing else', async () => {
+      await seed(storedUser());
+
+      expect(await repository.setTournamentEmails('player-1', false)).toBe(true);
+      expect(await repository.findById('player-1')).toEqual(storedUser({ tournamentEmails: false }));
+      await repository.updateProfile('player-1', { name: 'New Name', location: 'York' });
+      expect(await repository.findById('player-1')).toMatchObject({ name: 'New Name', tournamentEmails: false });
+      await repository.setTournamentEmails('player-1', true);
+      expect(await repository.findById('player-1')).toMatchObject({ tournamentEmails: true });
+
+      expect(await repository.setTournamentEmails('missing', false)).toBe(false);
+      expect(await repository.findById('missing')).toBeUndefined();
     });
 
     it('reads a field updated to null back as null', async () => {
