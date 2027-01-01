@@ -10,6 +10,8 @@ import type { BoardStatus } from './tournament-bracket';
  *
  * And who helps to run what (spec: group-tournaments, D58): under ADMIN# and their account's subject, an item for each
  * tournament. It's only for finding them when the account is deleted: who can change a tournament is in its own item.
+ *
+ * In the same way, under REGISTRANT#, who registered for what (spec: tournament-registration, D35).
  */
 
 export const BOARD_PREFIX = 'BOARD#';
@@ -30,6 +32,15 @@ export function administrationKey(subject: string, tournamentId: string) {
 
 export function administratorPartition(subject: string): string {
   return `ADMIN#${subject}`;
+}
+
+/** The note that someone registered for a tournament (spec: tournament-registration, D35). */
+export function registrationKey(subject: string, tournamentId: string) {
+  return { tournamentId: registrantPartition(subject), itemKey: tournamentId };
+}
+
+export function registrantPartition(subject: string): string {
+  return `REGISTRANT#${subject}`;
 }
 
 const VisitItemSchema = z.object({ score: z.number().int(), dartsAtDouble: z.number().int() });

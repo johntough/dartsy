@@ -1,5 +1,6 @@
 import type { CurrentLeg } from './board-live';
 import type { GroupStage } from './group-setup';
+import type { Registration } from './tournament-registrations';
 import type { TournamentAdministrator, TournamentInvitation } from './tournament-administrators';
 
 /*
@@ -105,6 +106,20 @@ export interface StoredTournament {
   /** Those the creator has invited to help run it, and invitations not used yet (spec: group-tournaments, D52). */
   administrators?: TournamentAdministrator[];
   invitations?: TournamentInvitation[];
+  /**
+   * Before the draw only (spec: tournament-registration). The most players in a knockout: one with groups has its own, and
+   * an older one none.
+   */
+  maxPlayers?: number;
+  /** Whether players can register themselves. Absent: they can't. */
+  isRegistrationOpen?: boolean;
+  /** Everyone who has registered, in the order they did. */
+  registrations?: Registration[];
+  /**
+   * The version since which players have only registered or withdrawn: nothing a director changes was different, so a
+   * change made from any version since is still good (spec: tournament-registration, D34). Absent: this version.
+   */
+  sameSince?: number;
   /** Raised by one on every change, so a change made from a stale copy is refused (D12). */
   version: number;
 }

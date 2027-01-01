@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type GroupSettings, advancingFor, fits, groupCountsFor, knockoutSize } from '../src/group-setup';
+import { type GroupSettings, advancingFor, fits, groupCountsFor, knockoutSize, planFor } from '../src/group-setup';
 
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
@@ -40,6 +40,14 @@ describe('what fits (spec: group-tournaments)', () => {
     expect(fits(19, { ...settings, advancing: 4 })).toBe(false);
     expect(fits(20, { ...settings, advancing: 4 })).toBe(true);
     expect(fits(24, { ...settings, groupCount: 2 })).toBe(false);
+  });
+
+  it('plans for the groups chosen, or the default for as many as there are; and for the most until there are enough', () => {
+    const settings: GroupSettings = { maxPlayers: 24, groupCount: 4, advancing: 1, bestOf: 3 };
+    expect([0, 7, 12, 24].map((players) => planFor(players, settings))).toEqual(Array(4).fill({ groupCount: 4, advancing: 1 }));
+    expect([8, 11].map((players) => planFor(players, settings))).toEqual(Array(2).fill({ groupCount: 2, advancing: 2 }));
+    const impossible = { ...settings, maxPlayers: 48, groupCount: 2, advancing: 1 } as const;
+    expect([8, 12, 13, 24, 25, 48, 0].map((players) => planFor(players, impossible).groupCount)).toEqual([2, 2, 4, 4, 8, 8, 8]);
   });
 
   it('makes a knockout of everyone who goes through', () => {

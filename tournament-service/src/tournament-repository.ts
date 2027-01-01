@@ -27,7 +27,7 @@ import {
 } from './tournament';
 import { administratorsOf } from './tournament-administrators';
 import type { BoardStatus, StoredTournament, TournamentStatus } from './tournament-bracket';
-import { BOARD_PREFIX, administrationKey, administratorPartition, boardKey, matchKey, toBoardStatus } from './tournament-scoring-items';
+import { BOARD_PREFIX, administrationKey, administratorPartition, boardKey, matchKey, registrantPartition, registrationKey, toBoardStatus } from './tournament-scoring-items';
 import { VENUE_SCOPE, type Venue, toVenue } from './venue';
 
 /*
@@ -154,15 +154,38 @@ export class DynamoDbTournamentRepository implements TournamentRepository {
     await this.client.send(new DeleteCommand(this.deleteAdministration(subject, tournamentId).Delete));
   }
 
+  async addRegistration(tournament: StoredTournament, expectedVersion: number, subject: string): Promise<boolean> {
+    const Item = registrationKey(subject, tournament.tournamentId);
+    return this.replaceWith(tournament, expectedVersion, [{ Put: { TableName: this.tables.scoring, Item } }]);
+  }
+
+  async removeRegistration(tournament: StoredTournament, expectedVersion: number, subject: string): Promise<boolean> {
+    const Key = registrationKey(subject, tournament.tournamentId);
+    return this.replaceWith(tournament, expectedVersion, [{ Delete: { TableName: this.tables.scoring, Key } }]);
+  }
+
+  async forgetRegistration(tournamentId: string, subject: string): Promise<void> {
+    await this.client.send(new DeleteCommand({ TableName: this.tables.scoring, Key: registrationKey(subject, tournamentId) }));
+  }
+
+  async findIdsByRegistrant(subject: string): Promise<string[]> {
+    return this.notedIds(registrantPartition(subject));
+  }
+
   async findIdsByAdministrator(subject: string): Promise<string[]> {
+    return this.notedIds(administratorPartition(subject));
+  }
+
+  /** The tournaments with a note under one person's partition. */
+  private async notedIds(partition: string): Promise<string[]> {
     const ids: string[] = [];
     let start: Record<string, unknown> | undefined;
     do {
       const { Items = [], LastEvaluatedKey } = await this.client.send(
         new QueryCommand({
           TableName: this.tables.scoring,
-          KeyConditionExpression: 'tournamentId = :administrator',
-          ExpressionAttributeValues: { ':administrator': administratorPartition(subject) },
+          KeyConditionExpression: 'tournamentId = :partition',
+          ExpressionAttributeValues: { ':partition': partition },
           ConsistentRead: true,
           ...(start !== undefined && { ExclusiveStartKey: start }),
         }),

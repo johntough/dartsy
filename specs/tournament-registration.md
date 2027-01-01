@@ -1,6 +1,6 @@
 # Spec: Registering for a tournament
 
-**Status:** Agreed with the user 2027-01-01. Nothing is built yet. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*) and `specs/group-tournaments.md` (G-D*n*).
+**Status:** Agreed with the user 2027-01-01. Step 1 is built. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*) and `specs/group-tournaments.md` (G-D*n*).
 
 ## Goal
 
@@ -42,7 +42,7 @@ Signed-in players put their own names down for an upcoming tournament. On the ni
 | D5 | Once confirmed, a player can't withdraw in the app, and is told to speak to whoever runs the tournament. Only the director can take them off. | They're at the venue, and the director may be about to make the draw. |
 | D6 | The page shows **Confirmed (n)** and **Registered (n)**, each from A to Z, and "18 of 24 places taken". A player sees their own status at the top: Registered, Confirmed, or "On the reserve list, 2 of 5". | R2, R7. |
 | D7 | Only signed-in players see any of this. A visitor is asked to log in, as for any tournament before its draw, and comes back to it. | G-D30 is unchanged. |
-| D8 | The tournaments list marks the player's own: Registered, Confirmed or Reserve. | A player can see at a glance which they're in, and that a place has come up. |
+| D8 | The tournaments list marks the player's own: Registered, Confirmed or Reserve. Before the draw, its number of players is the places taken. | A player can see at a glance which they're in, and that a place has come up. |
 
 ### Places and the reserve list
 
@@ -59,7 +59,7 @@ Signed-in players put their own names down for an upcoming tournament. On the ni
 
 | # | Decision | Why |
 |---|---|---|
-| D15 | Until there are enough confirmed for groups, the plan is worked out from the maximum: 24 gives 4 groups, and so 4 boards to pair. After that it follows the number confirmed, as G-D5 does when players change. The draw's confirmation gives the final split. | Boards need pairing before the draw. For 17 to 24 players the default is 4 groups either way. |
+| D15 | Until there are enough confirmed for groups, the plan is worked out from the maximum: 24 gives 4 groups, and so 4 boards to pair. After that it follows the number confirmed: the director's choice if it fits them, or the default. The choice is kept throughout, so confirming players one by one doesn't lose it, and boards already paired stay open. The draw's confirmation gives the final split. | Boards need pairing before the draw. For 17 to 24 players the default is 4 groups either way. |
 | D16 | **Players** is a new screen, from Manage Tournament, with three parts: Registered, Confirmed and Reserves. | The lists are too long for the panel. |
 | D17 | Each registered player has a checkbox, with **Select all** above. The button counts them: "Confirm 12 Registrations". It's off until someone is selected. Selecting more than the maximum allows says by how many. | R4. One selected is the one-by-one case, so there's one way to do both. |
 | D18 | Confirming several saves all of them or none. Anyone who has withdrawn in the meantime is left out, and it says who. | |
@@ -67,8 +67,8 @@ Signed-in players put their own names down for an upcoming tournament. On the ni
 | D20 | Removing someone asks first, names them, and says they'll be emailed, if they have an account. They can register again, at the end of the list. | Blocking someone is a bigger feature, and not asked for. |
 | D21 | Adding by hand goes straight to the confirmed list, one at a time or as a pasted list, as today. | R5. |
 | D22 | **The draw uses the confirmed list only.** Its confirmation says what will be left behind: "19 players will be drawn. 3 registered players haven't been confirmed, and won't be in it." | The last chance to notice. |
-| D23 | Registration closes when the draw is made. Those left on the registered and reserve lists are deleted then. A reserve sees that they didn't get a place. | There's no more use for them. |
-| D24 | **Players can register** is a switch, on by default for new tournaments, changed at any time before the draw. Off, those already registered stay. | An invitation event, or to stop new names on the night (Q3). |
+| D23 | Registration closes when the draw is made. Everyone's registration is deleted then, and the names in the draw stay. Someone who wasn't confirmed sees the draw without them. | There's no more use for them. |
+| D24 | **Players can register** is a switch, on by default for new tournaments once players have a Register button (step 3), changed at any time before the draw. Off, those already registered stay. | An invitation event, or to stop new names on the night (Q3). |
 
 ### Emails
 
@@ -89,8 +89,8 @@ Signed-in players put their own names down for an upcoming tournament. On the ni
 | # | Decision | Why |
 |---|---|---|
 | D32 | Registrations and reserves are kept in the tournament's own item, with each player's account. Each has an ID, which is what the API uses. An account's subject is never returned. | Moving a reserve up must be all or nothing. At 512 players and 100 reserves, the item is well within the limit. |
-| D33 | Registering, withdrawing, confirming and removing don't name a version. If one meets another change, it's made again on the latest copy, as for administrators (G-D51 to G-D58). | Many people may register at once, and none of them is changing what another did. |
-| D34 | Edit keeps its check for a stale copy, but only for what it changes: date, time, maximum, groups and format. | Someone registering mustn't make the director type it again. |
+| D33 | Registering, withdrawing, confirming and removing don't name a version. If one meets another change, it's made again on the latest copy, as for administrators (G-D51 to G-D58), up to 10 times. | Many people may register at once, and none of them is changing what another did. |
+| D34 | Edit and the draw keep their check for a stale copy, but someone registering or withdrawing since doesn't count. A change by another administrator still does. | Someone registering mustn't make the director type it again, or stop the draw on a busy night. |
 | D35 | A note of each registration goes in `dartsy-tournament-scoring` under the player, as for administrators. It only says which tournament. One for a tournament that's been drawn or deleted is ignored, and cleared when it's next read. | It finds a player's own for the list (D8), and everything to take off when they delete their account. Clearing hundreds at the draw would slow it down. |
 | D36 | `POST /tournaments/{id}/registration` is allowed 5 requests a second, with bursts of 20, as a tournament's page is (BS-D14). | The default is 2 a second, and many may register as soon as a tournament is announced. |
 | D37 | Deleting an account takes the player off the registered and reserve lists, and anyone moves up. A confirmed player's name stays, with no link to the account. | Names in a draw stay today. |
@@ -105,13 +105,14 @@ All need sign-in. Each returns the tournament as the caller sees it.
 | `POST /tournaments/{id}/registration` `{ name }` | Anyone | **New.** Registers, or joins the reserves |
 | `DELETE /tournaments/{id}/registration` | That player | **New.** Withdraws |
 | `POST /tournaments/{id}/registrations/confirm` `{ registrationIds }` | Director | **New.** Registered players, or reserves (D12) |
-| `DELETE /tournaments/{id}/registrations/{registrationId}` | Director | **New.** From any list |
+| `DELETE /tournaments/{id}/registrations/{registrationId}` | Director | **New.** Someone who registered, from any list |
 | `POST /tournaments/{id}/registrations/{registrationId}/unconfirm` | Director | **New** (D19) |
 | `POST /tournaments/{id}/players` `{ names }` | Director | **New.** By hand (D21) |
+| `POST /tournaments/{id}/players/remove` `{ name }` | Director | **New.** Someone added by hand, who has only a name |
 | `PUT /tournaments/{id}/registration-settings` `{ isOpen, maxPlayers }` | Director | **New** (D13, D24) |
 | `GET /tournament-registrations` | Anyone | **New.** The caller's own, for the Tournaments tab only (D8) |
 | `GET /tournaments/{id}` | Anyone | Gains the registered names, places taken, and the caller's own status. Reserves are only for the director |
-| `POST /tournaments`, `PUT /tournaments/{id}` | | Players are optional. Gains the maximum for a knockout |
+| `POST /tournaments`, `PUT /tournaments/{id}` | | Players are optional, and can't be replaced here once anyone has registered. Gains the maximum for a knockout |
 
 ## Cost
 

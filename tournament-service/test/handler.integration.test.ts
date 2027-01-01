@@ -8,6 +8,7 @@ import { DynamoDbBoardRepository } from '../src/board-repository';
 import { AdministratorService } from '../src/administrator-service';
 import { BoardService } from '../src/board-service';
 import { createHandler } from '../src/handler';
+import { RegistrationService } from '../src/registration-service';
 import { TournamentService } from '../src/tournament';
 import { DynamoDbTournamentRepository } from '../src/tournament-repository';
 import { LiveMatchService } from '../src/tournament-live';
@@ -37,6 +38,7 @@ beforeEach(async () => {
   handler = createHandler({
     tournamentService: new TournamentService(tournaments, () => 0),
     administratorService: new AdministratorService(tournaments),
+    registrationService: new RegistrationService(tournaments, (mostMs) => wait(Math.random() * mostMs)),
     boardService: new BoardService(tournaments, boards, (mostMs) => wait(Math.random() * mostMs)),
     statsService: new TournamentStatsService(tournaments, boards),
     liveService: new LiveMatchService(tournaments, boards),
@@ -187,4 +189,20 @@ describe('running a tournament', () => {
 
     expect((await create('alice')).creatorName).toBe('A Dartsy player');
   });
+});
+
+it('gives the last places to as many as there are when 20 people register at once, and the rest wait in order (tournament-registration, D10)', async () => {
+  await create('alice', { players: [], maxPlayers: 8, isRegistrationOpen: true });
+  const people = Array.from({ length: 20 }, (_, i) => `Player ${i + 1}`);
+  const accountOf = (name: string) => name.replace(' ', '-');
+
+  const responses = await Promise.all(people.map((name) => call('POST', `/tournaments/${ID}/registration`, { subject: accountOf(name), body: { name } })));
+
+  expect(responses.map(({ statusCode }) => statusCode)).toEqual(Array(20).fill(200));
+  const { lists } = bodyOf(await call('GET', `/tournaments/${ID}`, { subject: 'alice' })).registration;
+  expect([lists.registered.length, lists.reserves.length]).toEqual([8, 12]);
+  const first = lists.reserves[0].name;
+  await call('DELETE', `/tournaments/${ID}/registration`, { subject: accountOf(lists.registered[0].name) });
+  const own = bodyOf(await call('GET', '/tournament-registrations', { subject: accountOf(first) })).registrations;
+  expect(own).toEqual([{ tournamentId: ID, state: 'registered', name: first }]);
 });

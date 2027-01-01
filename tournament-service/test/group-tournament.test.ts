@@ -68,7 +68,12 @@ describe('the requests', () => {
 
   it('take groups the players fit, for 8 to 48 players', () => {
     expect(canCreate({})).toBe(true);
+    // Too few yet: what's asked for must suit the most there can be (tournament-registration, D15).
     expect(canCreate({ players: players(7) })).toBe(false);
+    for (const count of [0, 7]) expect(canCreate({ players: players(count), groupStage: { ...groupStage, groupCount: 4 } })).toBe(true);
+    expect(canCreate({ maxPlayers: 24 })).toBe(false);
+    expect(canEdit({ maxPlayers: 24 })).toBe(false);
+    expect(canEdit({ players: undefined })).toBe(true);
     expect(canCreate({ players: players(17) })).toBe(false);
     expect(canCreate({ players: players(24), groupStage: { ...groupStage, groupCount: 4 } })).toBe(true);
     expect(canCreate({ players: players(24), groupStage: { ...groupStage, groupCount: 4, maxPlayers: 23 } })).toBe(false);
@@ -125,6 +130,38 @@ describe('before the draw', () => {
     await service.edit(ID, 'alice', { startsAt: '2026-12-18T19:30:00.000Z', players: players(5), expectedVersion: 1 });
     expect(stored()).toMatchObject({ playerCount: 5, format: { kind: 'fixed', bestOf: 5 } });
     expect(stored()).not.toHaveProperty('groupStage');
+  });
+
+  it('splits into the groups chosen, or the default for those confirmed, which is what needs boards (tournament-registration, D15)', async () => {
+    const four = { ...groupStage, groupCount: 4, advancing: 1 } as const;
+    await create({ players: players(7), groupStage: four });
+    expect(stored().scoring!.boardCount).toBe(4);
+    for (const board of [1, 2]) await pair(board);
+    expect(await statusOf(draw())).toBe(400);
+    await service.edit(ID, 'alice', EditTournamentRequestSchema.parse(editBody({ players: players(9), expectedVersion: 1 })));
+    // The director's choice, kept by an edit that leaves the groups as they're shown.
+    repository.tournaments.set(ID, { ...stored(), groupStage: { ...stored().groupStage!, groupCount: 4, advancing: 1 } });
+    const edit = (change: object) => service.edit(ID, 'alice', EditTournamentRequestSchema.parse(editBody({ players: undefined, expectedVersion: stored().version, ...change })));
+    await edit({ groupStage: { ...groupStage, bestOf: 5 } });
+    expect(stored().groupStage).toMatchObject({ groupCount: 4, advancing: 1, bestOf: 5 });
+    await edit({ groupStage: { ...four, advancing: 2 } });
+    expect(stored().groupStage).toMatchObject({ groupCount: 4, advancing: 2 });
+    expect(await statusOf(edit({ groupStage: { ...groupStage, groupCount: 8 }, }))).toBe('made');
+    expect(await statusOf(edit({ groupStage: { ...groupStage, groupCount: 2, advancing: 1 } }))).toBe(400);
+    expect(await statusOf(edit({ groupStage: { ...groupStage, maxPlayers: 8 } }))).toBe(400);
+
+    const view = await draw();
+    expect(view.groupStage).toMatchObject({ groupCount: 2, advancing: 2 });
+    expect(view.groupStage!.groups.map(({ table }) => table.length)).toEqual([5, 4]);
+    expect(stored()).toMatchObject({ groupStage: { groupCount: 2 }, scoring: { boardCount: 2 } });
+  });
+
+  it('can be edited to groups that suit only those confirmed', async () => {
+    await create({ players: players(12), groupStage: { ...groupStage, groupCount: 4 } });
+    const request = EditTournamentRequestSchema.parse(editBody({ players: undefined }));
+    await service.edit(ID, 'alice', request);
+    expect(stored().groupStage).toMatchObject({ groupCount: 2, advancing: 2 });
+    await expect(service.edit(ID, 'alice', { ...request, maxPlayers: 24, expectedVersion: 2 })).rejects.toMatchObject({ statusCode: 400 });
   });
 
   it("isn't drawn until every board is paired (D6)", async () => {

@@ -110,6 +110,15 @@ describe('TournamentService', () => {
       expect((await rejection(service.create('alice', 'Alice', createRequest()))).statusCode).toBe(409);
     });
 
+    it('keeps a maximum and whether players can register, if it was told, and is made with no players (tournament-registration)', async () => {
+      await service.create('alice', 'Alice', createRequest({ players: [], maxPlayers: 16, isRegistrationOpen: true }));
+      expect(repository.tournaments.get(ID)).toMatchObject({ players: [], playerCount: 0, maxPlayers: 16, isRegistrationOpen: true });
+      await service.create('alice', 'Alice', createRequest({ tournamentId: tournamentId(2) }));
+      for (const absent of ['maxPlayers', 'isRegistrationOpen', 'registrations']) {
+        expect(repository.tournaments.get(tournamentId(2))).not.toHaveProperty(absent);
+      }
+    });
+
     it('dates the tournament by the system clock by default', async () => {
       const before = Date.now();
       await new TournamentService(repository, () => 0).create('alice', 'Alice', createRequest({ startsAt: new Date().toISOString() }));
@@ -240,6 +249,28 @@ describe('TournamentService', () => {
       expect(repository.tournaments.get(ID)).toEqual(storedTournament());
     });
 
+    it('keeps the players unless it has others, and changes the maximum, but to no fewer than there are', async () => {
+      await seed(undrawnTournament({ maxPlayers: 8 }));
+      const edit = (more: object, expectedVersion: number) => service.edit(ID, 'alice', { startsAt: inHours(50), ...more, expectedVersion });
+      await edit({}, 1);
+      expect(repository.tournaments.get(ID)).toMatchObject({ players: ['Ann', 'Bob', 'Cat', 'Dan'], maxPlayers: 8 });
+      await edit({ maxPlayers: 5 }, 2);
+      expect((await rejection(edit({ players: ['A', 'B', 'C', 'D', 'E', 'F'] }, 3))).statusCode).toBe(400);
+      await edit({ players: ['A', 'B', 'C', 'D', 'E'] }, 3);
+      expect((await rejection(edit({ maxPlayers: 4 }, 4))).statusCode).toBe(400);
+      expect(repository.tournaments.get(ID)).toMatchObject({ playerCount: 5, maxPlayers: 5 });
+    });
+
+    it("can't replace the players once any have registered", async () => {
+      const registrations = [{ registrationId: 'r', subject: 's', name: 'Zoe', state: 'registered' as const }];
+      await seed(undrawnTournament({ registrations }));
+      expect((await rejection(service.edit(ID, 'alice', change))).statusCode).toBe(400);
+      expect(await service.edit(ID, 'alice', { startsAt: inHours(50), expectedVersion: 1 })).toMatchObject({ playerCount: 5 });
+      expect(repository.tournaments.get(ID)).not.toHaveProperty('maxPlayers');
+      await seed(undrawnTournament({ registrations: [] }));
+      expect(await service.edit(ID, 'alice', change)).toMatchObject({ playerCount: 6 });
+    });
+
     it("is a 400 for a new start out of range, but keeps one that's passed", async () => {
       const passed = inHours(-100);
       await seed(undrawnTournament({ startsAt: passed }));
@@ -269,6 +300,19 @@ describe('TournamentService', () => {
       expect(stored.results).toEqual([null, null, null, null, null, null, null]);
       expect(stored).not.toHaveProperty('players');
       expect(stored.status).toBe('inProgress');
+    });
+
+    it('needs 4 players confirmed, and leaves out and forgets everyone who only registered (tournament-registration, D22, D23)', async () => {
+      const registered = (name: string, state: 'registered' | 'confirmed' | 'reserve') => ({ registrationId: name, subject: name, name, state });
+      const registrations = [registered('Ann', 'confirmed'), registered('Eve', 'registered'), registered('Fay', 'reserve')];
+      await seed(undrawnTournament({ players: ['Ann', 'Bob', 'Cat'], registrations }));
+      expect((await rejection(service.draw(ID, 'alice', { expectedVersion: 1 }))).statusCode).toBe(400);
+
+      await seed(undrawnTournament({ registrations, playerCount: 5, maxPlayers: 5, isRegistrationOpen: true }));
+      expect(await service.draw(ID, 'alice', { expectedVersion: 1 })).toMatchObject({ playerCount: 4, registration: null });
+      const stored = repository.tournaments.get(ID)!;
+      expect(stored.lines).toEqual(['Ann', 'Bob', 'Cat', 'Dan']);
+      for (const gone of ['players', 'registrations', 'maxPlayers', 'isRegistrationOpen']) expect(stored).not.toHaveProperty(gone);
     });
 
     it('draws with the rng it was given', async () => {
@@ -551,6 +595,22 @@ describe('TournamentService', () => {
 
       expect([...repository.administrations]).toEqual([]);
       expect([...repository.tournaments.values()]).toEqual([bobs]);
+    });
+
+    it('takes them off what they registered for, whoever is waiting moving up, and keeps the name of one confirmed (tournament-registration, D37)', async () => {
+      const one = (subject: string, state: 'registered' | 'confirmed' | 'reserve') => ({ registrationId: subject, subject, name: subject, state });
+      const registrations = [one('ann', 'registered'), one('bob', 'registered'), one('caz', 'confirmed'), one('dee', 'reserve')];
+      const before = await seed(undrawnTournament({ players: ['caz', 'Zoe'], maxPlayers: 4, registrations, playerCount: 4 }));
+      for (const who of ['ann', 'caz']) repository.registrants.add(`${who} ${ID}`).add(`${who} ${tournamentId(9)}`);
+
+      expect(await service.forgetPlayer('ann')).toBe(true);
+      expect(repository.tournaments.get(ID)).toEqual({
+        ...before, registrations: [registrations[1], registrations[2], one('dee', 'registered')], sameSince: 1, version: 2,
+      });
+      expect(await service.forgetPlayer('caz')).toBe(true);
+      expect(repository.tournaments.get(ID)).toMatchObject({ players: ['caz', 'Zoe'], registrations: [{ name: 'bob' }, { name: 'dee' }], version: 3 });
+      expect([...repository.registrants]).toEqual([]);
+      expect(repository.finds.every(({ consistent }) => consistent)).toBe(true);
     });
 
     it('stops when its time is up, and carries on when asked again', async () => {
@@ -1070,16 +1130,23 @@ describe('request schemas', () => {
       players: ['Ann', 'Bob', 'Cat', 'Dan'],
       expectedVersion: 1,
     });
-    expect(EditTournamentRequestSchema.safeParse({ ...edit, players: players(3) }).success).toBe(false);
+    expect(EditTournamentRequestSchema.safeParse({ ...edit, players: players(513) }).success).toBe(false);
+    expect(EditTournamentRequestSchema.safeParse({ ...edit, players: undefined, maxPlayers: 4 }).success).toBe(true);
+    expect(EditTournamentRequestSchema.safeParse({ ...edit, maxPlayers: 4 }).success).toBe(true);
+    expect(EditTournamentRequestSchema.safeParse({ ...edit, players: players(5), maxPlayers: 4 }).success).toBe(false);
     expect(EditTournamentRequestSchema.safeParse({ ...edit, startsAt: 'soon' }).success).toBe(false);
     expect(EditTournamentRequestSchema.safeParse({ ...edit, expectedVersion: 0 }).success).toBe(false);
     expect(DrawRequestSchema.parse({ expectedVersion: 3 })).toEqual({ expectedVersion: 3 });
     expect(DrawRequestSchema.safeParse({}).success).toBe(false);
   });
 
-  it('takes 4 to 512 players', () => {
-    expect(accepts(valid({ players: players(3) }))).toBe(false);
-    expect(accepts(valid({ players: players(4) }))).toBe(true);
+  it('takes up to 512 players, or none, within a maximum of 4 to 512 (tournament-registration)', () => {
+    expect(CreateTournamentRequestSchema.parse(valid({ players: undefined })).players).toEqual([]);
+    for (const [maxPlayers, isAllowed] of [[3, false], [4, true], [512, true], [513, false], [4.5, false]] as const) {
+      expect(accepts(valid({ players: [], maxPlayers })), `${maxPlayers}`).toBe(isAllowed);
+    }
+    expect(accepts(valid({ players: players(4), maxPlayers: 4 }))).toBe(true);
+    expect(accepts(valid({ players: players(5), maxPlayers: 4 }))).toBe(false);
     expect(accepts(valid({ players: players(512) }))).toBe(true);
     expect(accepts(valid({ players: players(513) }))).toBe(false);
   });
