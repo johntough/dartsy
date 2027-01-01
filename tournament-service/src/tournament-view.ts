@@ -1,8 +1,9 @@
-import type { GroupSettings } from './group-setup';
+import { type GroupSettings, planFor } from './group-setup';
 import { nextOnBoard } from './group-schedule';
 import { type MarkerView, markerView } from './markers';
 import { type GroupRow, type Seat, averageSeats, groupTable, levelSeats } from './group-table';
 import { type ManageView, manageView } from './tournament-administrators';
+import { type RegistrationView, isUndrawn, registrationView } from './tournament-registrations';
 import {
   type BoardStatus,
   type BracketMatch,
@@ -78,15 +79,18 @@ export interface TournamentView {
   createdAt: string;
   startsAt: string;
   format: Format;
+  /** Before the draw: everyone with a place, confirmed or not (spec: tournament-registration, D9). */
   playerCount: number;
   status: TournamentStatus;
   champion: string | null;
   version: number;
-  /** The players before the draw, in the order entered. Empty once it's made: they're in the rounds (D29). */
+  /** The players confirmed before the draw, in the order they were. Empty once it's made: they're in the rounds (D29). */
   players: string[];
+  /** Who has registered, and who can (spec: tournament-registration). Null once it's drawn. */
+  registration: RegistrationView | null;
   /** Empty before the draw, and until its groups are decided if it has them. */
   rounds: BracketRound[];
-  /** Only for a tournament with groups (spec: group-tournaments). */
+  /** Only for a tournament with groups (spec: group-tournaments). Before the draw, its groups are those there'd be now. */
   groupStage?: GroupSettings & {
     /** Empty before the draw. */
     groups: GroupView[];
@@ -132,6 +136,7 @@ export function toView(
     ...outcomeOf(tournament),
     version: tournament.version,
     players: tournament.players ?? [],
+    registration: registrationView(tournament, callerSubject),
     rounds: Array.from({ length: rounds }, (_, round) => ({
       name: roundName(round, rounds),
       bestOf: bestOfForRound(tournament.format, round, rounds),
@@ -148,10 +153,11 @@ export function toView(
 
 function groupStageView(tournament: GroupTournament, shown: (match: BracketMatch) => GroupView['matches'][number]): NonNullable<TournamentView['groupStage']> {
   const { groupStage, results } = tournament;
+  const { groupCount, advancing } = isUndrawn(tournament) ? planFor(tournament.players.length, groupStage) : groupStage;
   return {
     maxPlayers: groupStage.maxPlayers,
-    groupCount: groupStage.groupCount,
-    advancing: groupStage.advancing,
+    groupCount,
+    advancing,
     bestOf: groupStage.bestOf,
     groups: groupsOf(groupStage, results).map((group, i) => {
       const table = groupTable(group, groupStage);

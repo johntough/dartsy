@@ -6,7 +6,7 @@ import { type StoredCode, hashCode, isUsable } from '@dartsy/shared/creation-cod
 import { dealGroups, ORDER_OF_PLAY } from './group-draw';
 import { refreshGroups, chooseMarker, moveInGroups } from './group-schedule';
 import { groupTable, isSameSeats, levelSeats } from './group-table';
-import { ADVANCING, GROUP_COUNTS, type GroupSettings, type GroupStage, MAX_GROUP_PLAYERS, MIN_GROUP_PLAYERS, fits, knockoutSize, undrawnStage } from './group-setup';
+import { ADVANCING, GROUP_COUNTS, type GroupSettings, type GroupStage, MAX_GROUP_PLAYERS, MIN_GROUP_PLAYERS, fits, knockoutSize, planFor, undrawnStage } from './group-setup';
 import { badRequest, conflict, forbidden, notFound } from '@dartsy/shared/http';
 import { PRINTABLE, normaliseKey } from '@dartsy/shared/names';
 import {
@@ -35,6 +35,18 @@ import {
   placeOf,
 } from './tournament-matches';
 import { type PublicTournament, PublicTournamentSchema, requirePublic } from './tournament-public';
+import {
+  type Registration,
+  type UndrawnTournament,
+  forgetRegistrant,
+  isUndrawn,
+  maxPlayersOf,
+  placesTaken,
+  playerLimits,
+  registrationFor,
+  registrationsOf,
+  settle,
+} from './tournament-registrations';
 import { type Destination, correctResult, isLive, isLocked, moveMatch, reschedule } from './tournament-schedule';
 import { type TournamentView, toView } from './tournament-view';
 import { type Venue, VenueNameSchema } from './venue';
@@ -113,10 +125,9 @@ export const ResultSchema = z.union([
 /** True if no two names are the same, ignoring case. */
 const allDifferent = (names: string[]) => new Set(names.map((name) => name.toLowerCase())).size === names.length;
 
-/** Every player, before the draw. */
-const PlayersSchema = z
+/** Players entered by hand. The draw needs more (spec: tournament-registration). */
+export const PlayersSchema = z
   .array(PlayerNameSchema)
-  .min(MIN_PLAYERS)
   .max(MAX_PLAYERS)
   .refine(allDifferent, { message: 'Player names must all be different' });
 
@@ -153,10 +164,22 @@ const GroupStageRequestSchema = z.strictObject({ ...GroupSettingsSchema.shape, s
 
 type GroupStageRequest = z.infer<typeof GroupStageRequestSchema>;
 
-/** The players can be split as asked, now and so at the draw (D4, D6). */
-const playersFit = ({ players, groupStage }: { players: string[]; groupStage?: GroupStageRequest | undefined }) =>
-  groupStage === undefined || fits(players.length, groupStage);
+/** The players can be split as asked (D4, D6): those entered, or if there are too few yet, the most there can be. */
+const playersFit = ({ players, groupStage }: { players?: string[] | undefined; groupStage?: GroupStageRequest | undefined }) =>
+  players === undefined ||
+  groupStage === undefined ||
+  fits(players.length < MIN_GROUP_PLAYERS ? groupStage.maxPlayers : players.length, groupStage);
 const DOES_NOT_FIT = { message: "The players don't fit those groups" };
+
+/** The most players in a knockout (spec: tournament-registration, Q6). */
+const MaxPlayersSchema = z.number().int().min(MIN_PLAYERS).max(MAX_PLAYERS);
+
+const hasOneMaximum = ({ maxPlayers, groupStage }: { maxPlayers?: number | undefined; groupStage?: GroupStageRequest | undefined }) =>
+  maxPlayers === undefined || groupStage === undefined;
+const TWO_MAXIMUMS = { message: 'Groups have a maximum of their own' };
+const isWithinMaximum = ({ maxPlayers, players }: { maxPlayers?: number | undefined; players?: string[] | undefined }) =>
+  maxPlayers === undefined || players === undefined || players.length <= maxPlayers;
+const TOO_MANY = { message: 'More players than the maximum' };
 
 /** More than any code: what can't be one is refused by creation-codes.ts, as an unknown one is. */
 const CodeSchema = z.string().max(50);
@@ -172,7 +195,12 @@ export const CreateTournamentRequestSchema = z.object({
   venueName: VenueNameSchema,
   startsAt: StartsAtSchema,
   format: FormatSchema,
-  players: PlayersSchema,
+  /** None if they're to register, or be added later. */
+  players: PlayersSchema.default([]),
+  /** A knockout's. Absent, as from an older app: the default, or as many as there are. */
+  maxPlayers: MaxPlayersSchema.optional(),
+  /** Absent, as from an app that can't show it: they can't (spec: tournament-registration, D24). */
+  isRegistrationOpen: z.boolean().optional(),
   /** Absent: draw only. */
   scoring: CreateScoringSchema.optional(),
   /** Absent: a knockout alone. Instead of `scoring`. */
@@ -183,6 +211,8 @@ export const CreateTournamentRequestSchema = z.object({
   code: CodeSchema,
 })
   .refine(playersFit, DOES_NOT_FIT)
+  .refine(hasOneMaximum, TWO_MAXIMUMS)
+  .refine(isWithinMaximum, TOO_MANY)
   .refine(({ scoring, groupStage }) => scoring === undefined || groupStage === undefined, {
     message: 'Groups are always scored on boards',
   })
@@ -196,17 +226,21 @@ const VersionSchema = z.number().int().min(1);
 
 /**
  * PUT /tournaments/{tournamentId}: the date, time and players, before the draw (D30). And for one with groups, always
- * those and the knockout's format, as a change of players can need other groups (spec: group-tournaments, D5).
+ * those and the knockout's format, as a change of players can need other groups (spec: group-tournaments, D5). Players
+ * are only for an app that changes them here, and only until someone registers (spec: tournament-registration).
  */
 export const EditTournamentRequestSchema = z
   .object({
     startsAt: StartsAtSchema,
-    players: PlayersSchema,
+    players: PlayersSchema.optional(),
+    maxPlayers: MaxPlayersSchema.optional(),
     groupStage: GroupStageRequestSchema.optional(),
     format: FormatSchema.optional(),
     expectedVersion: VersionSchema,
   })
   .refine(playersFit, DOES_NOT_FIT)
+  .refine(hasOneMaximum, TWO_MAXIMUMS)
+  .refine(isWithinMaximum, TOO_MANY)
   .refine(({ groupStage, format }) => (groupStage === undefined) === (format === undefined), {
     message: 'Groups and the knockout format are changed together',
   });
@@ -321,6 +355,19 @@ export const StoredTournamentSchema = z.object({
   invitations: z
     .array(z.object({ invitationId: z.string(), codeHash: z.string(), createdAt: z.string(), expiresAt: z.string() }))
     .optional(),
+  maxPlayers: z.number().int().optional(),
+  isRegistrationOpen: z.boolean().optional(),
+  registrations: z
+    .array(
+      z.object({
+        registrationId: z.string(),
+        subject: z.string(),
+        name: z.string(),
+        state: z.enum(['registered', 'confirmed', 'reserve']),
+      }) satisfies z.ZodType<Registration>,
+    )
+    .optional(),
+  sameSince: z.number().int().optional(),
   version: z.number().int(),
 }) satisfies z.ZodType<StoredTournament>;
 
@@ -432,6 +479,13 @@ export interface TournamentRepository {
   findIdsByAdministrator(subject: string): Promise<string[]>;
   /** Forgets that someone helps to run a tournament that has gone. */
   forgetAdministration(tournamentId: string, subject: string): Promise<void>;
+  /** As for administrators, when `subject` registers, or comes off any of the lists (spec: tournament-registration, D35). */
+  addRegistration(tournament: StoredTournament, expectedVersion: number, subject: string): Promise<boolean>;
+  removeRegistration(tournament: StoredTournament, expectedVersion: number, subject: string): Promise<boolean>;
+  /** The IDs of every tournament someone registered for, and some since drawn or deleted. Strongly consistent. */
+  findIdsByRegistrant(subject: string): Promise<string[]>;
+  /** Forgets that someone registered for a tournament that has been drawn or has gone. */
+  forgetRegistration(tournamentId: string, subject: string): Promise<void>;
   /** Deletes a tournament, with the notes of who helps to run it, and takes it off its venue's count. */
   delete(tournament: StoredTournament): Promise<void>;
   /** The tournaments with a status, by start. */
@@ -501,7 +555,7 @@ export class TournamentService {
     this.requireStartInRange(request.startsAt);
     const venueKey = normaliseKey(request.venueName);
     const venue = await this.repository.findVenue(venueKey);
-    const tournament: StoredTournament = {
+    const tournament = settle({
       tournamentId: request.tournamentId,
       creatorSubject: subject,
       creatorName,
@@ -521,7 +575,9 @@ export class TournamentService {
         scoring: { ...request.scoring, schedule: {}, held: [], scored: [], corrected: [] },
       }),
       ...(request.groupStage !== undefined && { ...undrawnGroups(request.groupStage), isPublic: request.isPublic ?? true }),
-    };
+      ...(request.maxPlayers !== undefined && { maxPlayers: request.maxPlayers }),
+      ...(request.isRegistrationOpen !== undefined && { isRegistrationOpen: request.isRegistrationOpen }),
+    });
     const outcome = await this.repository.create(tournament, codeHash);
     if (outcome === 'created') {
       logger.info(`Tournament ${tournament.tournamentId} created`, {
@@ -569,33 +625,54 @@ export class TournamentService {
     return view;
   }
 
-  /** Changes the date, time and players before the draw (D30). Its administrators only. */
+  /**
+   * Changes the date, time and maximum before the draw (D30), and for one with groups everything about them. Made again if
+   * someone registers meanwhile (spec: tournament-registration, D34). Its administrators only.
+   */
   async edit(tournamentId: string, subject: string, request: EditTournamentRequest): Promise<TournamentView> {
-    const tournament = await this.loadToChange(tournamentId, subject, request.expectedVersion);
-    this.undrawnPlayers(tournament);
-    // A start that isn't being changed may have passed: a player can still drop out before a late draw.
-    if (request.startsAt !== tournament.startsAt) this.requireStartInRange(request.startsAt);
-    const { startsAt, players, groupStage, format = tournament.format } = request;
-    if ((groupStage === undefined) !== (tournament.groupStage === undefined)) {
-      throw badRequest(`Tournament ${tournamentId} can't gain or lose its groups`);
-    }
-    const groups = groupStage === undefined ? {} : undrawnGroups(groupStage);
-    const view = await this.save(tournament, { ...tournament, startsAt, players, playerCount: players.length, format, ...groups }, subject);
+    const view = await untilSaved(`Tournament ${tournamentId}`, async () => {
+      const tournament = requireUndrawn(await this.loadToChange(tournamentId, subject, request.expectedVersion));
+      // A start that isn't being changed may have passed: a player can still drop out before a late draw.
+      if (request.startsAt !== tournament.startsAt) this.requireStartInRange(request.startsAt);
+      const { startsAt, players = tournament.players, groupStage, format = tournament.format, maxPlayers = tournament.maxPlayers } = request;
+      if ((groupStage === undefined) !== (tournament.groupStage === undefined)) {
+        throw badRequest(`Tournament ${tournamentId} can't gain or lose its groups`);
+      }
+      if (request.players !== undefined && registrationsOf(tournament).length > 0) {
+        throw badRequest(`Players have registered for tournament ${tournamentId}, so they can't all be replaced`);
+      }
+      if (request.maxPlayers !== undefined && groupStage !== undefined) throw badRequest('Groups have a maximum of their own');
+      const edited = {
+        ...tournament,
+        startsAt,
+        players,
+        format,
+        ...(maxPlayers !== undefined && { maxPlayers }),
+        ...(groupStage !== undefined && undrawnGroups(request.players === undefined ? withChoice(tournament, groupStage) : groupStage)),
+      };
+      return this.trySave(tournament, settle(requireRoom(tournament, edited)), subject);
+    });
     logger.info(`Tournament ${tournamentId} edited`, { event: 'tournament_edited', tournamentId });
     return view;
   }
 
   /**
-   * Makes the draw (D28), at any time before or after the start. Once only: a second request names the version before
-   * the draw, so it's a 409, and the first draw is kept. Its administrators only.
+   * Makes the draw (D28), from the players confirmed, at any time before or after the start. Once only: a second request
+   * names the version before the draw, so it's a 409, and the first draw is kept. Anyone who registered and wasn't
+   * confirmed is left out, and everyone's registration is forgotten (spec: tournament-registration, D22, D23). Its
+   * administrators only.
    */
   async draw(tournamentId: string, subject: string, request: DrawRequest): Promise<TournamentView> {
-    const tournament = await this.loadToChange(tournamentId, subject, request.expectedVersion);
-    const undrawn = this.undrawnPlayers(tournament);
-    const { players: _, ...rest } = tournament;
-    const { groupStage } = tournament;
-    const drawn = groupStage === undefined ? this.drawBracket(undrawn) : await this.drawGroups(tournament, groupStage, undrawn);
-    const view = await this.save(tournament, { ...rest, ...drawn }, subject);
+    const view = await untilSaved(`Tournament ${tournamentId}`, async () => {
+      const tournament = requireUndrawn(await this.loadToChange(tournamentId, subject, request.expectedVersion));
+      const { players, maxPlayers: _max, isRegistrationOpen: _open, registrations: _registrations, ...rest } = tournament;
+      const { groupStage } = tournament;
+      if (players.length < playerLimits(tournament).min) {
+        throw badRequest(`Tournament ${tournamentId} has only ${players.length} players confirmed`);
+      }
+      const drawn = groupStage === undefined ? this.drawBracket(players) : await this.drawGroups(tournament, groupStage, players);
+      return this.trySave(tournament, { ...rest, playerCount: players.length, ...drawn }, subject);
+    });
     logger.info(`Tournament ${tournamentId} drawn`, { event: 'tournament_drawn', tournamentId });
     return view;
   }
@@ -607,18 +684,24 @@ export class TournamentService {
 
   /** The groups and their matches (spec: group-tournaments, D6, D7). Every board must be paired, as each has a group waiting. */
   private async drawGroups(
-    { tournamentId }: StoredTournament,
-    groupStage: GroupStage,
+    { tournamentId, scoring }: StoredTournament,
+    chosen: GroupStage,
     players: readonly string[],
-  ): Promise<Pick<StoredTournament, 'groupStage' | 'results'>> {
+  ): Promise<Pick<StoredTournament, 'groupStage' | 'results' | 'scoring'>> {
+    const groupStage = { ...chosen, ...planFor(players.length, chosen) };
+    const { groupCount } = groupStage;
     const boards = await this.repository.boards(tournamentId);
-    const paired = boards.filter(({ board, paired }) => paired && board <= groupStage.groupCount);
-    if (paired.length < groupStage.groupCount) {
-      throw badRequest(`Only ${paired.length} of tournament ${tournamentId}'s ${groupStage.groupCount} boards are paired`);
+    const paired = boards.filter(({ board, paired }) => paired && board <= groupCount);
+    if (paired.length < groupCount) {
+      throw badRequest(`Only ${paired.length} of tournament ${tournamentId}'s ${groupCount} boards are paired`);
     }
-    const groups = dealGroups(players, groupStage.groupCount, this.rng);
+    const groups = dealGroups(players, groupCount, this.rng);
     const groupMatches = groups.flatMap((group) => ORDER_OF_PLAY[group.length]!).length;
-    return { groupStage: { ...groupStage, groups }, results: Array(knockoutSize(groupStage) - 1 + groupMatches).fill(null) };
+    return {
+      groupStage: { ...groupStage, groups },
+      results: Array(knockoutSize(groupStage) - 1 + groupMatches).fill(null),
+      scoring: { ...scoring!, boardCount: groupCount },
+    };
   }
 
   /** Enters, changes (D12, D13, D29) or, with a null result, clears a match's result. Its administrators only. */
@@ -840,7 +923,8 @@ export class TournamentService {
   private async loadToChange(tournamentId: string, subject: string, expectedVersion: number): Promise<StoredTournament> {
     const tournament = await loadTournament(this.repository, tournamentId, true);
     requireAdministrator(tournament, subject);
-    if (tournament.version !== expectedVersion) {
+    // Someone registering since doesn't make it stale: that changes nothing the caller is changing.
+    if (expectedVersion > tournament.version || expectedVersion < (tournament.sameSince ?? tournament.version)) {
       throw conflict(`Tournament ${tournamentId} is at version ${tournament.version}, not ${expectedVersion}`);
     }
     return tournament;
@@ -848,14 +932,6 @@ export class TournamentService {
 
   private view(tournament: StoredTournament, subject: string): Promise<TournamentView> {
     return viewFor(this.repository, tournament, subject);
-  }
-
-  /** The players, if the draw hasn't been made. */
-  private undrawnPlayers(tournament: StoredTournament): string[] {
-    if (tournament.players === undefined) {
-      throw badRequest(`The draw for tournament ${tournament.tournamentId} has been made`);
-    }
-    return tournament.players;
   }
 
   private requireStartInRange(startsAt: string): void {
@@ -866,19 +942,22 @@ export class TournamentService {
   }
 
   /**
-   * Takes someone's name and account off the tournaments they created or help to run (spec: group-tournaments, D58), as
-   * they're deleting their account: the tournaments stay, for everyone else. False if there's more than fits in one
+   * Takes someone's name and account off the tournaments they created or help to run (spec: group-tournaments, D58), and
+   * off those they've registered for (spec: tournament-registration, D37), as they're deleting their account: the
+   * tournaments stay, for everyone else. False if there's more than fits in one
    * request: the same request again carries on.
    */
   async forgetPlayer(subject: string): Promise<boolean> {
     const started = this.clock().getTime();
-    const [created, helped] = await Promise.all([
+    const [created, helped, registered] = await Promise.all([
       this.repository.findIdsByCreator(subject),
       this.repository.findIdsByAdministrator(subject),
+      this.repository.findIdsByRegistrant(subject),
     ]);
     const steps = [
       ...created.map((id) => ({ id, forget: () => this.forgetCreatorOf(id, subject) })),
       ...helped.map((id) => ({ id, forget: () => this.forgetAdministratorOf(id, subject) })),
+      ...registered.map((id) => ({ id, forget: () => this.forgetRegistrantOf(id, subject) })),
     ];
     for (const { id, forget } of steps) {
       if (this.clock().getTime() - started >= FORGET_BUDGET_MS) return false;
@@ -911,6 +990,19 @@ export class TournamentService {
     return this.repository.removeAdministrator(forgotten, version, subject);
   }
 
+  /** The same. Anyone waiting moves up if it leaves a place free. */
+  private async forgetRegistrantOf(tournamentId: string, subject: string): Promise<boolean> {
+    const tournament = await this.repository.find(tournamentId, true);
+    const registration = tournament && registrationFor(tournament, subject);
+    if (registration === undefined) {
+      // It has been drawn or deleted since, which leaves the note behind.
+      await this.repository.forgetRegistration(tournamentId, subject);
+      return true;
+    }
+    const forgotten = forgetRegistrant(tournament as UndrawnTournament, registration);
+    return this.repository.removeRegistration(afterRegistering(forgotten), tournament!.version, subject);
+  }
+
   /** Stores a change as the next version, if no other change got there first. */
   private async save(
     before: StoredTournament,
@@ -918,11 +1010,20 @@ export class TournamentService {
     subject: string,
     discarded?: DiscardedScores,
   ): Promise<TournamentView> {
+    const view = await this.trySave(before, changed, subject, discarded);
+    if (view === undefined) throw conflict(`Tournament ${before.tournamentId} changed while this change was made`);
+    return view;
+  }
+
+  /** The same. Undefined if another change did. */
+  private async trySave(
+    before: StoredTournament,
+    changed: StoredTournament,
+    subject: string,
+    discarded?: DiscardedScores,
+  ): Promise<TournamentView | undefined> {
     const tournament = nextVersion(changed);
-    if (!(await this.repository.replace(tournament, before.version, discarded))) {
-      throw conflict(`Tournament ${before.tournamentId} changed while this change was made`);
-    }
-    return this.view(tournament, subject);
+    return (await this.repository.replace(tournament, before.version, discarded)) ? this.view(tournament, subject) : undefined;
   }
 }
 
@@ -933,6 +1034,38 @@ function undrawnGroups({ startingScore, ...settings }: GroupStageRequest): Pick<
     groupStage: undrawnStage(settings),
     scoring: { startingScore, boardCount, schedule: {}, held: [], scored: [], corrected: [], liveViewing: true },
   };
+}
+
+/**
+ * The groups asked for, by someone who was shown those there'd be for the players confirmed now: if they left those as they
+ * were, what the director chose before is kept, for when more are (spec: tournament-registration, D15).
+ */
+function withChoice({ groupStage, players }: UndrawnTournament, request: GroupStageRequest): GroupStageRequest {
+  const { groupCount, advancing } = planFor(players.length, groupStage!);
+  if (request.groupCount === groupCount && request.advancing === advancing) {
+    return { ...request, groupCount: groupStage!.groupCount, advancing: groupStage!.advancing };
+  }
+  if (!fits(players.length, request) && !fits(request.maxPlayers, request)) throw badRequest(DOES_NOT_FIT.message);
+  return request;
+}
+
+/** A tournament with a new maximum, which can't be below the places taken (D13), or with fewer places than players. */
+export function requireRoom(before: UndrawnTournament, changed: UndrawnTournament): UndrawnTournament {
+  const maxPlayers = maxPlayersOf(changed);
+  if (maxPlayers < changed.players.length || (maxPlayers < maxPlayersOf(before) && maxPlayers < placesTaken(changed))) {
+    throw badRequest(`Tournament ${before.tournamentId} has more players than ${maxPlayers}`);
+  }
+  return changed;
+}
+
+export function requireUndrawn(tournament: StoredTournament): UndrawnTournament {
+  if (!isUndrawn(tournament)) throw badRequest(`The draw for tournament ${tournament.tournamentId} has been made`);
+  return tournament;
+}
+
+/** The next version after someone registers or withdraws, which makes no director's change stale (D34). */
+export function afterRegistering(changed: UndrawnTournament): UndrawnTournament {
+  return { ...changed, sameSince: changed.sameSince ?? changed.version, version: changed.version + 1 };
 }
 
 /** The tournament, or a 404. `consistent` for a change (see TournamentRepository.find). */
@@ -1016,7 +1149,7 @@ export function parseIndex(value: string, count: number, what: string): number {
 export function nextVersion(changed: StoredTournament): StoredTournament {
   const current = hasGroups(changed) ? refreshGroups(changed) : scheduled(changed);
   const { status, champion } = outcomeOf(current);
-  const { champion: _, ...rest } = current;
+  const { champion: _champion, sameSince: _sameSince, ...rest } = current;
   return {
     ...rest,
     status,

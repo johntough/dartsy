@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdministratorService } from '../src/administrator-service';
 import { BoardService } from '../src/board-service';
 import { createHandler, handler as lambdaHandler } from '../src/handler';
+import { RegistrationService } from '../src/registration-service';
 import { TournamentService } from '../src/tournament';
 import { LiveMatchService } from '../src/tournament-live';
 import { TournamentStatsService } from '../src/tournament-stats';
@@ -34,6 +35,7 @@ beforeEach(() => {
     // Keeps the names in the order given, so the draw is known.
     tournamentService: new TournamentService(tournaments, (max) => max - 1, clock, publisher),
     administratorService: new AdministratorService(tournaments, clock),
+    registrationService: new RegistrationService(tournaments, async () => {}),
     boardService: new BoardService(tournaments, boards, async () => {}, clock, publisher),
     statsService: new TournamentStatsService(tournaments, boards),
     liveService: new LiveMatchService(tournaments, boards),
@@ -126,7 +128,7 @@ describe('tournaments', () => {
   });
 
   it('POST /tournaments is a 400 for an invalid tournament', async () => {
-    for (const change of [{ players: ['Ann', 'Bob', 'Cat'] }, { startsAt: undefined }, { startsAt: '2026-12-01T19:30:00.000Z' }]) {
+    for (const change of [{ players: ['Ann', 'Ann'] }, { startsAt: undefined }, { startsAt: '2026-12-01T19:30:00.000Z' }]) {
       expect((await call('POST', '/tournaments', { body: { ...CREATE, ...change } })).statusCode).toBe(400);
     }
     expect(tournaments.tournaments.size).toBe(0);
@@ -152,7 +154,7 @@ describe('tournaments', () => {
     expect(response.statusCode).toBe(200);
     expect(bodyOf(response)).toMatchObject({ startsAt: body.startsAt, players: body.players, version: 2 });
     expect((await call('PUT', `/tournaments/${ID}`, { body })).statusCode).toBe(409);
-    expect((await call('PUT', `/tournaments/${ID}`, { body: { ...body, players: [], expectedVersion: 2 } })).statusCode).toBe(400);
+    expect((await call('PUT', `/tournaments/${ID}`, { body: { ...body, players: ['Ann', 'ann'], expectedVersion: 2 } })).statusCode).toBe(400);
     await call('POST', `/tournaments/${ID}/draw`, { body: { expectedVersion: 2 } });
     expect((await call('PUT', `/tournaments/${ID}`, { body: { ...body, expectedVersion: 3 } })).statusCode).toBe(400);
   });
@@ -399,6 +401,37 @@ describe('tournaments', () => {
     const [{ invitationId }] = (await invite()).tournament.manage.invitations;
     const cancelled = await call('DELETE', `/tournaments/${ID}/invitations/${invitationId}`);
     expect(bodyOf(cancelled).manage.invitations).toEqual([]);
+  });
+
+  it('has players register, be confirmed, taken off and added, and says what each has registered for', async () => {
+    expect((await call('POST', '/tournaments', { body: { ...CREATE, players: [], maxPlayers: 4 } })).statusCode).toBe(201);
+    const send = async (method: string, path: string, subject: string, body?: object) => {
+      const response = await call(method, `/tournaments/${ID}/${path}`, { subject, ...(body !== undefined && { body }) });
+      expect(response.statusCode, `${method} ${path}`).toBe(200);
+      return bodyOf(response);
+    };
+    expect((await call('POST', `/tournaments/${ID}/registration`, { subject: 'ben', body: { name: 'Ben' } })).statusCode).toBe(400);
+    await send('PUT', 'registration-settings', 'alice', { isOpen: true, maxPlayers: 5 });
+    await send('POST', 'registration', 'ben', { name: 'Ben' });
+    await send('POST', 'registration', 'caz', { name: 'Caz' });
+    await send('DELETE', 'registration', 'caz');
+    await send('POST', 'registration', 'dee', { name: 'Dee' });
+    const own = async (subject: string) => bodyOf(await call('GET', '/tournament-registrations', { subject })).registrations;
+    expect(await own('ben')).toEqual([{ tournamentId: ID, state: 'registered', name: 'Ben' }]);
+    expect(await own('caz')).toEqual([]);
+
+    const { lists } = bodyOf(await call('GET', `/tournaments/${ID}`)).registration;
+    const [ben, dee] = lists.registered.map((one: { registrationId: string }) => one.registrationId);
+    await send('POST', 'registrations/confirm', 'alice', { registrationIds: [ben, dee] });
+    await send('POST', `registrations/${ben}/unconfirm`, 'alice');
+    await send('DELETE', `registrations/${dee}`, 'alice');
+    await send('POST', 'players', 'alice', { names: ['Ann', 'Bob', 'Cat', 'Dan'] });
+    await send('POST', 'players/remove', 'alice', { name: 'Ann' });
+    await send('POST', 'registrations/confirm', 'alice', { registrationIds: [ben] });
+    const shown = bodyOf(await call('GET', `/tournaments/${ID}`, { subject: 'zoe' }));
+    expect(shown).toMatchObject({ players: ['Bob', 'Cat', 'Dan', 'Ben'], registration: { registered: [], lists: null } });
+    await send('POST', 'draw', 'alice', { expectedVersion: shown.version });
+    expect(await own('ben')).toEqual([]);
   });
 
   it('GET /tournaments lists a tab', async () => {

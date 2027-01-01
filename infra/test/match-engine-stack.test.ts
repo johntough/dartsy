@@ -115,9 +115,10 @@ describe('MatchEngineStack', () => {
     });
   });
 
-  it("raises the throttle for the bracket's polling, a league's page and a public tournament's only, and lowers it for pairing, which is open to anyone", () => {
+  it("raises the throttle for the bracket's polling, registering for a tournament, a league's page and a public tournament's only, and lowers it for pairing, which is open to anyone", () => {
     expect(only('AWS::ApiGatewayV2::Stage').Properties.RouteSettings).toEqual({
       'GET /tournaments/{tournamentId}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
+      'POST /tournaments/{tournamentId}/registration': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
       'GET /leagues/{leagueId}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
       'GET /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
       'GET /public/leagues/{leagueId}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },

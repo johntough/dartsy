@@ -235,6 +235,7 @@ describe('toView', () => {
       champion: null,
       version: 4,
       players: [],
+      registration: null,
       rounds: [
         { name: 'Quarter-finals', bestOf: 5, matches: bracketMatches(FIVE, none(7)).slice(0, 4) },
         { name: 'Semi-finals', bestOf: 7, matches: bracketMatches(FIVE, none(7)).slice(4, 6) },

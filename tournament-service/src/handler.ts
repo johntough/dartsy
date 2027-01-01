@@ -13,6 +13,14 @@ import { VisitsRequestSchema } from './board-live';
 import { DynamoDbBoardRepository } from './board-repository';
 import { BoardService, PairRequestSchema, StartMatchRequestSchema } from './board-service';
 import { loadConfig, logger } from './config';
+import {
+  AddPlayersRequestSchema,
+  ConfirmRequestSchema,
+  RegisterRequestSchema,
+  RegistrationService,
+  RegistrationSettingsRequestSchema,
+  RemoveAddedPlayerRequestSchema,
+} from './registration-service';
 import type { DeviceRouteKey, PublicRouteKey, RouteKey } from './routes';
 import {
   BoardCountRequestSchema,
@@ -43,6 +51,7 @@ import { TournamentStatsService } from './tournament-stats';
 export interface Services {
   tournamentService: TournamentService;
   administratorService: AdministratorService;
+  registrationService: RegistrationService;
   boardService: BoardService;
   statsService: TournamentStatsService;
   liveService: LiveMatchService;
@@ -72,6 +81,15 @@ const routes: Record<RouteKey, RouteHandler<Services>> = {
   'PUT /tournaments/{tournamentId}/players/{line}': renameTournamentPlayer,
   'DELETE /tournaments/{tournamentId}/players/{line}': removeTournamentPlayer,
   'DELETE /tournaments/{tournamentId}': deleteTournament,
+  'POST /tournaments/{tournamentId}/registration': registerForTournament,
+  'DELETE /tournaments/{tournamentId}/registration': withdrawFromTournament,
+  'PUT /tournaments/{tournamentId}/registration-settings': setRegistrationSettings,
+  'POST /tournaments/{tournamentId}/registrations/confirm': confirmRegistrations,
+  'POST /tournaments/{tournamentId}/registrations/{registrationId}/unconfirm': unconfirmRegistration,
+  'DELETE /tournaments/{tournamentId}/registrations/{registrationId}': removeRegistration,
+  'POST /tournaments/{tournamentId}/players': addTournamentPlayers,
+  'POST /tournaments/{tournamentId}/players/remove': removeAddedPlayer,
+  'GET /tournament-registrations': listOwnRegistrations,
   'POST /tournaments/{tournamentId}/invitations': inviteAdministrator,
   'DELETE /tournaments/{tournamentId}/invitations/{invitationId}': cancelInvitation,
   'DELETE /tournaments/{tournamentId}/administrators/{adminId}': removeAdministrator,
@@ -296,6 +314,51 @@ async function acceptInvitation({ event, caller }: ApiRequest, { administratorSe
   return json(200, await administratorService.acceptInvitation(code, caller.subject, name));
 }
 
+/** Puts the caller down for a tournament, or on its reserve list (spec: tournament-registration, D9). */
+async function registerForTournament({ event, caller, params }: ApiRequest, { registrationService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, RegisterRequestSchema);
+  return json(200, await registrationService.register(params.tournamentId!, caller.subject, request));
+}
+
+async function withdrawFromTournament({ caller, params }: ApiRequest, { registrationService }: Services): Promise<HttpResponse> {
+  return json(200, await registrationService.withdraw(params.tournamentId!, caller.subject));
+}
+
+async function setRegistrationSettings({ event, caller, params }: ApiRequest, { registrationService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, RegistrationSettingsRequestSchema);
+  return json(200, await registrationService.setSettings(params.tournamentId!, caller.subject, request));
+}
+
+/** Those who have turned up, one or many (spec: tournament-registration, D17). */
+async function confirmRegistrations({ event, caller, params }: ApiRequest, { registrationService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, ConfirmRequestSchema);
+  return json(200, await registrationService.confirm(params.tournamentId!, caller.subject, request));
+}
+
+async function unconfirmRegistration({ caller, params }: ApiRequest, { registrationService }: Services): Promise<HttpResponse> {
+  return json(200, await registrationService.unconfirm(params.tournamentId!, params.registrationId!, caller.subject));
+}
+
+async function removeRegistration({ caller, params }: ApiRequest, { registrationService }: Services): Promise<HttpResponse> {
+  return json(200, await registrationService.remove(params.tournamentId!, params.registrationId!, caller.subject));
+}
+
+/** Players added by hand before the draw (spec: tournament-registration, D21). */
+async function addTournamentPlayers({ event, caller, params }: ApiRequest, { registrationService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, AddPlayersRequestSchema);
+  return json(200, await registrationService.addPlayers(params.tournamentId!, caller.subject, request));
+}
+
+async function removeAddedPlayer({ event, caller, params }: ApiRequest, { registrationService }: Services): Promise<HttpResponse> {
+  const request = parseBody(event, RemoveAddedPlayerRequestSchema);
+  return json(200, await registrationService.removeAdded(params.tournamentId!, caller.subject, request));
+}
+
+/** What the caller has registered for, for the list of tournaments to mark (spec: tournament-registration, D8). */
+async function listOwnRegistrations({ caller }: ApiRequest, { registrationService }: Services): Promise<HttpResponse> {
+  return json(200, { registrations: await registrationService.listOwn(caller.subject) });
+}
+
 /** Every venue, for the create screen's suggestions and the list's venue search, both matched in the browser (D24, D27). */
 async function listVenues(_: ApiRequest, { tournamentService }: Services): Promise<HttpResponse> {
   return json(200, { venues: await tournamentService.venues() });
@@ -325,10 +388,14 @@ const boards = new DynamoDbBoardRepository(documentClient, tables);
 // With the function's own role, whose credentials Lambda puts in the environment (spec: tournament-live-viewing, D2, D9).
 const publisher = livePublisherOf(config, fromEnv());
 
+/** Waits for up to this long, at random. */
+const upTo = (mostMs: number) => wait(Math.random() * mostMs);
+
 export const handler = createHandler({
   tournamentService: new TournamentService(tournaments, randomInt, undefined, publisher),
   administratorService: new AdministratorService(tournaments),
-  boardService: new BoardService(tournaments, boards, (mostMs) => wait(Math.random() * mostMs), undefined, publisher),
+  registrationService: new RegistrationService(tournaments, upTo),
+  boardService: new BoardService(tournaments, boards, upTo, undefined, publisher),
   statsService: new TournamentStatsService(tournaments, boards),
   liveService: new LiveMatchService(tournaments, boards),
   creatorNames: new DynamoDbCreatorNames((query) => documentClient.send(new GetCommand(query)), config.usersTableName),

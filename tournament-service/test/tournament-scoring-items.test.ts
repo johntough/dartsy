@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { startMatch } from '../src/board-match';
-import { administrationKey, boardKey, matchKey, toBoardMatch, toBoardStatus, toPairedBoard } from '../src/tournament-scoring-items';
+import { administrationKey, boardKey, matchKey, registrationKey, toBoardMatch, toBoardStatus, toPairedBoard } from '../src/tournament-scoring-items';
 
 describe('tournament scoring items', () => {
   it('keys boards by number, and matches so that they sort in order', () => {
@@ -11,6 +11,10 @@ describe('tournament scoring items', () => {
 
   it('keys who helps to run what by account, apart from every tournament', () => {
     expect(administrationKey('ben', 't1')).toEqual({ tournamentId: 'ADMIN#ben', itemKey: 't1' });
+  });
+
+  it('keys who registered for what in the same way', () => {
+    expect(registrationKey('ben', 't1')).toEqual({ tournamentId: 'REGISTRANT#ben', itemKey: 't1' });
   });
 
   it("reads a board's device and live match, never its secrets", () => {

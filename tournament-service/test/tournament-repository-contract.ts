@@ -294,6 +294,26 @@ export function tournamentRepositoryContract(
       expect(await repository.findIdsByAdministrator('caz')).toEqual([]);
     });
 
+    it('notes and forgets who registered with its own change, or does neither, and one at a time (tournament-registration, D35)', async () => {
+      await createAll(tournament(1), tournament(2));
+      const changed = (n: number, version: number) => tournament(n, { version, name: `V${version}` });
+
+      expect(await repository.addRegistration(changed(1, 2), 9, 'ben')).toBe(false);
+      expect(await repository.findIdsByRegistrant('ben')).toEqual([]);
+      expect(await repository.addRegistration(changed(1, 2), 1, 'ben')).toBe(true);
+      expect(await repository.addRegistration(changed(2, 2), 1, 'ben')).toBe(true);
+      expect(await repository.find(tournamentId(1))).toEqual(changed(1, 2));
+      expect((await repository.findIdsByRegistrant('ben')).toSorted()).toEqual([1, 2].map(tournamentId));
+      expect(await repository.findIdsByAdministrator('ben')).toEqual([]);
+
+      expect(await repository.removeRegistration(changed(1, 3), 1, 'ben')).toBe(false);
+      expect(await repository.findIdsByRegistrant('ben')).toHaveLength(2);
+      expect(await repository.removeRegistration(changed(1, 3), 2, 'ben')).toBe(true);
+      expect(await repository.find(tournamentId(1))).toEqual(changed(1, 3));
+      await repository.forgetRegistration(tournamentId(2), 'ben');
+      expect(await repository.findIdsByRegistrant('ben')).toEqual([]);
+    });
+
     it("lists a venue's tournaments, of any status, and only that venue's", async () => {
       const plough = { venueKey: 'the-plough', venueName: 'The Plough' };
       await createAll(

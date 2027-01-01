@@ -155,6 +155,6 @@ describe('toView of a tournament with groups', () => {
   });
 
   it('has no groups before the draw', () => {
-    expect(toView(undrawn(), 'bob')).toMatchObject({ status: 'upcoming', players: ['Ann'], rounds: [], groupStage: { groups: [], groupCount: 2 } });
+    expect(toView(undrawn(), 'bob')).toMatchObject({ status: 'upcoming', players: ['Ann'], rounds: [], groupStage: { groups: [], groupCount: 4 } });
   });
 });

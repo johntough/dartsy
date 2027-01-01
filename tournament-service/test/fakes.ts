@@ -169,6 +169,29 @@ export class FakeTournamentRepository implements TournamentRepository {
     return [...this.administrations].map((one) => one.split(' ')).filter(([who]) => who === subject).map(([, id]) => id!);
   }
 
+  /** Who registered for what, in the same way. */
+  readonly registrants = new Set<string>();
+
+  async addRegistration(tournament: StoredTournament, expectedVersion: number, subject: string): Promise<boolean> {
+    const isSaved = await this.replace(tournament, expectedVersion);
+    if (isSaved) this.registrants.add(`${subject} ${tournament.tournamentId}`);
+    return isSaved;
+  }
+
+  async removeRegistration(tournament: StoredTournament, expectedVersion: number, subject: string): Promise<boolean> {
+    const isSaved = await this.replace(tournament, expectedVersion);
+    if (isSaved) this.registrants.delete(`${subject} ${tournament.tournamentId}`);
+    return isSaved;
+  }
+
+  async forgetRegistration(tournamentId: string, subject: string): Promise<void> {
+    this.registrants.delete(`${subject} ${tournamentId}`);
+  }
+
+  async findIdsByRegistrant(subject: string): Promise<string[]> {
+    return [...this.registrants].map((one) => one.split(' ')).filter(([who]) => who === subject).map(([, id]) => id!);
+  }
+
   /** The tournaments whose boards were read. */
   readonly boardReads: string[] = [];
 

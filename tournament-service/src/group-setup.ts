@@ -82,6 +82,16 @@ export function fits(players: number, { maxPlayers, groupCount, advancing }: Gro
   );
 }
 
+/**
+ * The groups there'd be for this many players: as the director chose, if that's possible, or the default for that many (D5;
+ * spec: tournament-registration, D15). Too few for any groups yet: for the most there can be.
+ */
+export function planFor(players: number, settings: GroupSettings): Pick<GroupSettings, 'groupCount' | 'advancing'> {
+  const expected = players < MIN_GROUP_PLAYERS ? settings.maxPlayers : players;
+  if (fits(expected, settings)) return { groupCount: settings.groupCount, advancing: settings.advancing };
+  return { groupCount: expected <= 12 ? 2 : expected <= 24 ? 4 : 8, advancing: 2 };
+}
+
 /** Players in the knockout, once the groups finish. */
 export function knockoutSize({ groupCount, advancing }: Pick<GroupSettings, 'groupCount' | 'advancing'>): number {
   return groupCount * advancing;

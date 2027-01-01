@@ -32,7 +32,8 @@ import { serviceCode } from './service-code.ts';
  * API Gateway applies to each route separately. Everyone watching a tournament polls its bracket every 30 seconds, so 5
  * a second is about 150 viewers. A league's link can bring many people at once (spec: leagues, Routes): its page is the
  * league, then a division, through the public routes for those who aren't signed in. So can a tournament's with groups
- * (spec: group-tournaments, D31). Pairing is rare, and open to
+ * (spec: group-tournaments, D31), and many may register for one as soon as it's announced (tournament-registration, D36).
+ * Pairing is rare, and open to
  * anyone, so it gets less; and so does checking a code to create something with, which is guessed at (creation-codes, D17).
  *
  * CloudFormation passes these on as they are, so the names are its own. Each route must already exist, so
@@ -40,6 +41,7 @@ import { serviceCode } from './service-code.ts';
  */
 const ROUTE_THROTTLES: Partial<Record<TournamentRouteKey | DeviceRouteKey | LeagueRouteKey | LeaguePublicRouteKey | TournamentPublicRouteKey, object>> = {
   'GET /tournaments/{tournamentId}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
+  'POST /tournaments/{tournamentId}/registration': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
   'GET /leagues/{leagueId}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
   'GET /leagues/{leagueId}/seasons/{seasonId}/divisions/{division}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },
   'GET /public/leagues/{leagueId}': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 20 },

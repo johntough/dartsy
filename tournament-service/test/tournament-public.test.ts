@@ -7,6 +7,7 @@ import type { BoardService } from '../src/board-service';
 import { refreshGroups } from '../src/group-schedule';
 import type { GroupStage } from '../src/group-setup';
 import { createHandler } from '../src/handler';
+import type { RegistrationService } from '../src/registration-service';
 import { TournamentService } from '../src/tournament';
 import type { StoredTournament } from '../src/tournament-bracket';
 import type { LiveMatchService } from '../src/tournament-live';
@@ -38,6 +39,7 @@ beforeEach(() => {
     statsService: new TournamentStatsService(repository, { findMatch: async (_, index) => matches.get(index) }),
     creatorNames: new FakeCreatorNames(),
     administratorService: {} as AdministratorService,
+    registrationService: {} as RegistrationService,
     boardService: {} as BoardService,
     liveService: {} as LiveMatchService,
   });
