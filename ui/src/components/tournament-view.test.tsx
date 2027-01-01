@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import TournamentView from "@/components/tournament-view";
 import { REFRESH_MS } from "@/hooks/use-tournament";
 import { formatStart, toInputs, toStartsAt } from "@/lib/tournament-time";
+import { registrant } from "@/test/fake-registrations";
 import { api, fakeTournament, FUTURE, resetFakes, toasts, undrawnTournament } from "@/test/fakes";
 
 vi.mock("@/lib/auth", async () => (await import("@/test/fakes")).authModule);
@@ -307,7 +308,7 @@ describe("TournamentView", () => {
         expect(stored().version).toBe(2);
       });
 
-      it("changes the date, time and players", async () => {
+      it("changes the date, time and maximum", async () => {
         const startsAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
         const { date } = toInputs(startsAt);
         renderView();
@@ -317,16 +318,55 @@ describe("TournamentView", () => {
 
         set(dateBox(), date);
         set(timeBox(), "20:15");
-        await userEvent.click(within(open).getByRole("button", { name: "Remove Dan" }));
+        const maximum = within(open).getByRole("textbox", { name: "Maximum players" });
+        expect(maximum).toHaveValue("32");
+        await userEvent.clear(maximum);
+        expect(maximum).toHaveAccessibleDescription("Choose a number from 4 to 512.");
         expect(save()).toBeDisabled();
-        await userEvent.type(within(open).getByRole("textbox", { name: "Player name" }), "Eve{Enter}Fay{Enter}");
+        await userEvent.type(maximum, "16");
+        expect(maximum).toHaveAccessibleDescription("From 4 to 512. Fewer can play.");
         await userEvent.click(save());
 
         await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-        const edited = { startsAt: toStartsAt({ date, time: "20:15" })!, players: ["Ann", "Cat", "Bob", "Eve", "Fay"] };
+        const edited = { startsAt: toStartsAt({ date, time: "20:15" })!, maxPlayers: 16 };
         expect(lastChange()).toEqual({ method: "PUT", path: `/tournaments/${ID}`, body: { ...edited, expectedVersion: 1 } });
-        expect(playersShown()).toEqual(["Ann", "Bob", "Cat", "Eve", "Fay"]);
+        expect(playersShown()).toEqual(["Ann", "Bob", "Cat", "Dan"]);
         expect(screen.getByText(formatStart(edited.startsAt))).toBeInTheDocument();
+      });
+
+      it("can't take the maximum below the places taken", async () => {
+        api.tournaments = [undrawnTournament({ ...MINE, players: ["Ann", "Bob", "Cat", "Dan", "Eve"], registrations: [registrant("Fay")] })];
+        renderView();
+        const maximum = within(await openEdit()).getByRole("textbox", { name: "Maximum players" });
+        await userEvent.clear(maximum);
+        await userEvent.type(maximum, "5");
+        expect(maximum).toHaveAccessibleDescription("Choose a number from 6 to 512. It can't go below the places already taken.");
+        expect(save()).toBeDisabled();
+      });
+
+      it("waits for 4 players to be confirmed, and says who the draw would leave behind", async () => {
+        api.tournaments = [undrawnTournament({ ...MINE, players: ["Ann", "Bob", "Cat"], registrations: [registrant("Fay")] })];
+        renderView();
+        expect(await screen.findByRole("button", { name: "Make the Draw" })).toHaveAccessibleDescription("The draw needs at least 4 confirmed players. You have 3.");
+        expect(screen.getByRole("button", { name: "Make the Draw" })).toBeDisabled();
+        // Both have a place, though only those confirmed are listed.
+        expect(screen.getByText("4 players")).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Players (3)" })).toBeInTheDocument();
+
+        Object.assign(stored(), { players: ["Ann", "Bob", "Cat", "Dan"], version: 2 });
+        act(() => window.dispatchEvent(new Event("focus")));
+        await waitFor(() => expect(screen.getByRole("button", { name: "Make the Draw" })).toBeEnabled());
+        await click("Make the Draw");
+        expect(within(dialog()).getByText(/1 registered player hasn't been confirmed, and won't be in it\.$/)).toBeInTheDocument();
+      });
+
+      it("says when nobody has been added, and expects as many as there can be", async () => {
+        const format = { kind: "byRound", earlierRounds: 3, quarterFinal: 5, semiFinal: 7, final: 9 } as const;
+        api.tournaments = [undrawnTournament({ ...MINE, players: [], format })];
+        renderView();
+        expect(await screen.findByText("Nobody has been added yet.")).toBeInTheDocument();
+        expect(screen.getByText("0 players")).toBeInTheDocument();
+        expect(screen.getByText("Earlier rounds: best of 3")).toBeInTheDocument();
       });
 
       it("refuses a date that can't be chosen or an empty time, but keeps a start that's passed", async () => {
@@ -365,15 +405,14 @@ describe("TournamentView", () => {
       it("keeps the changes, to try again, when they can't be saved, and can be cancelled", async () => {
         renderView();
         const open = await openEdit();
-        await userEvent.type(within(open).getByRole("textbox", { name: "Player name" }), "Eve{Enter}");
+        await userEvent.type(within(open).getByRole("textbox", { name: "Maximum players" }), "{Backspace}6");
         api.fail("PUT", /^\/tournaments\//, 500);
         await userEvent.click(save());
 
         await waitFor(() => expect(toasts).toEqual([expect.objectContaining({ title: "Couldn't Save the Tournament" })]));
-        expect(within(dialog()).getByText("Eve")).toBeInTheDocument();
+        expect(within(dialog()).getByRole("textbox", { name: "Maximum players" })).toHaveValue("36");
         await userEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
         expect(screen.queryByRole("alertdialog")).toBeNull();
-        expect(playersShown()).not.toContain("Eve");
 
         await openEdit();
         await userEvent.keyboard("{Escape}");

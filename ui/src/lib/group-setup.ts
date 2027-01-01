@@ -50,6 +50,14 @@ export function splitFor(players: number, chosen: GroupSplit | null): GroupSplit
   return { groupCount, advancing };
 }
 
+/**
+ * How many to work the groups out from: those confirmed, or as many as there can be while there are too few for any groups
+ * (spec: tournament-registration, D15).
+ */
+export function playersToSplit(confirmed: number, maxPlayers: number): number {
+  return confirmed < MIN_GROUP_PLAYERS ? maxPlayers : confirmed;
+}
+
 const matchesIn = (size: number) => (size * (size - 1)) / 2;
 
 /** The split in words (D4): "19 players: 3 groups of 5 and 1 of 4. 4 boards, up to 10 matches on each. Top 2 go through…" */

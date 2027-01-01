@@ -6,6 +6,7 @@ import { GUIDES } from "../src/lib/guides";
 import { dateLimits } from "../src/lib/tournament-time";
 import { groupResults, groupsTournament } from "../src/test/fake-groups";
 import { draftSeason, fakeLeague, fakePlayOff, fakeResult, INVITATION_CODE, LEAGUE_ID, SEASON_ID } from "../src/test/fake-leagues";
+import { registrant } from "../src/test/fake-registrations";
 import { fakeTournament, saveVisits, startOnBoard, tournamentInvitationCode, undrawnTournament } from "../src/test/fake-tournaments";
 import { enter, enterCode, expect, openHome, openTab, startMatch, test, winLegAsPlayer1 } from "./fixtures";
 
@@ -20,6 +21,7 @@ const TITLES: [RegExp, string][] = [
   [/^\/tournament$/, "Tournament"],
   [/^\/tournament\/watch$/, "Watch a match"],
   [/^\/tournament\/administrators$/, "Tournament administrators"],
+  [/^\/tournament\/players$/, "Tournament players"],
   [/^\/leagues$/, "Leagues"],
   [/^\/leagues\/new$/, "New league"],
   [/^\/leagues\/join$/, "League invitation"],
@@ -784,6 +786,37 @@ test("setting up a tournament with groups, on a small phone too", async ({ page,
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await expect(page.getByRole("alertdialog")).toBeVisible();
   await check("edit");
+});
+
+test("a tournament's players before its draw, on a small phone too", async ({ page, api }) => {
+  const size = page.viewportSize()!;
+  // As long as names can be.
+  const long = (name: string) => `${name} Featherstonehaughs`.slice(0, 24);
+  const registrations = [
+    ...["Ann", "Bob", "Cat"].map((name) => ({ ...registrant(name), name: long(name) })),
+    { ...registrant("Dan", "confirmed"), name: long("Dan") },
+    { ...registrant("Eve", "reserve"), name: long("Eve") },
+  ];
+  const cup = undrawnTournament({ creatorSubject: "sub-alice", players: [long("Dan"), long("Fay"), long("Gus")], registrations, isRegistrationOpen: true, maxPlayers: 5 });
+  api.tournaments = [cup];
+  const check = async (name: string) => {
+    await page.setViewportSize(size);
+    await expectNoViolations(page, `a tournament's players: ${name}`);
+    await page.setViewportSize({ width: 320, height: 568 });
+    const fits = () => page.evaluate(() => [document.documentElement, ...document.querySelectorAll("[role=alertdialog], main *:has(> button)")].filter((element) => element.scrollWidth > element.clientWidth).map(({ className }) => className));
+    await expect.poll(fits, name).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath(`players-${name}-320.png`), fullPage: true });
+    await page.setViewportSize(size);
+  };
+  await page.goto(`/tournament/players?id=${cup.tournamentId}`);
+  await page.getByRole("checkbox", { name: "Select all" }).check();
+  await expect(page.getByText(/^That's 1 too many/)).toBeVisible();
+  await check("too-many");
+  await page.getByRole("textbox", { name: "Player name" }).fill(long("Ann"));
+  await page.getByRole("textbox", { name: "Player name" }).press("Enter");
+  await check("refused");
+  await page.getByRole("button", { name: `Remove ${long("Ann")}` }).click();
+  await check("remove");
 });
 
 test("running a tournament's groups, on a small phone too", async ({ page, api }) => {

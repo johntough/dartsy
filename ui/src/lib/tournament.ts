@@ -150,6 +150,32 @@ const BoardSchema = z.object({
 
 export type Board = z.infer<typeof BoardSchema>;
 
+const RegistrantSchema = z.object({ registrationId: z.string(), name: z.string() });
+
+/** Someone who registered, as whoever runs the tournament sees them. */
+export type Registrant = z.infer<typeof RegistrantSchema>;
+
+/** Who's in a tournament before its draw, and how many can be (spec: tournament-registration). */
+const RegistrationSchema = z.object({
+  /** Whether players can register themselves. */
+  isOpen: z.boolean(),
+  maxPlayers: z.number(),
+  /** Registered and confirmed. */
+  placesTaken: z.number(),
+  /** Those not confirmed yet, in the order they registered. */
+  registered: z.array(z.string()),
+  /** For those who run it only. Someone confirmed who was added by hand has no registration. */
+  lists: z
+    .object({
+      registered: z.array(RegistrantSchema),
+      confirmed: z.array(z.object({ registrationId: z.string().nullable(), name: z.string() })),
+      reserves: z.array(RegistrantSchema),
+    })
+    .nullable(),
+});
+
+export type Registration = z.infer<typeof RegistrationSchema>;
+
 const TournamentSchema = z
   .object({
     tournamentId: z.string().min(1),
@@ -168,12 +194,15 @@ const TournamentSchema = z
       .nullable(),
     startsAt: z.string(),
     format: FormatSchema,
+    /** Before the draw, everyone with a place: registered or confirmed. */
     playerCount: z.number(),
     status: StatusSchema,
     champion: z.string().nullable(),
     version: z.number(),
-    /** Before the draw, in the order entered. Empty once it's made. */
+    /** Those confirmed before the draw, in the order they were. Empty once it's made. */
     players: z.array(z.string()),
+    /** Null once it's drawn. */
+    registration: RegistrationSchema.nullable(),
     /** Empty before the draw, and until the groups are decided if it has them. */
     rounds: z.array(RoundSchema),
     /** Only for a tournament with groups before its knockout (spec: group-tournaments). No groups before the draw. `maxPlayers` only matters before it, so it isn't public. */
@@ -228,7 +257,7 @@ export function readTournament(json: unknown): Tournament {
  * D31). It isn't told who runs it, nor what only matters before the draw. Throws if it isn't one.
  */
 export function readPublicTournament(json: unknown): Tournament {
-  const unsent = { venueKey: "", creatorName: "", isCreator: false, manage: null, format: { kind: "fixed", bestOf: 1 }, players: [], isPublic: true };
+  const unsent = { venueKey: "", creatorName: "", isCreator: false, manage: null, format: { kind: "fixed", bestOf: 1 }, players: [], registration: null, isPublic: true };
   return TournamentSchema.parse({ ...z.looseObject({}).parse(json), ...unsent });
 }
 
@@ -271,6 +300,9 @@ export function formatLines(format: Format, playerCount: number): string[] {
   ];
 }
 
+/** "1 player", "24 players". */
+export const playersText = (count: number) => `${count} ${count === 1 ? "player" : "players"}`;
+
 /** How a scored tournament is played: "501, scored on 4 boards". */
 export function scoringText({ startingScore, boardCount }: Pick<NonNullable<Tournament["scoring"]>, "startingScore" | "boardCount">): string {
   return `${startingScore}, scored on ${boardCount} ${boardCount === 1 ? "board" : "boards"}`;
@@ -309,6 +341,11 @@ export const statsPath = (page: string, matchIndex: number) => `${page}&stats=${
 /** Where who runs a tournament is shown (spec: group-tournaments, D52). */
 export function administratorsPath(tournamentId: string): string {
   return `/tournament/administrators?id=${encodeURIComponent(tournamentId)}`;
+}
+
+/** Where its players are confirmed, added and removed before the draw (spec: tournament-registration, D16). */
+export function playersPath(tournamentId: string): string {
+  return `/tournament/players?id=${encodeURIComponent(tournamentId)}`;
 }
 
 /** An invitation's link (D52). The code is after the #, which a browser never sends to the site. */

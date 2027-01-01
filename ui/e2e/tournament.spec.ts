@@ -1,6 +1,7 @@
 import { dateLimits } from "../src/lib/tournament-time";
 import { historyMatch, TOURNAMENT_CODE } from "../src/test/fake-match-engine";
 import { groupResults, groupsTournament } from "../src/test/fake-groups";
+import { registrant } from "../src/test/fake-registrations";
 import { fakeTournament, fillBoards, saveVisits, startOnBoard, tournamentInvitationCode, undrawnTournament } from "../src/test/fake-tournaments";
 import { answer, CORS, enterCode, expect, openHome, openTab, test, tokens } from "./fixtures";
 import { APP_URL, COGNITO } from "./settings";
@@ -39,7 +40,7 @@ test("creates a tournament, makes its draw, enters its results to a champion, an
     await player.press("Enter");
   }
   await expect(player).toBeFocused();
-  await expect(page.getByText(/^5 players/)).toBeVisible();
+  await expect(page.getByText(/^5 players, of up to 32/)).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("players.png") });
   await page.getByRole("button", { name: "Create Tournament" }).click();
 
@@ -49,14 +50,23 @@ test("creates a tournament, makes its draw, enters its results to a champion, an
   await expect(page.getByText("The draw hasn't been made yet.")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("summary.png") });
 
-  // A late entry. The dialog's buttons stay in view whatever the number of players.
   await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await page.getByRole("button", { name: "Remove Eve" }).click();
-  await player.fill("Evie");
-  await player.press("Enter");
+  await page.getByRole("textbox", { name: "Maximum players" }).fill("16");
   await expect(page.getByRole("button", { name: "Save Changes" })).toBeInViewport();
   await page.screenshot({ path: test.info().outputPath("edit.png") });
   await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByRole("alertdialog")).toBeHidden();
+
+  // Someone drops out, and there's a late entry. The phone's Back returns to the tournament.
+  await page.getByRole("button", { name: "Players", exact: true }).click();
+  await expect(page.getByText("5 of 16 places taken")).toBeVisible();
+  await page.getByRole("button", { name: "Remove Eve" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByText("4 of 16 places taken")).toBeVisible();
+  await player.fill("Evie");
+  await player.press("Enter");
+  await expect(page.getByRole("list", { name: "Confirmed" }).getByText("Evie")).toBeVisible();
+  await page.goBack();
   await expect(page.getByRole("list", { name: "Players (5)" }).getByText("Evie")).toBeVisible();
 
   // The draw: 5 players in a bracket of 8, so 3 byes.
@@ -379,6 +389,35 @@ test("follows a tournament with groups: its tables, a group's page, what's on no
   cup.version++;
   await page.reload();
   await expect(page.getByRole("button", { name: /^Semi-finals: Ann against Fay/ })).toBeVisible();
+});
+
+test("confirms the registered players who have turned up, and a reserve for one who hasn't, and draws them", async ({ page, api }) => {
+  const registrations = [
+    ...["Ann", "Bob", "Cat", "Dan", "Eve"].map((name) => registrant(name)),
+    ...["Fay", "Gus"].map((name) => registrant(name, "reserve")),
+  ];
+  const cup = undrawnTournament({ creatorSubject: "sub-alice", players: [], registrations, isRegistrationOpen: true, maxPlayers: 5 });
+  api.tournaments = [cup];
+  await page.goto(`/tournament?id=${cup.tournamentId}`);
+  await expect(page.getByText("The draw needs at least 4 confirmed players. You have 0.")).toBeVisible();
+  await page.getByRole("button", { name: "Players", exact: true }).click();
+
+  await page.getByRole("checkbox", { name: "Select all" }).check();
+  await page.getByRole("checkbox", { name: "Dan" }).uncheck();
+  await page.screenshot({ path: test.info().outputPath("registered.png"), fullPage: true });
+  await page.getByRole("button", { name: "Confirm 4 Registrations" }).click();
+  await expect(page.getByRole("heading", { name: "Confirmed (4)" })).toBeVisible();
+  await page.getByRole("button", { name: "Confirm Gus" }).click();
+  await expect(page.getByRole("heading", { name: "Confirmed (5)" })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("confirmed.png"), fullPage: true });
+  await page.getByRole("button", { name: "Back to the Tournament" }).last().click();
+
+  await page.getByRole("button", { name: "Make the Draw" }).click();
+  await expect(page.getByRole("alertdialog").getByText(/^5 players will be drawn.* 1 registered player hasn't been confirmed, and won't be in it\.$/)).toBeVisible();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Make the Draw" }).click();
+  const quarters = page.getByRole("region", { name: "Quarter-finals" });
+  await expect(quarters.getByText("Gus")).toBeVisible();
+  await expect(page.getByText("Dan")).toHaveCount(0);
 });
 
 test("creates a tournament with groups, pairs its boards and makes the draw", async ({ page, api }) => {

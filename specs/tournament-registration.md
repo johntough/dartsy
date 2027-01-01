@@ -1,6 +1,6 @@
 # Spec: Registering for a tournament
 
-**Status:** Agreed with the user 2027-01-01. Step 1 is built. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*) and `specs/group-tournaments.md` (G-D*n*).
+**Status:** Agreed with the user 2027-01-01. Steps 1 and 2 are built. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*) and `specs/group-tournaments.md` (G-D*n*).
 
 ## Goal
 

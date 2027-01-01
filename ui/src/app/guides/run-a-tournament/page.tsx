@@ -14,7 +14,7 @@ export default function RunATournamentPage() {
         <>
           <li>A Dartsy account. You sign in with Google.</li>
           <li>A tournament code. Each one makes one tournament.</li>
-          <li>Your players&apos; names: at least 4, or 8 to 48 if you want groups first.</li>
+          <li>Your players&apos; names by the time of the draw: at least 4, or 8 to 48 if you want groups first.</li>
           <li>To score on your boards, a phone or tablet for each, with an internet connection. Groups need this.</li>
         </>
       }
@@ -29,7 +29,8 @@ export default function RunATournamentPage() {
           through. You can&apos;t change this once the tournament is created.
         </p>
         <p>
-          Then give it a name, a venue, a date and a time, and choose how many legs each match is the best of. For longer matches in
+          Then give it a name, a venue, a date and a time, and choose the most players it can have and how many legs each match is the
+          best of. For longer matches in
           the later rounds, turn off <Ui>Keep format throughout</Ui>.
         </p>
       </Step>
@@ -50,15 +51,17 @@ export default function RunATournamentPage() {
       </Step>
       <Step number={3} title="Add the players" picture={PICTURES.tournamentPlayers}>
         <p>
-          Type each name and select <Ui>Add</Ui>, or paste a whole list at once. Then select <Ui>Create Tournament</Ui>.
+          Type each name and select <Ui>Add</Ui>, or paste a whole list at once. You don&apos;t need to know them all yet. Then select{" "}
+          <Ui>Create Tournament</Ui>.
         </p>
         <p>
-          With groups, select <Ui>Next</Ui> first to see how your players are split. You can change the number of groups, and how many go
+          With groups, select <Ui>Next</Ui> first to see how your players are split, or how a full tournament would be if you have fewer than
+          8 so far. You can change the number of groups, and how many go
           through from each. Each group needs its own board.
         </p>
         <p>
-          Until you make the draw, <Ui>Edit</Ui> lets you add or remove players and change the date and time, and the groups and format if
-          it has groups.
+          Until you make the draw, <Ui>Players</Ui>, on the tournament&apos;s page, lets you add or remove players. <Ui>Edit</Ui> changes the
+          date, time and maximum, and the groups and format if it has groups.
         </p>
         <p>
           <Ui>Share</Ui> sends the tournament&apos;s link. Anyone signed in to Dartsy can open it. If it has groups, so can anyone else once
@@ -74,7 +77,7 @@ export default function RunATournamentPage() {
       </Step>
       <Step number={5} title="Make the draw" picture={PICTURES.tournament}>
         <p>
-          When everyone&apos;s here, select <Ui>Make the Draw</Ui>. Players are drawn at random, and some get a bye if the numbers need it.
+          When everyone&apos;s here, and anyone who isn&apos;t has been removed, select <Ui>Make the Draw</Ui>. Players are drawn at random, and some get a bye if the numbers need it.
         </p>
         <p>With groups, pair every board first (step 6), then make the draw.</p>
         <p>Players can&apos;t be added after this, or removed from a knockout, but you can still correct a name: open their match and select the pencil.</p>

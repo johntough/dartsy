@@ -26,10 +26,12 @@ export interface GroupOptions {
 interface TournamentGroupOptionsInputProps {
   value: GroupOptions;
   onChange: (value: GroupOptions) => void;
+  /** The lowest the maximum can be, if places have been taken. */
+  lowest?: number;
 }
 
 /** A tournament with groups' settings (spec: group-tournaments, D1-D3). Its boards and live viewing aren't a choice. */
-export function TournamentGroupOptionsInput({ value, onChange }: TournamentGroupOptionsInputProps) {
+export function TournamentGroupOptionsInput({ value, onChange, lowest = MIN_GROUP_PLAYERS }: TournamentGroupOptionsInputProps) {
   const { maxPlayers, bestOf, startingScore, format } = value;
   return (
     <>
@@ -41,13 +43,13 @@ export function TournamentGroupOptionsInput({ value, onChange }: TournamentGroup
         <Slider
           aria-label="Maximum players"
           value={[maxPlayers]}
-          min={MIN_GROUP_PLAYERS}
+          min={lowest}
           max={MAX_GROUP_PLAYERS}
           step={1}
           onValueChange={([next]) => onChange({ ...value, maxPlayers: next! })}
           className="h-8"
         />
-        <p className="text-sm text-muted-foreground">Fewer can play. The groups are worked out from the players you add.</p>
+        <p className="text-sm text-muted-foreground">Fewer can play. The groups are worked out from how many do.</p>
       </div>
       <StartingScoreInput value={startingScore} onChange={(next) => onChange({ ...value, startingScore: next })} />
       <BestOfSlider label="Group matches" value={bestOf} onChange={(next) => onChange({ ...value, bestOf: next })} />
@@ -57,18 +59,18 @@ export function TournamentGroupOptionsInput({ value, onChange }: TournamentGroup
 }
 
 interface TournamentSplitInputProps {
+  /** As many as groups can have: 8 to 48. */
   players: number;
+  /** Too few are confirmed to know yet, so this is for as many as there can be (spec: tournament-registration, D15). */
+  isExpected: boolean;
   /** What the organiser chose, if they have. */
   chosen: GroupSplit | null;
   onChoose: (split: GroupSplit) => void;
 }
 
 /** How the players are split into groups, in words, and the other ways they could be (D4, D5). */
-export function TournamentSplitInput({ players, chosen, onChoose }: TournamentSplitInputProps) {
-  const split = splitFor(players, chosen);
-  if (split === null) {
-    return <p className="text-muted-foreground">Groups need {MIN_GROUP_PLAYERS} to {MAX_GROUP_PLAYERS} players.</p>;
-  }
+export function TournamentSplitInput({ players, isExpected, chosen, onChoose }: TournamentSplitInputProps) {
+  const split = splitFor(players, chosen)!;
   const { groupCount, advancing } = split;
   const isMoved = chosen !== null && (chosen.groupCount !== groupCount || chosen.advancing !== advancing);
   return (
@@ -76,6 +78,11 @@ export function TournamentSplitInput({ players, chosen, onChoose }: TournamentSp
       <div className="space-y-2" aria-live="polite">
         <p className="rounded-md bg-muted p-4 text-lg">{splitText(players, split)}</p>
         {isMoved && <p className="font-medium">What you chose before doesn&apos;t fit {players} players, so the groups have changed.</p>}
+        {isExpected && (
+          <p className="text-muted-foreground">
+            That&apos;s if it&apos;s full. Once {MIN_GROUP_PLAYERS} players are confirmed, it&apos;s worked out from those, keeping what you choose here if it fits.
+          </p>
+        )}
       </div>
       <div className="space-y-2">
         <span className="text-lg">Number of groups</span>

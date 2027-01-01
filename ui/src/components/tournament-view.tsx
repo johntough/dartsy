@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { useHeadingFocus } from "@/hooks/use-heading-focus";
 import { useShare } from "@/hooks/use-share";
 import { type ChangeOutcome, useTournament } from "@/hooks/use-tournament";
-import { type BracketMatch, drawnPlayers, lineOf, scoringText, type Tournament, tournamentPath } from "@/lib/tournament";
+import { type BracketMatch, drawnPlayers, lineOf, playersText, scoringText, type Tournament, tournamentPath } from "@/lib/tournament";
 import { type Destination, findMatch, matchAction } from "@/lib/tournament-boards";
 import {
   allRounds,
@@ -42,6 +42,8 @@ export interface TournamentViewProps {
   onWatch?: (matchIndex: number) => void;
   /** Opens who runs it (spec: group-tournaments, D52). */
   onAdministrators?: () => void;
+  /** Opens who's in it, before the draw (spec: tournament-registration, D16). */
+  onPlayers?: () => void;
   /** Which tab of one with groups is showing, or which group's page (spec: group-tournaments, D26, D49), from the address. */
   tab?: string | null;
   group?: string | null;
@@ -86,6 +88,7 @@ export function LoadedTournament({
   onBack,
   onWatch = nothing,
   onAdministrators = nothing,
+  onPlayers = nothing,
   tab = null,
   group = null,
   isWinner = false,
@@ -218,6 +221,7 @@ export function LoadedTournament({
           onViewStats={viewStats}
           onWatch={onWatch}
           onAdministrators={onAdministrators}
+          onPlayers={onPlayers}
           tab={isTournamentTab(tab) ? tab : null}
           group={shownGroup}
           onTab={onTab}
@@ -251,6 +255,7 @@ interface DetailsProps {
   onViewStats: (matchIndex: number) => void;
   onWatch: (matchIndex: number) => void;
   onAdministrators: () => void;
+  onPlayers: () => void;
   tab: TournamentTab | null;
   group: number | null;
   onTab: (tab: TournamentTab) => void;
@@ -286,6 +291,7 @@ function Details({
   onViewStats,
   onWatch,
   onAdministrators,
+  onPlayers,
   tab,
   group,
   onTab,
@@ -502,7 +508,7 @@ function Details({
               Run by {tournament.creatorName}
             </li>
           )}
-          <li>{tournament.playerCount} players</li>
+          <li>{playersText(tournament.playerCount)}</li>
           {isDrawn && tournament.scoring !== null && <li>{scoringText(tournament.scoring)}</li>}
         </ul>
         <div className="flex flex-wrap items-center gap-3">
@@ -520,6 +526,7 @@ function Details({
             onUnpair={onUnpair}
             onRefresh={onRefresh}
             onAdministrators={onAdministrators}
+            onPlayers={onPlayers}
             onSetVisibility={onSetVisibility}
           />
         )}

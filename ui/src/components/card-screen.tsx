@@ -55,7 +55,7 @@ export default function CardScreen({
           {children}
           {onBack && (
             <div className="mt-8 flex justify-center pb-2">
-              <Button onClick={onBack} className="h-14 px-8 text-lg">
+              <Button onClick={onBack} className="h-14 px-8 text-lg max-[359px]:px-4">
                 <ArrowLeft className="mr-2 h-5 w-5" />
                 {backLabel}
               </Button>
