@@ -1,6 +1,7 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SLOW_MS } from "@/components/tournament-match-stats";
 import { REFRESH_MS } from "@/hooks/use-tournament";
 import { RETURN_TO_KEY } from "@/lib/return-to";
 import type { Champion } from "@/lib/tournament-boards";
@@ -132,6 +133,50 @@ describe("the winner's page", () => {
 
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("Tournament Winner");
     expect(api.requests.filter(({ path }) => path.endsWith("/champion"))).toHaveLength(1);
+  });
+
+  const scored = () => finished(champion, { stats: { 0: historyMatch("m", "2026-12-18T20:00:00.000Z") } });
+
+  it("leaves a match's stats with the browser's own Back, as a phone's gesture does", async () => {
+    await show(scored(), PATH);
+    await click(/Ann wins!/);
+    await matches();
+    await userEvent.dblClick(screen.getByRole("button", { name: /v Bob.*View stats/ }));
+    await screen.findByRole("heading", { level: 1, name: /vs Bob$/ });
+    expect(router.history).toEqual([PATH, WINNER, `${WINNER}&stats=0`]);
+
+    act(() => router.back());
+    expect(await screen.findByRole("heading", { level: 1, name: "Tournament Winner" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /vs Bob$/ })).toBeNull();
+    act(() => router.back());
+    expect(await screen.findByRole("heading", { level: 1, name: "Friday Knockout" })).toBeInTheDocument();
+  });
+
+  it("stays while a match's stats load, unless they're slow", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await show(scored());
+    await matches();
+    const release = api.hold("GET", /stats$/);
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole("button", { name: /v Bob.*View stats/ }));
+    expect(router.location).toBe(`${WINNER}&stats=0`);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Tournament Winner");
+    expect(screen.queryByRole("status")).toBeNull();
+
+    await act(() => vi.advanceTimersByTimeAsync(SLOW_MS));
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Match Stats");
+    expect(screen.getByRole("status", { name: "Loading the match's stats" })).toBeInTheDocument();
+    await act(async () => release());
+    expect(await screen.findByRole("heading", { level: 1, name: /vs Bob$/ })).toBeInTheDocument();
+  });
+
+  it("is under a match's stats opened from their own link", async () => {
+    api.tournaments = [scored()];
+    router.reset(`${WINNER}&stats=0`);
+    render(<App />);
+    await screen.findByRole("heading", { level: 1, name: /vs Bob$/ });
+    await back("Back to Winner");
+    expect(router.history).toEqual([WINNER]);
+    expect(await screen.findByRole("heading", { level: 1, name: "Tournament Winner" })).toBeInTheDocument();
   });
 
   it("has their matches alone when none was scored in Dartsy", async () => {

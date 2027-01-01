@@ -29,6 +29,8 @@ interface AppContextValue {
   swap: (href: string) => void;
   /** Changes the query of the page showing, with nothing loaded: what it shows is chosen in its address. */
   adjust: (href: string) => void;
+  /** As adjust, but adding it to the history: a page within the page showing, which Back (and a phone's gesture) leaves. */
+  deepen: (href: string) => void;
   /** Goes to a tab's screen, from the bottom bar: adds it to the history, but its Back isn't the tab just left. */
   switchTab: (href: string) => void;
   /** Back to the screen this one was opened from (lib/trail.ts): or, when there's none, to `fallback`. */
@@ -95,6 +97,15 @@ export default function AppProvider({ children }: { children: React.ReactNode })
     // Next keeps its router in step with this, and doesn't ask the server for the page again.
     window.history.replaceState(null, "", href);
   }, []);
+  const deepen = useCallback(
+    (href: string) => {
+      // Selected twice before it showed: once is enough.
+      if (href === location) return;
+      setTrail((before) => opened(before, href));
+      window.history.pushState(null, "", href);
+    },
+    [location],
+  );
   const switchTab = useCallback(
     (href: string) => {
       setTrail((before) => switchedTab(before, href));
@@ -119,7 +130,7 @@ export default function AppProvider({ children }: { children: React.ReactNode })
   }, [game.isLoggedIn, router]);
 
   return (
-    <AppContext.Provider value={{ game, isUserKnown, roundTheBoard, bobs27, finish121, cricket, tabLocations, open, swap, adjust, switchTab, back }}>
+    <AppContext.Provider value={{ game, isUserKnown, roundTheBoard, bobs27, finish121, cricket, tabLocations, open, swap, adjust, deepen, switchTab, back }}>
       {children}
     </AppContext.Provider>
   );

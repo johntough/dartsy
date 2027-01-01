@@ -9,8 +9,8 @@
 export const RETURN_TO_KEY = "dartsy.returnTo";
 
 const PATHS = [
-  // A tournament's page, with the tab or group it was showing, or its winner.
-  /^\/tournament\?id=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(&tab=(groups|now|knockout)|&group=[1-8]|&view=winner)?$/i,
+  // A tournament's page, with the tab or group it was showing, or its winner, and a match's stats over it.
+  /^\/tournament\?id=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(&tab=(groups|now|knockout)|&group=[1-8]|&view=winner)?(&stats=\d{1,4})?$/i,
   // One of its matches, to watch live.
   /^\/tournament\/watch\?id=[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}&match=\d{1,4}$/i,
   // A league's, by address or ID, with the season, division and tab it was showing.

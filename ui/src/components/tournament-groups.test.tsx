@@ -175,7 +175,10 @@ describe("a group's page", () => {
     await show(groupsTournament({ results: groupResults(), stats: { 3: historyMatch("m", "2026-12-11T20:00:00.000Z") } }), `${PATH}&group=1`);
     await click("Group 1: Bob 2, Cat 0. View stats");
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    await userEvent.click((await screen.findAllByRole("button", { name: /^Back/ }))[0]!);
+    await screen.findByRole("heading", { level: 1, name: /vs Bob$/ });
+    expect(router.history).toEqual([`${PATH}&group=1`, `${PATH}&group=1&stats=3`]);
+    await userEvent.click(screen.getAllByRole("button", { name: "Back to Group 1" })[0]!);
+    expect(router.history).toEqual([`${PATH}&group=1`]);
     expect(await screen.findByRole("heading", { level: 1, name: "Group 1" })).toBeInTheDocument();
     // One entered by hand has nothing to open.
     expect(screen.getByRole("group", { name: "Group 1: Ann 2, Dan 0" })).toBeInTheDocument();

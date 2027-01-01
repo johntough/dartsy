@@ -78,6 +78,7 @@ if (typeof window !== "undefined") {
   const replaceState = window.history.replaceState.bind(window.history);
   window.history.replaceState = (state, unused, href) =>
     /^\/(leagues|tournament)/.test(String(href)) ? router.replace(String(href)) : replaceState(state, unused, href);
+  window.history.pushState = (_state, _unused, href) => router.push(String(href));
 }
 
 export const navigationModule = {

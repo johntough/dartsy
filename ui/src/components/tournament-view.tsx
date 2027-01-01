@@ -47,6 +47,10 @@ export interface TournamentViewProps {
   group?: string | null;
   /** Whether the winner's page is showing, if there's a winner (spec: tournament-board-scoring, D34), from the address. */
   isWinner?: boolean;
+  /** The match whose stats are over the page, from the address (D6), and how to open and leave them. */
+  statsIndex?: number | null;
+  onStats?: (matchIndex: number) => void;
+  onBackFromStats?: () => void;
   onTab?: (tab: TournamentTab) => void;
   onGroup?: (group: number) => void;
   /** Back from a group's page. */
@@ -85,6 +89,9 @@ export function LoadedTournament({
   tab = null,
   group = null,
   isWinner = false,
+  statsIndex = null,
+  onStats = nothing,
+  onBackFromStats = nothing,
   onTab = nothing,
   onGroup = nothing,
   onBackToGroups = nothing,
@@ -93,9 +100,12 @@ export function LoadedTournament({
 }: LoadedTournamentProps) {
   const { state, isSaving, retry, refresh, makeDraw, edit, saveResult, rename, remove, setBoardCount, moveMatch, recordBull, chooseMarker, removePlayer, setVisibility, unpair } =
     loaded;
-  /** The match whose stats have taken the bracket's place. */
-  const [statsIndex, setStatsIndex] = useState<number | null>(null);
-  const isShowingStats = statsIndex !== null;
+  // The stats take the page's place once they've loaded, so nothing else flashes up in between. From a link there's no
+  // page to keep: they're shown as loading.
+  const [shownStats, setShownStats] = useState(statsIndex);
+  if (statsIndex === null && shownStats !== null) setShownStats(null);
+  const isShowingStats = statsIndex !== null && shownStats === statsIndex;
+  const isOpeningStats = statsIndex !== null && !isShowingStats;
   const groupCount = state.kind === "ready" ? (state.tournament.groupStage?.groups.length ?? 0) : 0;
   // A group there isn't is no group: the tournament's own page.
   const shownGroup = group !== null && /^[1-8]$/.test(group) && Number(group) <= groupCount ? Number(group) : null;
@@ -107,7 +117,7 @@ export function LoadedTournament({
   const bracketScroll = useRef(0);
   const viewStats = (matchIndex: number) => {
     bracketScroll.current = window.scrollY;
-    setStatsIndex(matchIndex);
+    onStats(matchIndex);
   };
   useLayoutEffect(() => {
     if (!isShowingStats) return;
@@ -156,14 +166,17 @@ export function LoadedTournament({
       {statsIndex !== null && (
         <TournamentMatchStats
           tournamentId={tournamentId}
+          key={statsIndex}
           matchIndex={statsIndex}
           isPublic={isVisitor}
-          backLabel={winner !== null ? "Back to Winner" : "Back to Tournament"}
-          onBack={() => setStatsIndex(null)}
+          isOpening={isOpeningStats}
+          onShow={() => setShownStats(statsIndex)}
+          backLabel={winner !== null ? "Back to Winner" : shownGroup !== null ? `Back to Group ${shownGroup}` : "Back to Tournament"}
+          onBack={onBackFromStats}
         />
       )}
       {winner !== null && (
-        <div hidden={isShowingStats} className={isShowingStats ? undefined : "flex w-full flex-1 flex-col"}>
+        <div hidden={isShowingStats} inert={isOpeningStats} className={isShowingStats ? undefined : "flex w-full flex-1 flex-col"}>
           <TournamentWinner
             // Loaded again when a result changes.
             key={state.tournament.version}
@@ -176,7 +189,12 @@ export function LoadedTournament({
         </div>
       )}
       {/* Hidden rather than taken away, so the bracket is still scrolled to the same round after the stats or the winner. */}
-      <div hidden={isShowingStats || winner !== null} className={isShowingStats || winner !== null ? undefined : "flex w-full flex-1 flex-col"}>
+      <div
+        hidden={isShowingStats || winner !== null}
+        // Nothing else can be selected while a match's stats open.
+        inert={isOpeningStats}
+        className={isShowingStats || winner !== null ? undefined : "flex w-full flex-1 flex-col"}
+      >
         <Details
           tournament={state.tournament}
           isSaving={isSaving}

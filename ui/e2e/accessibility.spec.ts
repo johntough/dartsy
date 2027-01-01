@@ -633,7 +633,7 @@ test("the screens of a tournament scored on boards", async ({ page, api }) => {
 
   await page.getByRole("button", { name: /^Quarter-finals: Ann 2, Bob 1/ }).click();
   await page.getByRole("button", { name: "View Stats" }).click();
-  await expect(page.getByRole("button", { name: "Back to Tournament" }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Back to Tournament", exact: true }).first()).toBeVisible();
   await expectNoViolations(page, "a scored match's stats");
 
   await page.goto("/tournament?id=00000000-0000-4000-8000-000000000002");
