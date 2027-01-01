@@ -81,6 +81,7 @@ const {
 const { createHandler: createTournamentHandler } = await import("../../../tournament-service/src/handler");
 const { TournamentService } = await import("../../../tournament-service/src/tournament");
 const { AdministratorService } = await import("../../../tournament-service/src/administrator-service");
+const { RegistrationService } = await import("../../../tournament-service/src/registration-service");
 const administratorLimits = await import("../../../tournament-service/src/tournament-administrators");
 const { BoardService } = await import("../../../tournament-service/src/board-service");
 const { TournamentStatsService } = await import("../../../tournament-service/src/tournament-stats");
@@ -151,6 +152,7 @@ beforeEach(() => {
     // Keeps the names in the order given, so the draw is known.
     tournamentService: new TournamentService(tournaments, (max: number) => max - 1),
     administratorService: new AdministratorService(tournaments),
+    registrationService: new RegistrationService(tournaments, async () => {}),
     boardService: new BoardService(tournaments, boards, async () => {}),
     statsService: new TournamentStatsService(tournaments, boards),
     liveService: new LiveMatchService(tournaments, boards),
@@ -162,7 +164,7 @@ beforeEach(() => {
 async function call(method: string, url: string, body?: unknown, subject = profile.idpSubject): Promise<unknown> {
   const [path, query] = url.split("?") as [string, string?];
   const options = { subject, body, ...(query && { query: Object.fromEntries(new URLSearchParams(query)) }) };
-  const response = /^\/(tournaments|tournament-codes|tournament-invitations|venues)/.test(path)
+  const response = /^\/(tournaments|tournament-codes|tournament-invitations|tournament-registrations|venues)/.test(path)
     ? await tournamentHandler(tournamentEvent(method, path, options))
     : await handler(apiEvent(method, path, options));
   expect(response.statusCode, `${method} ${url}`).toBeLessThan(300);
