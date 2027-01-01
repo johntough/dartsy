@@ -5,5 +5,6 @@ export const STACK = {
   appUrl: "http://localhost:3000/",
   matchEngine: "http://localhost:8080",
   fakeCognito: "http://localhost:9000",
+  fakeSes: "http://localhost:9001",
   clientId: "e2estackclient",
 };

@@ -1,6 +1,6 @@
 # Spec: Registering for a tournament
 
-**Status:** Agreed with the user 2027-01-01. Steps 1 to 3 are built. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*) and `specs/group-tournaments.md` (G-D*n*).
+**Status:** Agreed with the user 2027-01-01. All four steps are built. No open questions; the answers are at the end. Builds on `specs/tournaments.md` (T-D*n*), `specs/tournament-board-scoring.md` (BS-D*n*) and `specs/group-tournaments.md` (G-D*n*).
 
 ## Goal
 
@@ -75,11 +75,11 @@ Signed-in players put their own names down for an upcoming tournament. On the ni
 | # | Decision | Why |
 |---|---|---|
 | D25 | **Amazon SES sends them**, from the app's own domain, in eu-west-2. ImprovMX carries on forwarding the emails people send to us. | It has no monthly fee and is in the same AWS account. ImprovMX charges monthly to send. |
-| D26 | Four emails: registered; on the reserve list, with their position; you have a place; you've been taken off. Each names the tournament, venue and start, and links to its page. None for withdrawing or being confirmed, as the player did the first and is at the venue for the second. Names added by hand have no account, so get none. | R9. |
+| D26 | Four emails: registered; on the reserve list, with their position; you have a place; you've been taken off. Each names the tournament, venue and start, and links to its page. They're in the app's blue with its logo, and have a plain text version for email apps that prefer it. Names are escaped, and nothing tracks who opens or clicks. None for withdrawing or being confirmed, as the player did the first and is at the venue for the second. Names added by hand have no account, so get none. | R9. |
 | D27 | **The tournament service puts a message on a queue once the change is saved, and a small function of its own sends the email.** If the message can't be queued, that's logged, and the change stands. | A registration is never lost or slowed down by email. Their status is always right in the app (D6, D8), even if an email goes astray. |
 | D28 | Only that function can read a player's email address, when it sends. The address is never in the queue, the tournament or a log. | The tournament service can read only names today, and needs no more. |
-| D29 | **Tournament emails** is a switch on the player's profile, on by default, and every email links to it. | Nobody should have to ask us to stop them. |
-| D30 | A failed email is tried three times, then goes to a dead-letter queue with an alarm. SES's own suppression list stops any more to an address that bounces or complains. | AWS pauses accounts that keep sending to bad addresses. |
+| D29 | **Tournament emails** is a switch on the player's profile, on by default, and every email links to it. It's saved as soon as it's changed, apart from the rest of the profile. | Nobody should have to ask us to stop them. |
+| D30 | A failed email is tried three times, then goes to a dead-letter queue with an alarm. Two more alarms go off at the rates AWS asks senders to stay below: 2% of emails bouncing, and 1 in 1,000 marked as spam. SES reports each one to `info@dartsy.co.uk`. SES's own suppression list stops any more to an address that bounces or complains. | AWS pauses accounts that keep sending to bad addresses. |
 | D31 | The privacy policy says that we send these, and that AWS sends them for us. | It says only that we receive email today. |
 
 **To do once, by hand:** the domain's DNS records for SES, and asking AWS to let the account email anyone. Until AWS agrees, it can only email addresses that have been verified, up to 200 a day. It's worth asking before step 4 is built.
@@ -113,6 +113,7 @@ All need sign-in. Each returns the tournament as the caller sees it.
 | `GET /tournament-registrations` | Anyone | **New.** The caller's own, for the Tournaments tab only (D8) |
 | `GET /tournaments/{id}` | Anyone | Gains the registered names, places taken, and the caller's own status. Reserves are only for the director |
 | `POST /tournaments`, `PUT /tournaments/{id}` | | Players are optional, and can't be replaced here once anyone has registered. Gains the maximum for a knockout |
+| `PUT /user/me/tournamentEmails` `{ isOn }` | That player | **New**, on match-engine (D29). `GET /user/me` gains `tournamentEmails` |
 
 ## Cost
 
@@ -126,12 +127,14 @@ Registering, withdrawing or confirming is one API call, and one write of the tou
 | 100, of 32 players and 5 reserves | 42 | 4,200 | 42 to 67 cents |
 | 1,000, of 32 players and 5 reserves | 42 | 42,000 | $4.20 to $6.70 |
 
+The three alarms (D30) cost nothing. CloudWatch gives 10 free, so two were removed to make room: those on errors in the two match-completion functions. A message that fails is tried again, and if that fails too, its queue's own alarms go off.
+
 ## Testing
 
 - Places and promotion are a pure module in tournament-service, mutation-tested to 100%, with a simulation of random registering, leaving, confirming and changes of maximum. It checks after every step that nobody is on two lists, no reserve waits while a place is free, and reserves only ever move up in order.
 - A DynamoDB Local test of many people registering at once for the last place.
 - Browser tests: registering, a full tournament, moving up, being removed, confirming all, and the draw. Accessibility and 320 px checks on the new screens.
-- Full stack: two players and a director, from registering to the draw.
+- Full stack: two players and a director, from registering to the draw, with the emails each player gets, and none once they've turned them off. A stand-in for SES keeps them for the test to read.
 
 ## Rollout
 

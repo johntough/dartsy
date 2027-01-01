@@ -92,7 +92,7 @@ function OwnPlace({ yours }: { yours: OwnRegistration }) {
         <p className="text-muted-foreground">
           {yours.state === "registered" && "When you arrive, tell whoever's running it, so they can confirm you before the draw."}
           {yours.state === "confirmed" && "You'll be in the draw. If you can't play, tell whoever's running it."}
-          {yours.state === "reserve" && `As ${yours.name}. You'll get a place if enough players withdraw. Check back here.`}
+          {yours.state === "reserve" && `As ${yours.name}. You'll get a place if enough players withdraw. We'll email you then, if you have tournament emails on in your profile.`}
         </p>
       </div>
     </div>

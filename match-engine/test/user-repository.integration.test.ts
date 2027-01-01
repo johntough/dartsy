@@ -105,6 +105,7 @@ describe('DynamoDbUserRepository', () => {
         location: 'Leeds',
         roles: ['ROLE_USER'],
         lifetimeStats: FULL_STATS,
+        tournamentEmails: true,
       });
     });
 
@@ -118,6 +119,7 @@ describe('DynamoDbUserRepository', () => {
         location: null,
         roles: null,
         lifetimeStats: { ...EMPTY_LIFETIME_STATS, gamesPlayed: 4, gamesWon: 2 },
+        tournamentEmails: true,
       });
     });
   });

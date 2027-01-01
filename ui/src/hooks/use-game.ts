@@ -24,6 +24,7 @@ const INITIAL_PROFILE: PlayerProfile = {
   email: "",
   idpSubject: "",
   location: "none",
+  tournamentEmails: true,
 };
 
 const INITIAL_LIFETIME_STATS: LifetimeStats = {
@@ -180,6 +181,22 @@ export function useGame() {
     return true;
   };
 
+  /** Turns emails about tournaments on or off, straight away. Anything else being changed in the profile isn't saved. */
+  const handleTournamentEmails = async (isOn: boolean) => {
+    try {
+      const response = await authFetch(`${MATCH_ENGINE_URL}/user/me/tournamentEmails`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isOn }),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      setProfile((now) => ({ ...now, tournamentEmails: isOn }));
+    } catch (error) {
+      console.error("Couldn't change tournament emails", error);
+      toast({ title: "Couldn't Change Tournament Emails", description: "Check your connection and try again.", variant: "destructive" });
+    }
+  };
+
   /** Loads the lifetime stats afresh. Never throws: all zeros if they can't be loaded. */
   const loadLifetimeStats = useCallback(async () => {
     setLifetimeStats(await fetchLifetimeStatsFromBackend());
@@ -228,6 +245,7 @@ export function useGame() {
     profile,
     setProfile,
     handleSaveProfile,
+    handleTournamentEmails,
     handleLogin,
     handleLogout,
     handleDeleteAccount,

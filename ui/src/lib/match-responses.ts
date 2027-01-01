@@ -30,6 +30,8 @@ const ProfileSchema = z.object({
   name: z.string().nullable(),
   email: z.string().nullable(),
   location: z.string().nullable(),
+  // On unless turned off. Missing from a server that's a version behind.
+  tournamentEmails: z.boolean().default(true),
 });
 
 /**
@@ -37,8 +39,8 @@ const ProfileSchema = z.object({
  * location pass through as null, as they always have; PlayerProfile's types don't say so yet.
  */
 export function readProfile(json: unknown): PlayerProfile {
-  const { idpSubject, name, email, location } = ProfileSchema.parse(json);
-  return { idpSubject, name, email, location } as PlayerProfile;
+  const { idpSubject, name, email, location, tournamentEmails } = ProfileSchema.parse(json);
+  return { idpSubject, name, email, location, tournamentEmails } as PlayerProfile;
 }
 
 const LifetimeStatsSchema = z.object({

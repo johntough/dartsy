@@ -39,6 +39,8 @@ import {
   ROUND_THE_BOARD_HISTORY_TABLE_NAME,
   ROUND_THE_BOARD_QUEUE_NAME,
   TOURNAMENTS_TABLE_NAME,
+  TOURNAMENT_EMAILS_DLQ_NAME,
+  TOURNAMENT_EMAILS_FUNCTION_NAME,
   TOURNAMENT_SCORING_TABLE_NAME,
   TOURNAMENT_SERVICE_FUNCTION_NAME,
   USAGE_DASHBOARD_NAME,
@@ -77,7 +79,8 @@ const TABLES = [
   LEAGUES_TABLE_NAME,
 ];
 const logGroupOf = (functionName: string) => `/aws/lambda/${functionName}`;
-const LOG_GROUPS = FUNCTIONS.map(logGroupOf);
+/** The email function's too. It has no graphs, which would take the dashboard over its free metrics, but its alarms. */
+const LOG_GROUPS = [...FUNCTIONS, TOURNAMENT_EMAILS_FUNCTION_NAME].map(logGroupOf);
 /** Each API function logs one summary line per request. */
 const API_LOG_GROUPS = API_FUNCTIONS.map(logGroupOf);
 
@@ -93,6 +96,13 @@ const BRACKET_ROUTES: (RouteKey | PublicRouteKey)[] = ['GET /tournaments/{tourna
 /** 3 a second for a whole hour: about 60 people watching. The throttle stops it at 18,000. */
 const MAX_BRACKET_REQUESTS_PER_HOUR = 10_800;
 
+/**
+ * The rates AWS asks senders to stay below, and may stop an account for going well over: 2% of emails bouncing, and 1 in 1,000
+ * marked as spam (spec: tournament-registration, D30).
+ */
+const MAX_BOUNCE_RATE = 0.02;
+const MAX_COMPLAINT_RATE = 0.001;
+
 /** A month's spending, in US dollars, that would be a surprise. */
 const MONTHLY_BUDGET_USD = 10;
 
@@ -101,8 +111,8 @@ const MONTHLY_BUDGET_USD = 10;
  * is used, from the services' `event` log keys. Nothing here references the other stacks' resources: metrics are found
  * by name, so the stack has no exports and deploys on its own.
  *
- * Kept within CloudWatch's free tier: 3 dashboards of up to 50 metrics each, and 10 standard alarm metrics (9 used)
- * and 10 custom metrics (1 used). Log query widgets are charged per GB scanned each time they load, which at this app's log volume is nothing. Budgets are free.
+ * Kept within CloudWatch's free tier: 3 dashboards of up to 50 metrics each, and 10 standard alarm metrics (all used: an
+ * 11th would cost 10 cents a month) and 10 custom metrics (1 used). Log query widgets are charged per GB scanned each time they load, which at this app's log volume is nothing. Budgets are free.
  *
  * Alarms notify the dartsy-alarms topic. Its email subscription isn't here (the repo is public): add it once with
  * `aws sns subscribe ... --protocol email` and confirm the email AWS sends.
@@ -159,7 +169,6 @@ export class MonitoringStack extends Stack {
         label: functionName,
       });
     const lambdaErrors = FUNCTIONS.map((name) => lambda(name, 'Errors', 'Sum'));
-    const queueLambdaErrors = QUEUE_FUNCTIONS.map((name) => lambda(name, 'Errors', 'Sum'));
 
     const sqs = (queueName: string, metricName: string) =>
       new Metric({
@@ -172,6 +181,10 @@ export class MonitoringStack extends Stack {
       });
     const queueAge = QUEUES.map((name) => sqs(name, 'ApproximateAgeOfOldestMessage'));
     const deadLetters = DEAD_LETTER_QUEUES.map((name) => sqs(name, 'ApproximateNumberOfMessagesVisible'));
+
+    // For the whole account, which sends nothing else.
+    const reputation = (rate: string) =>
+      new Metric({ namespace: 'AWS/SES', metricName: `Reputation.${rate}`, statistic: 'Maximum', period: PERIOD });
 
     const amplify = (metricName: string, statistic: string, label: string) =>
       new Metric({
@@ -203,7 +216,7 @@ export class MonitoringStack extends Stack {
 
     // --- Alarms: one metric each, so each counts once against the free 10 ---
 
-    const alarm = (id: string, alarmName: string, description: string, metric: Metric, threshold: number) => {
+    const alarm = (id: string, alarmName: string, description: string, metric: Metric, threshold: number, treatMissingData = TreatMissingData.NOT_BREACHING) => {
       const created = new Alarm(this, id, {
         alarmName,
         alarmDescription: description,
@@ -220,7 +233,7 @@ export class MonitoringStack extends Stack {
         comparisonOperator: ComparisonOperator.GREATER_THAN_THRESHOLD,
         evaluationPeriods: 1,
         // No data means no traffic (or an idle queue), not a problem.
-        treatMissingData: TreatMissingData.NOT_BREACHING,
+        treatMissingData,
       });
       created.addAlarmAction(notify);
       created.addOkAction(notify);
@@ -246,12 +259,9 @@ export class MonitoringStack extends Stack {
           MAX_QUEUE_AGE_SECONDS,
         ),
       ),
-      // Only the functions that run from queues: the API's are behind dartsy-api-5xx, which a crash or timeout in any
-      // sets off too (D37 of tournament-board-scoring). From 1, as LambdaErrors0 was match-engine's: renumbering these
-      // would make CloudFormation create each alarm under a name that's still in use, then delete it.
-      ...QUEUE_FUNCTIONS.map((name, i) =>
-        alarm(`LambdaErrors${i + 1}`, `${name}-errors`, `${name} threw. See its log group.`, queueLambdaErrors[i]!, 0),
-      ),
+      // None on a function's own errors. The API's are behind dartsy-api-5xx, which a crash or timeout in any sets off (D37 of
+      // tournament-board-scoring). One that runs from a queue has its message tried again, and the two alarms above go off if
+      // that fails too.
       alarm(
         'Api5xx',
         'dartsy-api-5xx',
@@ -265,6 +275,30 @@ export class MonitoringStack extends Stack {
         'Over 3 requests a second for an hour to the tournament bracket: a very busy event, or abuse. To tell which, and what to do: "Abuse of the bracket route" in specs/tournament-board-scoring.md.',
         bracketRequests,
         MAX_BRACKET_REQUESTS_PER_HOUR,
+      ),
+      alarm(
+        'EmailDeadLetters',
+        `${TOURNAMENT_EMAILS_DLQ_NAME}-has-messages`,
+        `An email to a player failed 3 times and was dead-lettered. See ${logGroupOf(TOURNAMENT_EMAILS_FUNCTION_NAME)}, fix, then redrive if it's still worth sending.`,
+        sqs(TOURNAMENT_EMAILS_DLQ_NAME, 'ApproximateNumberOfMessagesVisible'),
+        0,
+      ),
+      alarm(
+        'EmailBounces',
+        'dartsy-email-bounces-high',
+        'Over 2% of emails are bouncing. AWS may stop the account sending: see the SES console, Reputation metrics.',
+        reputation('BounceRate'),
+        MAX_BOUNCE_RATE,
+        // SES reports its rates now and then: between times, the last one stands.
+        TreatMissingData.IGNORE,
+      ),
+      alarm(
+        'EmailComplaints',
+        'dartsy-email-complaints-high',
+        'Over 0.1% of emails are marked as spam. AWS may stop the account sending: see the SES console, Reputation metrics.',
+        reputation('ComplaintRate'),
+        MAX_COMPLAINT_RATE,
+        TreatMissingData.IGNORE,
       ),
       alarm('Web5xx', 'dartsy-web-5xx', 'The UI (Amplify Hosting) answered with a 5xx.', web5xx, 0),
     ];

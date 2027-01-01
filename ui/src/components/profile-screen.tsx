@@ -8,7 +8,7 @@ import { TaskScreen } from "@/components/tab-screen";
 export default function ProfileScreen() {
   const { game, back } = useApp();
   return (
-    <TaskScreen>
+    <TaskScreen returnTo="/profile">
       <ProfilePage
         profile={game.profile}
         setProfile={game.setProfile}
@@ -17,6 +17,7 @@ export default function ProfileScreen() {
           back("/");
         }}
         onCancel={() => back("/")}
+        onTournamentEmails={game.handleTournamentEmails}
         onDeleteAccount={game.handleDeleteAccount}
       />
     </TaskScreen>

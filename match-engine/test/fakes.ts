@@ -178,7 +178,7 @@ export class FakeUserRepository implements UserRepository {
       return false;
     }
     this.created.push(structuredClone(user));
-    this.users.set(user.idpSubject, { ...user, location: null, lifetimeStats: null });
+    this.users.set(user.idpSubject, { ...user, location: null, lifetimeStats: null, tournamentEmails: true });
     return true;
   }
 
@@ -188,6 +188,13 @@ export class FakeUserRepository implements UserRepository {
       return false;
     }
     this.users.set(idpSubject, { ...user, name: update.name, location: update.location });
+    return true;
+  }
+
+  async setTournamentEmails(idpSubject: string, isOn: boolean): Promise<boolean> {
+    const user = this.users.get(idpSubject);
+    if (user === undefined) return false;
+    this.users.set(idpSubject, { ...user, tournamentEmails: isOn });
     return true;
   }
 

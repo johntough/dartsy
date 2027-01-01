@@ -17,8 +17,9 @@ COPY tsconfig.json build.mjs ./
 COPY src ./src
 RUN node build.mjs
 
-# The function.
+# The functions: docker-compose.e2e.yaml runs the one that sends emails by overriding the command.
 FROM ${BASE_IMAGE} AS lambda
 COPY --from=build /build/dist/handler.mjs /build/dist/handler.mjs.map ${LAMBDA_TASK_ROOT}/
+COPY --from=build /build/dist/email-handler.mjs /build/dist/email-handler.mjs.map ${LAMBDA_TASK_ROOT}/
 ENV NODE_OPTIONS=--enable-source-maps
 CMD ["handler.handler"]

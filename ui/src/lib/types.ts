@@ -85,6 +85,8 @@ export type PlayerProfile = {
   idpSubject: string;
   email: string;
   location: string; // country code
+  /** Whether they're emailed about tournaments they register for (spec: tournament-registration, D29). */
+  tournamentEmails: boolean;
 };
 
 /** GET /user/me/lifetimeStats, plus the three figures the UI works out from it. */

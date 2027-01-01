@@ -84,6 +84,8 @@ export function removalText(registration: Registration, from: ListName, hasRegis
       : isOpen
         ? "They can register again, but go to the end of the list."
         : "They can't register again, as registration is closed. You can add them yourself.",
+    // D20.
+    ...(hasRegistered ? ["We'll email them, unless they've turned that off."] : []),
   ].join(" ");
 }
 

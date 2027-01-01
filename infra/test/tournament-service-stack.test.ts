@@ -11,6 +11,7 @@ const template = Template.fromStack(
   new TournamentServiceStack(appWithCdkJsonContext(), 'DartsyTournamentService', {
     env: { account: '111111111111', region: 'eu-west-2' },
     apiId: 'api123',
+    appUrl: 'https://www.dartsy.test',
     userPoolId: 'eu-west-2_pool',
     appClientId: 'client-id',
   }),
@@ -23,6 +24,15 @@ const only = (type: string) => {
   expect(resources).toHaveLength(1);
   return resources[0]!;
 };
+
+/** The one that isn't the email function's. */
+const api = (type: string) => {
+  const found = all(type).filter((resource) => !JSON.stringify(resource.Properties).includes('/aws/lambda/dartsy-tournament-emails') && resource.Properties.FunctionName !== 'dartsy-tournament-emails');
+  expect(found).toHaveLength(1);
+  return found[0]!;
+};
+const email = (type: string) => all(type).find((resource) => resource !== api(type))!;
+const queueId = (name: string) => Object.entries(template.findResources('AWS::SQS::Queue')).find(([, { Properties }]) => Properties.QueueName === name)![0];
 
 describe('TournamentServiceStack', () => {
   it('runs the function as match-engine is: Node 26 on arm64, 256 MB, 10 s, logs kept 30 days', () => {
@@ -40,11 +50,12 @@ describe('TournamentServiceStack', () => {
           DYNAMODB_VENUES_TABLE: 'dartsy-venues',
           DYNAMODB_TOURNAMENT_SCORING_TABLE: 'dartsy-tournament-scoring',
           LIVE_EVENTS_HTTP_DNS: Match.anyValue(),
+          TOURNAMENT_EMAILS_QUEUE_URL: { Ref: queueId('dartsy-tournament-emails.fifo') },
           NODE_OPTIONS: '--enable-source-maps',
         },
       },
     });
-    expect(only('AWS::Logs::LogGroup').Properties).toMatchObject({
+    expect(api('AWS::Logs::LogGroup').Properties).toMatchObject({
       LogGroupName: '/aws/lambda/dartsy-tournament-service',
       RetentionInDays: 30,
     });
@@ -78,12 +89,12 @@ describe('TournamentServiceStack', () => {
   });
 
   describe('live viewing (tournament-live-viewing, D1, D2, D11)', () => {
-    const api = () => only('AWS::AppSync::Api');
+    const eventApi = () => only('AWS::AppSync::Api');
     const apiId = () => Object.keys(template.findResources('AWS::AppSync::Api'))[0]!;
     const namespaceId = () => Object.keys(template.findResources('AWS::AppSync::ChannelNamespace'))[0]!;
 
     it('has an Event API that viewers connect and subscribe to signed in, for the UI app client, and only IAM publishes to', () => {
-      expect(api().Properties).toEqual({
+      expect(eventApi().Properties).toEqual({
         Name: 'dartsy-live',
         EventConfig: {
           AuthProviders: [
@@ -114,7 +125,7 @@ describe('TournamentServiceStack', () => {
     });
 
     it('tells the function where to publish, and gives the endpoints for the watch screen', () => {
-      expect(only('AWS::Lambda::Function').Properties.Environment.Variables.LIVE_EVENTS_HTTP_DNS).toEqual({
+      expect(api('AWS::Lambda::Function').Properties.Environment.Variables.LIVE_EVENTS_HTTP_DNS).toEqual({
         'Fn::GetAtt': [apiId(), 'Dns.Http'],
       });
       expect(template.findOutputs('*')).toEqual({
@@ -124,7 +135,7 @@ describe('TournamentServiceStack', () => {
     });
 
     it('lets the function publish to the live namespace and nothing else of it', () => {
-      const [policy] = only('AWS::IAM::Role').Properties.Policies;
+      const [policy] = api('AWS::IAM::Role').Properties.Policies;
       expect(policy.PolicyDocument.Statement).toContainEqual({
         Sid: 'PublishLiveEvents',
         Effect: 'Allow',
@@ -161,7 +172,7 @@ describe('TournamentServiceStack', () => {
   });
 
   it('can be trusted only by Lambda, with every permission inline on the role', () => {
-    const role = only('AWS::IAM::Role');
+    const role = api('AWS::IAM::Role');
     expect(role.Properties.AssumeRolePolicyDocument.Statement).toEqual([
       { Action: 'sts:AssumeRole', Effect: 'Allow', Principal: { Service: 'lambda.amazonaws.com' } },
     ]);
@@ -169,8 +180,8 @@ describe('TournamentServiceStack', () => {
     expect(role.Properties.ManagedPolicyArns).toBeUndefined();
   });
 
-  it("grants only users' names, tournaments, venues, scores, live events and its own logs: nothing on matches, history or the queues", () => {
-    const [policy] = only('AWS::IAM::Role').Properties.Policies;
+  it("grants only users' names, tournaments, venues, scores, live events, queueing emails and its own logs: nothing on matches, history, addresses or SES", () => {
+    const [policy] = api('AWS::IAM::Role').Properties.Policies;
     expect(policy.PolicyDocument.Statement).toEqual([
       {
         Sid: 'ReadOnlyUsersNames',
@@ -231,12 +242,88 @@ describe('TournamentServiceStack', () => {
         Resource: { 'Fn::GetAtt': [Object.keys(template.findResources('AWS::AppSync::ChannelNamespace'))[0], 'ChannelNamespaceArn'] },
       },
       {
+        Sid: 'QueueEmails',
+        Effect: 'Allow',
+        Action: 'sqs:SendMessage',
+        Resource: { 'Fn::GetAtt': [queueId('dartsy-tournament-emails.fifo'), 'Arn'] },
+      },
+      {
         Sid: 'WriteOwnLogs',
         Effect: 'Allow',
         Action: ['logs:CreateLogStream', 'logs:PutLogEvents'],
         Resource: 'arn:aws:logs:eu-west-2:111111111111:log-group:/aws/lambda/dartsy-tournament-service:*',
       },
     ]);
+  });
+
+  describe('emails to players (tournament-registration, D25-D30)', () => {
+    const queueArn = { 'Fn::GetAtt': [queueId('dartsy-tournament-emails.fifo'), 'Arn'] };
+
+    it('tries each three times, then keeps it for 14 days', () => {
+      template.hasResourceProperties('AWS::SQS::Queue', {
+        QueueName: 'dartsy-tournament-emails.fifo',
+        FifoQueue: true,
+        VisibilityTimeout: 60,
+        SqsManagedSseEnabled: true,
+        RedrivePolicy: { deadLetterTargetArn: { 'Fn::GetAtt': [queueId('dartsy-tournament-emails-dlq.fifo'), 'Arn'] }, maxReceiveCount: 3 },
+      });
+      template.hasResourceProperties('AWS::SQS::Queue', { QueueName: 'dartsy-tournament-emails-dlq.fifo', FifoQueue: true, MessageRetentionPeriod: 1_209_600 });
+    });
+
+    it('sends them one at a time, from a function of its own', () => {
+      expect(email('AWS::Lambda::Function').Properties).toMatchObject({
+        FunctionName: 'dartsy-tournament-emails',
+        Runtime: 'nodejs26.x',
+        Handler: 'email-handler.handler',
+        Timeout: 10,
+        Environment: {
+          Variables: {
+            DYNAMODB_USERS_TABLE: 'dartsy-users',
+            EMAIL_FROM: 'Dartsy <notifications@dartsy.co.uk>',
+            EMAIL_REPLY_TO: 'info@dartsy.co.uk',
+            APP_URL: 'https://www.dartsy.test',
+          },
+        },
+      });
+      expect(only('AWS::Lambda::EventSourceMapping').Properties).toMatchObject({ EventSourceArn: queueArn, BatchSize: 1, ScalingConfig: { MaximumConcurrency: 2 } });
+      expect(email('AWS::Logs::LogGroup').Properties).toMatchObject({ LogGroupName: '/aws/lambda/dartsy-tournament-emails', RetentionInDays: 30 });
+    });
+
+    it('lets that function read addresses and the switch, and send from one address, and nothing more', () => {
+      const [policy, ...others] = email('AWS::IAM::Role').Properties.Policies;
+      expect(others).toEqual([]);
+      expect(policy.PolicyDocument.Statement).toEqual([
+        {
+          Sid: 'ConsumeEmailQueue',
+          Effect: 'Allow',
+          Action: ['sqs:DeleteMessage', 'sqs:GetQueueAttributes', 'sqs:ReceiveMessage'],
+          Resource: queueArn,
+        },
+        {
+          Sid: 'ReadOnlyAddressesAndTheSwitch',
+          Effect: 'Allow',
+          Action: 'dynamodb:GetItem',
+          Resource: 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-users',
+          Condition: {
+            'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['idpSubject', 'email', 'tournamentEmails'] },
+            Null: { 'dynamodb:Attributes': 'false' },
+          },
+        },
+        {
+          Sid: 'SendFromOneAddress',
+          Effect: 'Allow',
+          Action: 'ses:SendEmail',
+          Resource: 'arn:aws:ses:eu-west-2:111111111111:identity/dartsy.co.uk',
+          Condition: { StringEquals: { 'ses:FromAddress': 'notifications@dartsy.co.uk' } },
+        },
+        {
+          Sid: 'WriteOwnLogs',
+          Effect: 'Allow',
+          Action: ['logs:CreateLogStream', 'logs:PutLogEvents'],
+          Resource: 'arn:aws:logs:eu-west-2:111111111111:log-group:/aws/lambda/dartsy-tournament-emails:*',
+        },
+      ]);
+    });
   });
 
   it('retains every resource', () => {

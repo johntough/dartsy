@@ -151,7 +151,7 @@ describe('MatchEngineStack', () => {
     expect(role.Properties.ManagedPolicyArns).toBeUndefined();
   });
 
-  it('grants reads and registration on users, edits of name and location only, matches, reads of match history, deleting an account, the queues, and its own logs, with nothing on tournaments or venues', () => {
+  it('grants reads and registration on users, edits of the profile only, matches, reads of match history, deleting an account, the queues, and its own logs, with nothing on tournaments or venues', () => {
     const [policy] = only('AWS::IAM::Role').Properties.Policies;
     const users = 'arn:aws:dynamodb:eu-west-2:111111111111:table/dartsy-users';
     expect(policy.PolicyName).toBe('match-engine');
@@ -159,12 +159,12 @@ describe('MatchEngineStack', () => {
       { Sid: 'ReadUsers', Effect: 'Allow', Action: 'dynamodb:GetItem', Resource: users },
       { Sid: 'RegisterUsers', Effect: 'Allow', Action: 'dynamodb:PutItem', Resource: users },
       {
-        Sid: 'EditOnlyNameAndLocation',
+        Sid: 'EditOnlyProfile',
         Effect: 'Allow',
         Action: 'dynamodb:UpdateItem',
         Resource: users,
         Condition: {
-          'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['idpSubject', 'name', 'location'] },
+          'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['idpSubject', 'name', 'location', 'tournamentEmails'] },
           Null: { 'dynamodb:Attributes': 'false' },
           StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
         },

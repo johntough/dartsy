@@ -114,6 +114,7 @@ describe('a player signing up and editing their profile', () => {
       location: null,
       roles: ['ROLE_USER'],
       lifetimeStats: null,
+      tournamentEmails: true,
     });
     expect(bodyOf(await call('GET', '/user/me/lifetimeStats'))).toEqual(EMPTY_LIFETIME_STATS);
 

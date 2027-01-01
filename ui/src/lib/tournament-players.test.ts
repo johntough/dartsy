@@ -111,14 +111,14 @@ describe("removing someone", () => {
   it("gives their place to the first reserve", () => {
     for (const from of ["registered", "confirmed"] as const) {
       expect(removalText(registration(), from, true)).toBe(
-        "Their place goes to Zoe, the first reserve. They can register again, but go to the end of the list.",
+        "Their place goes to Zoe, the first reserve. They can register again, but go to the end of the list. We'll email them, unless they've turned that off.",
       );
     }
     expect(removalText(registration(), "confirmed", false)).toBe("Their place goes to Zoe, the first reserve. You can add them again until the draw is made.");
   });
 
   it("gives it to nobody without a reserve, or with more places taken than there are", () => {
-    const text = "They can register again, but go to the end of the list.";
+    const text = "They can register again, but go to the end of the list. We'll email them, unless they've turned that off.";
     const empty = { registered: [], confirmed: [], reserves: [] };
     expect(removalText(registration({ lists: empty }), "registered", true)).toBe(text);
     expect(removalText(registration({ lists: null }), "registered", true)).toBe(text);
@@ -126,9 +126,9 @@ describe("removing someone", () => {
   });
 
   it("takes a reserve off their list, and says if they couldn't come back", () => {
-    expect(removalText(registration(), "reserves", true)).toBe("They'll come off the reserve list. They can register again, but go to the end of the list.");
+    expect(removalText(registration(), "reserves", true)).toBe("They'll come off the reserve list. They can register again, but go to the end of the list. We'll email them, unless they've turned that off.");
     expect(removalText(registration({ isOpen: false }), "reserves", true)).toBe(
-      "They'll come off the reserve list. They can't register again, as registration is closed. You can add them yourself.",
+      "They'll come off the reserve list. They can't register again, as registration is closed. You can add them yourself. We'll email them, unless they've turned that off.",
     );
   });
 });
