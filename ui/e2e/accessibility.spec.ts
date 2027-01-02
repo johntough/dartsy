@@ -177,6 +177,16 @@ test.describe("signed out", () => {
     await expect(page.getByRole("button", { name: "Log in with Google" })).toBeVisible();
   });
 
+  test("the terms of service, from the welcome screen, on a small phone too", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: "Terms of service" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Terms of service" })).toBeVisible();
+    await expectNoViolations(page, "the terms of service", "Dartsy terms of service");
+    await page.setViewportSize({ width: 320, height: 568 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.screenshot({ path: test.info().outputPath("terms.png"), fullPage: true });
+  });
+
   test("the accessibility statement, from the welcome screen, on a small phone too", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("link", { name: "Accessibility" }).click();

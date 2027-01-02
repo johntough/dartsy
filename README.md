@@ -515,6 +515,12 @@ stored but what the player asked for: adding analytics or advertising would need
 The policy leaves out two deadlines that apply anyway, from when an email arrives: reply to a request about someone's data
 within a month, and acknowledge a complaint within 30 days.
 
+## Terms of service
+
+The terms are at `/terms` (`ui/src/app/terms/page.tsx`; their date is in `ui/src/lib/terms.ts`), and Google's sign-in screen
+can link to them. They're written for a free service that's being tested, run from Scotland: **get them reviewed before
+charging for anything or offering prizes**.
+
 ## Accessibility
 
 The accessibility statement is at `/accessibility` (`ui/src/app/accessibility/page.tsx`). It says how well Dartsy meets WCAG 2.2

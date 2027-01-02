@@ -87,6 +87,7 @@ describe("the app", () => {
     expect(screen.getByRole("link", { name: "Ask for a code" })).toHaveAttribute("href", "mailto:info@dartsy.co.uk?subject=A%20code%20for%20Dartsy");
     expect(screen.getByRole("link", { name: "Contact us" })).toHaveAttribute("href", "mailto:info@dartsy.co.uk");
     expect(screen.getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "/privacy");
+    expect(screen.getByRole("link", { name: "Terms of service" })).toHaveAttribute("href", "/terms");
     await click("Log in with Google");
     await click("Log in");
 
@@ -325,6 +326,7 @@ describe("the app", () => {
 
     await click(/Edit profile$/);
     expect(screen.getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "/privacy");
+    expect(screen.getByRole("link", { name: "Terms of service" })).toHaveAttribute("href", "/terms");
     const name = screen.getByLabelText("Player Name");
     expect(name).not.toHaveAttribute("inputmode");
     await userEvent.type(name, "{Backspace}{Backspace}x ");
