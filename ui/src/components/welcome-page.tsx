@@ -9,6 +9,7 @@ import ContactLink from "@/components/contact-link";
 import { DarkModeButton } from "@/components/dark-mode-switch";
 import GuideLinks from "@/components/guide-links";
 import PrivacyLink from "@/components/privacy-link";
+import TermsLink from "@/components/terms-link";
 import { Button } from "@/components/ui/button";
 import { GUIDES_PATH } from "@/lib/guides";
 import { PICTURES } from "@/lib/pictures";
@@ -109,6 +110,7 @@ export default function WelcomePage({ onLogin }: { onLogin: () => void }) {
         <div className="mx-auto flex max-w-6xl flex-wrap gap-x-4 px-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-4 sm:px-10">
           <ContactLink />
           <PrivacyLink />
+          <TermsLink />
           <AccessibilityLink />
         </div>
       </footer>

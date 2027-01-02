@@ -10,6 +10,7 @@ import AccessibilityLink from "@/components/accessibility-link";
 import ContactLink from "@/components/contact-link";
 import PrivacyLink from "@/components/privacy-link";
 import DeleteAccount from "@/components/delete-account";
+import TermsLink from "@/components/terms-link";
 import TournamentEmailsSwitch from "@/components/tournament-emails-switch";
 import ScreenHeading from "@/components/screen-heading";
 import { Input } from "@/components/ui/input";
@@ -125,6 +126,7 @@ export default function ProfilePage({ profile, setProfile, onSave, onCancel, onT
               </Link>
               <ContactLink />
               <PrivacyLink />
+              <TermsLink />
               <AccessibilityLink />
             </div>
           </CardContent>

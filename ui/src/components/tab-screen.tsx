@@ -6,6 +6,7 @@ import { useApp } from "@/components/app-provider";
 import BottomNav, { BOTTOM_NAV_HEIGHT } from "@/components/bottom-nav";
 import Header from "@/components/header";
 import PrivacyLink from "@/components/privacy-link";
+import TermsLink from "@/components/terms-link";
 import { Button } from "@/components/ui/button";
 
 /** A tab's screen: the header, the screen, and the bottom bar, with room left for it. Signed out, the welcome. */
@@ -65,6 +66,7 @@ export function Welcome({ returnTo }: { returnTo?: string | undefined }) {
           </Button>
           <div>
             <PrivacyLink />
+            <TermsLink />
           </div>
         </div>
       </main>

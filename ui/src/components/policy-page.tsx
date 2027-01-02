@@ -8,7 +8,7 @@ interface PolicyPageProps {
   children: ReactNode;
 }
 
-/** The frame of what Dartsy says about itself, for anyone, signed in or not: the privacy policy and the accessibility statement. */
+/** The frame of what Dartsy says about itself, for anyone, signed in or not: the privacy policy, the terms and the accessibility statement. */
 export default function PolicyPage({ title, updated, children }: PolicyPageProps) {
   return (
     <main className="min-h-[100dvh] bg-secondary p-2 sm:p-4">

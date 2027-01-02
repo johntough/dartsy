@@ -33,7 +33,7 @@ test.describe("without running scripts", () => {
   });
 
   test("the app's screens ask not to be listed, and what's in the sitemap doesn't", async ({ page, request }) => {
-    for (const path of ["/leagues", "/tournament", "/practice/cricket", "/leagues/eastwick", "/board", "/privacy"]) {
+    for (const path of ["/leagues", "/tournament", "/practice/cricket", "/leagues/eastwick", "/board", "/privacy", "/terms"]) {
       await page.goto(path);
       await expect(page.locator('meta[name="robots"]'), path).toHaveAttribute("content", /noindex/);
     }
