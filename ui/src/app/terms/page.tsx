@@ -89,13 +89,6 @@ export default function TermsPage() {
       <Section title="Changes to these terms">
         <p>If we change them, we&apos;ll update the date at the top, and let you know if it&apos;s an important change.</p>
       </Section>
-
-      <Section title="The law that applies">
-        <p>
-          These terms are governed by the law of Scotland, and its courts can deal with any dispute. If you&apos;re a consumer living
-          somewhere else, you keep the protection of the law there, and can use your local courts.
-        </p>
-      </Section>
     </PolicyPage>
   );
 }
